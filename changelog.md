@@ -4,6 +4,11 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
+### 14.4.14 # unreleased
+
+**Fixes**
+- Fixed: Beneos Cloud requests now carry your world ID inside the request instead of the web address, which keeps it out of server logs.
+
 ### 14.4.13 # 2026-11-26
 
 **Fixes**
