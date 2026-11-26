@@ -198,6 +198,10 @@ fahre "tools/v14-import-bench/unit.mjs"           "v14-import unit.mjs, 53 Saetz
 # scripts/tour-schritte.test.mjs (MO-056) prueft, wie die Tour Title, Content
 # und den Hinweis "automatisch uebersetzt" (.Note) zusammensetzt. Sie nennt
 # beneos_tours.js und lang/ woertlich und laeuft bei beiden.
+#
+# scripts/cloud-v2/kennung-anfrage.test.mjs (MO-064) haelt die foundryId aus
+# jeder Adresse an foundry-manager.php und api-analytics.php. Sie liest die
+# fuenf Moduldateien je mit einem eigenen new URL() und laeuft bei jeder davon.
 NACH_GEGENSTAND="scripts/cloud-v2/anmelde-anfrage.test.mjs
 scripts/cloud-v2/anmeldung-verloren.test.mjs
 scripts/cloud-v2/eingabeart.test.mjs
@@ -207,6 +211,7 @@ scripts/cloud-v2/install-badge.test.mjs
 scripts/cloud-v2/install-nachspiel.test.mjs
 scripts/cloud-v2/install-ziel.test.mjs
 scripts/cloud-v2/item-tooltip.test.mjs
+scripts/cloud-v2/kennung-anfrage.test.mjs
 scripts/cloud-v2/konto-wechsel.test.mjs
 scripts/cloud-v2/origin-schluessel.test.mjs
 scripts/cloud-v2/otp-fehler.test.mjs
