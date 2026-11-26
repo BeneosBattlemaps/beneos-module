@@ -9,6 +9,9 @@ All notable changes to this module will be documented in this file.
 **Fixes**
 - Fixed: Beneos Cloud requests now carry your world ID inside the request instead of the web address, which keeps it out of server logs.
 
+**Changed**
+- Changed: Item card frames now match the new card format, so new item cards fill them exactly.
+
 ### 14.4.13 # 2026-11-26
 
 **Fixes**
