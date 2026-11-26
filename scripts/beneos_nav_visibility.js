@@ -308,15 +308,16 @@ function registerHowToNoteHandler() {
   }
 
   // Hide the "@doc[...]" marker from the visible note label while keeping it in
-  // document.text for routing. Wrap the placeable's label accessor so the
-  // on-canvas label and the hover tooltip show only the human text; notes
-  // without a marker are returned untouched.
+  // document.text for routing. The on-canvas tooltip reads NoteDocument#label
+  // in V13 and V14 (the placeable's Note#text was only a deprecated alias and
+  // is gone in V14), so the document getter is wrapped; routing keeps reading
+  // document.text. Notes without a marker are returned untouched.
   try {
-    libWrapper.register(MODULE_ID, `${base}.text`, function (wrapped, ...args) {
+    libWrapper.register(MODULE_ID, "CONFIG.Note.documentClass.prototype.label", function (wrapped, ...args) {
       return strippedNoteLabel(wrapped(...args));
     }, "WRAPPER");
   } catch (e) {
-    console.warn("[Beneos] Could not wrap Note.text to hide the docs marker:", e);
+    console.warn("[Beneos] Could not wrap NoteDocument.label to hide the docs marker:", e);
   }
 
   _howToWrapped = true;
