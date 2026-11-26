@@ -4,6 +4,11 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
+### 14.4.14 # unreleased
+
+**Fixes**
+- Fixed: New item cards now fill their card frame exactly and are never stretched.
+
 ### 14.4.13 # 2026-11-26
 
 **Fixes**
