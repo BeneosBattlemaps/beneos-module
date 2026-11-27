@@ -16,6 +16,7 @@
 
 import { scanSceneSilent, headCheck, isBeneosPath, mapWithConcurrency } from "./beneos-asset-watcher.js";
 import { BeneosUtility } from "./beneos_utility.js";
+import { sceneLevels } from "./beneos-scene-levels.mjs";
 
 export class BeneosScenePackerManager {
     constructor() {
@@ -379,12 +380,14 @@ function diffEntitySnapshots(before, after) {
 // authoritative target of the verification.
 // Exported for scripts/v14-szenen-weiche.test.mjs.
 export function* iterateScenePaths(scene) {
-  // V14 keeps background and foreground on the Level and deprecates the
+  // V14 keeps background and foreground on every Level and deprecates the
   // Scene getters; V13 has no levels. Same branch as the asset watcher.
-  const level = scene.firstLevel;
-  if (level) {
-    if (level.background?.src) yield level.background.src;
-    if (level.foreground?.src) yield level.foreground.src;
+  const levels = sceneLevels(scene);
+  if (levels.length) {
+    for (const level of levels) {
+      if (level.background?.src) yield level.background.src;
+      if (level.foreground?.src) yield level.foreground.src;
+    }
   } else {
     if (scene.background?.src) yield scene.background.src;
     const fg = typeof scene.foreground === "string" ? scene.foreground : scene.foreground?.src;

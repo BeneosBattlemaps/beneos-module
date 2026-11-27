@@ -10,6 +10,8 @@
  *
  * GM-only writes. Idempotent via scene flag + per-update prefix equality.
  */
+import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
+
 const MODULE_ID = "beneos-module";
 const ASSET_MARKER = "beneos_assets/";
 const ASSET_RE = /^(.*?)beneos_assets\//;
@@ -49,7 +51,8 @@ export function beneosGetAssetPrefix() {
   for (const scene of game.scenes ?? []) {
     // V14 keeps the background on the Level and deprecates Scene#background;
     // V13 has no levels. Same branch as BeneosUtility.getSceneBackgroundSrc.
-    const bg = scene.firstLevel ? scene.firstLevel.background?.src : scene.background?.src;
+    const main = sceneMainLevel(scene);
+    const bg = main ? main.background?.src : scene.background?.src;
     const p = _probe(bg);
     if (p !== null) { _cachedPrefix = p; return p; }
   }
@@ -572,17 +575,26 @@ async function _applyToScene(scene, mappings) {
   let updated = 0;
   const errors = [];
   try {
-    // V14 keeps background and foreground on the Level. The Scene schema has
+    // V14 keeps background and foreground on every Level. The Scene schema has
     // no such fields there, so a scene.update on them is dropped, and the
     // Scene#background/#foreground getters are deprecated. V13 has no levels.
-    // Same branch as BeneosUtility.getSceneBackgroundSrc/updateSceneBackgroundSrc.
-    const level = scene.firstLevel;
+    const levels = sceneLevels(scene);
     const fieldUpdate = {};
-    if (level) {
-      const newBg = _rewriteWithMappings(level.background?.src, mappings);
-      if (newBg != null) fieldUpdate["background.src"] = newBg;
-      const newFg = _rewriteWithMappings(level.foreground?.src, mappings);
-      if (newFg != null) fieldUpdate["foreground.src"] = newFg;
+    const levelUpdates = [];
+    let levelFieldCount = 0;
+    if (levels.length) {
+      for (const level of levels) {
+        const change = {};
+        const newBg = _rewriteWithMappings(level.background?.src, mappings);
+        if (newBg != null) change["background.src"] = newBg;
+        const newFg = _rewriteWithMappings(level.foreground?.src, mappings);
+        if (newFg != null) change["foreground.src"] = newFg;
+        const n = Object.keys(change).length;
+        if (n) {
+          levelUpdates.push({ _id: level.id, ...change });
+          levelFieldCount += n;
+        }
+      }
     } else {
       const newBg = _rewriteWithMappings(scene.background?.src, mappings);
       if (newBg != null) fieldUpdate["background.src"] = newBg;
@@ -599,9 +611,13 @@ async function _applyToScene(scene, mappings) {
 
     // Count only after the write succeeded: a thrown update must not be
     // reported as repaired, nor set the repair flag further down.
+    if (levelUpdates.length) {
+      await scene.updateEmbeddedDocuments("Level", levelUpdates);
+      updated += levelFieldCount;
+    }
     const fieldCount = Object.keys(fieldUpdate).length;
     if (fieldCount) {
-      await (level ?? scene).update(fieldUpdate);
+      await scene.update(fieldUpdate);
       updated += fieldCount;
     }
   } catch (e) {

@@ -14,6 +14,7 @@
 /********************************************************************************* */
 
 import { BeneosUtility } from "./beneos_utility.js";
+import { sceneMainLevel } from "./beneos-scene-levels.mjs";
 // Resolves a scene id back to the asset it was installed from. No import
 // cycle: install-state pulls in beneos_utility, and nothing in that chain
 // reaches back here.
@@ -1398,10 +1399,11 @@ export class BeneosAnalytics {
   }
 
   static _sceneBackgroundSrc(scene) {
-    // V14 moved the background onto scene.firstLevel; reading the deprecated
-    // top-level scene.background logs a warning on every canvas draw. Only touch
-    // it on a V13-shaped scene (no firstLevel).
-    if (scene?.firstLevel) return scene.firstLevel.background?.src ?? scene?.img ?? ""
+    // V14 moved the background onto the Levels; the scene opens on its main
+    // Level. Reading the deprecated top-level scene.background logs a warning
+    // on every canvas draw, so only touch it on a V13-shaped scene (no levels).
+    const main = sceneMainLevel(scene)
+    if (main) return main.background?.src ?? scene?.img ?? ""
     return scene?.background?.src ?? scene?.img ?? ""
   }
 

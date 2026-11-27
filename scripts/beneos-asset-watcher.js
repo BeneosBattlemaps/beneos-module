@@ -32,6 +32,7 @@
  */
 
 import { BeneosRepairMenuApp } from "./beneos-asset-repair-dialog.js";
+import { sceneLevels } from "./beneos-scene-levels.mjs";
 
 const MODULE_ID = "beneos-module";
 const SETTING_ENABLED = "assetWatcherEnabled";
@@ -331,14 +332,28 @@ const _sceneRefs = (scene) => {
   const push = (path, kind, entity, field) => {
     if (isBeneosPath(path)) out.push(_ref(path, kind, "Scene", entity ?? scene, field));
   };
-  // V14 relocated the scene background/foreground onto scene.firstLevel (Level).
-  // Reading the deprecated top-level scene.background/foreground logs a warning
-  // on every canvas draw (seen in the install logs), so branch on firstLevel:
-  // track the Level paths on V14, the legacy top-level paths only on a
-  // V13-shaped scene that has no firstLevel.
-  if (scene.firstLevel) {
-    push(scene.firstLevel.background?.src, "firstLevelBg", scene, "firstLevel.background.src");
-    push(scene.firstLevel.foreground?.src, "foreground", scene, "firstLevel.foreground.src");
+  // V14 relocated the scene background/foreground onto every Level. Reading the
+  // deprecated top-level scene.background/foreground logs a warning on every
+  // canvas draw (seen in the install logs), so track the Level paths on V14 and
+  // the legacy top-level paths only on a V13-shaped scene without levels.
+  // The field "levels.<id>.<path>" is a module key: core does not resolve it,
+  // only the repair dialog does. The Level name is shown only when the scene
+  // has more than one Level.
+  const levels = sceneLevels(scene);
+  if (levels.length) {
+    const named = levels.length > 1;
+    const pushLevel = (level, path, kind, sub) => {
+      if (!isBeneosPath(path)) return;
+      out.push({
+        ..._ref(path, kind, "Scene", scene, `levels.${level.id}.${sub}`),
+        levelId: level.id,
+        levelName: named ? (level.name ?? "") : null
+      });
+    };
+    for (const level of levels) {
+      pushLevel(level, level.background?.src, "firstLevelBg", "background.src");
+      pushLevel(level, level.foreground?.src, "foreground", "foreground.src");
+    }
   } else {
     push(scene.background?.src, "background", scene, "background.src");
     const fgRaw = typeof scene.foreground === "string" ? scene.foreground : scene.foreground?.src;
