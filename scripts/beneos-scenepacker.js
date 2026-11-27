@@ -377,11 +377,19 @@ function diffEntitySnapshots(before, after) {
 // stored in the document AFTER ScenePacker's path-rewrite. That's what
 // Foundry will actually try to load when the canvas opens, so it's the
 // authoritative target of the verification.
-function* iterateScenePaths(scene) {
-  if (scene.background?.src) yield scene.background.src;
-  const fg = typeof scene.foreground === "string" ? scene.foreground : scene.foreground?.src;
-  if (fg) yield fg;
-  if (scene.firstLevel?.background?.src) yield scene.firstLevel.background.src;
+// Exported for scripts/v14-szenen-weiche.test.mjs.
+export function* iterateScenePaths(scene) {
+  // V14 keeps background and foreground on the Level and deprecates the
+  // Scene getters; V13 has no levels. Same branch as the asset watcher.
+  const level = scene.firstLevel;
+  if (level) {
+    if (level.background?.src) yield level.background.src;
+    if (level.foreground?.src) yield level.foreground.src;
+  } else {
+    if (scene.background?.src) yield scene.background.src;
+    const fg = typeof scene.foreground === "string" ? scene.foreground : scene.foreground?.src;
+    if (fg) yield fg;
+  }
   for (const t of scene.tiles ?? [])  if (t.texture?.src) yield t.texture.src;
   for (const t of scene.tokens ?? []) if (t.texture?.src) yield t.texture.src;
   for (const n of scene.notes ?? [])  { if (n.texture?.src) yield n.texture.src; if (n.icon) yield n.icon; }

@@ -572,27 +572,37 @@ async function _applyToScene(scene, mappings) {
   let updated = 0;
   const errors = [];
   try {
-    const sceneUpdate = {};
-    const bg = scene.background?.src;
-    const newBg = _rewriteWithMappings(bg, mappings);
-    if (newBg != null) { sceneUpdate["background.src"] = newBg; updated++; }
+    // V14 keeps background and foreground on the Level. The Scene schema has
+    // no such fields there, so a scene.update on them is dropped, and the
+    // Scene#background/#foreground getters are deprecated. V13 has no levels.
+    // Same branch as BeneosUtility.getSceneBackgroundSrc/updateSceneBackgroundSrc.
+    const level = scene.firstLevel;
+    const fieldUpdate = {};
+    if (level) {
+      const newBg = _rewriteWithMappings(level.background?.src, mappings);
+      if (newBg != null) fieldUpdate["background.src"] = newBg;
+      const newFg = _rewriteWithMappings(level.foreground?.src, mappings);
+      if (newFg != null) fieldUpdate["foreground.src"] = newFg;
+    } else {
+      const newBg = _rewriteWithMappings(scene.background?.src, mappings);
+      if (newBg != null) fieldUpdate["background.src"] = newBg;
 
-    const fg = scene.foreground?.src ?? scene.foreground;
-    if (typeof fg === "string") {
-      const newFg = _rewriteWithMappings(fg, mappings);
-      if (newFg != null) {
-        if (typeof scene.foreground === "string") sceneUpdate["foreground"] = newFg;
-        else sceneUpdate["foreground.src"] = newFg;
-        updated++;
+      const fg = scene.foreground?.src ?? scene.foreground;
+      if (typeof fg === "string") {
+        const newFg = _rewriteWithMappings(fg, mappings);
+        if (newFg != null) {
+          if (typeof scene.foreground === "string") fieldUpdate["foreground"] = newFg;
+          else fieldUpdate["foreground.src"] = newFg;
+        }
       }
     }
 
-    const firstLevelBg = scene.firstLevel?.background?.src;
-    const newFirstLevelBg = _rewriteWithMappings(firstLevelBg, mappings);
-    if (newFirstLevelBg != null) { sceneUpdate["firstLevel.background.src"] = newFirstLevelBg; updated++; }
-
-    if (Object.keys(sceneUpdate).length) {
-      await scene.update(sceneUpdate);
+    // Count only after the write succeeded: a thrown update must not be
+    // reported as repaired, nor set the repair flag further down.
+    const fieldCount = Object.keys(fieldUpdate).length;
+    if (fieldCount) {
+      await (level ?? scene).update(fieldUpdate);
+      updated += fieldCount;
     }
   } catch (e) {
     errors.push({ entity: `Scene:${scene.name}`, error: String(e) });
