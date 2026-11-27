@@ -6,6 +6,7 @@ import { BeneosCloud, BeneosCloudLogin, BeneosCloudSettings, BeneosCloudAccountM
 // a no-store HEAD that also rejects HTML fallback pages answering 200.
 import { headCheck as beneosHeadCheck } from "./beneos-asset-watcher.js";
 import { entsperre, sperre, verwirfImRiegel } from "./kompendium-riegel.mjs";
+import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
 
 /********************************************************************************* */
 globalThis.BENEOS_MODULE_NAME = "Beneos Module"
@@ -1234,15 +1235,19 @@ export class BeneosUtility {
   }
 
   /********************************************************************************** */
+  /* V14: the Level the scene opens on (initialLevel), so reading and writing  */
+  /* always hit the same Level. V13 has no levels and keeps it on the scene.    */
   static getSceneBackgroundSrc(scene) {
-    if (scene.firstLevel) return scene.firstLevel.background?.src;
+    const main = sceneMainLevel(scene);
+    if (main) return main.background?.src;
     return scene.background?.src;
   }
 
   /********************************************************************************** */
   static async updateSceneBackgroundSrc(scene, srcPath) {
-    if (scene.firstLevel) {
-      await scene.firstLevel.update({"background.src": srcPath});
+    const main = sceneMainLevel(scene);
+    if (main) {
+      await main.update({"background.src": srcPath});
     } else {
       await scene.update({'background.src': srcPath});
     }
@@ -1575,17 +1580,31 @@ export class BeneosUtility {
 
   /**
    * Every switchable battlemap reference on a scene: the background when it is
-   * one, plus every tile that carries one. Both are collected, not just the
-   * background, because rotated maps are placed as a rotated tile on a scene
-   * whose background is empty, and some scenes carry a non-Beneos background
-   * next to the real battlemap tile.
-   * @returns {Array<{kind: "scene"|"tile", id?: string, src: string}>}
+   * one (on V14 the background of every Level, main Level first), plus every
+   * tile that carries one. Both are collected, not just the background,
+   * because rotated maps are placed as a rotated tile on a scene whose
+   * background is empty, and some scenes carry a non-Beneos background next to
+   * the real battlemap tile.
+   * @returns {Array<{kind: "scene"|"level"|"tile", id?: string, main?: boolean, src: string}>}
    */
   static collectStaticSwitchTargets(scene) {
     const targets = []
     if (!scene) return targets
-    const bg = BeneosUtility.getSceneBackgroundSrc(scene)
-    if (bg && BeneosUtility.BENEOS_MAP_FILE.test(bg)) targets.push({ kind: "scene", src: bg })
+    // V14: every Level can carry its own battlemap, the main Level comes first.
+    // V13 has no levels and keeps the background on the scene.
+    const levels = sceneLevels(scene)
+    if (levels.length) {
+      const main = sceneMainLevel(scene)
+      for (const level of levels) {
+        const src = level.background?.src
+        if (src && BeneosUtility.BENEOS_MAP_FILE.test(src)) {
+          targets.push({ kind: "level", id: level.id, main: level === main, src })
+        }
+      }
+    } else {
+      const bg = scene.background?.src
+      if (bg && BeneosUtility.BENEOS_MAP_FILE.test(bg)) targets.push({ kind: "scene", src: bg })
+    }
     for (const tile of scene.tiles) {
       const src = tile.texture?.src
       if (src && BeneosUtility.BENEOS_MAP_FILE.test(src)) targets.push({ kind: "tile", id: tile.id, src })
@@ -1768,8 +1787,12 @@ export class BeneosUtility {
     if (!state) return undefined
     const wanted = (fileType === "webm") ? "toStatic" : "toAnimated"
     if (state.command !== wanted) return undefined
-    const first = state.targets[0]
-    return (first.kind === "scene") ? "scene" : first.id
+    // "scene" means the background getBattlemapSrcPath reads, which is the main
+    // Level on V14. A battlemap on another Level has no answer in this
+    // contract, so it falls through to the first tile, as before Levels.
+    const background = state.targets.find(t => t.kind === "scene" || (t.kind === "level" && t.main))
+    if (background) return "scene"
+    return state.targets.find(t => t.kind === "tile")?.id
   }
 
   /********************************************************************************** */
@@ -1817,9 +1840,12 @@ export class BeneosUtility {
 
     const tileUpdates = state.targets.filter(t => t.kind === "tile")
       .map(t => ({ _id: t.id, "texture.src": t.target }))
+    const levelUpdates = state.targets.filter(t => t.kind === "level")
+      .map(t => ({ _id: t.id, "background.src": t.target }))
     const background = state.targets.find(t => t.kind === "scene")
 
     BeneosUtility.debugMessage("Static switch: ", { command: state.command, targets: state.targets })
+    if (levelUpdates.length) await scene.updateEmbeddedDocuments("Level", levelUpdates)
     if (background) await BeneosUtility.updateSceneBackgroundSrc(scene, background.target)
     if (tileUpdates.length) await scene.updateEmbeddedDocuments("Tile", tileUpdates)
   }

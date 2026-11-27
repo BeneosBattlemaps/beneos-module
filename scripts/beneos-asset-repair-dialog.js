@@ -52,6 +52,21 @@ const _kindLabel = (kind) =>
 const _entityTypeLabel = (type) =>
   _l(`BENEOS.AssetWatcher.Dialog.EntityType.${type}`, type);
 
+// A scene field the watcher keyed to a Level: "levels.<levelId>.<path>", or
+// the older "firstLevel.<path>" (levelId null). Anything else is a Scene field.
+const _parseLevelField = (field) => {
+  if (typeof field !== "string") return null;
+  const byId = /^levels\.([^.]+)\.(.+)$/.exec(field);
+  if (byId) return { levelId: byId[1], path: byId[2] };
+  if (field.startsWith("firstLevel.")) return { levelId: null, path: field.slice("firstLevel.".length) };
+  return null;
+};
+
+// Scene name with the Level appended, for scenes with more than one Level.
+// The Level name is user content, so no translation key is involved.
+const _withLevelName = (sceneName, levelName) =>
+  levelName ? `${sceneName} (${levelName})` : sceneName;
+
 const _scopeLabel = (scope) =>
   scope === "scene"
     ? _l("BENEOS.AssetWatcher.Repair.ScopeValueScene", "this scene")
@@ -603,7 +618,7 @@ export class BeneosRepairDialog {
         })
       : game.i18n.format("BENEOS.AssetWatcher.Repair.SourceLine", {
           type: _entityTypeLabel(ref.entityType),
-          name: ref.entityName || "—"
+          name: _withLevelName(ref.entityName || "-", ref.levelName)
         });
     const kindLine = _kindLabel(ref.kind);
 
@@ -617,7 +632,8 @@ export class BeneosRepairDialog {
       fileName: ref.fileName ?? "",
       ownerType: ref.ownerType ?? "",
       ownerId: ref.ownerId ?? "",
-      ownerName: ref.ownerName ?? ""
+      ownerName: ref.ownerName ?? "",
+      levelName: ref.levelName ?? ""
     };
     // HTML data-* attributes are lowercased by the parser; the dataset
     // API maps dash-case to camelCase. Without this conversion,
@@ -744,10 +760,16 @@ export class BeneosRepairDialog {
   }
 
   static async _confirm(messageKey, vars, icon = "fa-question") {
+    // game.i18n.format inserts values raw, and the result is HTML. Every value
+    // here is plain text (names, file names, labels), and names come from
+    // world content, so all of them are escaped before insertion.
+    const safeVars = Object.fromEntries(
+      Object.entries(vars ?? {}).map(([k, v]) => [k, escapeHtml(v)])
+    );
     return new Promise(resolve => {
       const dlg = new Dialog({
         title: _l("BENEOS.AssetWatcher.Repair.ConfirmTitle"),
-        content: `<p><i class="fas ${icon}"></i> ${game.i18n.format(messageKey, vars ?? {})}</p>`,
+        content: `<p><i class="fas ${icon}"></i> ${game.i18n.format(messageKey, safeVars)}</p>`,
         buttons: {
           yes: {
             icon: '<i class="fas fa-check"></i>',
@@ -831,22 +853,26 @@ export class BeneosRepairDialog {
     if (data.entityType === "Scene") {
       const scene = game.scenes?.get(data.entityId);
       if (!scene) return false;
+      // On V14 the watcher stores "levels.<levelId>.<path>"; older dialogs
+      // stored "firstLevel.<path>". Both name a Level field, not a Scene
+      // field, so they are cleared on that Level (its file path fields are
+      // nullable). A Level that no longer exists clears nothing.
+      const levelField = _parseLevelField(data.field);
+      const level = levelField && (levelField.levelId
+        ? scene.levels?.get(levelField.levelId)
+        : scene.firstLevel);
+      if (levelField && !level) {
+        ui.notifications?.warn(`Beneos Asset Repair | scene level not found: ${scene.name}`);
+        return false;
+      }
       const ok = await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmClearField", {
         kind: _kindLabel(data.kind),
-        parentName: scene.name,
+        parentName: _withLevelName(scene.name, data.levelName),
         parentType: _entityTypeLabel("Scene")
       }, "fa-eraser");
       if (!ok) return false;
-      // Clear the specific field stored in data.field. On V14 the watcher
-      // stores "firstLevel.<path>": that is a Level field, not a Scene field,
-      // so it is cleared on the Level (its file path fields are nullable).
-      const LEVEL_PREFIX = "firstLevel.";
-      if (data.field?.startsWith(LEVEL_PREFIX)) {
-        if (!scene.firstLevel) {
-          ui.notifications?.warn(`Beneos Asset Repair | scene has no level: ${scene.name}`);
-          return false;
-        }
-        await scene.firstLevel.update({ [data.field.slice(LEVEL_PREFIX.length)]: null });
+      if (levelField) {
+        await level.update({ [levelField.path]: null });
       } else {
         await scene.update({ [data.field]: "" });
       }

@@ -64,7 +64,7 @@ globalThis.game = {
 
 const { iterateScenePaths } = await import(new URL("./beneos-scenepacker.js", import.meta.url))
 const { BeneosRepairDialog } = await import(new URL("./beneos-asset-repair-dialog.js", import.meta.url))
-const { collectBeneosRefs } = await import(new URL("./beneos-asset-watcher.js", import.meta.url))
+const { collectBeneosRefs, _formatRef, _buildClipboardText } = await import(new URL("./beneos-asset-watcher.js", import.meta.url))
 
 /** v14-Szene: Level traegt die Pfade, die abgekuendigten Getter der Szene zaehlen. */
 function v14Szene() {
@@ -72,12 +72,15 @@ function v14Szene() {
   const levelUpdates = []
   const szenenUpdates = []
   const firstLevel = {
+    id: "lvl",
     background: { src: "lvl/bg.webp" },
     foreground: { src: "lvl/fg.webp" },
     async update(d) { levelUpdates.push(d) }
   }
+  const levels = new Map([["lvl", firstLevel]])
+  Object.defineProperty(levels, "sorted", { value: [firstLevel] })
   const szene = {
-    id: "s14", name: "v14", firstLevel,
+    id: "s14", name: "v14", levels, firstLevel,
     get background() { zaehler.zugriffe++; return { src: firstLevel.background.src } },
     get foreground() { zaehler.zugriffe++; return firstLevel.foreground.src },
     async update(d) { szenenUpdates.push(d) }
@@ -155,8 +158,8 @@ test("Beschriftung: firstLevelBg heisst in jeder Sprache wie der Szenenhintergru
 test("Beschriftung: die Art, die der Watcher fuer den v14-Hintergrund vergibt, heisst in jeder Sprache wie der Szenenhintergrund", () => {
   const { szene } = v14Szene()
   szene.firstLevel.background.src = "beneos_assets/x/bg.webp"
-  const ref = collectBeneosRefs(szene).find((r) => r.field === "firstLevel.background.src")
-  assert.ok(ref, "kein Ref fuer firstLevel.background.src")
+  const ref = collectBeneosRefs(szene).find((r) => r.field?.startsWith("levels.") && r.field.endsWith(".background.src"))
+  assert.ok(ref, "kein Ref fuer den Hintergrund einer Ebene")
   for (const datei of sprachen) {
     const json = JSON.parse(readFileSync(new URL(datei, SPRACHORDNER), "utf8"))
     assert.ok(art(json, ref.kind), `${datei}: Art ${ref.kind} ohne Beschriftung`)
@@ -170,4 +173,269 @@ test("Beschriftung: Szenenvordergrund bleibt vom Hintergrund unterscheidbar", ()
     assert.ok(art(json, "foreground"), datei)
     assert.notEqual(art(json, "foreground"), art(json, "background"), datei)
   }
+})
+
+// ------------------------------------------------------ Alle Ebenen MO-072 --
+/*
+ * MO-072: Unter v14 ist scene.firstLevel nur die zuerst angelegte Ebene (Kern
+ * 14.371 common/documents/scene.mjs firstLevel), nicht die unterste und nicht
+ * die Startebene (initialLevel). Hintergrund und Vordergrund weiterer Ebenen
+ * wurden weder gepackt noch gemeldet noch geleert noch umgeschaltet. Die
+ * Attrappe bildet die Kern-Form nach: levels ist eine Map in Anlagereihenfolge
+ * mit sorted (nach sort, client/documents/scene.mjs prepareEmbeddedDocuments),
+ * firstLevel ist der erste Eintrag, initialLevel faellt auf firstLevel zurueck.
+ */
+const { BeneosUtility } = await import(new URL("./beneos_utility.js", import.meta.url))
+const { BeneosAnalytics } = await import(new URL("./beneos_analytics.js", import.meta.url))
+
+/**
+ * @param {Array<{id:string,name:string,sort:number,bg?:string,fg?:string}>} ebenen in Anlagereihenfolge
+ * @param {{initial?:string}} [opt] id der Startebene
+ */
+function ebenenSzene(ebenen, opt = {}) {
+  const zaehler = { zugriffe: 0 }
+  const levelUpdates = []
+  const eingebettet = []
+  const szenenUpdates = []
+  const levels = new Map()
+  for (const e of ebenen) {
+    levels.set(e.id, {
+      id: e.id, _id: e.id, name: e.name, sort: e.sort,
+      background: { src: e.bg ?? null },
+      foreground: { src: e.fg ?? null },
+      async update(d) { levelUpdates.push({ id: e.id, d }) }
+    })
+  }
+  Object.defineProperty(levels, "sorted", { value: [...levels.values()].sort((a, b) => a.sort - b.sort) })
+  const firstLevel = levels.values().next().value
+  const szene = {
+    id: "sml", name: "Mehrebenen", levels, firstLevel,
+    get initialLevel() { return (opt.initial && levels.get(opt.initial)) || firstLevel },
+    get background() { zaehler.zugriffe++; return { src: firstLevel.background.src } },
+    get foreground() { zaehler.zugriffe++; return firstLevel.foreground.src },
+    tiles: [], tokens: [], notes: [], sounds: [],
+    async update(d) { szenenUpdates.push(d) },
+    async updateEmbeddedDocuments(typ, daten) { eingebettet.push({ typ, daten }) }
+  }
+  return { szene, zaehler, levelUpdates, eingebettet, szenenUpdates }
+}
+
+const B = "beneos_battlemaps/x/"
+/** Vier Ebenen in Anlagereihenfolge; der Keller (sort 0) steht an Index 2. */
+const VIER = [
+  { id: "erd", name: "Erdgeschoss", sort: 1, bg: `${B}erd_4k_bm.webm`, fg: `${B}erd_fg.webp` },
+  { id: "ob1", name: "Obergeschoss", sort: 2, bg: `${B}ob1_4k_bm.webm` },
+  { id: "kel", name: "Keller", sort: 0, bg: `${B}kel_4k_bm.webm`, fg: `${B}kel_fg.webp` },
+  { id: "dach", name: "Dach", sort: 3 }
+]
+
+test("Ebenen: Scenepacker liefert Hintergrund und Vordergrund aller vier Ebenen, auch den Keller, ohne Getter der Szene", () => {
+  const { szene, zaehler } = ebenenSzene(VIER)
+  const pfade = [...iterateScenePaths(szene)]
+  for (const p of [`${B}erd_4k_bm.webm`, `${B}erd_fg.webp`, `${B}ob1_4k_bm.webm`, `${B}kel_4k_bm.webm`, `${B}kel_fg.webp`]) {
+    assert.ok(pfade.includes(p), p)
+  }
+  assert.equal(pfade.length, 5)
+  assert.equal(zaehler.zugriffe, 0)
+})
+
+test("Ebenen: Watcher meldet jede Ebene mit eigener Kennung, Szenenname bleibt, Ebenenname kommt dazu", () => {
+  const { szene, zaehler } = ebenenSzene(VIER)
+  const refs = collectBeneosRefs(szene)
+  const kel = refs.find((r) => r.field === "levels.kel.background.src")
+  assert.ok(kel, JSON.stringify(refs.map((r) => r.field)))
+  assert.equal(kel.kind, "firstLevelBg")
+  assert.equal(kel.entityName, "Mehrebenen")
+  assert.equal(kel.levelId, "kel")
+  assert.equal(kel.levelName, "Keller")
+  const kelFg = refs.find((r) => r.field === "levels.kel.foreground.src")
+  assert.equal(kelFg?.kind, "foreground")
+  assert.ok(refs.find((r) => r.field === "levels.ob1.background.src"))
+  assert.equal(refs.filter((r) => r.entityType === "Scene").length, 5)
+  assert.equal(zaehler.zugriffe, 0)
+})
+
+test("Ebenen: bei einer einzigen Ebene bekommt der Ref keinen Ebenennamen", () => {
+  const { szene } = ebenenSzene([VIER[0]])
+  const ref = collectBeneosRefs(szene).find((r) => r.field === "levels.erd.background.src")
+  assert.ok(ref)
+  assert.equal(ref.levelName ?? null, null)
+})
+
+async function leerenFeld(szene, field) {
+  const vorher = BeneosRepairDialog._confirm
+  BeneosRepairDialog._confirm = async () => true
+  game.scenes = { get: () => szene }
+  try {
+    return await BeneosRepairDialog._actionRemoveAsset({
+      entityType: "Scene", entityId: szene.id, field, kind: "firstLevelBg", fileName: "x.webp"
+    })
+  } finally {
+    BeneosRepairDialog._confirm = vorher
+    delete game.scenes
+  }
+}
+
+test("Ebenen: Dialog leert das Feld an der genannten Ebene, nicht an firstLevel", async () => {
+  const { szene, levelUpdates, szenenUpdates } = ebenenSzene(VIER)
+  assert.equal(await leerenFeld(szene, "levels.kel.background.src"), true)
+  assert.deepEqual(levelUpdates, [{ id: "kel", d: { "background.src": null } }])
+  assert.deepEqual(szenenUpdates, [])
+})
+
+test("Ebenen: die Bestaetigung nennt Szene und Ebene, das Feld kommt aus der Zeile", async () => {
+  const { szene } = ebenenSzene(VIER)
+  const ref = collectBeneosRefs(szene).find((r) => r.field === "levels.kel.background.src")
+  const formatVorher = game.i18n.format
+  game.i18n.format = (k, d) => `${k}|${d.type}: ${d.name}`
+  let html
+  try {
+    html = BeneosRepairDialog._renderSourceRow(ref, ref.path, 0)
+  } finally {
+    game.i18n.format = formatVorher
+  }
+  assert.match(html, /Scene: Mehrebenen \(Keller\)/, "die sichtbare Zeile nennt die Ebene")
+  assert.match(html, /data-field="levels\.kel\.background\.src"/)
+  const levelName = /data-level-name="([^"]*)"/.exec(html)?.[1]
+  const vorher = BeneosRepairDialog._confirm
+  let gefragt = null
+  BeneosRepairDialog._confirm = async (_k, daten) => { gefragt = daten; return false }
+  game.scenes = { get: () => szene }
+  try {
+    await BeneosRepairDialog._actionRemoveAsset({
+      entityType: "Scene", entityId: szene.id, field: ref.field, kind: ref.kind, fileName: ref.fileName, levelName
+    })
+  } finally {
+    BeneosRepairDialog._confirm = vorher
+    delete game.scenes
+  }
+  assert.equal(gefragt?.parentName, "Mehrebenen (Keller)")
+})
+
+test("Bestaetigung: Namen aus der Welt landen maskiert im Dialog-HTML", async () => {
+  const vorher = { Dialog: globalThis.Dialog, format: game.i18n.format }
+  let inhalt = null
+  globalThis.Dialog = class { constructor(d) { inhalt = d.content; d.close?.() } render() {} }
+  // Wie der Kern 14.371 (client/helpers/localization.mjs format): Platzhalter roh ersetzen.
+  game.i18n.format = (k, d) => `Clear {kind} on {parentName}?`.replace(/{[^}]+}/g, (m) => d[m.slice(1, -1)])
+  try {
+    await BeneosRepairDialog._confirm("x", { kind: "bg", parentName: `Keep (<img src=x onerror=alert(1)>)` })
+  } finally {
+    globalThis.Dialog = vorher.Dialog
+    game.i18n.format = vorher.format
+  }
+  assert.ok(inhalt, "Dialog wurde nicht gebaut")
+  assert.ok(!inhalt.includes("<img"), inhalt)
+  assert.match(inhalt, /&lt;img src=x onerror=alert\(1\)&gt;/)
+})
+
+test("Ebenen: Dialog mit unbekannter Ebene meldet keinen Erfolg und schreibt nichts", async () => {
+  const { szene, levelUpdates, szenenUpdates } = ebenenSzene(VIER)
+  assert.equal(await leerenFeld(szene, "levels.weg.background.src"), false)
+  assert.deepEqual(levelUpdates, [])
+  assert.deepEqual(szenenUpdates, [])
+})
+
+test("Ebenen: Umschalter-Ziele umfassen jede Ebene mit Beneos-Karte, Ziel 0 ist die Startebene", () => {
+  const { szene, zaehler } = ebenenSzene(VIER, { initial: "ob1" })
+  const ziele = BeneosUtility.collectStaticSwitchTargets(szene)
+  assert.deepEqual(ziele.map((z) => [z.kind, z.id]), [["level", "ob1"], ["level", "kel"], ["level", "erd"]])
+  assert.equal(zaehler.zugriffe, 0)
+})
+
+test("Ebenen: Hintergrund lesen und schreiben treffen beide die Startebene", async () => {
+  const { szene, levelUpdates, zaehler } = ebenenSzene(VIER, { initial: "kel" })
+  assert.equal(BeneosUtility.getSceneBackgroundSrc(szene), `${B}kel_4k_bm.webm`)
+  await BeneosUtility.updateSceneBackgroundSrc(szene, "neu.webp")
+  assert.deepEqual(levelUpdates, [{ id: "kel", d: { "background.src": "neu.webp" } }])
+  assert.equal(BeneosAnalytics._sceneBackgroundSrc(szene), `${B}kel_4k_bm.webm`)
+  assert.equal(zaehler.zugriffe, 0)
+})
+
+function mitSpiel(szene, fn) {
+  const vorher = { user: game.user, scenes: game.scenes, fetch: globalThis.fetch }
+  const sicher = { sched: BeneosUtility.scheduleMapAssetProbeCacheSave, warm: BeneosUtility.warmMapAssetProbe }
+  game.user = { isGM: true }
+  game.scenes = { get: () => szene, [Symbol.iterator]: function* () { yield szene } }
+  globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => "image/webp" } })
+  BeneosUtility.scheduleMapAssetProbeCacheSave = () => {}
+  BeneosUtility.warmMapAssetProbe = async () => {}
+  BeneosUtility._mapAssetProbe.clear()
+  return Promise.resolve().then(fn).finally(() => {
+    game.user = vorher.user
+    game.scenes = vorher.scenes
+    globalThis.fetch = vorher.fetch
+    BeneosUtility.scheduleMapAssetProbeCacheSave = sicher.sched
+    BeneosUtility.warmMapAssetProbe = sicher.warm
+    BeneosUtility._mapAssetProbe.clear()
+  })
+}
+
+test("Ebenen: Umschalten schreibt alle Ebenen mit Beneos-Karte in einem Aufruf", async () => {
+  const { szene, eingebettet, levelUpdates, szenenUpdates } = ebenenSzene(VIER)
+  await mitSpiel(szene, () => BeneosUtility.switchPhase(szene.id, "toStatic"))
+  assert.deepEqual(eingebettet, [{
+    typ: "Level",
+    daten: [
+      { _id: "erd", "background.src": `${B}erd_4k_bm.webp` },
+      { _id: "kel", "background.src": `${B}kel_4k_bm.webp` },
+      { _id: "ob1", "background.src": `${B}ob1_4k_bm.webp` }
+    ]
+  }])
+  assert.deepEqual(levelUpdates, [])
+  assert.deepEqual(szenenUpdates, [])
+})
+
+test("Ebenen: Altvertrag isSwitchableBeneosBattlemap meldet scene nur fuer die Startebene", async () => {
+  const mitHaupt = ebenenSzene(VIER)
+  await mitSpiel(mitHaupt.szene, () => {
+    assert.equal(BeneosUtility.isSwitchableBeneosBattlemap(mitHaupt.szene.id, "webm"), "scene")
+  })
+  const nurNeben = ebenenSzene([VIER[3], VIER[2]])
+  await mitSpiel(nurNeben.szene, () => {
+    assert.equal(BeneosUtility.isSwitchableBeneosBattlemap(nurNeben.szene.id, "webm"), undefined)
+  })
+})
+
+test("Ebenen: Watcher-Liste und Supporttext nennen die Ebene, zwei Ebenen mit gleicher Datei bleiben unterscheidbar", () => {
+  const gleich = `${B}gleich_4k_bm.webm`
+  const { szene } = ebenenSzene([
+    { id: "erd", name: "Erdgeschoss", sort: 1, bg: gleich },
+    { id: "kel", name: "Keller", sort: 0, bg: gleich }
+  ])
+  const refs = collectBeneosRefs(szene).filter((r) => r.entityType === "Scene")
+  assert.equal(refs.length, 2)
+  const eintraege = refs.map(_formatRef)
+  assert.match(eintraege[0], /Mehrebenen \(Erdgeschoss\)/)
+  assert.match(eintraege[1], /Mehrebenen \(Keller\)/)
+  const text = _buildClipboardText(refs)
+  assert.match(text, /"Mehrebenen \(Erdgeschoss\)"/)
+  assert.match(text, /"Mehrebenen \(Keller\)"/)
+})
+
+test("Ebenen: Altvertrag faellt ohne Karte auf der Startebene auf die erste Kachel zurueck", async () => {
+  const { szene } = ebenenSzene([VIER[3], VIER[2]])
+  szene.tiles = [{ id: "tile1", texture: { src: `${B}kachel_4k_bm.webm` } }]
+  await mitSpiel(szene, () => {
+    assert.equal(BeneosUtility.isSwitchableBeneosBattlemap(szene.id, "webm"), "tile1")
+  })
+})
+
+test("v13: Umschalter schreibt Hintergrund auf die Szene und Kacheln eingebettet, nie eine Ebene", async () => {
+  const szenenUpdates = []
+  const eingebettet = []
+  const szene = {
+    id: "s13", name: "v13",
+    background: { src: `${B}v13_4k_bm.webm` },
+    tiles: [{ id: "t1", texture: { src: `${B}t1_4k_bm.webm` } }],
+    async update(d) { szenenUpdates.push(d) },
+    async updateEmbeddedDocuments(typ, daten) { eingebettet.push({ typ, daten }) }
+  }
+  assert.deepEqual(BeneosUtility.collectStaticSwitchTargets(szene).map((z) => [z.kind, z.id ?? null]), [["scene", null], ["tile", "t1"]])
+  await mitSpiel(szene, async () => {
+    assert.equal(BeneosUtility.isSwitchableBeneosBattlemap(szene.id, "webm"), "scene")
+    await BeneosUtility.switchPhase(szene.id, "toStatic")
+  })
+  assert.deepEqual(szenenUpdates, [{ "background.src": `${B}v13_4k_bm.webp` }])
+  assert.deepEqual(eingebettet, [{ typ: "Tile", daten: [{ _id: "t1", "texture.src": `${B}t1_4k_bm.webp` }] }])
 })
