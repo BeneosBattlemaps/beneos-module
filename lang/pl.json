@@ -779,7 +779,7 @@
   "BENEOS.AssetWatcher.Repair.ForgeHint": "Wygląda na to, że używasz The Forge. Lokalne narzędzie naprawcze może jeszcze nie widzieć adresów URL zasobów Forge, udostępnij Raport diagnostyczny na naszym Discord, abyśmy mogli to naprawić.",
   "BENEOS.AssetWatcher.Dialog.Kind.background": "Tło sceny",
   "BENEOS.AssetWatcher.Dialog.Kind.foreground": "Pierwszy plan sceny",
-  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "Tło podziemia",
+  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "Tło sceny",
   "BENEOS.AssetWatcher.Dialog.Kind.tile": "Kafelek",
   "BENEOS.AssetWatcher.Dialog.Kind.token": "Token",
   "BENEOS.AssetWatcher.Dialog.Kind.note-texture": "Tekstura notatki",

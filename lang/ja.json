@@ -779,7 +779,7 @@
   "BENEOS.AssetWatcher.Repair.ForgeHint": "The Forge を使用しているようです。ローカル修復ツールはまだ Forge のアセット URL を認識できない場合があります。Discord でトラブルシューティングレポートを共有してください。修正します。",
   "BENEOS.AssetWatcher.Dialog.Kind.background": "シーン背景",
   "BENEOS.AssetWatcher.Dialog.Kind.foreground": "シーン前景",
-  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "地下背景",
+  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "シーン背景",
   "BENEOS.AssetWatcher.Dialog.Kind.tile": "タイル",
   "BENEOS.AssetWatcher.Dialog.Kind.token": "トークン",
   "BENEOS.AssetWatcher.Dialog.Kind.note-texture": "ノートテクスチャ",

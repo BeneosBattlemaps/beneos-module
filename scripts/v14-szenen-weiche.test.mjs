@@ -17,9 +17,18 @@
  *
  * Beide Module laden ueber den Watcher den Dialog, der FormApplication
  * erweitert. Die Attrappen folgen scripts/cloud-v2/origin-schluessel.test.mjs.
+ *
+ * MO-073: Unter v14 traegt der Watcher den Haupthintergrund als Art
+ * firstLevelBg ein (beneos-asset-watcher.js _sceneRefs). Der Reparaturdialog
+ * beschriftete ihn als "Underground background", in allen Sprachen. Bei einer
+ * Szene mit einem Level (jede migrierte v13-Szene, jede neue v14-Szene) ist
+ * firstLevel der normale Szenenhintergrund, also traegt die Art dieselbe
+ * Beschriftung wie background unter v13. Bei mehreren Levels ist firstLevel
+ * der zuerst angelegte Level (Foundry 14 common/documents/scene.mjs).
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
 
 // ------------------------------------------------------------ Attrappen ----
 Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true })
@@ -55,6 +64,7 @@ globalThis.game = {
 
 const { iterateScenePaths } = await import(new URL("./beneos-scenepacker.js", import.meta.url))
 const { BeneosRepairDialog } = await import(new URL("./beneos-asset-repair-dialog.js", import.meta.url))
+const { collectBeneosRefs } = await import(new URL("./beneos-asset-watcher.js", import.meta.url))
 
 /** v14-Szene: Level traegt die Pfade, die abgekuendigten Getter der Szene zaehlen. */
 function v14Szene() {
@@ -126,4 +136,38 @@ test("Dialog: v13-Feld background.src wird weiter auf der Szene geleert", async 
   const szene = { id: "s13", name: "v13", async update(d) { szenenUpdates.push(d) } }
   assert.equal(await leeren(szene, "background.src"), true)
   assert.deepEqual(szenenUpdates, [{ "background.src": "" }])
+})
+
+// ------------------------------------------------------ Beschriftung MO-073 --
+const SPRACHORDNER = new URL("../lang/", import.meta.url)
+const sprachen = readdirSync(SPRACHORDNER).filter((f) => f.endsWith(".json"))
+const art = (json, k) => json[`BENEOS.AssetWatcher.Dialog.Kind.${k}`]
+
+test("Beschriftung: firstLevelBg heisst in jeder Sprache wie der Szenenhintergrund", () => {
+  assert.ok(sprachen.length >= 14, `nur ${sprachen.length} Sprachdateien gefunden`)
+  for (const datei of sprachen) {
+    const json = JSON.parse(readFileSync(new URL(datei, SPRACHORDNER), "utf8"))
+    assert.ok(art(json, "firstLevelBg"), datei)
+    assert.equal(art(json, "firstLevelBg"), art(json, "background"), datei)
+  }
+})
+
+test("Beschriftung: die Art, die der Watcher fuer den v14-Hintergrund vergibt, heisst in jeder Sprache wie der Szenenhintergrund", () => {
+  const { szene } = v14Szene()
+  szene.firstLevel.background.src = "beneos_assets/x/bg.webp"
+  const ref = collectBeneosRefs(szene).find((r) => r.field === "firstLevel.background.src")
+  assert.ok(ref, "kein Ref fuer firstLevel.background.src")
+  for (const datei of sprachen) {
+    const json = JSON.parse(readFileSync(new URL(datei, SPRACHORDNER), "utf8"))
+    assert.ok(art(json, ref.kind), `${datei}: Art ${ref.kind} ohne Beschriftung`)
+    assert.equal(art(json, ref.kind), art(json, "background"), datei)
+  }
+})
+
+test("Beschriftung: Szenenvordergrund bleibt vom Hintergrund unterscheidbar", () => {
+  for (const datei of sprachen) {
+    const json = JSON.parse(readFileSync(new URL(datei, SPRACHORDNER), "utf8"))
+    assert.ok(art(json, "foreground"), datei)
+    assert.notEqual(art(json, "foreground"), art(json, "background"), datei)
+  }
 })
