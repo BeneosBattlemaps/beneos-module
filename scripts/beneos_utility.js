@@ -1845,9 +1845,49 @@ export class BeneosUtility {
     const background = state.targets.find(t => t.kind === "scene")
 
     BeneosUtility.debugMessage("Static switch: ", { command: state.command, targets: state.targets })
-    if (levelUpdates.length) await scene.updateEmbeddedDocuments("Level", levelUpdates)
-    if (background) await BeneosUtility.updateSceneBackgroundSrc(scene, background.target)
-    if (tileUpdates.length) await scene.updateEmbeddedDocuments("Tile", tileUpdates)
+    let failure = null
+    try {
+      if (levelUpdates.length) await scene.updateEmbeddedDocuments("Level", levelUpdates)
+      if (background) await BeneosUtility.updateSceneBackgroundSrc(scene, background.target)
+      if (tileUpdates.length) await scene.updateEmbeddedDocuments("Tile", tileUpdates)
+    } catch (e) {
+      failure = e
+    }
+    // The core can drop a write without throwing (a vetoing preUpdate hook, a
+    // tile that fails validation), so success is read off the documents.
+    if (!failure && state.targets.every(t => BeneosUtility._switchTargetSrc(scene, t) === t.target)) return true
+
+    // Half a switch leaves the scene mixed, and the next click would only ever
+    // heal it towards "static". Put every target that already moved back.
+    const moved = state.targets.filter(t => BeneosUtility._switchTargetSrc(scene, t) === t.target)
+    await BeneosUtility._writeSwitchTargets(scene, moved, t => t.src)
+    const unchanged = state.targets.every(t => BeneosUtility._switchTargetSrc(scene, t) === t.src)
+    console.error("Beneos | Static switch did not apply completely", failure ?? "a write was dropped without an error")
+    ui.notifications.error(game.i18n.localize(unchanged ? "BENEOS.Scene.StaticMap.SwitchFailed" : "BENEOS.Scene.StaticMap.SwitchPartial"))
+    return false
+  }
+
+  /** The battlemap path a switch target currently carries on its document. */
+  static _switchTargetSrc(scene, t) {
+    if (t.kind === "level") return scene.levels?.get(t.id)?.background?.src
+    if (t.kind === "tile") return scene.tiles?.get(t.id)?.texture?.src
+    return BeneosUtility.getSceneBackgroundSrc(scene)
+  }
+
+  /** Write the given targets to pick(t). Each kind on its own, so one refusal
+   *  does not stop the others; the caller reads the result off the documents. */
+  static async _writeSwitchTargets(scene, targets, pick) {
+    const levels = targets.filter(t => t.kind === "level").map(t => ({ _id: t.id, "background.src": pick(t) }))
+    const tiles = targets.filter(t => t.kind === "tile").map(t => ({ _id: t.id, "texture.src": pick(t) }))
+    const background = targets.find(t => t.kind === "scene")
+    const steps = [
+      levels.length && (() => scene.updateEmbeddedDocuments("Level", levels)),
+      background && (() => BeneosUtility.updateSceneBackgroundSrc(scene, pick(background))),
+      tiles.length && (() => scene.updateEmbeddedDocuments("Tile", tiles))
+    ].filter(Boolean)
+    for (const step of steps) {
+      try { await step() } catch (e) { console.error("Beneos | Static switch rollback step failed", e) }
+    }
   }
 
   /********************************************************************************** */
