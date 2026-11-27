@@ -642,10 +642,10 @@ test("Ehrlich: wirksames Zuruecksetzen von Item- und Effektsymbol meldet Erfolg"
   const { actor, item, eff } = actorMitItem(true)
   const spiel = { actors: new Sammlung([["a1", actor]]) }
   assert.equal((await mitBestaetigung(spiel, () =>
-    BeneosRepairDialog._actionResetIcon({ kind: "item-img", ownerId: "a1", entityId: "i1", fileName: "i.webp" }))).ergebnis, true)
+    BeneosRepairDialog._actionResetIcon({ kind: "item-img", ownerId: "a1", entityId: "i1", path: "beneos_assets/i.webp", fileName: "i.webp" }))).ergebnis, true)
   assert.equal(item.img, "icons/svg/item-bag.svg")
   assert.equal((await mitBestaetigung(spiel, () =>
-    BeneosRepairDialog._actionResetIcon({ kind: "item-effect-icon", ownerId: "i1", entityId: "e1", field: "icon", fileName: "e.webp" }))).ergebnis, true)
+    BeneosRepairDialog._actionResetIcon({ kind: "item-effect-icon", ownerId: "i1", entityId: "e1", field: "icon", path: "beneos_assets/e.webp", fileName: "e.webp" }))).ergebnis, true)
   assert.equal(eff.icon, "icons/svg/aura.svg")
 })
 

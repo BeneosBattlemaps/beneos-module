@@ -310,10 +310,12 @@ const _basename = (p) => {
 
 // Structured ref: { path, kind, entityType, entityId, entityName, field,
 // fileName, ownerType?, ownerId?, ownerName? }. The optional owner fields
-// describe a containing document — e.g. an item-img has entityType="Item"
+// describe a containing document, e.g. an item-img has entityType="Item"
 // with the actor as owner. Phase-E in the repair dialog uses these to
-// build the "Scene X — Tile" / "Actor Y (Item: Z) — Icon" labels and to
-// pick the right delete/remove action.
+// build the "Scene X: Tile" / "Actor Y (Item: Z): Icon" labels and to
+// pick the right delete/remove action. Refs inside an Actor also carry
+// rootType/rootId/rootName: for an item effect the owner is the Item, and
+// the Actor is the world document a delete has to reach.
 const _ref = (path, kind, entityType, entity, field, ownerType, owner) => ({
   path,
   kind,
@@ -420,7 +422,7 @@ const _actorRefs = (actor) => {
       out.push(_ref(effPath, "effect-icon", "ActiveEffect", eff, effField, "Actor", actor));
     }
   }
-  return out;
+  return out.map((r) => ({ ...r, rootType: "Actor", rootId: actor.id ?? null, rootName: actor.name ?? null }));
 };
 
 const _journalRefs = (journal) => {
@@ -435,8 +437,12 @@ const _journalRefs = (journal) => {
     const html = page.text?.content;
     if (typeof html === "string" && html.length > 0) {
       const re = /<(?:img|video|source|audio)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
+      // One row per file and page: removing it takes every occurrence at once.
+      const seen = new Set();
       let m;
       while ((m = re.exec(html)) !== null) {
+        if (seen.has(m[1])) continue;
+        seen.add(m[1]);
         if (isBeneosPath(m[1])) {
           out.push(_ref(m[1], "journal-page", "JournalEntryPage", page, "text.content", "JournalEntry", journal));
         }
