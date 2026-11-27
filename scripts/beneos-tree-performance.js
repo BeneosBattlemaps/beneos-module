@@ -228,8 +228,7 @@ export function buildFastTree(collection, folders, entries) {
 function locatePrototype() {
   const seeds = [
     globalThis.foundry?.documents?.collections?.Scenes?.prototype,
-    globalThis.foundry?.documents?.collections?.Journal?.prototype,
-    globalThis.Scenes?.prototype
+    globalThis.foundry?.documents?.collections?.Journal?.prototype
   ];
   for (const seed of seeds) {
     let proto = seed;

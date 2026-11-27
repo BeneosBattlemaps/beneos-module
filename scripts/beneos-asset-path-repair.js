@@ -47,7 +47,10 @@ export function beneosGetAssetPrefix() {
     if (p !== null) { _cachedPrefix = p; return p; }
   }
   for (const scene of game.scenes ?? []) {
-    const p = _probe(scene.background?.src);
+    // V14 keeps the background on the Level and deprecates Scene#background;
+    // V13 has no levels. Same branch as BeneosUtility.getSceneBackgroundSrc.
+    const bg = scene.firstLevel ? scene.firstLevel.background?.src : scene.background?.src;
+    const p = _probe(bg);
     if (p !== null) { _cachedPrefix = p; return p; }
   }
   return "";
