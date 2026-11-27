@@ -604,15 +604,15 @@ const _buildClipboardText = (missingRefs) => {
     return game.i18n.has?.(key) ? game.i18n.localize(key) : k;
   };
   const lines = [
-    game.i18n.localize?.("BENEOS.AssetWatcher.Repair.CopyListHeader") ?? "Beneos Asset Watcher — Missing Files",
+    game.i18n.localize?.("BENEOS.AssetWatcher.Repair.CopyListHeader") ?? "Beneos Asset Watcher, Missing Files",
     game.i18n.localize?.("BENEOS.AssetWatcher.Repair.CopyListSeparator") ?? "------------------------------------"
   ];
   for (const ref of missingRefs) {
     const parentName = _refParentName(ref);
     const parentType = ref.ownerType ? _entLabel(ref.ownerType) : _entLabel(ref.entityType);
-    const childPart = ref.ownerName ? ` (${_entLabel(ref.entityType)}: ${ref.entityName || "—"})` : "";
+    const childPart = ref.ownerName ? ` (${_entLabel(ref.entityType)}: ${ref.entityName || "-"})` : "";
     const kindLine = _kindLabel(ref.kind);
-    lines.push(`${parentType}: "${parentName}"${childPart} — ${kindLine} · ${ref.fileName || ""}`);
+    lines.push(`${parentType}: "${parentName}"${childPart}, ${kindLine} · ${ref.fileName || ""}`);
     lines.push(`  ${ref.path}`);
   }
   return lines.join("\n");

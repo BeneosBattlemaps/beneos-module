@@ -344,7 +344,7 @@ export class BeneosRepairDialog {
       <details>
         <summary>${escapeHtml(game.i18n.format("BENEOS.AssetWatcher.Repair.PreviewUnresolvedSummary", { count: unresolved.length }))}</summary>
         <ul class="beneos-aw-pathlist">
-          ${unresolved.map(u => `<li><code>${escapeHtml(u.brokenPrefix)}</code> — ${escapeHtml(_unresolvedReasonLabel(u.reason))} (${u.count})</li>`).join("")}
+          ${unresolved.map(u => `<li><code>${escapeHtml(u.brokenPrefix)}</code>: ${escapeHtml(_unresolvedReasonLabel(u.reason))} (${u.count})</li>`).join("")}
         </ul>
       </details>
     ` : "";
@@ -643,7 +643,7 @@ export class BeneosRepairDialog {
           type: _entityTypeLabel(ref.ownerType),
           name: ref.ownerName,
           childType: _entityTypeLabel(ref.entityType),
-          childName: ref.entityName || "—"
+          childName: ref.entityName || "-"
         })
       : game.i18n.format("BENEOS.AssetWatcher.Repair.SourceLine", {
           type: _entityTypeLabel(ref.entityType),
@@ -686,7 +686,7 @@ export class BeneosRepairDialog {
 
     return `
       <div class="beneos-rd-source" data-source-idx="${idx}">
-        <div class="beneos-rd-source-line">${escapeHtml(ownerLine)} — <span class="beneos-rd-kind">${escapeHtml(kindLine)}</span></div>
+        <div class="beneos-rd-source-line">${escapeHtml(ownerLine)}, <span class="beneos-rd-kind">${escapeHtml(kindLine)}</span></div>
         <div class="beneos-rd-source-actions">${buttons}</div>
       </div>`;
   }
@@ -1168,7 +1168,7 @@ export class BeneosRepairDialog {
   /* ------------------------------------------------------------ */
   static _buildTroubleshootingReport({ scope, mappings, directReplacements = [], unresolved, stats, result, stillMissingRefs }) {
     const lines = [
-      "=== Beneos Asset Repair — Troubleshooting Report ===",
+      "=== Beneos Asset Repair, Troubleshooting Report ===",
       `Generated: ${new Date().toISOString()}`,
       "",
       "Environment:",

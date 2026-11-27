@@ -427,7 +427,10 @@ function* iterateJournalPaths(journal) {
 function* iteratePlaylistPaths(playlist) {
   for (const s of playlist.sounds ?? []) if (s.path) yield s.path;
 }
-function* iterateTablePaths(table) {
+// The table picture counts too, as in the asset watcher and the path repair.
+// Exported for scripts/v14-szenen-weiche.test.mjs.
+export function* iterateTablePaths(table) {
+  if (table.img) yield table.img;
   for (const r of table.results ?? []) if (r.img) yield r.img;
 }
 
