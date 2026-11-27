@@ -11,6 +11,7 @@
  * GM-only writes. Idempotent via scene flag + per-update prefix equality.
  */
 import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
+import { replaceHtmlMediaSrcs } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const ASSET_MARKER = "beneos_assets/";
@@ -557,18 +558,8 @@ function _rewriteWithMappings(value, mappings) {
   return null;
 }
 
-const HTML_SRC_RE = /<(?:img|video|source|audio)\b[^>]*\bsrc\s*=\s*(["'])([^"']+)\1/gi;
-
 function _rewriteHtml(html, mappings) {
-  if (typeof html !== "string" || !html) return { html, count: 0 };
-  let count = 0;
-  const out = html.replace(HTML_SRC_RE, (match, quote, src) => {
-    const rewritten = _rewriteWithMappings(src, mappings);
-    if (rewritten == null) return match;
-    count++;
-    return match.replace(`${quote}${src}${quote}`, `${quote}${rewritten}${quote}`);
-  });
-  return { html: out, count };
+  return replaceHtmlMediaSrcs(html, (src) => _rewriteWithMappings(src, mappings));
 }
 
 async function _applyToScene(scene, mappings) {
@@ -769,15 +760,7 @@ async function _applyToActor(actor, mappings) {
 async function _applyToJournal(journal, mappings) {
   let updated = 0;
   const errors = [];
-  try {
-    const newImg = _rewriteWithMappings(journal.img, mappings);
-    if (newImg != null) {
-      await journal.update({ img: newImg });
-      updated++;
-    }
-  } catch (e) {
-    errors.push({ entity: `Journal:${journal.name}`, error: String(e) });
-  }
+  // A JournalEntry has no img field (v13, v14); its files sit on the pages.
   try {
     const updates = [];
     for (const page of journal.pages ?? []) {

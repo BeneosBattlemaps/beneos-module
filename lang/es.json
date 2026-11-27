@@ -795,7 +795,6 @@
   "BENEOS.AssetWatcher.Dialog.Kind.item-img": "Icono de objeto",
   "BENEOS.AssetWatcher.Dialog.Kind.effect-icon": "Icono de efecto",
   "BENEOS.AssetWatcher.Dialog.Kind.item-effect-icon": "Icono de efecto de objeto",
-  "BENEOS.AssetWatcher.Dialog.Kind.journal-img": "Portada de diario",
   "BENEOS.AssetWatcher.Dialog.Kind.journal-page": "Recurso de página de diario",
   "BENEOS.AssetWatcher.Dialog.Kind.playlist-sound": "Sonido de lista de reproducción",
   "BENEOS.AssetWatcher.Dialog.Kind.table-result": "Icono de resultado de tabla",

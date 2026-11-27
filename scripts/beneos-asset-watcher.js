@@ -33,6 +33,7 @@
 
 import { BeneosRepairMenuApp } from "./beneos-asset-repair-dialog.js";
 import { sceneLevels } from "./beneos-scene-levels.mjs";
+import { htmlMediaSrcs } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const SETTING_ENABLED = "assetWatcherEnabled";
@@ -425,27 +426,18 @@ const _actorRefs = (actor) => {
   return out.map((r) => ({ ...r, rootType: "Actor", rootId: actor.id ?? null, rootName: actor.name ?? null }));
 };
 
+// A JournalEntry has no picture of its own (no img field in v13 or v14); its
+// files sit on the pages.
 const _journalRefs = (journal) => {
   const out = [];
-  if (isBeneosPath(journal.img)) {
-    out.push(_ref(journal.img, "journal-img", "JournalEntry", journal, "img"));
-  }
   for (const page of journal.pages ?? []) {
     if (isBeneosPath(page.src)) {
       out.push(_ref(page.src, "journal-page", "JournalEntryPage", page, "src", "JournalEntry", journal));
     }
-    const html = page.text?.content;
-    if (typeof html === "string" && html.length > 0) {
-      const re = /<(?:img|video|source|audio)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
-      // One row per file and page: removing it takes every occurrence at once.
-      const seen = new Set();
-      let m;
-      while ((m = re.exec(html)) !== null) {
-        if (seen.has(m[1])) continue;
-        seen.add(m[1]);
-        if (isBeneosPath(m[1])) {
-          out.push(_ref(m[1], "journal-page", "JournalEntryPage", page, "text.content", "JournalEntry", journal));
-        }
+    // One row per file and page: removing it takes every occurrence at once.
+    for (const src of new Set(htmlMediaSrcs(page.text?.content))) {
+      if (isBeneosPath(src)) {
+        out.push(_ref(src, "journal-page", "JournalEntryPage", page, "text.content", "JournalEntry", journal));
       }
     }
   }
