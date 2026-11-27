@@ -3682,8 +3682,9 @@ export class BeneosCloud {
           journalData.name = actorData.name + " " + (i + 1)
           let journal = new JournalEntry(journalData);
           if (journal) {
-            // Search for existing journal entry
-            let existingJournal = journalRecords.find(j => j.name == journal.name && j.img == journal.img)
+            // Search for existing journal entry. By name only: a JournalEntry has
+            // no img field (v13, v14), so comparing it matched undefined to undefined.
+            let existingJournal = journalRecords.find(j => j.name == journal.name)
             if (existingJournal) {
               BeneosUtility.debugMessage("Deleting existing journal", existingJournal._id)
               try {

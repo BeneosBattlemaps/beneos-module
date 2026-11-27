@@ -175,7 +175,8 @@ async function mitStrip(fn) {
   BeneosRepairDialog._stripMediaBySrc = (html, src) => {
     let removed = 0
     const out = String(html).split(/(<img\b[^>]*>)/).filter((teil) => {
-      if (teil.startsWith("<img") && teil.includes(`src="${src}"`)) { removed++; return false }
+      // Nur ein echtes src-Attribut, nie data-src: so wie img[src] im Browser.
+      if (teil.startsWith("<img") && teil.includes(` src="${src}"`)) { removed++; return false }
       return true
     }).join("")
     return { html: out, removed }
@@ -454,4 +455,129 @@ test("MO-077: Kachel, Szenenklang und Playlist-Klang werden weiter entfernt", as
   const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(pRef, "remove-asset")))
   assert.equal(ergebnis, true)
   assert.deepEqual(pl, [["PlaylistSound", ["ps1"]]])
+})
+
+/*
+ * MO-079: zwei tote Aktionen. Ein fehlendes Tabellenbild bot "Remove Asset" an,
+ * das immer "unsupported entity type" meldete. Pfade aus data-src im Seitentext
+ * wurden als fehlend gemeldet, obwohl sie nichts laden und keine Aktion sie
+ * entfernen kann; ein echtes src neben data-src fiel dabei unter den Tisch.
+ */
+const { applyMappings } = await import(new URL("./beneos-asset-path-repair.js", import.meta.url))
+
+function tabelleMitBild(img = `${B}table.webp`) {
+  const geloescht = []
+  const tabelle = { id: "rt2", name: "Wild Magic", img, results: sammlung([]),
+    async update(u) { Object.assign(this, u); return this },
+    async delete() { geloescht.push(this.id); return this } }
+  game.tables = sammlung([tabelle])
+  return { tabelle, geloescht }
+}
+
+test("MO-079: Tabellenbild bietet Reset Icon statt Remove Asset und setzt das Kern-Icon", async () => {
+  const { tabelle, geloescht } = tabelleMitBild()
+  const ref = collectTableRefs(tabelle).find((r) => r.kind === "table-img")
+  assert.deepEqual(aktionen(ref), ["delete-entity", "reset-icon", "ignore"])
+  const { ergebnis, gefragt } = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(ref, "reset-icon")))
+  assert.equal(ergebnis, true, JSON.stringify(meldungen))
+  assert.equal(tabelle.img, "icons/svg/d20-grey.svg")
+  assert.deepEqual(geloescht, [])
+  assert.deepEqual(gefragt, [["BENEOS.AssetWatcher.Repair.ConfirmResetPlaceholder", { fileName: "table.webp", parentName: "Wild Magic" }]])
+})
+
+test("MO-079: Tabellenbild nimmt das Standard-Icon der Dokumentklasse, wenn es eins gibt", async () => {
+  const vorher = CONFIG.RollTable
+  CONFIG.RollTable = { documentClass: { DEFAULT_ICON: "icons/svg/eigenes.svg" } }
+  try {
+    const { tabelle } = tabelleMitBild()
+    const ref = collectTableRefs(tabelle).find((r) => r.kind === "table-img")
+    const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(ref, "reset-icon")))
+    assert.equal(ergebnis, true, JSON.stringify(meldungen))
+    assert.equal(tabelle.img, "icons/svg/eigenes.svg")
+  } finally { CONFIG.RollTable = vorher }
+})
+
+test("MO-079: Remove Asset aus einem aelteren Dialog setzt beim Tabellenbild das Icon zurueck", async () => {
+  const { tabelle, geloescht } = tabelleMitBild()
+  const ref = collectTableRefs(tabelle).find((r) => r.kind === "table-img")
+  const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "delete-entity")))
+  assert.equal(ergebnis, true, JSON.stringify(meldungen))
+  assert.equal(tabelle.img, "icons/svg/d20-grey.svg")
+  assert.deepEqual(geloescht, [])
+  assert.ok(!meldungen.some(([, m]) => m.includes("unsupported")), JSON.stringify(meldungen))
+})
+
+test("MO-079: von Hand geaendertes Tabellenbild wird nicht ueberschrieben, Reset ohne Wirkung meldet keinen Erfolg", async () => {
+  const { tabelle } = tabelleMitBild()
+  const ref = collectTableRefs(tabelle).find((r) => r.kind === "table-img")
+  tabelle.img = "worlds/w/eigenes.webp"
+  const a = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(ref, "reset-icon")))
+  assert.equal(a.ergebnis, false)
+  assert.equal(tabelle.img, "worlds/w/eigenes.webp")
+  tabelle.img = `${B}table.webp`
+  tabelle.update = async () => tabelle
+  const b = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(ref, "reset-icon")))
+  assert.equal(b.ergebnis, false)
+  assert.equal(meldungen.at(-1)?.[1], "BENEOS.AssetWatcher.Repair.ActionNotApplied")
+})
+
+test("MO-079: ein Journal meldet kein Titelbild, das Feld gibt es im Kern nicht", () => {
+  journalMit({ id: "p1", name: "C", type: "text", text: { content: "<p>t</p>" } })
+  game.journal.get("j1").img = `${B}cover.webp`
+  assert.deepEqual(collectJournalRefs(game.journal.get("j1")), [])
+})
+
+test("MO-079: data-src im Seitentext wird nicht gemeldet, das echte src daneben schon", () => {
+  const pfade = (content) => {
+    journalMit({ id: "p1", name: "C", type: "text", text: { content } })
+    return collectJournalRefs(game.journal.get("j1")).map((r) => r.path)
+  }
+  assert.deepEqual(pfade(`<img data-src="${B}lazy.webp">`), [])
+  assert.deepEqual(pfade(`<img data-src="${B}lazy.webp" src="worlds/w/ok.webp">`), [])
+  assert.deepEqual(pfade(`<img src="${B}echt.webp" data-src="${B}lazy.webp">`), [`${B}echt.webp`])
+  assert.deepEqual(pfade(`<video data-src="${B}lazy.webm"><source src="${B}clip.webm"></video>`), [`${B}clip.webm`])
+})
+
+test("MO-079: Pfadreparatur schreibt das echte src um, nie data-src, und kein Journal-Titelbild", async () => {
+  const ALT = `${B}alt.webp`, NEU = `${B}neu.webp`
+  const seite = { id: "p1", name: "C", type: "text",
+    text: { content: `<img data-src="${ALT}" src="${ALT}"><img data-src="${ALT}">` } }
+  const aktualisiert = []
+  const journal = { id: "j1", name: "Notes", img: ALT, pages: sammlung([seite]),
+    async update(d) { aktualisiert.push(["journal", d]); return this },
+    async updateEmbeddedDocuments(typ, d) { aktualisiert.push([typ, d]); return d } }
+  const vorher = { user: game.user, scenes: game.scenes, actors: game.actors, journal: game.journal, playlists: game.playlists, tables: game.tables }
+  Object.assign(game, { user: { isGM: true }, scenes: sammlung([]), actors: sammlung([]), journal: sammlung([journal]),
+    playlists: sammlung([]), tables: sammlung([]) })
+  try {
+    const r = await applyMappings({ mappings: [], directReplacements: [{ brokenPath: ALT, actualPath: NEU }] }, "world")
+    assert.deepEqual(r.errors, [])
+    assert.deepEqual(aktualisiert, [["JournalEntryPage",
+      [{ _id: "p1", "text.content": `<img data-src="${ALT}" src="${NEU}"><img data-src="${ALT}">` }]]])
+  } finally { Object.assign(game, vorher) }
+})
+
+test("MO-079: _stripMarkdownBySrc laesst einen Tag stehen, der den Pfad nur in data-src traegt", () => {
+  const P = `${B}lazy.webp`
+  const quelle = `<img data-src="${P}">\n<img src="${P}">`
+  const { markdown, removed } = BeneosRepairDialog._stripMarkdownBySrc(quelle, P)
+  assert.equal(removed, 1)
+  assert.equal(markdown, `<img data-src="${P}">\n`)
+})
+
+test("MO-079: _stripMarkdownBySrc trifft src auch nach / und direkt nach einem Anfuehrungszeichen", () => {
+  const P = `${B}a.webp`
+  for (const tag of [`<img/src="${P}">`, `<img alt="x"src="${P}">`, `<img alt='x'src="${P}">`]) {
+    const { markdown, removed } = BeneosRepairDialog._stripMarkdownBySrc(`a\n${tag}\nb`, P)
+    assert.equal(removed, 1, tag)
+    assert.equal(markdown, "a\n\nb", tag)
+  }
+})
+
+test("MO-079: _stripMarkdownBySrc liest Tags wie der Watcher, > im alt und src-Text im alt", () => {
+  const P = `${B}p.webp`, Q = `${B}q.webp`
+  const a = BeneosRepairDialog._stripMarkdownBySrc(`<img alt="a > b" src="${P}">`, P)
+  assert.deepEqual(a, { markdown: "", removed: 1 })
+  const b = BeneosRepairDialog._stripMarkdownBySrc(`<img src="${P}">\n<img alt='siehe src="${P}"' src="${Q}">`, P)
+  assert.deepEqual(b, { markdown: `\n<img alt='siehe src="${P}"' src="${Q}">`, removed: 1 })
 })

@@ -17,6 +17,7 @@
 import { scanSceneSilent, headCheck, isBeneosPath, mapWithConcurrency } from "./beneos-asset-watcher.js";
 import { BeneosUtility } from "./beneos_utility.js";
 import { sceneLevels } from "./beneos-scene-levels.mjs";
+import { htmlMediaSrcs } from "./beneos-html-media.mjs";
 
 export class BeneosScenePackerManager {
     constructor() {
@@ -417,17 +418,10 @@ function* iterateActorPaths(actor) {
   }
 }
 function* iterateJournalPaths(journal) {
-  if (journal.img) yield journal.img;
   for (const page of journal.pages ?? []) {
     if (page.src) yield page.src;
-    const html = page.text?.content;
-    if (typeof html === "string" && html.length > 0) {
-      // Pull <img>/<video>/<source>/<audio> src attributes out of journal
-      // HTML — these are commonly handouts and embedded videos.
-      const re = /<(?:img|video|source|audio)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
-      let m;
-      while ((m = re.exec(html)) !== null) yield m[1];
-    }
+    // Media in the page text, commonly handouts and embedded videos.
+    yield* htmlMediaSrcs(page.text?.content);
   }
 }
 function* iteratePlaylistPaths(playlist) {

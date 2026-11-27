@@ -795,7 +795,6 @@
   "BENEOS.AssetWatcher.Dialog.Kind.item-img": "Item icon",
   "BENEOS.AssetWatcher.Dialog.Kind.effect-icon": "Effect icon",
   "BENEOS.AssetWatcher.Dialog.Kind.item-effect-icon": "Item effect icon",
-  "BENEOS.AssetWatcher.Dialog.Kind.journal-img": "Journal cover",
   "BENEOS.AssetWatcher.Dialog.Kind.journal-page": "Journal page asset",
   "BENEOS.AssetWatcher.Dialog.Kind.playlist-sound": "Playlist sound",
   "BENEOS.AssetWatcher.Dialog.Kind.table-result": "Roll table result icon",

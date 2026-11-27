@@ -32,6 +32,7 @@ import {
   findReferenceSources,
   _parseBrokenPath as _parseBrokenPathInternal
 } from "./beneos-asset-path-repair.js";
+import { stripHtmlMediaBySrc } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const FLAG_DISMISSED = "dismissedMissingAssets";
@@ -42,6 +43,8 @@ const DEFAULT_EFFECT_ICON = "icons/svg/aura.svg";
 // Core defaults: Note.DEFAULT_ICON and CONFIG.RollTable.resultIcon.
 const DEFAULT_NOTE_ICON = "icons/svg/book.svg";
 const DEFAULT_RESULT_ICON = "icons/svg/d20-black.svg";
+// Core default for a RollTable's own picture: RollTable.DEFAULT_ICON (v13, v14).
+const DEFAULT_TABLE_ICON = "icons/svg/d20-grey.svg";
 // Fallback for CONST.JOURNAL_ENTRY_PAGE_FORMATS.MARKDOWN (2 in v13 and v14).
 const MARKDOWN_FORMAT = 2;
 const PROGRESS_BAR_ID = "beneos-repair-progress";
@@ -692,8 +695,8 @@ export class BeneosRepairDialog {
   // action removes only the reference: Tiles and sounds are the file itself
   // and get deleted, Scene and page fields get cleared, a file inside page
   // text is cut out of the text, and documents that stay useful without
-  // their picture (items, effects, tokens, map notes, table results) get a
-  // default icon.
+  // their picture (items, effects, tokens, map notes, roll tables and their
+  // results) get a default icon.
   static _actionsForRef(ref) {
     const delIgnore = () => [
       { id: "delete-entity", icon: "fa-trash-alt", label: this._deleteEntityLabel(ref) },
@@ -719,6 +722,7 @@ export class BeneosRepairDialog {
       case "note-texture":
       case "note-icon":
       case "table-result":
+      case "table-img":
         return delResetIgnore();
       default:
         return delIgnore();
@@ -918,24 +922,25 @@ export class BeneosRepairDialog {
   // watcher reads the path from the rendered HTML, where "&" is "&amp;".
   static _stripMarkdownBySrc(markdown, src) {
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const alts = [...new Set([src, src.replace(/&amp;/g, "&")])].map(esc).join("|");
-    const attr = `\\bsrc\\s*=\\s*["'](?:${alts})["']`;
+    const wanted = new Set([src, src.replace(/&amp;/g, "&")]);
+    const alts = [...wanted].map(esc).join("|");
     let removed = 0;
     const drop = () => { removed++; return ""; };
     const out = String(markdown ?? "")
-      .replace(new RegExp(`!\\[[^\\]]*\\]\\(\\s*<?(?:${alts})>?(?:\\s+(?:"[^"]*"|'[^']*'))?\\s*\\)`, "g"), drop)
-      .replace(new RegExp(`<(video|audio)\\b[^>]*${attr}[^>]*>[\\s\\S]*?</\\1\\s*>`, "gi"), drop)
-      .replace(new RegExp(`<(?:img|source|video|audio)\\b[^>]*${attr}[^>]*>`, "gi"), drop);
-    return { markdown: out, removed };
+      .replace(new RegExp(`!\\[[^\\]]*\\]\\(\\s*<?(?:${alts})>?(?:\\s+(?:"[^"]*"|'[^']*'))?\\s*\\)`, "g"), drop);
+    // Tags are read by the same reader the watcher reports with (MO-079), so a
+    // data-src, a ">" inside alt or src text inside alt never decide the match.
+    const html = stripHtmlMediaBySrc(out, wanted);
+    return { markdown: html.html, removed: removed + html.removed };
   }
 
   static async _actionRemoveAsset(data) {
-    // Tokens, map notes and table results stay useful without their picture,
-    // so they get a default icon; a dialog rendered before that change still
-    // sends "remove-asset" for them. Tiles and ambient sounds are the file
+    // Tokens, map notes, roll tables and table results stay useful without
+    // their picture, so they get a default icon; a dialog rendered before that
+    // change still sends "remove-asset" for them. Tiles and ambient sounds are the file
     // itself, so the embedded document goes. Scene-level fields are cleared.
     // On a journal page only the file goes, never the page.
-    if (data.entityType === "Token" || data.entityType === "Note" || data.entityType === "TableResult") {
+    if (["Token", "Note", "RollTable", "TableResult"].includes(data.entityType)) {
       return this._actionResetIcon(data);
     }
     const sceneId = data.ownerType === "Scene" ? data.ownerId : (data.entityType === "Scene" ? data.entityId : null);
@@ -1065,19 +1070,22 @@ export class BeneosRepairDialog {
   }
 
   static async _actionResetIcon(data) {
-    if (!data.ownerId || !data.entityId) return false;
+    // A roll table's own picture is the only top-level row here; every other
+    // one sits inside a scene, an actor or a table.
+    if (!data.entityId || (!data.ownerId && data.kind !== "table-img")) return false;
     // The row can be older than the document: a picture set by hand since the
     // scan is not the missing file and must not be overwritten.
     const target = () => this._resetIconTarget(data);
     const stillMissing = (t) => t.doc && _valueAt(t.doc, t.field) === data.path;
     if (!stillMissing(target())) return _notApplied(data.fileName);
     // Tokens, map notes and table results often have no name of their own, so
-    // their prompt names the file and the scene or table instead.
-    const onCanvas = ["token", "note-texture", "note-icon", "table-result"].includes(data.kind);
-    const ok = onCanvas
+    // their prompt names the file and the scene or table instead. A roll
+    // table's own picture names the table.
+    const byFile = ["token", "note-texture", "note-icon", "table-result", "table-img"].includes(data.kind);
+    const ok = byFile
       ? await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmResetPlaceholder", {
           fileName: data.fileName,
-          parentName: data.ownerName
+          parentName: data.ownerName || data.entityName
         }, "fa-undo")
       : await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmResetIcon", {
           name: data.entityName,
@@ -1128,6 +1136,10 @@ export class BeneosRepairDialog {
       doc = game.tables?.get(data.ownerId)?.results?.get(data.entityId) ?? null;
       field = "img";
       icon = CONFIG.RollTable?.resultIcon ?? DEFAULT_RESULT_ICON;
+    } else if (data.kind === "table-img") {
+      doc = game.tables?.get(data.entityId) ?? null;
+      field = "img";
+      icon = CONFIG.RollTable?.documentClass?.DEFAULT_ICON ?? DEFAULT_TABLE_ICON;
     }
     return { doc: doc ?? null, field, icon };
   }
