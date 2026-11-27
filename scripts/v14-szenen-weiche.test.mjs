@@ -66,8 +66,27 @@ const { iterateScenePaths } = await import(new URL("./beneos-scenepacker.js", im
 const { BeneosRepairDialog } = await import(new URL("./beneos-asset-repair-dialog.js", import.meta.url))
 const { collectBeneosRefs, _formatRef, _buildClipboardText } = await import(new URL("./beneos-asset-watcher.js", import.meta.url))
 
+/**
+ * Schreibt ein Update in Punktform so in die Attrappe, wie der Kern es nach
+ * einem angenommenen Update im Dokument zeigt (MO-075: der Dialog liest nach).
+ */
+function setzePfade(ziel, daten) {
+  for (const [pfad, wert] of Object.entries(daten)) {
+    if (pfad === "_id") continue
+    const teile = pfad.split(".")
+    let o = ziel
+    for (const t of teile.slice(0, -1)) o = (o[t] ??= {})
+    o[teile.at(-1)] = wert
+  }
+}
+
+/** Sammlung wie die Kern-Collection: Map, deren Iteration die Werte liefert. */
+class Sammlung extends Map {
+  *[Symbol.iterator]() { yield* this.values() }
+}
+
 /** v14-Szene: Level traegt die Pfade, die abgekuendigten Getter der Szene zaehlen. */
-function v14Szene() {
+function v14Szene(opt = {}) {
   const zaehler = { zugriffe: 0 }
   const levelUpdates = []
   const szenenUpdates = []
@@ -75,7 +94,7 @@ function v14Szene() {
     id: "lvl",
     background: { src: "lvl/bg.webp" },
     foreground: { src: "lvl/fg.webp" },
-    async update(d) { levelUpdates.push(d) }
+    async update(d) { levelUpdates.push(d); if (!opt.verwirft) setzePfade(firstLevel, d) }
   }
   const levels = new Map([["lvl", firstLevel]])
   Object.defineProperty(levels, "sorted", { value: [firstLevel] })
@@ -136,7 +155,7 @@ test("Dialog: firstLevel-Feld an einer Szene ohne Level meldet keinen Erfolg und
 
 test("Dialog: v13-Feld background.src wird weiter auf der Szene geleert", async () => {
   const szenenUpdates = []
-  const szene = { id: "s13", name: "v13", async update(d) { szenenUpdates.push(d) } }
+  const szene = { id: "s13", name: "v13", background: { src: "v13/bg.webp" }, async update(d) { szenenUpdates.push(d); setzePfade(szene, d) } }
   assert.equal(await leeren(szene, "background.src"), true)
   assert.deepEqual(szenenUpdates, [{ "background.src": "" }])
 })
@@ -203,7 +222,7 @@ function ebenenSzene(ebenen, opt = {}) {
       id: e.id, _id: e.id, name: e.name, sort: e.sort,
       background: { src: e.bg ?? null },
       foreground: { src: e.fg ?? null },
-      async update(d) { levelUpdates.push({ id: e.id, d }) }
+      async update(d) { levelUpdates.push({ id: e.id, d }); if (!opt.verwirft) setzePfade(levels.get(e.id), d) }
     })
   }
   Object.defineProperty(levels, "sorted", { value: [...levels.values()].sort((a, b) => a.sort - b.sort) })
@@ -213,9 +232,25 @@ function ebenenSzene(ebenen, opt = {}) {
     get initialLevel() { return (opt.initial && levels.get(opt.initial)) || firstLevel },
     get background() { zaehler.zugriffe++; return { src: firstLevel.background.src } },
     get foreground() { zaehler.zugriffe++; return firstLevel.foreground.src },
-    tiles: [], tokens: [], notes: [], sounds: [],
+    tiles: new Sammlung(), tokens: [], notes: [], sounds: [],
     async update(d) { szenenUpdates.push(d) },
-    async updateEmbeddedDocuments(typ, daten) { eingebettet.push({ typ, daten }) }
+    async updateEmbeddedDocuments(typ, daten) {
+      eingebettet.push({ typ, daten })
+      // MO-075: opt.einbetten(typ, n) bestimmt je Aufruf, ob der Kern annimmt
+      // ("ok"), still verwirft wie bei einem preUpdate-Veto ("verwirft") oder
+      // wirft ("wirft"). n zaehlt die Aufrufe je Dokumentart ab 1.
+      const n = eingebettet.filter((e) => e.typ === typ).length
+      const verhalten = opt.einbetten?.(typ, n) ?? "ok"
+      if (verhalten === "wirft") throw new Error(`${typ} abgelehnt`)
+      if (verhalten === "verwirft") return []
+      const sammlung = typ === "Level" ? levels : szene.tiles
+      const geschrieben = []
+      for (const d of daten) {
+        const doc = sammlung.get?.(d._id)
+        if (doc) { setzePfade(doc, d); geschrieben.push(doc) }
+      }
+      return geschrieben
+    }
   }
   return { szene, zaehler, levelUpdates, eingebettet, szenenUpdates }
 }
@@ -346,9 +381,10 @@ test("Ebenen: Umschalter-Ziele umfassen jede Ebene mit Beneos-Karte, Ziel 0 ist 
 test("Ebenen: Hintergrund lesen und schreiben treffen beide die Startebene", async () => {
   const { szene, levelUpdates, zaehler } = ebenenSzene(VIER, { initial: "kel" })
   assert.equal(BeneosUtility.getSceneBackgroundSrc(szene), `${B}kel_4k_bm.webm`)
+  assert.equal(BeneosAnalytics._sceneBackgroundSrc(szene), `${B}kel_4k_bm.webm`)
   await BeneosUtility.updateSceneBackgroundSrc(szene, "neu.webp")
   assert.deepEqual(levelUpdates, [{ id: "kel", d: { "background.src": "neu.webp" } }])
-  assert.equal(BeneosAnalytics._sceneBackgroundSrc(szene), `${B}kel_4k_bm.webm`)
+  assert.equal(BeneosUtility.getSceneBackgroundSrc(szene), "neu.webp")
   assert.equal(zaehler.zugriffe, 0)
 })
 
@@ -427,9 +463,12 @@ test("v13: Umschalter schreibt Hintergrund auf die Szene und Kacheln eingebettet
   const szene = {
     id: "s13", name: "v13",
     background: { src: `${B}v13_4k_bm.webm` },
-    tiles: [{ id: "t1", texture: { src: `${B}t1_4k_bm.webm` } }],
-    async update(d) { szenenUpdates.push(d) },
-    async updateEmbeddedDocuments(typ, daten) { eingebettet.push({ typ, daten }) }
+    tiles: new Sammlung([["t1", { id: "t1", texture: { src: `${B}t1_4k_bm.webm` } }]]),
+    async update(d) { szenenUpdates.push(d); setzePfade(szene, d) },
+    async updateEmbeddedDocuments(typ, daten) {
+      eingebettet.push({ typ, daten })
+      for (const d of daten) setzePfade(szene.tiles.get(d._id), d)
+    }
   }
   assert.deepEqual(BeneosUtility.collectStaticSwitchTargets(szene).map((z) => [z.kind, z.id ?? null]), [["scene", null], ["tile", "t1"]])
   await mitSpiel(szene, async () => {
@@ -438,4 +477,273 @@ test("v13: Umschalter schreibt Hintergrund auf die Szene und Kacheln eingebettet
   })
   assert.deepEqual(szenenUpdates, [{ "background.src": `${B}v13_4k_bm.webp` }])
   assert.deepEqual(eingebettet, [{ typ: "Tile", daten: [{ _id: "t1", "texture.src": `${B}t1_4k_bm.webp` }] }])
+})
+
+// -------------------------------------------- Ehrliche Rueckmeldung MO-075 --
+/*
+ * MO-075: Der v14-Kern verwirft Schreibaufrufe auch still, ohne zu werfen. Ein
+ * preUpdate- oder preDelete-Veto schreibt nichts, ein Pfad ausserhalb des
+ * Schemas wird entfernt, eine Kachel mit ungueltigen Daten faellt aus dem
+ * Stapel (Kern 14.371 client-backend.mjs). Der Reparaturdialog meldete trotzdem
+ * "Removed" und liess die Zeile verschwinden, der Karten-Umschalter liess die
+ * Szene halb umgeschaltet zurueck. Beide pruefen jetzt das Ergebnis am Dokument.
+ */
+async function mitMeldungen(fn) {
+  const vorher = globalThis.ui
+  const meldungen = []
+  globalThis.ui = {
+    notifications: {
+      info: (m) => meldungen.push(["info", m]),
+      warn: (m) => meldungen.push(["warn", m]),
+      error: (m) => meldungen.push(["error", m])
+    }
+  }
+  const fehlerVorher = console.error
+  console.error = () => {}
+  try {
+    const ergebnis = await fn()
+    return { ergebnis, meldungen }
+  } finally {
+    globalThis.ui = vorher
+    console.error = fehlerVorher
+  }
+}
+
+async function mitBestaetigung(spiel, fn) {
+  const confirmVorher = BeneosRepairDialog._confirm
+  const alt = {}
+  BeneosRepairDialog._confirm = async () => true
+  for (const [k, v] of Object.entries(spiel)) { alt[k] = game[k]; game[k] = v }
+  try {
+    return await mitMeldungen(fn)
+  } finally {
+    BeneosRepairDialog._confirm = confirmVorher
+    for (const k of Object.keys(spiel)) { if (alt[k] === undefined) delete game[k]; else game[k] = alt[k] }
+  }
+}
+
+const NICHT = "BENEOS.AssetWatcher.Repair.ActionNotApplied"
+const arten = (meldungen) => meldungen.map(([art, m]) => `${art}:${m}`)
+
+test("Ehrlich: verwirft der Kern das Leeren an der Ebene, meldet der Dialog keinen Erfolg und die Zeile bleibt", async () => {
+  const { szene } = v14Szene({ verwirft: true })
+  const { ergebnis, meldungen } = await mitBestaetigung({ scenes: { get: () => szene } }, () =>
+    BeneosRepairDialog._actionRemoveAsset({ entityType: "Scene", entityId: szene.id, field: "levels.lvl.background.src", kind: "firstLevelBg", fileName: "bg.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+  assert.equal(szene.firstLevel.background.src, "lvl/bg.webp")
+})
+
+test("Ehrlich: wirksames Leeren an der Ebene meldet Erfolg wie bisher", async () => {
+  const { szene } = v14Szene()
+  const { ergebnis, meldungen } = await mitBestaetigung({ scenes: { get: () => szene } }, () =>
+    BeneosRepairDialog._actionRemoveAsset({ entityType: "Scene", entityId: szene.id, field: "levels.lvl.background.src", kind: "firstLevelBg", fileName: "bg.webp" }))
+  assert.equal(ergebnis, true)
+  assert.deepEqual(arten(meldungen), ["info:BENEOS.AssetWatcher.Repair.ActionDoneRemove"])
+})
+
+test("Ehrlich: v13-Szenenfeld, das der Kern nicht leert, meldet keinen Erfolg", async () => {
+  const szene = { id: "s13", name: "v13", background: { src: "v13/bg.webp" }, async update() {} }
+  const { ergebnis, meldungen } = await mitBestaetigung({ scenes: { get: () => szene } }, () =>
+    BeneosRepairDialog._actionRemoveAsset({ entityType: "Scene", entityId: szene.id, field: "background.src", kind: "background", fileName: "bg.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+})
+
+test("Ehrlich: Actor-Feld, das der Kern nicht auf das Standardsymbol setzt, meldet keinen Erfolg", async () => {
+  const actor = { id: "a1", name: "Ork", img: "beneos_assets/ork.webp", async update() {} }
+  const { ergebnis, meldungen } = await mitBestaetigung({ actors: { get: () => actor } }, () =>
+    BeneosRepairDialog._actionRemoveAsset({ entityType: "Actor", entityId: "a1", field: "img", kind: "actor-img", fileName: "ork.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+})
+
+test("Ehrlich: Actor-Feld, das der Kern setzt, meldet Erfolg", async () => {
+  const actor = { id: "a1", name: "Ork", img: "beneos_assets/ork.webp", async update(d) { setzePfade(actor, d) } }
+  const { ergebnis } = await mitBestaetigung({ actors: { get: () => actor } }, () =>
+    BeneosRepairDialog._actionRemoveAsset({ entityType: "Actor", entityId: "a1", field: "img", kind: "actor-img", fileName: "ork.webp" }))
+  assert.equal(ergebnis, true)
+  assert.equal(actor.img, "icons/svg/mystery-man.svg")
+})
+
+function kachelSzene(verwirft) {
+  const tiles = new Sammlung([["t1", { id: "t1" }]])
+  return {
+    id: "sk", name: "Kacheln", tiles,
+    async deleteEmbeddedDocuments(typ, ids) {
+      if (verwirft) return []
+      return ids.map((id) => { const d = tiles.get(id); tiles.delete(id); return d })
+    }
+  }
+}
+
+test("Ehrlich: Loeschen einer Kachel mit Veto meldet keinen Erfolg", async () => {
+  const szene = kachelSzene(true)
+  const { ergebnis, meldungen } = await mitBestaetigung({ scenes: { get: () => szene } }, () =>
+    BeneosRepairDialog._actionRemoveAsset({ entityType: "Tile", entityId: "t1", ownerType: "Scene", ownerId: "sk", kind: "tile", fileName: "t.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+})
+
+test("Ehrlich: wirksames Loeschen einer Kachel meldet Erfolg", async () => {
+  const szene = kachelSzene(false)
+  const { ergebnis } = await mitBestaetigung({ scenes: { get: () => szene } }, () =>
+    BeneosRepairDialog._actionRemoveAsset({ entityType: "Tile", entityId: "t1", ownerType: "Scene", ownerId: "sk", kind: "tile", fileName: "t.webp" }))
+  assert.equal(ergebnis, true)
+})
+
+test("Ehrlich: Loeschen der ganzen Szene mit Veto meldet keinen Erfolg", async () => {
+  const szene = { id: "sx", name: "Burg", async delete() { return undefined } }
+  const { ergebnis, meldungen } = await mitBestaetigung({ scenes: { get: () => szene } }, () =>
+    BeneosRepairDialog._actionDeleteEntity({ entityType: "Scene", entityId: "sx", entityName: "Burg", fileName: "bg.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+})
+
+test("Ehrlich: wirksames Loeschen der ganzen Szene meldet Erfolg", async () => {
+  const szene = { id: "sx", name: "Burg", async delete() { return szene } }
+  const { ergebnis } = await mitBestaetigung({ scenes: { get: () => szene } }, () =>
+    BeneosRepairDialog._actionDeleteEntity({ entityType: "Scene", entityId: "sx", entityName: "Burg", fileName: "bg.webp" }))
+  assert.equal(ergebnis, true)
+})
+
+function actorMitItem(wirkt) {
+  const eff = { id: "e1", icon: "beneos_assets/e.webp", async update(d) { if (wirkt) setzePfade(eff, d) } }
+  const item = { id: "i1", img: "beneos_assets/i.webp", effects: new Sammlung([["e1", eff]]), async update(d) { if (wirkt) setzePfade(item, d) } }
+  const actor = { id: "a1", items: new Sammlung([["i1", item]]), effects: new Sammlung([["e1", eff]]) }
+  return { actor, item, eff }
+}
+
+test("Ehrlich: Symbol zuruecksetzen ohne passenden Effekt meldet keinen Erfolg", async () => {
+  const { actor } = actorMitItem(true)
+  const { ergebnis, meldungen } = await mitBestaetigung({ actors: new Sammlung([["a1", actor]]) }, () =>
+    BeneosRepairDialog._actionResetIcon({ kind: "item-effect-icon", ownerId: "i1", entityId: "fehlt", field: "icon", fileName: "e.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+})
+
+test("Ehrlich: Symbol zuruecksetzen mit unbekannter Art meldet keinen Erfolg", async () => {
+  const { actor } = actorMitItem(true)
+  const { ergebnis, meldungen } = await mitBestaetigung({ actors: new Sammlung([["a1", actor]]) }, () =>
+    BeneosRepairDialog._actionResetIcon({ kind: "unbekannt", ownerId: "a1", entityId: "i1", fileName: "i.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+})
+
+test("Ehrlich: Symbol zuruecksetzen, das der Kern verwirft, meldet keinen Erfolg", async () => {
+  const { actor } = actorMitItem(false)
+  const { ergebnis, meldungen } = await mitBestaetigung({ actors: new Sammlung([["a1", actor]]) }, () =>
+    BeneosRepairDialog._actionResetIcon({ kind: "item-img", ownerId: "a1", entityId: "i1", fileName: "i.webp" }))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+})
+
+test("Ehrlich: wirksames Zuruecksetzen von Item- und Effektsymbol meldet Erfolg", async () => {
+  const { actor, item, eff } = actorMitItem(true)
+  const spiel = { actors: new Sammlung([["a1", actor]]) }
+  assert.equal((await mitBestaetigung(spiel, () =>
+    BeneosRepairDialog._actionResetIcon({ kind: "item-img", ownerId: "a1", entityId: "i1", fileName: "i.webp" }))).ergebnis, true)
+  assert.equal(item.img, "icons/svg/item-bag.svg")
+  assert.equal((await mitBestaetigung(spiel, () =>
+    BeneosRepairDialog._actionResetIcon({ kind: "item-effect-icon", ownerId: "i1", entityId: "e1", field: "icon", fileName: "e.webp" }))).ergebnis, true)
+  assert.equal(eff.icon, "icons/svg/aura.svg")
+})
+
+/** Zwei Ebenen mit Karte und eine Kachel; einbetten steuert den Kern je Aufruf. */
+function ignorierSzene(art) {
+  const flaggen = {}
+  return {
+    id: "si", name: "Ignorieren",
+    getFlag: (m, k) => flaggen[`${m}.${k}`],
+    async setFlag(m, k, v) {
+      if (art === "wirft") throw new Error("setFlag abgelehnt")
+      if (art !== "verwirft") flaggen[`${m}.${k}`] = v
+    }
+  }
+}
+const ignoriere = (szene) => mitBestaetigung({ scenes: { get: () => szene } }, () =>
+  BeneosRepairDialog._actionIgnore({ entityType: "Scene", entityId: "si", path: "a/bg_4k_bm.webp", fileName: "bg_4k_bm.webp" }))
+
+for (const art of ["wirft", "verwirft"]) {
+  test(`Ehrlich: Ignorieren, dessen Markierung ${art === "wirft" ? "beim Speichern wirft" : "still verworfen wird"}, meldet keinen Erfolg`, async () => {
+    const { ergebnis, meldungen } = await ignoriere(ignorierSzene(art))
+    assert.equal(ergebnis, false)
+    assert.deepEqual(arten(meldungen), [`warn:${NICHT}`])
+  })
+}
+
+test("Ehrlich: wirksames Ignorieren speichert die Markierung und meldet Erfolg", async () => {
+  const szene = ignorierSzene("ok")
+  const { ergebnis, meldungen } = await ignoriere(szene)
+  assert.equal(ergebnis, true)
+  assert.deepEqual(szene.getFlag("beneos-module", "dismissedMissingAssets"), ["a/bg_4k_bm.webp"])
+  assert.deepEqual(arten(meldungen), ["info:BENEOS.AssetWatcher.Repair.ActionDoneIgnore"])
+})
+
+function umschaltSzene(einbetten) {
+  const s = ebenenSzene([VIER[0], VIER[2]], { einbetten })
+  s.szene.tiles.set("t1", { id: "t1", texture: { src: `${B}t1_4k_bm.webm` } })
+  return s
+}
+const kartenStand = (szene) => [
+  szene.levels.get("erd").background.src, szene.levels.get("kel").background.src, szene.tiles.get("t1").texture.src
+]
+const ALT = [`${B}erd_4k_bm.webm`, `${B}kel_4k_bm.webm`, `${B}t1_4k_bm.webm`]
+
+test("Umschalten ehrlich: Erfolg schreibt alles, meldet nichts und nimmt nichts zurueck", async () => {
+  const { szene, eingebettet } = umschaltSzene()
+  const { ergebnis, meldungen } = await mitMeldungen(() => mitSpiel(szene, () => BeneosUtility.switchPhase(szene.id, "toStatic")))
+  assert.equal(ergebnis, true)
+  assert.deepEqual(meldungen, [])
+  assert.deepEqual(eingebettet.map((e) => e.typ), ["Level", "Tile"])
+  assert.deepEqual(kartenStand(szene), [`${B}erd_4k_bm.webp`, `${B}kel_4k_bm.webp`, `${B}t1_4k_bm.webp`])
+})
+
+test("Umschalten ehrlich: wirft die Kachel nach den Ebenen, werden die Ebenen zurueckgenommen und die Szene ist unveraendert", async () => {
+  const { szene } = umschaltSzene((typ) => (typ === "Tile" ? "wirft" : "ok"))
+  const { ergebnis, meldungen } = await mitMeldungen(() => mitSpiel(szene, () => BeneosUtility.switchPhase(szene.id, "toStatic")))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(kartenStand(szene), ALT)
+  assert.deepEqual(arten(meldungen), ["error:BENEOS.Scene.StaticMap.SwitchFailed"])
+})
+
+test("Umschalten ehrlich: verwirft der Kern die Kachel still, wird ebenfalls zurueckgenommen", async () => {
+  const { szene } = umschaltSzene((typ) => (typ === "Tile" ? "verwirft" : "ok"))
+  const { ergebnis, meldungen } = await mitMeldungen(() => mitSpiel(szene, () => BeneosUtility.switchPhase(szene.id, "toStatic")))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(kartenStand(szene), ALT)
+  assert.deepEqual(arten(meldungen), ["error:BENEOS.Scene.StaticMap.SwitchFailed"])
+})
+
+test("Umschalten ehrlich: wirkt die Ruecknahme nicht, heisst die Meldung teilweise umgeschaltet", async () => {
+  const { szene } = umschaltSzene((typ, n) => (typ === "Tile" ? "wirft" : (n === 1 ? "ok" : "verwirft")))
+  const { ergebnis, meldungen } = await mitMeldungen(() => mitSpiel(szene, () => BeneosUtility.switchPhase(szene.id, "toStatic")))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(kartenStand(szene), [`${B}erd_4k_bm.webp`, `${B}kel_4k_bm.webp`, `${B}t1_4k_bm.webm`])
+  assert.deepEqual(arten(meldungen), ["error:BENEOS.Scene.StaticMap.SwitchPartial"])
+})
+
+test("Umschalten ehrlich: wirft schon der erste Schritt, gibt es keine Ruecknahme und die Szene ist unveraendert", async () => {
+  const { szene, eingebettet } = umschaltSzene((typ) => (typ === "Level" ? "wirft" : "ok"))
+  const { ergebnis, meldungen } = await mitMeldungen(() => mitSpiel(szene, () => BeneosUtility.switchPhase(szene.id, "toStatic")))
+  assert.equal(ergebnis, false)
+  assert.deepEqual(eingebettet.map((e) => e.typ), ["Level"])
+  assert.deepEqual(kartenStand(szene), ALT)
+  assert.deepEqual(arten(meldungen), ["error:BENEOS.Scene.StaticMap.SwitchFailed"])
+})
+
+test("Umschalten ehrlich: v13, wirft die Kachel, wird der Szenenhintergrund zurueckgeschrieben", async () => {
+  const szenenUpdates = []
+  const szene = {
+    id: "s13w", name: "v13",
+    background: { src: `${B}v13_4k_bm.webm` },
+    tiles: new Sammlung([["t1", { id: "t1", texture: { src: `${B}t1_4k_bm.webm` } }]]),
+    async update(d) { szenenUpdates.push(d); setzePfade(szene, d) },
+    async updateEmbeddedDocuments() { throw new Error("Tile abgelehnt") }
+  }
+  const { ergebnis, meldungen } = await mitMeldungen(() => mitSpiel(szene, () => BeneosUtility.switchPhase(szene.id, "toStatic")))
+  assert.equal(ergebnis, false)
+  assert.equal(szene.background.src, `${B}v13_4k_bm.webm`)
+  assert.deepEqual(szenenUpdates, [{ "background.src": `${B}v13_4k_bm.webp` }, { "background.src": `${B}v13_4k_bm.webm` }])
+  assert.deepEqual(arten(meldungen), ["error:BENEOS.Scene.StaticMap.SwitchFailed"])
 })
