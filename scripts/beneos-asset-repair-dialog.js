@@ -654,6 +654,9 @@ export class BeneosRepairDialog {
       ownerType: ref.ownerType ?? "",
       ownerId: ref.ownerId ?? "",
       ownerName: ref.ownerName ?? "",
+      rootType: ref.rootType ?? "",
+      rootId: ref.rootId ?? "",
+      rootName: ref.rootName ?? "",
       levelName: ref.levelName ?? ""
     };
     // HTML data-* attributes are lowercased by the parser; the dataset
@@ -812,13 +815,32 @@ export class BeneosRepairDialog {
 
   static _ownerOrSelf(data) {
     // For embedded refs (Tile/Token/Item/Effect/etc.), "delete the
-    // containing entity" means delete the owner (Scene or Actor); for
-    // top-level refs (Scene.background, Actor.img), delete the entity
-    // itself.
+    // containing entity" means delete the world document that holds them
+    // (Scene or Actor); for top-level refs (Scene.background, Actor.img),
+    // delete the entity itself. An item effect has the Item as owner, so the
+    // Actor comes from rootId, or for a ref without it from the actor scan.
+    if (data.rootId && data.rootType) {
+      return { type: data.rootType, id: data.rootId, name: data.rootName };
+    }
+    if (data.ownerType === "Item") {
+      const actor = this._actorHolding(data.ownerId, data.entityId);
+      return { type: "Actor", id: actor?.id ?? "", name: actor?.name ?? "" };
+    }
     if (data.ownerId && data.ownerType) {
       return { type: data.ownerType, id: data.ownerId, name: data.ownerName };
     }
     return { type: data.entityType, id: data.entityId, name: data.entityName };
+  }
+
+  // The one Actor that holds this Item and Effect. Duplicated actors keep the
+  // ids of their embedded documents, so more than one match is no answer:
+  // acting on a guess could delete or change the wrong actor.
+  static _actorHolding(itemId, effectId) {
+    const hits = [];
+    for (const actor of game.actors ?? []) {
+      if (actor.items?.get(itemId)?.effects?.get(effectId)) hits.push(actor);
+    }
+    return hits.length === 1 ? hits[0] : null;
   }
 
   static _resolveDoc(type, id) {
@@ -995,12 +1017,12 @@ export class BeneosRepairDialog {
       field = data.field === "img" ? "img" : "icon";
       icon = DEFAULT_EFFECT_ICON;
     } else if (data.kind === "item-effect-icon") {
-      // ownerType is Item here, and the ref does not carry the Actor, so the
-      // Actor, Item, Effect chain is found by scanning game.actors.
-      for (const actor of game.actors ?? []) {
-        const eff = actor.items?.get(data.ownerId)?.effects?.get(data.entityId);
-        if (eff) { doc = eff; break; }
-      }
+      // ownerType is Item here; the Actor comes from rootId, or for a ref
+      // without it from the unique match in game.actors.
+      const actor = data.rootId
+        ? game.actors?.get(data.rootId)
+        : this._actorHolding(data.ownerId, data.entityId);
+      doc = actor?.items?.get(data.ownerId)?.effects?.get(data.entityId) ?? null;
       field = data.field === "img" ? "img" : "icon";
       icon = DEFAULT_EFFECT_ICON;
     }

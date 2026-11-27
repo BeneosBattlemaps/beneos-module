@@ -310,10 +310,12 @@ const _basename = (p) => {
 
 // Structured ref: { path, kind, entityType, entityId, entityName, field,
 // fileName, ownerType?, ownerId?, ownerName? }. The optional owner fields
-// describe a containing document — e.g. an item-img has entityType="Item"
+// describe a containing document, e.g. an item-img has entityType="Item"
 // with the actor as owner. Phase-E in the repair dialog uses these to
-// build the "Scene X — Tile" / "Actor Y (Item: Z) — Icon" labels and to
-// pick the right delete/remove action.
+// build the "Scene X: Tile" / "Actor Y (Item: Z): Icon" labels and to
+// pick the right delete/remove action. Refs inside an Actor also carry
+// rootType/rootId/rootName: for an item effect the owner is the Item, and
+// the Actor is the world document a delete has to reach.
 const _ref = (path, kind, entityType, entity, field, ownerType, owner) => ({
   path,
   kind,
@@ -420,7 +422,7 @@ const _actorRefs = (actor) => {
       out.push(_ref(effPath, "effect-icon", "ActiveEffect", eff, effField, "Actor", actor));
     }
   }
-  return out;
+  return out.map((r) => ({ ...r, rootType: "Actor", rootId: actor.id ?? null, rootName: actor.name ?? null }));
 };
 
 const _journalRefs = (journal) => {
