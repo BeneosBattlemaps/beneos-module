@@ -837,9 +837,19 @@ export class BeneosRepairDialog {
         parentType: _entityTypeLabel("Scene")
       }, "fa-eraser");
       if (!ok) return false;
-      // Clear the specific field stored in data.field
-      const update = { [data.field]: "" };
-      await scene.update(update);
+      // Clear the specific field stored in data.field. On V14 the watcher
+      // stores "firstLevel.<path>": that is a Level field, not a Scene field,
+      // so it is cleared on the Level (its file path fields are nullable).
+      const LEVEL_PREFIX = "firstLevel.";
+      if (data.field?.startsWith(LEVEL_PREFIX)) {
+        if (!scene.firstLevel) {
+          ui.notifications?.warn(`Beneos Asset Repair | scene has no level: ${scene.name}`);
+          return false;
+        }
+        await scene.firstLevel.update({ [data.field.slice(LEVEL_PREFIX.length)]: null });
+      } else {
+        await scene.update({ [data.field]: "" });
+      }
       ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
       return true;
     }
