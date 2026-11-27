@@ -545,7 +545,11 @@ test("MO-079: Pfadreparatur schreibt das echte src um, nie data-src, und kein Jo
   const aktualisiert = []
   const journal = { id: "j1", name: "Notes", img: ALT, pages: sammlung([seite]),
     async update(d) { aktualisiert.push(["journal", d]); return this },
-    async updateEmbeddedDocuments(typ, d) { aktualisiert.push([typ, d]); return d } }
+    // Schreibt die Daten in die Seite wie der Kern, seit MO-080 liest die Reparatur nach.
+    async updateEmbeddedDocuments(typ, d) {
+      aktualisiert.push([typ, structuredClone(d)])
+      return d.map((u) => { for (const [k, v] of Object.entries(u)) if (k !== "_id") setzePfad(seite, k, v); return seite })
+    } }
   const vorher = { user: game.user, scenes: game.scenes, actors: game.actors, journal: game.journal, playlists: game.playlists, tables: game.tables }
   Object.assign(game, { user: { isGM: true }, scenes: sammlung([]), actors: sammlung([]), journal: sammlung([journal]),
     playlists: sammlung([]), tables: sammlung([]) })
@@ -580,4 +584,155 @@ test("MO-079: _stripMarkdownBySrc liest Tags wie der Watcher, > im alt und src-T
   assert.deepEqual(a, { markdown: "", removed: 1 })
   const b = BeneosRepairDialog._stripMarkdownBySrc(`<img src="${P}">\n<img alt='siehe src="${P}"' src="${Q}">`, P)
   assert.deepEqual(b, { markdown: `\n<img alt='siehe src="${P}"' src="${Q}">`, removed: 1 })
+})
+
+/*
+ * MO-080: Die Pfadreparatur schrieb bei Markdown-Seiten nur text.content. Der
+ * Server baut content bei jedem Text-Update aus text.markdown neu, die
+ * Reparatur verpuffte, und der Zaehler meldete trotzdem Erfolg. Jetzt wird
+ * text.markdown umgeschrieben und erst nach dem Nachlesen gezaehlt.
+ */
+const { markdownMediaSrcs, htmlMediaSrcs } = await import(new URL("./beneos-html-media.mjs", import.meta.url))
+
+// Wie showdown fuer die hier benutzten Formen: Inline-Bild, Referenzbild, Tags bleiben.
+function mdZuHtml(m) {
+  const refs = {}
+  const ohneDef = m.replace(/^ {0,3}\[([^\]\n]+)\]:[ \t]*<?([^\s>]+)>?.*$/gm, (_, k, u) => { refs[k.toLowerCase()] = u; return "" })
+  return ohneDef
+    .replace(/!\[([^\]]*)\]\(\s*<?([^\s>)]+)>?[^)]*\)/g, (_, a, u) => `<img src="${u.replaceAll("&", "&amp;")}" alt="${a}">`)
+    .replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (_, a, k) => `<img src="${(refs[(k || a).toLowerCase()] ?? "").replaceAll("&", "&amp;")}" alt="${a}">`)
+}
+
+// Eine Welt mit einem Journal. Der Server-Nachbau schreibt die Daten in die
+// Seite und baut bei Markdown-Seiten content aus markdown neu; verwirft er das
+// Update, bleibt die Seite unveraendert und fehlt im Rueckgabewert.
+async function pfadreparaturAn(seiten, replacements, { verwirft = false, normalisiere = null, ohneRender = false } = {}) {
+  if (!ohneRender) for (const s of seiten) if (s.text?.format === 2) s.text.content = mdZuHtml(s.text.markdown)
+  const pages = sammlung(seiten)
+  const geschrieben = []
+  const journal = { id: "j1", name: "Notes", pages,
+    async updateEmbeddedDocuments(typ, daten) {
+      geschrieben.push([typ, daten])
+      if (verwirft) return []
+      return daten.map((d) => {
+        const s = pages.get(d._id)
+        for (const [k, v] of Object.entries(d)) if (k !== "_id") setzePfad(s, k, v)
+        if (s.text?.format === 2) s.text.content = mdZuHtml(s.text.markdown)
+        if (normalisiere && s.text) s.text.content = normalisiere(s.text.content)
+        return s
+      })
+    } }
+  const vorher = { user: game.user, scenes: game.scenes, actors: game.actors, journal: game.journal, playlists: game.playlists, tables: game.tables }
+  Object.assign(game, { user: { isGM: true }, scenes: sammlung([]), actors: sammlung([]), journal: sammlung([journal]),
+    playlists: sammlung([]), tables: sammlung([]) })
+  try {
+    const r = await applyMappings({ mappings: [], directReplacements: replacements }, "world")
+    return { r, geschrieben }
+  } finally { Object.assign(game, vorher) }
+}
+
+test("MO-080: Markdown-Seite wird in text.markdown umgeschrieben, content folgt vom Server", async () => {
+  const ALT = `${B}alt.webp`, NEU = `${B}neu.webp`
+  const seite = { id: "p1", name: "Lore", type: "text",
+    text: { format: 2, markdown: `# Lore\n\n![Bild](${ALT} "Titel")\n\n<img src="${ALT}">\n\n[Link](${ALT})`, content: "" } }
+  const { r } = await pfadreparaturAn([seite], [{ brokenPath: ALT, actualPath: NEU }])
+  assert.deepEqual(r.errors, [])
+  assert.equal(seite.text.markdown, `# Lore\n\n![Bild](${NEU} "Titel")\n\n<img src="${NEU}">\n\n[Link](${ALT})`)
+  assert.deepEqual(htmlMediaSrcs(seite.text.content), [NEU, NEU])
+  assert.equal(r.updated, 2)
+})
+
+test("MO-080: Referenzbild und spitze Klammern in Markdown werden umgeschrieben", async () => {
+  const ALT = `${B}alt.webp`, NEU = `${B}neu.webp`
+  const seite = { id: "p1", name: "Lore", type: "text",
+    text: { format: 2, markdown: `![Karte][k]\n![Zwei](<${ALT}>)\n\n[k]: ${ALT} "T"`, content: "" } }
+  const { r } = await pfadreparaturAn([seite], [{ brokenPath: ALT, actualPath: NEU }])
+  assert.deepEqual(r.errors, [])
+  assert.equal(seite.text.markdown, `![Karte][k]\n![Zwei](<${NEU}>)\n\n[k]: ${NEU} "T"`)
+  assert.ok(!seite.text.content.includes(ALT), seite.text.content)
+  assert.equal(r.updated, 2)
+})
+
+test("MO-080: & im Pfad, der Watcher meldet ihn aus dem HTML als &amp;", async () => {
+  const seite = { id: "p1", name: "Lore", type: "text",
+    text: { format: 2, markdown: `![x](${B}a&b.webp)`, content: "" } }
+  const { r } = await pfadreparaturAn([seite], [{ brokenPath: `${B}a&amp;b.webp`, actualPath: `${B}neu&b.webp` }])
+  assert.deepEqual(r.errors, [])
+  assert.equal(seite.text.markdown, `![x](${B}neu&b.webp)`)
+  assert.equal(r.updated, 1)
+})
+
+test("MO-080: ein verworfenes Seiten-Update zaehlt nicht und steht in errors", async () => {
+  const ALT = `${B}alt.webp`, NEU = `${B}neu.webp`
+  const html = { id: "p1", name: "H", type: "text", text: { content: `<img src="${ALT}">` } }
+  const md = { id: "p2", name: "M", type: "text", text: { format: 2, markdown: `![x](${ALT})`, content: "" } }
+  const bild = { id: "p3", name: "B", type: "image", src: ALT }
+  const { r } = await pfadreparaturAn([html, md, bild], [{ brokenPath: ALT, actualPath: NEU }], { verwirft: true })
+  assert.equal(r.updated, 0)
+  assert.equal(r.errors.length, 3, JSON.stringify(r.errors))
+})
+
+test("MO-080: der Server normalisiert das HTML, die Seite zaehlt trotzdem als repariert", async () => {
+  const ALT = `${B}alt.webp`, NEU = `${B}neu.webp`
+  const seite = { id: "p1", name: "H", type: "text", text: { content: `<img src='${ALT}' />` } }
+  // Wie cleanHTML: der Server schreibt den Tag anders zurueck, als er kam.
+  const normalisiere = (h) => h.replace(/<img src='([^']*)' \/>/g, '<img src="$1">')
+  const { r, geschrieben } = await pfadreparaturAn([seite], [{ brokenPath: ALT, actualPath: NEU }], { normalisiere })
+  assert.equal(geschrieben[0][1][0]["text.content"], `<img src='${NEU}' />`)
+  assert.equal(seite.text.content, `<img src="${NEU}">`)
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.updated, 1)
+})
+
+test("MO-080: markdownMediaSrcs liest Inline-, Referenzbild und Tags, keinen Link und kein data-src", () => {
+  const md = `![a](x.webp "t")\n[Link](l.webp)\n![b][r]\n<img data-src="d.webp" src="t.webp">\n\n[r]: <r.webp>\n[nur]: n.webp`
+  assert.deepEqual(markdownMediaSrcs(md), ["x.webp", "r.webp", "t.webp"])
+})
+
+test("MO-080: Zielpfad mit Leerzeichen oder Klammer kommt in spitze Klammern, sonst zerbricht das Bild", async () => {
+  const ALT = `${B}alt.webp`
+  for (const NEU of [`${B}map (1).webp`, `My Data/${B}alt.webp`]) {
+    const seite = { id: "p1", name: "Lore", type: "text", text: { format: 2, markdown: `![Bild](${ALT} "T")`, content: "" } }
+    const { r } = await pfadreparaturAn([seite], [{ brokenPath: ALT, actualPath: NEU }])
+    assert.deepEqual(r.errors, [], NEU)
+    assert.equal(seite.text.markdown, `![Bild](<${NEU}> "T")`)
+    assert.deepEqual(markdownMediaSrcs(seite.text.markdown), [NEU])
+    assert.equal(r.updated, 1)
+  }
+})
+
+test("MO-080: ein Zielpfad, den Markdown nicht tragen kann, wird nicht geschrieben und nicht gezaehlt", async () => {
+  const ALT = `${B}alt.webp`
+  const seite = { id: "p1", name: "Lore", type: "text", text: { format: 2, markdown: `![Bild](${ALT})`, content: "" } }
+  const { r, geschrieben } = await pfadreparaturAn([seite], [{ brokenPath: ALT, actualPath: `${B}a>b.webp` }])
+  assert.equal(seite.text.markdown, `![Bild](${ALT})`)
+  assert.deepEqual(geschrieben, [])
+  assert.equal(r.updated, 0)
+})
+
+test("MO-080: Nachlesen verlangt auch den neuen Wert, ein verschwundenes Bild zaehlt nicht", async () => {
+  const ALT = `${B}alt.webp`, NEU = `${B}neu.webp`
+  const seite = { id: "p1", name: "H", type: "text", text: { content: `<img src="${ALT}">` } }
+  // Der Server wirft das Bild ganz weg: alt ist weg, neu aber nicht da.
+  const { r } = await pfadreparaturAn([seite], [{ brokenPath: ALT, actualPath: NEU }], { normalisiere: () => "<p></p>" })
+  assert.equal(r.updated, 0)
+  assert.equal(r.errors.length, 1)
+})
+
+test("MO-080: zeigt die Seite eine abgebildete Datei, die die Quelle nicht hergibt, steht das in errors", async () => {
+  const ALT = `${B}alt.webp`, NEU = `${B}neu.webp`
+  // Format Markdown mit leerer Quelle: der Kern wandelt erst im Editor um.
+  const seite = { id: "p1", name: "Leer", type: "text", text: { format: 2, markdown: "", content: `<img src="${ALT}">` } }
+  const { r, geschrieben } = await pfadreparaturAn([seite], [{ brokenPath: ALT, actualPath: NEU }], { ohneRender: true })
+  assert.deepEqual(geschrieben, [])
+  assert.equal(r.updated, 0)
+  assert.deepEqual(r.errors, [{ entity: "Journal:Notes:Page:Leer", error: "markdown source not rewritten" }])
+})
+
+test("MO-080: Remove im Dialog entfernt auch ein Referenzbild aus der Markdown-Quelle", () => {
+  const quelle = `![Karte][k]\n![k]\n![bleibt](${B}y.webp)\n\n[k]: ${B}alt.webp`
+  const { markdown, removed } = BeneosRepairDialog._stripMarkdownBySrc(quelle, `${B}alt.webp`)
+  assert.equal(removed, 2)
+  assert.equal(markdown, `\n\n![bleibt](${B}y.webp)\n\n[k]: ${B}alt.webp`)
+  assert.deepEqual(markdownMediaSrcs(markdown), [`${B}y.webp`])
 })
