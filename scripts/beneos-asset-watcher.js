@@ -437,8 +437,12 @@ const _journalRefs = (journal) => {
     const html = page.text?.content;
     if (typeof html === "string" && html.length > 0) {
       const re = /<(?:img|video|source|audio)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
+      // One row per file and page: removing it takes every occurrence at once.
+      const seen = new Set();
       let m;
       while ((m = re.exec(html)) !== null) {
+        if (seen.has(m[1])) continue;
+        seen.add(m[1]);
         if (isBeneosPath(m[1])) {
           out.push(_ref(m[1], "journal-page", "JournalEntryPage", page, "text.content", "JournalEntry", journal));
         }

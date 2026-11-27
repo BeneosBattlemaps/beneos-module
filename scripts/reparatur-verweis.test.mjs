@@ -158,3 +158,300 @@ test("MO-078: Reset Icon bei item-effect-icon nutzt den Akteur aus dem Ref", asy
   assert.equal(eff.img, "icons/svg/aura.svg")
   assert.equal(fremdEff.img, `${B}rage.webp`)
 })
+
+/*
+ * MO-077: "Remove Asset" loeschte ganze Dokumente, obwohl nur ein Pfad fehlte:
+ * die Journalseite samt Kundentext bei einem Bild im Seitentext, die Bildseite,
+ * das Tabellenergebnis, den Kartenpin und den Token. Der Bestaetigungstext sagte
+ * dabei "The rest ... stays intact". Jetzt verschwindet nur der Verweis.
+ */
+const { collectJournalRefs, collectTableRefs, collectBeneosRefs, collectPlaylistRefs } =
+  await import(new URL("./beneos-asset-watcher.js", import.meta.url))
+
+// Node hat keinen DOMParser. Der Ablauftest ersetzt das Entfernen durch einen
+// schlichten Abgleich; die HTML-Faelle selbst laufen im Browser (Live-Probe).
+async function mitStrip(fn) {
+  const vorher = BeneosRepairDialog._stripMediaBySrc
+  BeneosRepairDialog._stripMediaBySrc = (html, src) => {
+    let removed = 0
+    const out = String(html).split(/(<img\b[^>]*>)/).filter((teil) => {
+      if (teil.startsWith("<img") && teil.includes(`src="${src}"`)) { removed++; return false }
+      return true
+    }).join("")
+    return { html: out, removed }
+  }
+  try { return await fn() } finally { BeneosRepairDialog._stripMediaBySrc = vorher }
+}
+
+function datasetAktion(ref, aktion) {
+  const html = BeneosRepairDialog._renderSourceRow(ref, ref.path, 0)
+  const knopf = new RegExp(`<button[^>]*data-action="${aktion}"([^>]*)>`).exec(html)
+  assert.ok(knopf, `${aktion} wird angeboten`)
+  const daten = {}
+  for (const [, k, v] of knopf[1].matchAll(/data-([a-z-]+)="([^"]*)"/g)) {
+    daten[k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v
+  }
+  return daten
+}
+const aktionen = (ref) => BeneosRepairDialog._actionsForRef(ref).map((a) => a.id)
+
+async function bestaetigt(fn) {
+  const vorher = BeneosRepairDialog._confirm
+  const gefragt = []
+  BeneosRepairDialog._confirm = async (k, v) => { gefragt.push([k, v]); return true }
+  meldungen.length = 0
+  try { return { ergebnis: await fn(), gefragt } } finally { BeneosRepairDialog._confirm = vorher }
+}
+
+function setzePfad(ziel, pfad, wert) {
+  const teile = pfad.split(".")
+  const letzter = teile.pop()
+  for (const t of teile) ziel = ziel[t] ??= {}
+  ziel[letzter] = wert
+}
+
+function journalMit(seite) {
+  const geloescht = []
+  seite.update = async (d) => { for (const [k, v] of Object.entries(d)) setzePfad(seite, k, v); return seite }
+  const journal = { id: "j1", name: "Campaign Notes", img: null, pages: sammlung([seite]),
+    async deleteEmbeddedDocuments(typ, ids) { geloescht.push([typ, ids]); return ids.map((id) => ({ id })) } }
+  game.journal = sammlung([journal])
+  return { journal, geloescht }
+}
+
+const TEXT = `<h1>Lore</h1><p>Lange Geschichte des Kunden.</p><img src="${B}portrait.webp"><p>Mehr Text.</p>`
+
+test("MO-077: Bild im Seitentext entfernt nur das Bild, Seite und Text bleiben", () => mitStrip(async () => {
+  const seite = { id: "p1", name: "Chapter 1", type: "text", text: { content: TEXT } }
+  const { geloescht } = journalMit(seite)
+  const ref = collectJournalRefs(game.journal.get("j1"))[0]
+  assert.equal(ref.field, "text.content")
+  const { ergebnis, gefragt } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset")))
+  assert.equal(ergebnis, true, JSON.stringify(meldungen))
+  assert.deepEqual(geloescht, [])
+  assert.equal(seite.text.content, "<h1>Lore</h1><p>Lange Geschichte des Kunden.</p><p>Mehr Text.</p>")
+  assert.deepEqual(gefragt, [["BENEOS.AssetWatcher.Repair.ConfirmRemoveFromPage",
+    { fileName: "portrait.webp", pageName: "Chapter 1", parentName: "Campaign Notes" }]])
+}))
+
+test("MO-077: Bild nicht mehr im Text oder Schreiben verworfen ergibt keinen Erfolg", () => mitStrip(async () => {
+  const seite = { id: "p1", name: "Chapter 1", type: "text", text: { content: TEXT } }
+  const { geloescht } = journalMit(seite)
+  const ref = collectJournalRefs(game.journal.get("j1"))[0]
+  // Seit dem Scan geaendert: das Bild steht nicht mehr im Text.
+  seite.text.content = "<p>Neu geschrieben.</p>"
+  const a = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset")))
+  assert.equal(a.ergebnis, false)
+  assert.equal(seite.text.content, "<p>Neu geschrieben.</p>")
+  // Ein Hook verwirft das Update still: nachlesen, nicht vertrauen.
+  seite.text.content = TEXT
+  seite.update = async () => seite
+  const b = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset")))
+  assert.equal(b.ergebnis, false)
+  assert.equal(seite.text.content, TEXT)
+  assert.deepEqual(geloescht, [])
+}))
+
+test("MO-077: Text aendert sich waehrend der Bestaetigung: kein Erfolg, nichts ueberschrieben", () => mitStrip(async () => {
+  const seite = { id: "p1", name: "Chapter 1", type: "text", text: { content: TEXT } }
+  journalMit(seite)
+  const ref = collectJournalRefs(game.journal.get("j1"))[0]
+  const vorher = BeneosRepairDialog._confirm
+  BeneosRepairDialog._confirm = async () => { seite.text.content = "<p>Inzwischen ohne Bild.</p>"; return true }
+  try {
+    const ergebnis = await BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset"))
+    assert.equal(ergebnis, false)
+  } finally { BeneosRepairDialog._confirm = vorher }
+  assert.equal(seite.text.content, "<p>Inzwischen ohne Bild.</p>")
+}))
+
+test("MO-077: Bildseite leert src statt die Seite zu loeschen", async () => {
+  const seite = { id: "p2", name: "Map", type: "image", src: `${B}map.webp`, image: { caption: "Unterschrift" } }
+  const { geloescht } = journalMit(seite)
+  const ref = collectJournalRefs(game.journal.get("j1"))[0]
+  assert.equal(ref.field, "src")
+  const { ergebnis, gefragt } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset")))
+  assert.equal(ergebnis, true, JSON.stringify(meldungen))
+  assert.deepEqual(geloescht, [])
+  assert.equal(seite.src, null)
+  assert.equal(seite.image.caption, "Unterschrift")
+  assert.equal(gefragt[0][0], "BENEOS.AssetWatcher.Repair.ConfirmRemoveFromPage")
+  // Verworfenes Update: nachlesen, kein Erfolg.
+  seite.src = `${B}map.webp`
+  seite.update = async () => seite
+  const b = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset")))
+  assert.equal(b.ergebnis, false)
+})
+
+function szeneMit({ tokens = [], notes = [], tiles = [], sounds = [] }) {
+  const geloescht = []
+  const mitUpdate = (d) => Object.assign(d, { async update(u) { for (const [k, v] of Object.entries(u)) setzePfad(d, k, v); return d } })
+  const szene = {
+    id: "s1", name: "Dungeon",
+    tokens: sammlung(tokens.map(mitUpdate)), notes: sammlung(notes.map(mitUpdate)),
+    tiles: sammlung(tiles.map(mitUpdate)), sounds: sammlung(sounds.map(mitUpdate)),
+    async deleteEmbeddedDocuments(typ, ids) { geloescht.push([typ, ids]); return ids.map((id) => ({ id })) },
+  }
+  game.scenes = sammlung([szene])
+  return { szene, geloescht }
+}
+
+test("MO-077: Token und Kartenpin bekommen ein Standard-Icon statt geloescht zu werden", async () => {
+  const { szene, geloescht } = szeneMit({
+    tokens: [{ id: "t1", name: "Goblin", texture: { src: `${B}goblin.webp` }, actorId: "x" }],
+    notes: [{ id: "n1", name: "Pin", texture: { src: `${B}pin.webp` }, entryId: "j9" },
+            { id: "n2", name: "Alt", icon: `${B}alt.webp`, texture: {} }],
+  })
+  const refs = collectBeneosRefs(szene)
+  const erwartet = { token: "icons/svg/mystery-man.svg", "note-texture": "icons/svg/book.svg" }
+  // Alt-Ref "icon": seit v12 kennt Note nur texture.src. Steht dort nicht die
+  // fehlende Datei, wird nichts ueberschrieben.
+  const altRef = refs.find((r) => r.kind === "note-icon")
+  assert.deepEqual(aktionen(altRef), ["delete-entity", "reset-icon", "ignore"])
+  const alt = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(altRef, "reset-icon")))
+  assert.equal(alt.ergebnis, false)
+  assert.deepEqual(alt.gefragt, [])
+  for (const kind of Object.keys(erwartet)) {
+    const ref = refs.find((r) => r.kind === kind)
+    assert.ok(ref, kind)
+    assert.deepEqual(aktionen(ref), ["delete-entity", "reset-icon", "ignore"], kind)
+    const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(ref, "reset-icon")))
+    assert.equal(ergebnis, true, `${kind}: ${JSON.stringify(meldungen)}`)
+  }
+  assert.equal(szene.tokens.get("t1").texture.src, erwartet.token)
+  assert.equal(szene.tokens.get("t1").actorId, "x")
+  assert.equal(szene.notes.get("n1").texture.src, erwartet["note-texture"])
+  assert.equal(szene.notes.get("n1").entryId, "j9")
+  assert.equal(szene.notes.get("n2").texture.src, undefined)
+  assert.deepEqual(geloescht, [])
+})
+
+test("MO-077: Remove Asset aus einem aelteren Dialog loescht Token und Pin nicht", async () => {
+  const { szene, geloescht } = szeneMit({
+    tokens: [{ id: "t1", name: "Goblin", texture: { src: `${B}goblin.webp` } }],
+    notes: [{ id: "n1", name: "Pin", texture: { src: `${B}pin.webp` } }],
+  })
+  for (const kind of ["token", "note-texture"]) {
+    const ref = collectBeneosRefs(szene).find((r) => r.kind === kind)
+    const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "delete-entity")))
+    assert.equal(ergebnis, true, `${kind}: ${JSON.stringify(meldungen)}`)
+  }
+  assert.equal(szene.tokens.get("t1").texture.src, "icons/svg/mystery-man.svg")
+  assert.equal(szene.notes.get("n1").texture.src, "icons/svg/book.svg")
+  assert.deepEqual(geloescht, [])
+})
+
+test("MO-077: Tabellenergebnis bekommt das Standard-Icon, Text und Gewicht bleiben", async () => {
+  const geloescht = []
+  const ergebnisDoc = { id: "r1", name: "Treasure", description: "Gold", weight: 3, img: `${B}chest.webp`,
+    async update(u) { Object.assign(this, u); return this } }
+  const tabelle = { id: "rt1", name: "Loot", img: null, results: sammlung([ergebnisDoc]),
+    async deleteEmbeddedDocuments(typ, ids) { geloescht.push([typ, ids]); return ids.map((id) => ({ id })) } }
+  game.tables = sammlung([tabelle])
+  const ref = collectTableRefs(tabelle).find((r) => r.kind === "table-result")
+  assert.deepEqual(aktionen(ref), ["delete-entity", "reset-icon", "ignore"])
+  for (const aktion of ["reset-icon", "remove-asset"]) {
+    ergebnisDoc.img = `${B}chest.webp`
+    const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction(aktion, datasetAktion(ref, "delete-entity")))
+    assert.equal(ergebnis, true, `${aktion}: ${JSON.stringify(meldungen)}`)
+    assert.equal(ergebnisDoc.img, "icons/svg/d20-black.svg", aktion)
+  }
+  assert.equal(ergebnisDoc.description, "Gold")
+  assert.equal(ergebnisDoc.weight, 3)
+  assert.deepEqual(geloescht, [])
+})
+
+test("MO-077: Reset ohne Wirkung meldet keinen Erfolg", async () => {
+  const { szene } = szeneMit({ tokens: [{ id: "t1", name: "Goblin", texture: { src: `${B}goblin.webp` } }] })
+  const ref = collectBeneosRefs(szene).find((r) => r.kind === "token")
+  szene.tokens.get("t1").update = async () => szene.tokens.get("t1")
+  const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(ref, "reset-icon")))
+  assert.equal(ergebnis, false)
+  assert.equal(meldungen.at(-1)?.[1], "BENEOS.AssetWatcher.Repair.ActionNotApplied")
+})
+
+test("MO-077: von Hand gesetztes Bild seit dem Scan wird nicht ueberschrieben", async () => {
+  const seite = { id: "p2", name: "Map", type: "image", src: `${B}map.webp` }
+  journalMit(seite)
+  const sRef = collectJournalRefs(game.journal.get("j1"))[0]
+  seite.src = "worlds/w/eigenes.webp"
+  const a = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(sRef, "remove-asset")))
+  assert.equal(a.ergebnis, false)
+  assert.equal(seite.src, "worlds/w/eigenes.webp")
+  const { szene } = szeneMit({ tokens: [{ id: "t1", name: "Goblin", texture: { src: `${B}goblin.webp` } }] })
+  const tRef = collectBeneosRefs(szene).find((r) => r.kind === "token")
+  // Waehrend die Bestaetigung offen ist, setzt der SL ein neues Bild.
+  const vorher = BeneosRepairDialog._confirm
+  BeneosRepairDialog._confirm = async () => { szene.tokens.get("t1").texture.src = "worlds/w/neu.webp"; return true }
+  try {
+    assert.equal(await BeneosRepairDialog._handleAction("reset-icon", datasetAktion(tRef, "reset-icon")), false)
+  } finally { BeneosRepairDialog._confirm = vorher }
+  assert.equal(szene.tokens.get("t1").texture.src, "worlds/w/neu.webp")
+})
+
+test("MO-077: Bestaetigung bei Token, Pin und Tabellenergebnis nennt Datei und Szene", async () => {
+  const { szene } = szeneMit({ notes: [{ id: "n1", texture: { src: `${B}pin.webp` } }] })
+  const ref = collectBeneosRefs(szene).find((r) => r.kind === "note-texture")
+  const { gefragt } = await bestaetigt(() => BeneosRepairDialog._handleAction("reset-icon", datasetAktion(ref, "reset-icon")))
+  assert.deepEqual(gefragt, [["BENEOS.AssetWatcher.Repair.ConfirmResetPlaceholder", { fileName: "pin.webp", parentName: "Dungeon" }]])
+})
+
+test("MO-077: Markdown-Seite verliert das Bild in der Quelle, weil der Server den Text daraus baut", () => mitStrip(async () => {
+  const md = (m) => m.replace(/!\[[^\]]*\]\(([^)\s]+)[^)]*\)/g, '<img src="$1">')
+  const seite = { id: "p3", name: "Notes", type: "text",
+    text: { format: 2, markdown: `# Lore\n\n![Bild](${B}m.webp "Titel")\n\nText`, content: "" } }
+  seite.text.content = md(seite.text.markdown)
+  journalMit(seite)
+  // Wie der Server: jedes Text-Update baut content aus markdown neu.
+  seite.update = async (d) => {
+    for (const [k, v] of Object.entries(d)) setzePfad(seite, k, v)
+    seite.text.content = md(seite.text.markdown)
+    return seite
+  }
+  const ref = collectJournalRefs(game.journal.get("j1"))[0]
+  const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset")))
+  assert.equal(ergebnis, true, JSON.stringify(meldungen))
+  assert.equal(seite.text.markdown, "# Lore\n\n\n\nText")
+  assert.ok(!seite.text.content.includes("m.webp"))
+}))
+
+test("MO-077: _stripMarkdownBySrc trifft Bildsyntax und Medien-Tags, sonst nichts", () => {
+  const P = `${B}a&b.webp`
+  const quelle = [
+    `![x](${P})`, `![y](<${P}> 'T')`, `<img src="${B}a&amp;b.webp">`,
+    `<video controls src='${P}'><track></video>`, `<source src="${P}">`,
+    `![bleibt](${B}andere.webp)`, `[Link](${P})`,
+  ].join("\n")
+  const { markdown, removed } = BeneosRepairDialog._stripMarkdownBySrc(quelle, `${B}a&amp;b.webp`)
+  assert.equal(removed, 5)
+  assert.equal(markdown, `\n\n\n\n\n![bleibt](${B}andere.webp)\n[Link](${P})`)
+})
+
+test("MO-077: dieselbe Datei zweimal auf einer Seite ergibt eine Zeile", () => {
+  const seite = { id: "p1", name: "C", type: "text", text: { content: `<img src="${B}x.webp"><p>t</p><img src="${B}x.webp">` } }
+  journalMit(seite)
+  assert.equal(collectJournalRefs(game.journal.get("j1")).length, 1)
+})
+
+test("MO-077: Kachel, Szenenklang und Playlist-Klang werden weiter entfernt", async () => {
+  const { szene, geloescht } = szeneMit({
+    tiles: [{ id: "k1", texture: { src: `${B}tile.webm` } }],
+    sounds: [{ id: "a1", path: `${B}rain.ogg` }],
+  })
+  const refs = collectBeneosRefs(szene)
+  for (const kind of ["tile", "sound"]) {
+    const ref = refs.find((r) => r.kind === kind)
+    assert.deepEqual(aktionen(ref), ["delete-entity", "remove-asset", "ignore"], kind)
+    const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(ref, "remove-asset")))
+    assert.equal(ergebnis, true, kind)
+  }
+  assert.deepEqual(geloescht, [["Tile", ["k1"]], ["AmbientSound", ["a1"]]])
+  const pl = []
+  const playlist = { id: "pl1", name: "Ambience", sounds: sammlung([{ id: "ps1", name: "Rain", path: `${B}rain.ogg` }]),
+    async deleteEmbeddedDocuments(typ, ids) { pl.push([typ, ids]); return ids.map((id) => ({ id })) } }
+  game.playlists = sammlung([playlist])
+  const pRef = collectPlaylistRefs(playlist)[0]
+  const { ergebnis } = await bestaetigt(() => BeneosRepairDialog._handleAction("remove-asset", datasetAktion(pRef, "remove-asset")))
+  assert.equal(ergebnis, true)
+  assert.deepEqual(pl, [["PlaylistSound", ["ps1"]]])
+})
