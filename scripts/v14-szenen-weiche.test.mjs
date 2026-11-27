@@ -20,9 +20,11 @@
  *
  * MO-073: Unter v14 traegt der Watcher den Haupthintergrund als Art
  * firstLevelBg ein (beneos-asset-watcher.js _sceneRefs). Der Reparaturdialog
- * beschriftete ihn als "Underground background", in allen Sprachen. Unter v14
- * ist firstLevel aber der normale Szenenhintergrund, also traegt die Art
- * dieselbe Beschriftung wie background unter v13.
+ * beschriftete ihn als "Underground background", in allen Sprachen. Bei einer
+ * Szene mit einem Level (jede migrierte v13-Szene, jede neue v14-Szene) ist
+ * firstLevel der normale Szenenhintergrund, also traegt die Art dieselbe
+ * Beschriftung wie background unter v13. Bei mehreren Levels ist firstLevel
+ * der zuerst angelegte Level (Foundry 14 common/documents/scene.mjs).
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -62,6 +64,7 @@ globalThis.game = {
 
 const { iterateScenePaths } = await import(new URL("./beneos-scenepacker.js", import.meta.url))
 const { BeneosRepairDialog } = await import(new URL("./beneos-asset-repair-dialog.js", import.meta.url))
+const { collectBeneosRefs } = await import(new URL("./beneos-asset-watcher.js", import.meta.url))
 
 /** v14-Szene: Level traegt die Pfade, die abgekuendigten Getter der Szene zaehlen. */
 function v14Szene() {
@@ -144,7 +147,20 @@ test("Beschriftung: firstLevelBg heisst in jeder Sprache wie der Szenenhintergru
   assert.ok(sprachen.length >= 14, `nur ${sprachen.length} Sprachdateien gefunden`)
   for (const datei of sprachen) {
     const json = JSON.parse(readFileSync(new URL(datei, SPRACHORDNER), "utf8"))
+    assert.ok(art(json, "firstLevelBg"), datei)
     assert.equal(art(json, "firstLevelBg"), art(json, "background"), datei)
+  }
+})
+
+test("Beschriftung: die Art, die der Watcher fuer den v14-Hintergrund vergibt, heisst in jeder Sprache wie der Szenenhintergrund", () => {
+  const { szene } = v14Szene()
+  szene.firstLevel.background.src = "beneos_assets/x/bg.webp"
+  const ref = collectBeneosRefs(szene).find((r) => r.field === "firstLevel.background.src")
+  assert.ok(ref, "kein Ref fuer firstLevel.background.src")
+  for (const datei of sprachen) {
+    const json = JSON.parse(readFileSync(new URL(datei, SPRACHORDNER), "utf8"))
+    assert.ok(art(json, ref.kind), `${datei}: Art ${ref.kind} ohne Beschriftung`)
+    assert.equal(art(json, ref.kind), art(json, "background"), datei)
   }
 })
 

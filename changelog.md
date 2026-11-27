@@ -10,7 +10,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: Beneos Cloud requests now carry your world ID inside the request instead of the web address, which keeps it out of server logs.
 - Fixed: Map notes linked to the Beneos documentation no longer show the hidden link code in their label.
 - Fixed: On Foundry V14, repairing or removing a missing map file now also reaches the scene background and foreground.
-- Fixed: On Foundry V14, the missing files list now calls a scene's main background "Scene background" instead of "Underground background".
+- Fixed: On Foundry V14, the missing files list now calls a scene's background "Scene background" instead of "Underground background".
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.
