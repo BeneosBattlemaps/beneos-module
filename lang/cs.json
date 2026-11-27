@@ -779,7 +779,7 @@
   "BENEOS.AssetWatcher.Repair.ForgeHint": "Vypadá to, že používáš The Forge. Lokální nástroj opravy možná zatím nevidí URL adresy Forge assetů, sdílej prosím Troubleshooting Report v našem Discord, abychom to mohli opravit.",
   "BENEOS.AssetWatcher.Dialog.Kind.background": "Pozadí scény",
   "BENEOS.AssetWatcher.Dialog.Kind.foreground": "Popředí scény",
-  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "Pozadí podzemí",
+  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "Pozadí scény",
   "BENEOS.AssetWatcher.Dialog.Kind.tile": "Dlaždice",
   "BENEOS.AssetWatcher.Dialog.Kind.token": "Token",
   "BENEOS.AssetWatcher.Dialog.Kind.note-texture": "Textura poznámky",

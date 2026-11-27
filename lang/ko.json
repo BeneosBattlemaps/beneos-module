@@ -779,7 +779,7 @@
   "BENEOS.AssetWatcher.Repair.ForgeHint": "The Forge를 사용 중인 것 같습니다. 로컬 복구 도구가 아직 Forge 에셋 URL을 인식하지 못할 수 있습니다, Discord에서 문제 해결 보고서를 공유해 주시면 수정하겠습니다.",
   "BENEOS.AssetWatcher.Dialog.Kind.background": "씬 배경",
   "BENEOS.AssetWatcher.Dialog.Kind.foreground": "씬 전경",
-  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "지하 배경",
+  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "씬 배경",
   "BENEOS.AssetWatcher.Dialog.Kind.tile": "타일",
   "BENEOS.AssetWatcher.Dialog.Kind.token": "토큰",
   "BENEOS.AssetWatcher.Dialog.Kind.note-texture": "노트 텍스처",

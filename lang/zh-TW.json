@@ -779,7 +779,7 @@
   "BENEOS.AssetWatcher.Repair.ForgeHint": "看來你正在使用 The Forge。本機修復工具目前可能無法辨識 Forge 的資源 URL, 請在我們的 Discord 分享疑難排解報告，以便我們修正。",
   "BENEOS.AssetWatcher.Dialog.Kind.background": "場景背景",
   "BENEOS.AssetWatcher.Dialog.Kind.foreground": "場景前景",
-  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "地下背景",
+  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "場景背景",
   "BENEOS.AssetWatcher.Dialog.Kind.tile": "圖塊",
   "BENEOS.AssetWatcher.Dialog.Kind.token": "標記",
   "BENEOS.AssetWatcher.Dialog.Kind.note-texture": "註記紋理",

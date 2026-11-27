@@ -779,7 +779,7 @@
   "BENEOS.AssetWatcher.Repair.ForgeHint": "Sembla que utilitzes The Forge. L'eina local de reparació pot no veure encara els URL dels recursos de Forge, si us plau, comparteix l'Informe de resolució de problemes al nostre Discord perquè ho puguem arreglar.",
   "BENEOS.AssetWatcher.Dialog.Kind.background": "Fons de l'escena",
   "BENEOS.AssetWatcher.Dialog.Kind.foreground": "Primer pla de l'escena",
-  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "Fons subterrani",
+  "BENEOS.AssetWatcher.Dialog.Kind.firstLevelBg": "Fons de l'escena",
   "BENEOS.AssetWatcher.Dialog.Kind.tile": "Tessel·la",
   "BENEOS.AssetWatcher.Dialog.Kind.token": "Fitxa",
   "BENEOS.AssetWatcher.Dialog.Kind.note-texture": "Textura de nota",
