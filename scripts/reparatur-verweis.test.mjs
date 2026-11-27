@@ -733,6 +733,8 @@ test("MO-080: Remove im Dialog entfernt auch ein Referenzbild aus der Markdown-Q
   const quelle = `![Karte][k]\n![k]\n![bleibt](${B}y.webp)\n\n[k]: ${B}alt.webp`
   const { markdown, removed } = BeneosRepairDialog._stripMarkdownBySrc(quelle, `${B}alt.webp`)
   assert.equal(removed, 2)
-  assert.equal(markdown, `\n\n![bleibt](${B}y.webp)\n\n[k]: ${B}alt.webp`)
+  // Foundry 14.371 zeigt eine Definition ohne Nutzung als Text (live belegt),
+  // also geht sie mit ihrer letzten Nutzung.
+  assert.equal(markdown, `\n\n![bleibt](${B}y.webp)\n\n`)
   assert.deepEqual(markdownMediaSrcs(markdown), [`${B}y.webp`])
 })

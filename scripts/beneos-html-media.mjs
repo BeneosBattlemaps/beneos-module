@@ -173,10 +173,14 @@ const _walkMarkdown = (markdown, fn) => {
   return { markdown: unmask(tags.html), count: count + tags.count };
 };
 
+// One whole definition line with an optional title, for removal.
+const MD_REF_DEF_LINE_RE = /^ {0,3}\[([^\]\n]+)\]:[ \t]*\n?[ \t]*(?:<[^>\n]*>|\S+)[^\n]*(?:\n|$)/gm;
+
 /**
  * Removes every image and media tag of a Markdown page whose src is in `wanted`
- * (a Set of values as written). An inline image goes as a whole, a reference
- * image loses its use and keeps its definition, which then loads nothing.
+ * (a Set of values as written). An inline image goes as a whole. A reference
+ * image loses its use, and its definition goes with the last use, because
+ * Foundry shows a definition nothing uses as plain text (measured on 14.371).
  */
 export function stripMarkdownMediaBySrc(markdown, wanted) {
   if (typeof markdown !== "string" || !markdown) return { markdown, removed: 0 };
@@ -184,11 +188,18 @@ export function stripMarkdownMediaBySrc(markdown, wanted) {
   const defs = _definitions(masked);
   let removed = 0;
   const drop = (all) => { removed++; return ""; };
+  const dropped = new Set();
   let out = masked.replace(MD_INLINE_RE, (all, head, raw) => (wanted.has(_unangle(raw)) ? drop(all) : all));
   out = out.replace(MD_REF_USE_RE, (all, alt, label) => {
-    const raw = defs.get(_mdLabel(label || alt));
-    return raw !== undefined && wanted.has(_unangle(raw)) ? drop(all) : all;
+    const key = _mdLabel(label || alt);
+    const raw = defs.get(key);
+    if (raw === undefined || !wanted.has(_unangle(raw))) return all;
+    dropped.add(key);
+    return drop(all);
   });
+  const still = _usedLabels(out);
+  out = out.replace(MD_REF_DEF_LINE_RE, (all, label) =>
+    dropped.has(_mdLabel(label)) && !still.has(_mdLabel(label)) ? "" : all);
   const tags = stripHtmlMediaBySrc(out, wanted);
   return { markdown: unmask(tags.html), removed: removed + tags.removed };
 }

@@ -178,5 +178,15 @@ test("Markdown entfernen: Inline-, Referenz- und Kurzbild, Tags, nichts in Code"
   const md = "![a](x.webp)\n![b][k]\n![k]\n`![c](x.webp)`\n<img src=\"x.webp\">\n![bleibt](y.webp)\n\n[k]: x.webp"
   const r = stripMarkdownMediaBySrc(md, new Set(["x.webp"]))
   assert.equal(r.removed, 4)
-  assert.equal(r.markdown, "\n\n\n`![c](x.webp)`\n\n![bleibt](y.webp)\n\n[k]: x.webp")
+  assert.equal(r.markdown, "\n\n\n`![c](x.webp)`\n\n![bleibt](y.webp)\n\n")
+})
+
+// Live an 14.371: eine Definition ohne Nutzung rendert als sichtbarer Text.
+test("Markdown entfernen: die Definition geht mit ihrer letzten Nutzung, samt Titel", () => {
+  const md = "![a][k]\nText\n\n[k]: x.webp \"Titel\"\n[frei]: x.webp\n[n]: y.webp\n![b][n]"
+  const r = stripMarkdownMediaBySrc(md, new Set(["x.webp"]))
+  assert.equal(r.removed, 1)
+  assert.equal(r.markdown, "\nText\n\n[frei]: x.webp\n[n]: y.webp\n![b][n]")
+  // Bleibt eine Nutzung im Code, ist das keine Nutzung: die Definition geht trotzdem.
+  assert.equal(stripMarkdownMediaBySrc("![a][k]\n`![b][k]`\n\n[k]: x.webp", new Set(["x.webp"])).markdown, "\n`![b][k]`\n\n")
 })
