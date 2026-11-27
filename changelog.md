@@ -15,6 +15,8 @@ All notable changes to this module will be documented in this file.
 - Fixed: The repair dialog no longer reports success when a change did not take effect, and the animated or still map switch now tells you when it fails and puts a half-switched map back.
 - Fixed: Removing a missing file in the repair dialog now removes only that file: a journal page keeps its text, tokens, map notes and roll table results keep their place with a placeholder icon, and "Delete Actor" now also works for an effect on an item.
 - Fixed: The repair dialog can now reset a missing roll table picture, and it checks journal images by the file they actually show instead of listing ones it cannot fix.
+- Fixed: Repairing missing file paths now also fixes pictures and videos in Markdown journal pages, including reference-style images, and a page only counts as repaired when the change took effect.
+- Fixed: After importing a scene pack, the check for missing files now also covers roll table pictures.
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.

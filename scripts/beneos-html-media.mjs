@@ -102,3 +102,118 @@ export function stripHtmlMediaBySrc(html, wanted) {
   }
   return { html: out + html.slice(from), removed };
 }
+
+/*
+ * Markdown pages (MO-080). The server rebuilds text.content from text.markdown
+ * on every text update, so a repair has to rewrite the Markdown source. A file
+ * loads from three places there: inline image syntax ![alt](src "title"), the
+ * definition of a reference image ![alt][label] ... [label]: src, and an
+ * embedded media tag, read by the tag reader above. A plain link [x](src) and
+ * a definition no image uses load nothing and stay as they are. A src inside
+ * <...> keeps its brackets, and a new src with whitespace or a parenthesis
+ * gets them.
+ */
+//
+// The forms follow showdown 2.1.0, which the server uses in v13 and v14: a bare
+// src may hold balanced parentheses, a reference image may be the short form
+// ![label], a definition may put its address on the next line, and nothing
+// inside a code span or a fenced code block is an image.
+// Groups: head, src, tail (optional title and the closing parenthesis).
+const MD_INLINE_RE = /(!\[[^\]\n]*\]\(\s*)(<[^>\n]*>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)((?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\))/g;
+// Full form ![alt][label], collapsed ![alt][] and short ![alt]; not ![alt](.
+const MD_REF_USE_RE = /!\[([^\]\n]*)\](?:[ \t]?\n?[ \t]*\[([^\]\n]*)\])?(?!\()/g;
+const MD_REF_DEF_RE = /^( {0,3}\[([^\]\n]+)\]:[ \t]*\n?[ \t]*)(<[^>\n]*>|\S+)/gm;
+// Fenced blocks first, then code spans of any number of backticks.
+const MD_CODE_RE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))|(`+)(?!`)[\s\S]*?[^`]\2(?!`)/gm;
+// Code is swapped out for these markers while the image forms are read.
+const MASK_OPEN = String.fromCharCode(0xE000), MASK_CLOSE = String.fromCharCode(0xE001);
+const MASK_RE = new RegExp(`${MASK_OPEN}(\\d+)${MASK_CLOSE}`, "g");
+
+const _mdLabel = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
+const _unangle = (raw) => (raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw);
+
+const _maskCode = (markdown) => {
+  const code = [];
+  const masked = markdown.replace(MD_CODE_RE, (all) => `${MASK_OPEN}${code.push(all) - 1}${MASK_CLOSE}`);
+  return { masked, unmask: (s) => s.replace(MASK_RE, (_, i) => code[Number(i)]) };
+};
+
+// label -> raw address of every definition, first one wins as in showdown.
+const _definitions = (masked) => {
+  const defs = new Map();
+  for (const m of masked.matchAll(MD_REF_DEF_RE)) {
+    const label = _mdLabel(m[2]);
+    if (!defs.has(label)) defs.set(label, m[3]);
+  }
+  return defs;
+};
+
+const _usedLabels = (masked) =>
+  new Set([...masked.matchAll(MD_REF_USE_RE)].map((m) => _mdLabel(m[2] || m[1])));
+
+// Calls fn(src) for every file the Markdown loads, in source order per kind;
+// a non-null return replaces that src.
+const _walkMarkdown = (markdown, fn) => {
+  let count = 0;
+  const swap = (raw) => {
+    const angled = raw !== _unangle(raw);
+    const value = _unangle(raw);
+    const next = value ? fn(value) : null;
+    if (next == null) return raw;
+    count++;
+    // Whitespace or a parenthesis ends a bare src, so such a value needs <...>.
+    return angled || /[\s()]/.test(next) ? `<${next}>` : String(next);
+  };
+  const { masked, unmask } = _maskCode(markdown);
+  const used = _usedLabels(masked);
+  let out = masked.replace(MD_INLINE_RE, (_, head, raw, tail) => head + swap(raw) + tail);
+  out = out.replace(MD_REF_DEF_RE, (all, head, label, raw) =>
+    used.has(_mdLabel(label)) ? head + swap(raw) : all);
+  const tags = replaceHtmlMediaSrcs(out, fn);
+  return { markdown: unmask(tags.html), count: count + tags.count };
+};
+
+// One whole definition line with an optional title, for removal.
+const MD_REF_DEF_LINE_RE = /^ {0,3}\[([^\]\n]+)\]:[ \t]*\n?[ \t]*(?:<[^>\n]*>|\S+)[^\n]*(?:\n|$)/gm;
+
+/**
+ * Removes every image and media tag of a Markdown page whose src is in `wanted`
+ * (a Set of values as written). An inline image goes as a whole. A reference
+ * image loses its use, and its definition goes with the last use, because
+ * Foundry shows a definition nothing uses as plain text (measured on 14.371).
+ */
+export function stripMarkdownMediaBySrc(markdown, wanted) {
+  if (typeof markdown !== "string" || !markdown) return { markdown, removed: 0 };
+  const { masked, unmask } = _maskCode(markdown);
+  const defs = _definitions(masked);
+  let removed = 0;
+  const drop = (all) => { removed++; return ""; };
+  const dropped = new Set();
+  let out = masked.replace(MD_INLINE_RE, (all, head, raw) => (wanted.has(_unangle(raw)) ? drop(all) : all));
+  out = out.replace(MD_REF_USE_RE, (all, alt, label) => {
+    const key = _mdLabel(label || alt);
+    const raw = defs.get(key);
+    if (raw === undefined || !wanted.has(_unangle(raw))) return all;
+    dropped.add(key);
+    return drop(all);
+  });
+  const still = _usedLabels(out);
+  out = out.replace(MD_REF_DEF_LINE_RE, (all, label) =>
+    dropped.has(_mdLabel(label)) && !still.has(_mdLabel(label)) ? "" : all);
+  const tags = stripHtmlMediaBySrc(out, wanted);
+  return { markdown: unmask(tags.html), removed: removed + tags.removed };
+}
+
+/** Every file a Markdown page loads: inline images, used reference images, media tags. */
+export function markdownMediaSrcs(markdown) {
+  if (typeof markdown !== "string" || !markdown) return [];
+  const out = [];
+  _walkMarkdown(markdown, (src) => { out.push(src); return null; });
+  return out;
+}
+
+/** Like replaceHtmlMediaSrcs, for the Markdown source of a page. */
+export function replaceMarkdownMediaSrcs(markdown, fn) {
+  if (typeof markdown !== "string" || !markdown) return { markdown, count: 0 };
+  return _walkMarkdown(markdown, fn);
+}

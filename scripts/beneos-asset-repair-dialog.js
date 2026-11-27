@@ -32,7 +32,7 @@ import {
   findReferenceSources,
   _parseBrokenPath as _parseBrokenPathInternal
 } from "./beneos-asset-path-repair.js";
-import { stripHtmlMediaBySrc } from "./beneos-html-media.mjs";
+import { stripMarkdownMediaBySrc } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const FLAG_DISMISSED = "dismissedMissingAssets";
@@ -344,7 +344,7 @@ export class BeneosRepairDialog {
       <details>
         <summary>${escapeHtml(game.i18n.format("BENEOS.AssetWatcher.Repair.PreviewUnresolvedSummary", { count: unresolved.length }))}</summary>
         <ul class="beneos-aw-pathlist">
-          ${unresolved.map(u => `<li><code>${escapeHtml(u.brokenPrefix)}</code> — ${escapeHtml(_unresolvedReasonLabel(u.reason))} (${u.count})</li>`).join("")}
+          ${unresolved.map(u => `<li><code>${escapeHtml(u.brokenPrefix)}</code>: ${escapeHtml(_unresolvedReasonLabel(u.reason))} (${u.count})</li>`).join("")}
         </ul>
       </details>
     ` : "";
@@ -643,7 +643,7 @@ export class BeneosRepairDialog {
           type: _entityTypeLabel(ref.ownerType),
           name: ref.ownerName,
           childType: _entityTypeLabel(ref.entityType),
-          childName: ref.entityName || "—"
+          childName: ref.entityName || "-"
         })
       : game.i18n.format("BENEOS.AssetWatcher.Repair.SourceLine", {
           type: _entityTypeLabel(ref.entityType),
@@ -686,7 +686,7 @@ export class BeneosRepairDialog {
 
     return `
       <div class="beneos-rd-source" data-source-idx="${idx}">
-        <div class="beneos-rd-source-line">${escapeHtml(ownerLine)} — <span class="beneos-rd-kind">${escapeHtml(kindLine)}</span></div>
+        <div class="beneos-rd-source-line">${escapeHtml(ownerLine)}, <span class="beneos-rd-kind">${escapeHtml(kindLine)}</span></div>
         <div class="beneos-rd-source-actions">${buttons}</div>
       </div>`;
   }
@@ -917,21 +917,13 @@ export class BeneosRepairDialog {
     return { html: tpl.innerHTML, removed };
   }
 
-  // The same for the Markdown source of a page: image syntax ![alt](src) and
-  // embedded img, source, video and audio tags with exactly this src. The
+  // The same for the Markdown source of a page. The shared Markdown reader
+  // (MO-080) decides what loads, so this removes exactly what the path repair
+  // rewrites: inline and reference images and embedded media tags. The
   // watcher reads the path from the rendered HTML, where "&" is "&amp;".
   static _stripMarkdownBySrc(markdown, src) {
-    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const wanted = new Set([src, src.replace(/&amp;/g, "&")]);
-    const alts = [...wanted].map(esc).join("|");
-    let removed = 0;
-    const drop = () => { removed++; return ""; };
-    const out = String(markdown ?? "")
-      .replace(new RegExp(`!\\[[^\\]]*\\]\\(\\s*<?(?:${alts})>?(?:\\s+(?:"[^"]*"|'[^']*'))?\\s*\\)`, "g"), drop);
-    // Tags are read by the same reader the watcher reports with (MO-079), so a
-    // data-src, a ">" inside alt or src text inside alt never decide the match.
-    const html = stripHtmlMediaBySrc(out, wanted);
-    return { markdown: html.html, removed: removed + html.removed };
+    const r = stripMarkdownMediaBySrc(String(markdown ?? ""), new Set([src, src.replace(/&amp;/g, "&")]));
+    return { markdown: r.markdown, removed: r.removed };
   }
 
   static async _actionRemoveAsset(data) {
@@ -1176,7 +1168,7 @@ export class BeneosRepairDialog {
   /* ------------------------------------------------------------ */
   static _buildTroubleshootingReport({ scope, mappings, directReplacements = [], unresolved, stats, result, stillMissingRefs }) {
     const lines = [
-      "=== Beneos Asset Repair — Troubleshooting Report ===",
+      "=== Beneos Asset Repair, Troubleshooting Report ===",
       `Generated: ${new Date().toISOString()}`,
       "",
       "Environment:",

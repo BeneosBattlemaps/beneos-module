@@ -62,7 +62,7 @@ globalThis.game = {
   beneos: { cloud: { isItemAvailable: () => false, isFreeAsset: () => false, isLoggedIn: () => false } },
 }
 
-const { iterateScenePaths } = await import(new URL("./beneos-scenepacker.js", import.meta.url))
+const { iterateScenePaths, iterateTablePaths } = await import(new URL("./beneos-scenepacker.js", import.meta.url))
 const { BeneosRepairDialog } = await import(new URL("./beneos-asset-repair-dialog.js", import.meta.url))
 const { collectBeneosRefs, _formatRef, _buildClipboardText } = await import(new URL("./beneos-asset-watcher.js", import.meta.url))
 
@@ -746,4 +746,48 @@ test("Umschalten ehrlich: v13, wirft die Kachel, wird der Szenenhintergrund zuru
   assert.equal(szene.background.src, `${B}v13_4k_bm.webm`)
   assert.deepEqual(szenenUpdates, [{ "background.src": `${B}v13_4k_bm.webp` }, { "background.src": `${B}v13_4k_bm.webm` }])
   assert.deepEqual(arten(meldungen), ["error:BENEOS.Scene.StaticMap.SwitchFailed"])
+})
+
+/*
+ * MO-081: der Scenepacker pruefte nach dem Import das Bild einer Wurftabelle
+ * nicht, Watcher und Pfadreparatur schon. Und der Supporttext, den Kunden in
+ * ein Ticket kopieren, trug Gedankenstriche.
+ */
+test("MO-081: Scenepacker prueft das Tabellenbild und die Ergebnisbilder", () => {
+  const tabelle = { img: `${B}table.webp`, results: [{ img: `${B}r1.webp` }, { img: "" }, { img: `${B}r2.webp` }] }
+  assert.deepEqual([...iterateTablePaths(tabelle)], [`${B}table.webp`, `${B}r1.webp`, `${B}r2.webp`])
+  assert.deepEqual([...iterateTablePaths({ img: null, results: [] })], [])
+})
+
+test("MO-081: Supporttext ohne Gedankenstrich, auch ohne Namen und ohne Uebersetzung", () => {
+  const refs = [
+    { kind: "token", entityType: "Token", entityName: "", ownerType: "Scene", ownerName: "Dungeon", fileName: "goblin.webp", path: `${B}goblin.webp` },
+    { kind: "token", entityType: "Token", entityName: "Ork", ownerType: "Scene", ownerName: "Dungeon", fileName: "ork.webp", path: `${B}ork.webp` },
+  ]
+  const strich = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`)
+  const text = _buildClipboardText(refs)
+  assert.ok(!strich.test(text), text)
+  assert.match(text, /Scene: "Dungeon" \(Token: -\), token/)
+  assert.match(text, /Scene: "Dungeon" \(Token: Ork\), token/)
+  const localize = game.i18n.localize
+  game.i18n.localize = undefined
+  try {
+    const roh = _buildClipboardText(refs)
+    assert.equal(roh.split("\n")[0], "Beneos Asset Watcher, Missing Files")
+    assert.ok(!strich.test(roh), roh)
+  } finally { game.i18n.localize = localize }
+})
+
+test("MO-081: Troubleshooting Report ohne Gedankenstrich", () => {
+  const strich = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`)
+  const text = BeneosRepairDialog._buildTroubleshootingReport({ scope: "world", mappings: [], unresolved: [], stats: {}, result: { updated: 0, errors: [] }, stillMissingRefs: [] })
+  assert.equal(text.split("\n")[0], "=== Beneos Asset Repair, Troubleshooting Report ===")
+  assert.ok(!strich.test(text), text)
+})
+
+test("MO-081: Quellzeile im Reparaturdialog ohne Gedankenstrich, auch ohne Namen", () => {
+  const strich = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`)
+  const ref = { kind: "token", entityType: "Token", entityId: "t1", entityName: "", ownerType: "Scene", ownerId: "s1", ownerName: "Dungeon", fileName: "goblin.webp", path: `${B}goblin.webp`, field: "texture.src" }
+  const html = BeneosRepairDialog._renderSourceRow(ref, ref.path, 0)
+  assert.ok(!strich.test(html), html)
 })

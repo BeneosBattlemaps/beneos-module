@@ -11,12 +11,14 @@
  * GM-only writes. Idempotent via scene flag + per-update prefix equality.
  */
 import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
-import { replaceHtmlMediaSrcs } from "./beneos-html-media.mjs";
+import { htmlMediaSrcs, markdownMediaSrcs, replaceHtmlMediaSrcs, replaceMarkdownMediaSrcs } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const ASSET_MARKER = "beneos_assets/";
 const ASSET_RE = /^(.*?)beneos_assets\//;
 const REPAIR_FLAG = "pathsRepairedV1";
+// CONST.JOURNAL_ENTRY_PAGE_FORMATS.MARKDOWN, for runs without the core globals.
+const MARKDOWN_FORMAT = 2;
 const TUTORIAL_PLAYLIST_ID = "pQpsDUhEtL0Q27vJ";
 
 // Multi-pack Moulinette pattern: when a path lives under
@@ -558,10 +560,6 @@ function _rewriteWithMappings(value, mappings) {
   return null;
 }
 
-function _rewriteHtml(html, mappings) {
-  return replaceHtmlMediaSrcs(html, (src) => _rewriteWithMappings(src, mappings));
-}
-
 async function _applyToScene(scene, mappings) {
   let updated = 0;
   const errors = [];
@@ -757,31 +755,98 @@ async function _applyToActor(actor, mappings) {
   return { updated, errors };
 }
 
+// Markdown pages keep their source in text.markdown, and the server rebuilds
+// text.content from it on every text update (MO-077). A repair written into
+// text.content alone is thrown away.
+const _isMarkdownPage = (page) =>
+  page.text?.format === (globalThis.CONST?.JOURNAL_ENTRY_PAGE_FORMATS?.MARKDOWN ?? MARKDOWN_FORMAT);
+
+// The watcher reads page paths from the rendered HTML, where "&" is "&amp;".
+// The Markdown source has the plain "&", so a miss is looked up once more in
+// the HTML form, and the result goes back as plain text.
+// A value with "<", ">" or a line break cannot stand in Markdown image syntax
+// at all; it is left alone, and the watcher keeps reporting the file.
+function _rewriteMarkdownSrc(src, mappings) {
+  let next = _rewriteWithMappings(src, mappings);
+  if (next == null && src.includes("&")) {
+    const viaHtml = _rewriteWithMappings(src.replace(/&(?!amp;)/g, "&amp;"), mappings);
+    next = viaHtml == null ? null : viaHtml.replace(/&amp;/g, "&");
+  }
+  return next == null || /[<>\r\n]/.test(next) ? null : next;
+}
+
 async function _applyToJournal(journal, mappings) {
   let updated = 0;
   const errors = [];
   // A JournalEntry has no img field (v13, v14); its files sit on the pages.
   try {
     const updates = [];
+    // Per page: the values replaced and how to read them back afterwards.
+    const checks = [];
     for (const page of journal.pages ?? []) {
       const pageUpdate = { _id: page.id };
-      let dirty = false;
+      const replaced = [];
+      const readers = [];
+      // Markdown pages: the paths the watcher reports from the rendered page
+      // that a mapping covers. They must be gone afterwards, whatever the
+      // Markdown reader understood of the source.
+      let watched = [];
 
       if (page.type === "image" || page.type === "video") {
         const newSrc = _rewriteWithMappings(page.src, mappings);
-        if (newSrc != null) { pageUpdate.src = newSrc; dirty = true; updated++; }
-      }
-      if (page.type === "text" || (page.text && typeof page.text.content === "string")) {
-        const { html, count } = _rewriteHtml(page.text?.content ?? "", mappings);
-        if (count > 0) {
-          pageUpdate["text.content"] = html;
-          dirty = true;
-          updated += count;
+        if (newSrc != null) {
+          pageUpdate.src = newSrc;
+          replaced.push({ from: page.src, to: newSrc });
+          readers.push((p) => [p.src]);
         }
       }
-      if (dirty) updates.push(pageUpdate);
+      if (_isMarkdownPage(page)) {
+        watched = htmlMediaSrcs(page.text?.content).filter((src) => _rewriteWithMappings(src, mappings) != null);
+        const r = replaceMarkdownMediaSrcs(page.text?.markdown ?? "", (src) => {
+          const next = _rewriteMarkdownSrc(src, mappings);
+          if (next != null) replaced.push({ from: src, to: next });
+          return next;
+        });
+        if (r.count > 0) {
+          pageUpdate["text.markdown"] = r.markdown;
+          readers.push((p) => markdownMediaSrcs(p.text?.markdown));
+        }
+      } else if (page.type === "text" || (page.text && typeof page.text.content === "string")) {
+        const r = replaceHtmlMediaSrcs(page.text?.content ?? "", (src) => {
+          const next = _rewriteWithMappings(src, mappings);
+          if (next != null) replaced.push({ from: src, to: next });
+          return next;
+        });
+        if (r.count > 0) {
+          pageUpdate["text.content"] = r.html;
+          readers.push((p) => htmlMediaSrcs(p.text?.content));
+        }
+      }
+      if (replaced.length) {
+        updates.push(pageUpdate);
+        checks.push({ id: page.id, name: page.name, replaced, readers, watched });
+      } else if (watched.length) {
+        // The page shows a mapped file, but its source holds it in a form the
+        // reader does not rewrite, or the source is empty. Not repaired.
+        errors.push({ entity: `Journal:${journal.name}:Page:${page.name}`, error: "markdown source not rewritten" });
+      }
     }
     if (updates.length) await journal.updateEmbeddedDocuments("JournalEntryPage", updates);
+    // Count only what the page carries afterwards. Core drops a rejected update
+    // without throwing, and the server cleans the HTML it stores (a bare "&"
+    // comes back as "&amp;"), so the measure is the reader: the old value is
+    // gone and the new one is there, not the string written.
+    for (const c of checks) {
+      const page = journal.pages?.get?.(c.id);
+      const now = new Set(page ? c.readers.flatMap((read) => read(page)) : []);
+      const done = c.replaced.filter(({ from, to }) => !now.has(from)
+        && (now.has(to) || now.has(to.replace(/&(?!amp;)/g, "&amp;")))).length;
+      updated += done;
+      const shown = new Set(page ? htmlMediaSrcs(page.text?.content) : c.watched);
+      if (done < c.replaced.length || c.watched.some((v) => shown.has(v))) {
+        errors.push({ entity: `Journal:${journal.name}:Page:${c.name}`, error: "page update not applied" });
+      }
+    }
   } catch (e) {
     errors.push({ entity: `Journal:${journal.name}:Pages`, error: String(e) });
   }
