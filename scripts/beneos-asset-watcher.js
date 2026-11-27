@@ -583,6 +583,15 @@ const escapeHTML = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[c]));
 
+// Name of the document a missing ref belongs to. A V14 scene with more than
+// one Level carries the Level name on the ref, so two Levels with the same
+// file stay distinguishable in the list and in the copied support text.
+const _refParentName = (ref) => {
+  if (ref.ownerName) return ref.ownerName;
+  if (ref.entityName && ref.levelName) return `${ref.entityName} (${ref.levelName})`;
+  return ref.entityName || "-";
+};
+
 // Build a Discord-friendly plain-text clipboard payload from structured
 // missing refs. Two lines per entry: a context line (Scene / Actor /
 // Journal name + Type + filename) and an indented full-path line.
@@ -601,7 +610,7 @@ const _buildClipboardText = (missingRefs) => {
     game.i18n.localize?.("BENEOS.AssetWatcher.Repair.CopyListSeparator") ?? "------------------------------------"
   ];
   for (const ref of missingRefs) {
-    const parentName = ref.ownerName || ref.entityName || "—";
+    const parentName = _refParentName(ref);
     const parentType = ref.ownerType ? _entLabel(ref.ownerType) : _entLabel(ref.entityType);
     const childPart = ref.ownerName ? ` (${_entLabel(ref.entityType)}: ${ref.entityName || "—"})` : "";
     const kindLine = _kindLabel(ref.kind);
@@ -623,7 +632,7 @@ const _formatRef = (ref) => {
   const entityTypeLabel = game.i18n.has?.(entityTypeKey)
     ? game.i18n.localize(entityTypeKey)
     : ref.entityType;
-  const parentName = ref.ownerName || ref.entityName || "—";
+  const parentName = _refParentName(ref);
   const parentType = ref.ownerType
     ? (game.i18n.has?.(`BENEOS.AssetWatcher.Dialog.EntityType.${ref.ownerType}`)
         ? game.i18n.localize(`BENEOS.AssetWatcher.Dialog.EntityType.${ref.ownerType}`)
@@ -931,5 +940,7 @@ export {
   isBeneosPath,
   BENEOS_PATH_RE,
   escapeHTML,
-  _basename
+  _basename,
+  _formatRef,
+  _buildClipboardText
 };

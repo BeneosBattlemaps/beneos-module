@@ -760,10 +760,16 @@ export class BeneosRepairDialog {
   }
 
   static async _confirm(messageKey, vars, icon = "fa-question") {
+    // game.i18n.format inserts values raw, and the result is HTML. Every value
+    // here is plain text (names, file names, labels), and names come from
+    // world content, so all of them are escaped before insertion.
+    const safeVars = Object.fromEntries(
+      Object.entries(vars ?? {}).map(([k, v]) => [k, escapeHtml(v)])
+    );
     return new Promise(resolve => {
       const dlg = new Dialog({
         title: _l("BENEOS.AssetWatcher.Repair.ConfirmTitle"),
-        content: `<p><i class="fas ${icon}"></i> ${game.i18n.format(messageKey, vars ?? {})}</p>`,
+        content: `<p><i class="fas ${icon}"></i> ${game.i18n.format(messageKey, safeVars)}</p>`,
         buttons: {
           yes: {
             icon: '<i class="fas fa-check"></i>',

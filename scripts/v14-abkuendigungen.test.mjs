@@ -133,7 +133,7 @@ function v14ReparaturSzene() {
     get background() { zaehler.zugriffe++; return { src: firstLevel.background.src } },
     get foreground() { zaehler.zugriffe++; return firstLevel.foreground.src },
     async update(d) { szenenUpdates.push(d) },
-    async updateEmbeddedDocuments(typ, daten) { levelUpdates.push({ typ, daten }) }
+    async updateEmbeddedDocuments(typ, daten) { levelUpdates.push({ typ, daten }); return daten.map((d) => ({ id: d._id })) }
   }
   return { szene, zaehler, levelUpdates, szenenUpdates }
 }
@@ -196,7 +196,7 @@ test("Reparatur: v13-Szene ohne firstLevel schreibt weiter background.src und fo
  * Praefix-Probe liest die Startebene (initialLevel).
  */
 /** v14-Szene mit Ebenen in Anlagereihenfolge; levels traegt sorted wie der Kern. */
-function ebenenReparaturSzene(ebenen, initial) {
+function ebenenReparaturSzene(ebenen, initial, abgelehnt = []) {
   const zaehler = { zugriffe: 0 }
   const levelUpdates = []
   const eingebettet = []
@@ -217,7 +217,11 @@ function ebenenReparaturSzene(ebenen, initial) {
     get background() { zaehler.zugriffe++; return { src: firstLevel.background.src } },
     get foreground() { zaehler.zugriffe++; return firstLevel.foreground.src },
     async update(d) { szenenUpdates.push(d) },
-    async updateEmbeddedDocuments(typ, daten) { eingebettet.push({ typ, daten }) }
+    // Wie der Kern: zurueck kommen nur die Ebenen, deren update angenommen wurde.
+    async updateEmbeddedDocuments(typ, daten) {
+      eingebettet.push({ typ, daten })
+      return daten.filter((d) => !abgelehnt.includes(d._id)).map((d) => ({ id: d._id }))
+    }
   }
   return { szene, zaehler, levelUpdates, eingebettet, szenenUpdates }
 }
@@ -258,6 +262,21 @@ test("Reparatur: wirft das Ebenen-update, zaehlt die Reparatur nichts und meldet
     const r = await applyMappings(UMZUG, "scene", szene)
     assert.equal(r.updated, 0)
     assert.equal(r.errors.length, 1)
+  } finally {
+    delete globalThis.game
+  }
+})
+
+test("Reparatur: lehnt der Kern eine Ebene still ab, zaehlt nur die geschriebene und die andere steht als Fehler da", async () => {
+  hooksAttrappe()
+  globalThis.game = { user: { isGM: true }, actors: [], scenes: [] }
+  const { szene } = ebenenReparaturSzene(ZWEI, undefined, ["kel"])
+  try {
+    const { applyMappings } = await import(`${PFAD.href}?rep-teil`)
+    const r = await applyMappings(UMZUG, "scene", szene)
+    assert.equal(r.updated, 1, "nur der Hintergrund des Erdgeschosses wurde geschrieben")
+    assert.equal(r.errors.length, 1)
+    assert.match(r.errors[0].entity, /Level:kel/)
   } finally {
     delete globalThis.game
   }

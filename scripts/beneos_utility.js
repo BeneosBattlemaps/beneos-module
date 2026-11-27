@@ -1787,12 +1787,12 @@ export class BeneosUtility {
     if (!state) return undefined
     const wanted = (fileType === "webm") ? "toStatic" : "toAnimated"
     if (state.command !== wanted) return undefined
-    const first = state.targets[0]
     // "scene" means the background getBattlemapSrcPath reads, which is the main
-    // Level on V14. A battlemap only on another Level has no answer here.
-    if (first.kind === "scene" || (first.kind === "level" && first.main)) return "scene"
-    if (first.kind === "level") return undefined
-    return first.id
+    // Level on V14. A battlemap on another Level has no answer in this
+    // contract, so it falls through to the first tile, as before Levels.
+    const background = state.targets.find(t => t.kind === "scene" || (t.kind === "level" && t.main))
+    if (background) return "scene"
+    return state.targets.find(t => t.kind === "tile")?.id
   }
 
   /********************************************************************************** */

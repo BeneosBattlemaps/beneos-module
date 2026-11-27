@@ -581,7 +581,6 @@ async function _applyToScene(scene, mappings) {
     const levels = sceneLevels(scene);
     const fieldUpdate = {};
     const levelUpdates = [];
-    let levelFieldCount = 0;
     if (levels.length) {
       for (const level of levels) {
         const change = {};
@@ -589,11 +588,7 @@ async function _applyToScene(scene, mappings) {
         if (newBg != null) change["background.src"] = newBg;
         const newFg = _rewriteWithMappings(level.foreground?.src, mappings);
         if (newFg != null) change["foreground.src"] = newFg;
-        const n = Object.keys(change).length;
-        if (n) {
-          levelUpdates.push({ _id: level.id, ...change });
-          levelFieldCount += n;
-        }
+        if (Object.keys(change).length) levelUpdates.push({ _id: level.id, ...change });
       }
     } else {
       const newBg = _rewriteWithMappings(scene.background?.src, mappings);
@@ -612,8 +607,14 @@ async function _applyToScene(scene, mappings) {
     // Count only after the write succeeded: a thrown update must not be
     // reported as repaired, nor set the repair flag further down.
     if (levelUpdates.length) {
-      await scene.updateEmbeddedDocuments("Level", levelUpdates);
-      updated += levelFieldCount;
+      // Core leaves out a Level whose update it rejects, without throwing
+      // (client-backend.mjs), so count only the Levels it returns.
+      const written = await scene.updateEmbeddedDocuments("Level", levelUpdates);
+      const writtenIds = new Set((written ?? []).map(l => l.id));
+      for (const u of levelUpdates) {
+        if (writtenIds.has(u._id)) updated += Object.keys(u).length - 1;
+        else errors.push({ entity: `Scene:${scene.name}:Level:${u._id}`, error: "level update not applied" });
+      }
     }
     const fieldCount = Object.keys(fieldUpdate).length;
     if (fieldCount) {
