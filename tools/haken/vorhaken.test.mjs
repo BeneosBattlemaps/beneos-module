@@ -139,6 +139,7 @@ const PFLICHT = [
   "tools/paket-grenze-bench/bench.mjs", "tools/haken/vorhaken.test.mjs",
   "tools/haken/vorpush.test.mjs", "tools/pruefe-beta-zip.test.mjs",
   "tools/haken/commit-msg.test.mjs", "tools/haken/wachen.test.mjs",
+  "tools/tree-rebuild.test.mjs",
 ]
 
 function stubListe(wt) {

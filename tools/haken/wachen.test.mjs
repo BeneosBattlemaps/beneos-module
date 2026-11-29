@@ -91,7 +91,8 @@ function saetze(text) {
 const DOMAENE = {
   basis: ["scripts/creature-installer/anker.test.mjs", "tools/v14-import-bench/unit.mjs", "tools/pruefe-katalog-offline.mjs"],
   modul: ["tools/filter-reihenfolge-bench/bench.mjs", "tools/paket-grenze-bench/bench.mjs", "tools/v15-globale-bench/bench.mjs",
-    "tools/v14-import-bench/bench.mjs", "tools/scene-merge-token-bench/unit.mjs", "tools/doppelnamen-bench/bench.mjs"],
+    "tools/v14-import-bench/bench.mjs", "tools/scene-merge-token-bench/unit.mjs", "tools/doppelnamen-bench/bench.mjs",
+    "tools/tree-rebuild.test.mjs"],
 }
 const domaeneVon = (satz) => Object.keys(DOMAENE).find((d) => DOMAENE[d].includes(satz)) ?? "stre"
 // stre: die 11 alten Saetze und dieser Satz selbst, den stre.sh seit stre-T-070 faehrt.

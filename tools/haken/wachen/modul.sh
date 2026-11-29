@@ -83,6 +83,22 @@ then
   fahre "tools/paket-grenze-bench/bench.mjs" "paket-grenze-bench"
 fi
 
+# Der Ordnerbaum, wenn der Baumersatz oder sein Satz angefasst wird (MO-085).
+#
+# Der Baumersatz laesst seit MO-085 Neuaufbauten aus. Ein Fehler darin zeigt
+# sich nicht als Fehlermeldung, sondern als Seitenleiste, die einen Eintrag
+# weiter zeigt oder nicht zeigt, bis zum naechsten Neuaufbau. Der Haken faehrt
+# den Arbeitsstand. Die Gegenprobe gegen den Stand vor MO-085 (`--alt`) faehrt
+# er nicht, sie belegt den Satz selbst und gehoert zu jeder Aenderung an ihm.
+# Gemessen unter 1 Sekunde, kein Netz, kein Foundry.
+if git diff --cached --name-only --diff-filter=ACM \
+     -- scripts/beneos-tree-performance.js tools/tree-rebuild.test.mjs \
+   | grep -q .
+then
+  meld "pre-commit: Baumersatz vorgemerkt, tree-rebuild laeuft mit"
+  fahre "tools/tree-rebuild.test.mjs" "tree-rebuild.test.mjs, 11 Faelle"
+fi
+
 # Der Satz gegen die Globalen, die Foundry 15 entfernt.
 #
 # Foundry 13 hat 378 Namen in Namensraeume verschoben und den alten globalen

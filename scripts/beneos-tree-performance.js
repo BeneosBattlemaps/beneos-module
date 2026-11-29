@@ -42,6 +42,12 @@
  * Correctness is not asserted, it is checked: game.beneos.treePerf.verify()
  * builds both trees on the live world and deep-compares them.
  *
+ * Most of those rebuilds are not needed at all. midi-qol writes action flags
+ * on several actors per attack and updates its chat card several times, and
+ * each of these rebuilt the actor or message tree (MO-085: about 14 rebuilds
+ * and 73 to 122 ms in one attack turn on the GM). An update that touches none
+ * of the TREE_KEYS is therefore passed to core with the rebuild skipped.
+ *
  * Two safety valves keep the risk contained. Small collections stay on the core
  * builder untouched, and any unexpected shape or thrown error falls back to the
  * core builder for that call.
@@ -59,16 +65,71 @@ const FAST_TREE = Symbol("beneosFastTree");
 /** Marks the prototype as patched so a double import cannot stack wrappers. */
 const PATCHED = Symbol("beneosTreePatched");
 
+/** Set on a collection while core runs an update that cannot change its tree. */
+const SKIP_REBUILD = Symbol("beneosSkipRebuild");
+
+/** The ids of the visible entries at the last build, see buildWithCore. */
+const VISIBLE_IDS = Symbol("beneosVisibleIds");
+
 /**
- * Below this many folder-times-entry comparisons the core builder costs well
- * under a millisecond, so it is left alone and small worlds keep stock
- * behaviour exactly.
+ * Below this many folder-times-entry comparisons the core builder is kept, so
+ * small worlds keep stock behaviour exactly.
+ *
+ * The core builder is not free below this bound. Measured on Foundry 14.371
+ * (MO-085, CPU profile of a GM turn, world with 283 actors and 2067 chat
+ * messages): 7 to 12 ms per call for the actors, 3 to 7 ms for the messages.
+ * Each comparison reads `entry.folder`, and that field resolves its folder
+ * through Folder.get on every read. The bound stays as it is because
+ * TREE_KEYS below removes most calls instead: an update that cannot change the
+ * tree no longer rebuilds it. Lowering the bound is a separate decision.
  */
 const MIN_WORK = 20000;
 
+/**
+ * The document fields a top-level update has to touch before the folder tree
+ * can change. Core rebuilds the tree on every top-level update
+ * (DirectoryCollectionMixin#_onModifyContents in foundry.mjs); an update
+ * outside these paths, whose visible entries are also unchanged, is passed on
+ * to core with the rebuild skipped.
+ *
+ * The tree depends on where an entry is filed, how it sorts and whether it is
+ * visible to the current user (core's _getVisibleTreeContents filters by
+ * `visible`, systems may filter further).
+ * Every path below is one of those inputs, read from Foundry 14.371:
+ *
+ *   folder, name, sort    filing and the "a" and "m" sorting modes
+ *   ownership             `visible` of every document that does not override it
+ *                         (ClientDocumentMixin, LIMITED) and of JournalEntry
+ *                         (OBSERVER)
+ *   playing               `visible` of Playlist (isOwner || playing)
+ *   whisper, author,      `visible` of ChatMessage (whisper, isAuthor, isRoll)
+ *   rolls
+ *   flags.midi-qol.       midi-qol 14.6 overrides ChatMessage `visible` and
+ *   messageType           `isRoll` on this flag; dnd5e 6.0.6 overrides neither
+ *
+ * The visibility paths are a shortcut, not the safeguard. Systems also filter
+ * in their own _getVisibleTreeContents (dnd5e 6.0.6 drops items that sit in a
+ * container), and a visibility change need not touch the updated document at
+ * all. That is caught by comparing the visible entries before skipping, see
+ * the _onModifyContents wrapper in install(). Filing and order cannot be
+ * caught that way, so folder, name and sort are the paths that must be here.
+ */
+const TREE_KEYS = [
+  ["folder"],
+  ["name"],
+  ["sort"],
+  ["ownership"],
+  ["playing"],
+  ["whisper"],
+  ["author"],
+  ["rolls"],
+  ["flags", "midi-qol", "messageType"]
+];
+
 const state = {
   enabled: true,
-  core: null
+  core: null,
+  counts: { rebuilt: 0, skipped: 0 }
 };
 
 const warn = (...args) => console.warn(`${MODULE_ID} | tree-performance |`, ...args);
@@ -224,6 +285,107 @@ export function buildFastTree(collection, folders, entries) {
 
 /* -------------------------------------------- */
 
+/**
+ * A plain object literal, as the keys of an update diff are. Foundry 14 puts
+ * deletions and replacements into the diff as operator objects (ForcedDeletion,
+ * a ForcedReplacement proxy) rather than as "-=" or "==" keys; their prototype
+ * is not Object.prototype, so they count as "set to something other than an
+ * object" and rebuild.
+ */
+const isPlainObject = value => (value !== null) && (typeof value === "object")
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+/** The ids of a list of entries, as one comparable string. */
+const idsOf = entries => entries.map(entry => entry.id ?? entry._id).join(",");
+
+/**
+ * Run the core builder and remember which entries it saw as visible. Core asks
+ * _getVisibleTreeContents itself; for the length of the call an own property
+ * on the collection hands the class method through and keeps its result. The
+ * class method is taken from the prototype chain, so system overrides such as
+ * dnd5e's Items5e#_getVisibleTreeContents are the ones that run.
+ * Without a recorded list the next update rebuilds, so a failure here costs a
+ * rebuild and never a stale tree.
+ */
+function buildWithCore(collection, coreInitializeTree) {
+  delete collection[VISIBLE_IDS];
+  if (Object.prototype.hasOwnProperty.call(collection, "_getVisibleTreeContents")) {
+    return coreInitializeTree.call(collection);
+  }
+  let recorded = null;
+  collection._getVisibleTreeContents = function (...args) {
+    const entries = Object.getPrototypeOf(this)._getVisibleTreeContents.apply(this, args);
+    recorded = entries;
+    return entries;
+  };
+  let built = false;
+  try {
+    const result = coreInitializeTree.call(collection);
+    built = true;
+    return result;
+  } finally {
+    delete collection._getVisibleTreeContents;
+    if (built && Array.isArray(recorded)) collection[VISIBLE_IDS] = idsOf(recorded);
+  }
+}
+
+/**
+ * How a change path relates to TREE_KEYS: "hit" when it is a tree key or lies
+ * below one, "parent" when it lies above one, "none" otherwise.
+ * @param {string[]} path
+ * @returns {"hit"|"parent"|"none"}
+ */
+function relationToTreeKeys(path) {
+  let parent = false;
+  for (const key of TREE_KEYS) {
+    const shared = Math.min(path.length, key.length);
+    let i = 0;
+    while ((i < shared) && (path[i] === key[i])) i++;
+    if (i < shared) continue;
+    if (path.length >= key.length) return "hit";
+    parent = true;
+  }
+  return parent ? "parent" : "none";
+}
+
+/**
+ * Whether one change object of an update can affect the tree. Keys may carry
+ * the deletion and replacement prefixes "-=" and "==", and may be dotted.
+ * A parent of a tree key counts when it is replaced, deleted or set to
+ * something other than an object, because the key below it changes with it.
+ * Anything of unexpected shape counts, so doubt always rebuilds.
+ * @param {*} change
+ * @param {string[]} [path]
+ * @returns {boolean}
+ */
+export function touchesTreeKey(change, path = []) {
+  if (!isPlainObject(change)) return true;
+  for (const [rawKey, value] of Object.entries(change)) {
+    const prefixed = rawKey.startsWith("-=") || rawKey.startsWith("==");
+    const key = prefixed ? rawKey.slice(2) : rawKey;
+    const keyPath = path.concat(key.split("."));
+    const relation = relationToTreeKeys(keyPath);
+    if (relation === "hit") return true;
+    if (relation === "parent") {
+      if (prefixed || !isPlainObject(value)) return true;
+      if (touchesTreeKey(value, keyPath)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether core's _onModifyContents call is a top-level update whose changes
+ * all stay clear of TREE_KEYS. Create and delete always rebuild.
+ */
+function isTreeNeutralUpdate(action, documents, result, operation) {
+  if (action !== "update") return false;
+  if (operation?.parent) return false;
+  if (!Array.isArray(documents) || !Array.isArray(result)) return false;
+  if (!result.length || (result.length !== documents.length)) return false;
+  return !result.some(change => touchesTreeKey(change));
+}
+
 /** Walk up from an object until the prototype that owns `initializeTree`. */
 function locatePrototype() {
   // Die Einstiege werden als Funktionen gefuehrt, nicht als Werte.
@@ -279,6 +441,20 @@ function install() {
   });
 
   proto.initializeTree = function () {
+    if (this[SKIP_REBUILD]) return;
+    state.counts.rebuilt++;
+
+    // Decide on an upper bound first. this.size counts every entry, not only
+    // the visible ones, and game.folders every folder, not only this type, so
+    // the product can only be larger than the exact one. Below the bound the
+    // exact one is below it too, and core gets the call without the folder
+    // and visibility pass that it would otherwise run a second time.
+    const bound = (this.size ?? 0) * (game.folders?.size ?? 0);
+    if (!state.enabled || (bound < MIN_WORK)) {
+      delete this[FAST_TREE];
+      return buildWithCore(this, coreInitializeTree);
+    }
+
     let folders;
     let entries;
     try {
@@ -286,23 +462,60 @@ function install() {
       entries = this._getVisibleTreeContents();
     } catch (err) {
       delete this[FAST_TREE];
-      return coreInitializeTree.call(this);
+      return buildWithCore(this, coreInitializeTree);
     }
 
     const worthIt = state.enabled && ((folders.length * entries.length) >= MIN_WORK);
     if (!worthIt || !isGroupable(folders) || !isGroupable(entries)) {
       delete this[FAST_TREE];
-      return coreInitializeTree.call(this);
+      return buildWithCore(this, coreInitializeTree);
     }
 
     try {
       this[FAST_TREE] = buildFastTree(this, folders, entries);
+      this[VISIBLE_IDS] = idsOf(entries);
     } catch (err) {
       console.error(`${MODULE_ID} | tree-performance | fast build failed, falling back to core:`, err);
       delete this[FAST_TREE];
-      coreInitializeTree.call(this);
+      buildWithCore(this, coreInitializeTree);
     }
   };
+
+  // Skip the rebuild for updates that cannot change the tree. Core's method is
+  // still called, because it also hands the change on to the sidebar render.
+  // Two conditions, both needed: no change touches TREE_KEYS (filing and
+  // sorting), and the visible entries are the same ones as at the last build.
+  // The second catches what a key list cannot: a system or module that makes
+  // visibility depend on its own fields (dnd5e 6 hides items that sit in a
+  // container, system.container) or on another document (pf2e party members).
+  // It costs one pass of the visibility filter, without the folder work.
+  const coreOnModifyContents = Object.prototype.hasOwnProperty.call(proto, "_onModifyContents")
+    ? proto._onModifyContents : null;
+  if (typeof coreOnModifyContents === "function") {
+    proto._onModifyContents = function (action, documents, result, operation, user) {
+      let neutral = false;
+      try {
+        neutral = state.enabled
+          && isTreeNeutralUpdate(action, documents, result, operation)
+          && (this[VISIBLE_IDS] !== undefined)
+          && (idsOf(this._getVisibleTreeContents()) === this[VISIBLE_IDS]);
+      } catch (err) {
+        neutral = false;
+      }
+      if (neutral) {
+        state.counts.skipped++;
+        this[SKIP_REBUILD] = true;
+        try {
+          return coreOnModifyContents.call(this, action, documents, result, operation, user);
+        } finally {
+          delete this[SKIP_REBUILD];
+        }
+      }
+      return coreOnModifyContents.call(this, action, documents, result, operation, user);
+    };
+  } else {
+    warn("_onModifyContents is not where it was expected, every update keeps rebuilding the tree");
+  }
 
   proto[PATCHED] = true;
   state.core = { proto, initializeTree: coreInitializeTree, tree: coreTreeDescriptor };
@@ -351,6 +564,10 @@ export function verify({ log = true } = {}) {
       continue;
     }
 
+    // The tree as it stands, before either builder runs: a rebuild skipped by
+    // mistake would leave it stale, and building fresh would hide that.
+    const kept = collection.tree ? snapshot(collection.tree) : null;
+
     // Core first, because both builders stamp folder.displayed / depth / children
     // and the fast run has to leave the final state behind.
     const coreStart = performance.now();
@@ -362,6 +579,7 @@ export function verify({ log = true } = {}) {
     const fast = buildFastTree(collection, folders, entries);
     const fastMs = performance.now() - fastStart;
     collection[FAST_TREE] = fast;
+    collection[VISIBLE_IDS] = idsOf(entries);
     const fastSnapshot = snapshot(fast);
 
     report.push({
@@ -371,7 +589,8 @@ export function verify({ log = true } = {}) {
       coreMs: Number(coreMs.toFixed(1)),
       fastMs: Number(fastMs.toFixed(1)),
       speedup: Number((coreMs / Math.max(fastMs, 0.01)).toFixed(1)),
-      identical: JSON.stringify(coreSnapshot) === JSON.stringify(fastSnapshot)
+      identical: JSON.stringify(coreSnapshot) === JSON.stringify(fastSnapshot),
+      current: JSON.stringify(kept) === JSON.stringify(coreSnapshot)
     });
   }
 
