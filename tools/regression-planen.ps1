@@ -1,0 +1,136 @@
+<#
+.SYNOPSIS
+  Nachtlauf der Regression von beneos-module in der Windows-Aufgabenplanung (MO-086, G11).
+
+.DESCRIPTION
+  G11 (beneos-guardian, 29.11.2026): Der Commit-Haken faehrt nur die Saetze,
+  deren Lesemenge ein Commit beruehrt. Alles andere laeuft in der Regression,
+  `node tools/regression.mjs`, am Ende eines Ziels und nachts. Dieses Skript
+  ist der nachts-Teil.
+
+  -Eintragen  legt die Aufgabe "beneos-module Nachtlauf" an, taeglich zur
+              -Uhrzeit (Vorgabe 03:30; um 03:00 laeuft schon
+              BeneosScrapeGraphTreon, und die Regression soll nicht unter
+              fremder Last in ihre Zeitgrenzen laufen). Nur, wenn
+              origin/stream-beta die Regression kennt und der letzte Lauf
+              gruen war (Marke beneos-nachtlauf.json, ok true). Betreiberentscheid
+              MO-086: eingetragen wird erst nach gruener Regression.
+  -Austragen  entfernt die Aufgabe. Der Baum bleibt liegen.
+  -Laufen     das, was die Aufgabe startet: holt origin/stream-beta, zieht
+              den festen Baum _wt/modu-nachtlauf mit `checkout --detach` nach
+              und faehrt die Regression. Der Baum wird einmal angelegt und
+              danach nur nachgezogen (LFS laedt sonst jede Nacht neu). Ist
+              er nicht sauber, bricht der Lauf ab und verwirft nichts.
+
+  Die Marke `<git-common-dir>/beneos-nachtlauf.json` schreibt
+  regression.mjs; die Ausgabe des Laufs steht in
+  `<git-common-dir>/beneos-nachtlauf.log`.
+
+.EXAMPLE
+  pwsh -NoProfile -File tools/regression-planen.ps1 -Eintragen
+#>
+#Requires -Version 7
+# pwsh 7: `?.` und `??` unten; die Aufgabe startet ausdruecklich pwsh (Kalt-Review).
+[CmdletBinding(DefaultParameterSetName = 'lauf')]
+param(
+  [Parameter(ParameterSetName = 'ein', Mandatory)][switch]$Eintragen,
+  [Parameter(ParameterSetName = 'aus', Mandatory)][switch]$Austragen,
+  [Parameter(ParameterSetName = 'lauf', Mandatory)][switch]$Laufen,
+  [Parameter(ParameterSetName = 'ein')][string]$Uhrzeit = '03:30'
+)
+$ErrorActionPreference = 'Stop'
+
+$AufgabeName = 'beneos-module Nachtlauf'
+$Zweig = 'origin/stream-beta'
+
+# Die Argumente kommen als Array: als freie Woerter deutete PowerShell `-q`
+# und `--detach` als eigene Parameter dieser Funktion.
+function Git-Text([string]$Ort, [string[]]$Argumente) {
+  $aus = & git -C $Ort @Argumente 2>&1
+  if ($LASTEXITCODE -ne 0) { throw "git $($Argumente -join ' ') in $Ort endete mit $LASTEXITCODE`n$aus" }
+  return ($aus | Out-String).Trim()
+}
+
+# Das gemeinsame .git des Hauptklons, gleich aus welchem Baum das Skript laeuft.
+$GitGemeinsam = Git-Text $PSScriptRoot @('rev-parse', '--path-format=absolute', '--git-common-dir')
+$Haupt = Split-Path $GitGemeinsam -Parent
+$Baum = Join-Path (Split-Path $Haupt -Parent) '_wt/modu-nachtlauf'
+$Marke = Join-Path $GitGemeinsam 'beneos-nachtlauf.json'
+$Protokoll = Join-Path $GitGemeinsam 'beneos-nachtlauf.log'
+
+if ($Austragen) {
+  if (Get-ScheduledTask -TaskName $AufgabeName -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $AufgabeName -Confirm:$false
+    Write-Output "ausgetragen: $AufgabeName (der Baum $Baum bleibt liegen)"
+  } else {
+    Write-Output "nicht eingetragen: $AufgabeName"
+  }
+  exit 0
+}
+
+if ($Eintragen) {
+  Git-Text $Haupt @('fetch', '-q', 'origin', 'stream-beta') | Out-Null
+  & git -C $Haupt cat-file -e "${Zweig}:tools/regression.mjs" 2>$null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Error "$Zweig kennt tools/regression.mjs nicht. Erst nach dem Merge eintragen."
+    exit 1
+  }
+  if (-not (Test-Path $Marke)) {
+    Write-Error "Keine Marke $Marke. Erst node tools/regression.mjs gruen fahren."
+    exit 1
+  }
+  $m = Get-Content $Marke -Raw | ConvertFrom-Json
+  if ($m.ok -ne $true) {
+    Write-Error "Letzte Regression nicht gruen (Marke $Marke, kopf $($m.kopf), rot: $($m.rot -join ', ')). Eingetragen wird erst nach gruener Regression."
+    exit 1
+  }
+  # Eine gruene Marke aus einem Paketbaum sagt nichts ueber stream-beta: sie
+  # zaehlt nur, wenn ihr Kopf dort schon liegt (Kalt-Review MO-086).
+  & git -C $Haupt merge-base --is-ancestor "$($m.kopf)" $Zweig 2>$null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Error "Die gruene Marke stammt von $($m.kopf) (Baum $($m.baum)), der nicht auf $Zweig liegt. Erst auf einem Stand von $Zweig gruen fahren."
+    exit 1
+  }
+  $shell = (Get-Command pwsh).Source
+  # Die Aufgabe startet das Skript aus dem Nachtbaum: es zieht sich dort mit
+  # jedem Lauf selbst nach, und kein Arbeitsbaum eines Pakets muss stehen bleiben.
+  # Beim ersten Lauf fehlt der Baum noch; deshalb hier anlegen.
+  if (-not (Test-Path (Join-Path $Baum '.git'))) {
+    Git-Text $Haupt @('worktree', 'add', '-q', '--detach', $Baum, $Zweig) | Out-Null
+  }
+  $aktion = New-ScheduledTaskAction -Execute $shell `
+    -Argument "-NoProfile -NonInteractive -File `"$(Join-Path $Baum 'tools/regression-planen.ps1')`" -Laufen" `
+    -WorkingDirectory $Baum
+  $ausloeser = New-ScheduledTaskTrigger -Daily -At $Uhrzeit
+  $einstellung = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew
+  # -Force: ein zweites -Eintragen (neue Uhrzeit) ersetzt die Aufgabe statt abzubrechen.
+  Register-ScheduledTask -Force -TaskName $AufgabeName -Action $aktion -Trigger $ausloeser -Settings $einstellung `
+    -Description 'MO-086 (G11): node tools/regression.mjs auf origin/stream-beta. Austragen: tools/regression-planen.ps1 -Austragen' | Out-Null
+  Write-Output "eingetragen: $AufgabeName, taeglich $Uhrzeit, Baum $Baum"
+  exit 0
+}
+
+# ------------------------------------------------------------------ -Laufen
+$beginn = Get-Date
+"== $($beginn.ToString('s')) Nachtlauf" | Out-File -FilePath $Protokoll -Append -Encoding utf8
+try {
+  Git-Text $Haupt @('fetch', '-q', 'origin', 'stream-beta') | Out-Null
+  if (-not (Test-Path (Join-Path $Baum '.git'))) {
+    Git-Text $Haupt @('worktree', 'add', '-q', '--detach', $Baum, $Zweig) | Out-Null
+  }
+  $schmutz = Git-Text $Baum @('status', '--porcelain')
+  if ($schmutz) {
+    throw "Der Nachtbaum $Baum ist nicht sauber; nichts wird verworfen.`n$schmutz"
+  }
+  Git-Text $Baum @('checkout', '-q', '--detach', $Zweig) | Out-Null
+  Push-Location $Baum
+  try {
+    & node tools/regression.mjs *>&1 | Out-File -FilePath $Protokoll -Append -Encoding utf8
+    $rc = $LASTEXITCODE
+  } finally { Pop-Location }
+} catch {
+  "FEHLER $($_.Exception.Message)" | Out-File -FilePath $Protokoll -Append -Encoding utf8
+  $rc = 1
+}
+"== Ende rc $rc nach $([int]((Get-Date) - $beginn).TotalSeconds) s" | Out-File -FilePath $Protokoll -Append -Encoding utf8
+exit $rc

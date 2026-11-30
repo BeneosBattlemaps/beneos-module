@@ -41,11 +41,17 @@
 # sie am Lauf.
 #
 # Sie kostet gemessen unter einer Sekunde, kein Netz, kein Foundry.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- scripts/beneos_search_engine.js \
-        scripts/cloud-v2/cloud-window-v2.mjs \
-        tools/filter-reihenfolge-bench \
-   | grep -q .
+# OHNE waehle LAEUFT KEIN SATZ (MO-086, Kalt-Review). Der Kern kommt von der
+# Platte, diese Datei aus dem Index. Ist der Kern aelter als die Auswahl nach
+# Lesemenge (Teil-Commit, Port auf einen Zweig ohne sie), ist jedes
+# `if waehle` falsch, kein Satz laeuft, und der Haken endete gruen.
+if ! command -v waehle >/dev/null 2>&1; then
+  meld ""
+  meld "pre-commit: ROT  Kern ohne waehle, die Saetze dieser Wachendatei laufen nicht (MO-086)"
+  ROT=$((ROT + 1))
+fi
+
+if waehle "tools/filter-reihenfolge-bench/bench.mjs" scripts/beneos_search_engine.js scripts/cloud-v2/cloud-window-v2.mjs tools/filter-reihenfolge-bench
 then
   meld "pre-commit: Suchfensterdateien vorgemerkt, die Filterreihenfolge laeuft mit"
   fahre "tools/filter-reihenfolge-bench/bench.mjs" "filter-reihenfolge-bench, 46 Saetze"
@@ -75,9 +81,7 @@ fi
 #
 # Er faehrt `git write-tree` und messt damit den VORGEMERKTEN Stand, nicht
 # HEAD. Gemessen 0,6 Sekunden, kein Netz, kein Foundry.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- .gitattributes module.json tools/paket-grenze-bench \
-   | grep -q .
+if waehle "tools/paket-grenze-bench/bench.mjs" .gitattributes module.json tools/paket-grenze-bench
 then
   meld "pre-commit: Bauvorgabe vorgemerkt, die Paketgrenze laeuft mit"
   fahre "tools/paket-grenze-bench/bench.mjs" "paket-grenze-bench"
@@ -91,9 +95,7 @@ fi
 # den Arbeitsstand. Die Gegenprobe gegen den Stand vor MO-085 (`--alt`) faehrt
 # er nicht, sie belegt den Satz selbst und gehoert zu jeder Aenderung an ihm.
 # Gemessen unter 1 Sekunde, kein Netz, kein Foundry.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- scripts/beneos-tree-performance.js tools/tree-rebuild.test.mjs \
-   | grep -q .
+if waehle "tools/tree-rebuild.test.mjs" scripts/beneos-tree-performance.js tools/tree-rebuild.test.mjs
 then
   meld "pre-commit: Baumersatz vorgemerkt, tree-rebuild laeuft mit"
   fahre "tools/tree-rebuild.test.mjs" "tree-rebuild.test.mjs, 11 Faelle"
@@ -119,9 +121,7 @@ fi
 #
 # Die Ortsliste fuer Foundry steht seit stre-T-019 in tools/foundry-orte.mjs
 # und gehoert damit zum Lesebereich, also in den Ausloeser.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- scripts module.json tools/v15-globale-bench tools/foundry-orte.mjs \
-   | grep -q .
+if waehle "tools/v15-globale-bench/bench.mjs" scripts module.json tools/v15-globale-bench tools/foundry-orte.mjs
 then
   meld "pre-commit: Modulcode vorgemerkt, die Globalenwache laeuft mit"
   # KEINE ZAHL IN DIESER BESCHRIFTUNG. Sie stand hier als "Obergrenze 24" und
@@ -143,19 +143,13 @@ fi
 # fahre_weich, denn ohne Foundry enden beide mit 2: "nicht gemessen", gemeldet,
 # kein Commit gesperrt und nie gruen. Der Ausloeser deckt, was der Satz liest:
 # die Bruecke bzw. die Aufteilung, den Ordner der Bench und die Ortsliste.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- scripts/cloud-v2/beneos-v14-scene-migration.mjs tools/v14-import-bench \
-        tools/foundry-orte.mjs \
-   | grep -q .
+if waehle "tools/v14-import-bench/bench.mjs" scripts/cloud-v2/beneos-v14-scene-migration.mjs tools/v14-import-bench tools/foundry-orte.mjs
 then
   meld "pre-commit: V14-Bruecke vorgemerkt, die Importbench laeuft mit"
   fahre_weich "tools/v14-import-bench/bench.mjs" \
               "v14-import-bench" tools/foundry-orte.mjs
 fi
-if git diff --cached --name-only --diff-filter=ACM \
-     -- scripts/cloud-v2/token-delta.mjs tools/scene-merge-token-bench \
-        tools/foundry-orte.mjs \
-   | grep -q .
+if waehle "tools/scene-merge-token-bench/unit.mjs" scripts/cloud-v2/token-delta.mjs tools/scene-merge-token-bench tools/foundry-orte.mjs
 then
   meld "pre-commit: Token-Aufteilung vorgemerkt, ihre Bench laeuft mit"
   fahre_weich "tools/scene-merge-token-bench/unit.mjs" \
@@ -182,9 +176,7 @@ fi
 # Netz und ohne Zwischenspeicher mit 2. Eine Pruefung, die nicht laufen
 # konnte, darf weder gruen aussehen noch einen Commit blockieren. Seit
 # stre-T-157 liest er die vorgemerkte Fassung, nicht die Platte.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- scripts tools/doppelnamen-bench \
-   | grep -q .
+if waehle "tools/doppelnamen-bench/bench.mjs" scripts tools/doppelnamen-bench
 then
   meld "pre-commit: Modulcode vorgemerkt, die Doppelnamenwache laeuft mit"
   fahre_weich "tools/doppelnamen-bench/bench.mjs" \

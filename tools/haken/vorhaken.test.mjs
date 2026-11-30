@@ -126,7 +126,7 @@ const HAKENDATEIEN = ["tools/haken/pre-commit",
   ...readdirSync(join(HIER, "wachen")).filter((n) => n.endsWith(".sh")).sort().map((n) => `tools/haken/wachen/${n}`)]
 const HAKENTEXT = HAKENDATEIEN.map((f) => readFileSync(join(WURZEL, f), "utf8")).join("\n")
 const STUB = "process.exit(0)\n"
-const AUFRUF = /^\s*(?:fahre|node)\s+"([^"$]+)"/gm
+const AUFRUF = /^\s*(?:fahre|node|spur_node)\s+"([^"$]+)"/gm
 const GERUFEN = [...HAKENTEXT.matchAll(AUFRUF)].map((m) => m[1])
 
 /** Die Saetze, die der echte Haken per Namen faehrt. Faellt einer heraus, ist das ein Befund. */
@@ -160,7 +160,9 @@ function baum() {
   for (const f of DATEIEN) if (existsSync(join(WURZEL, f))) cpSync(join(WURZEL, f), join(wt, f))
   const stubs = stubListe(wt)
   for (const p of stubs) writeFileSync(join(wt, p), STUB)
-  const env = { ...process.env, GIT_DIR, GIT_WORK_TREE: wt, GIT_INDEX_FILE: join(wegwerf("vorhaken-ix-"), "index") }
+  // BENEOS_HAKEN_ZEIT=aus: der Kern schreibt seine Laufzeit sonst in die
+  // echte beneos-haken-zeiten.tsv, denn GIT_DIR ist das echte Repo (MO-086).
+  const env = { ...process.env, GIT_DIR, GIT_WORK_TREE: wt, GIT_INDEX_FILE: join(wegwerf("vorhaken-ix-"), "index"), BENEOS_HAKEN_ZEIT: "aus" }
   const git = (args, input) => execFileSync("git", args, { env, cwd: wt, encoding: "utf8", input })
   git(["read-tree", "HEAD"])
   return { wt, env, git, stubs }
@@ -176,8 +178,12 @@ function merke(b, pfad, inhalt) {
  * Haken sie und nicht HEAD faehrt. Die Wachendateien laedt der Kern nur aus dem
  * Index (stre-T-070); eine Sabotage an ihnen greift nur, wenn sie hier landet.
  */
+// Seit MO-086 (G11) waehlt der Kern die Saetze nach ihrer Lesemenge, mit dem
+// Werkzeug, der Spur und der Karte aus dem Index. Auch sie werden in der
+// eigenen Fassung vorgemerkt, sonst waehlte der innere Haken nach HEAD.
 function merkeBenches(b) {
-  const liste = execFileSync("git", ["ls-files", "--others", "--cached", "--exclude-standard", "--", "tools/doppelnamen-bench", "tools/v15-globale-bench", "tools/foundry-orte.mjs", "tools/haken/wachen"],
+  const liste = execFileSync("git", ["ls-files", "--others", "--cached", "--exclude-standard", "--", "tools/doppelnamen-bench", "tools/v15-globale-bench", "tools/foundry-orte.mjs", "tools/haken/wachen",
+    "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/haken/lesemenge.json"],
     { env: b.env, cwd: b.wt, encoding: "utf8" }).split("\n").filter(Boolean)
   for (const pfad of liste) {
     if (/\.(m?js|json|sh)$/.test(pfad) && existsSync(join(b.wt, pfad))) {
@@ -372,8 +378,15 @@ p.gleich("es gibt Wachendateien fuer basis, modul und stre",
 // Wache gefahren haben; sonst liefe der Haken still mit einer Domaene weniger.
 p.gleich("im Lauf der Kopie laedt der Kern jede Wachendatei",
   HAKENDATEIEN.slice(1).filter((f) => !f2.aus.includes(`pre-commit: Wachen aus ${f}`)).join(", "), "")
-p.gleich("im Lauf der Kopie faehrt basis seine Wache auf jeden Commit", f2.aus.includes("pre-commit: ok  anker.test.mjs"), true)
-p.gleich("im Lauf der Kopie faehrt stre seine Wache auf jeden Commit", f2.aus.includes("pre-commit: ok  cloud-login-kennung.test.mjs"), true)
+// Seit MO-086 (G11) laufen anker und cloud-login-kennung nicht mehr auf jeden
+// Commit, sondern nach ihrer Lesemenge. Festgehalten wird deshalb, dass beide
+// hinter `waehle` stehen und dass der Kern in der Kopie wirklich nach
+// Lesemenge waehlt und die gefahrenen Saetze nachmisst.
+p.gleich("der echte Haken fragt waehle vor anker und cloud-login-kennung",
+  ["scripts/creature-installer/anker.test.mjs", "scripts/cloud-login-kennung.test.mjs"]
+    .filter((s) => !HAKENTEXT.includes(`if waehle "${s}"; then`)).join(", "), "")
+p.gleich("im Lauf der Kopie waehlt der Kern nach Lesemenge und misst nach",
+  f2.aus.includes("pre-commit: Lesemenge nachgemessen ueber") && !f2.aus.includes("Lesemenge nicht auswertbar"), true)
 p.gleich("im Lauf der Kopie faehrt modul die Doppelnamenwache", f2.doppelnamen, "ok")
 p.gleich("der echte Haken faehrt jeden Pflichtsatz per Namen",
   PFLICHT.filter((s) => !GERUFEN.includes(s)).join(", "), "")
@@ -383,7 +396,7 @@ p.gleich("der echte Haken faehrt die Streamsaetze aus dem Index",
 // Vertragssaetzen nicht gemessen, jeder andere Satz bleibt bei fahre.
 p.gleich("der echte Haken wertet nur die Vertragssaetze ueber werte_aus",
   /^\s*scripts\/stream\/stream-vertrag-\*\.test\.mjs\)\s*$/m.test(HAKENTEXT)
-    && HAKENTEXT.split('werte_aus "$?" "$(basename "$datei")"').length === 2, true)
+    && HAKENTEXT.split('spur_node "$datei" "$(basename "$datei")"').length === 2, true)
 p.gleich("der echte Haken faehrt jeden anderen Streamsatz ueber fahre",
   /^\s*\*\)\s*\n\s*fahre "\$datei" "\$\(basename "\$datei"\)"\s*\n\s*;;/m.test(HAKENTEXT), true)
 p.gleich("der echte Haken faehrt die zwei Wachen echt aus dem Index",
