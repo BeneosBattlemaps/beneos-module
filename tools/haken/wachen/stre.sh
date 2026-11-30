@@ -7,15 +7,33 @@
 #
 # BESITZ. Tab stre.
 #
-# KOPPLUNG. Die Schleife der Streamsaetze nimmt zwei Saetze aus, die auf jeden
-# Commit laufen: `anker.test.mjs` aus wachen/basis.sh und
+# KOPPLUNG. Die Schleife der Streamsaetze nimmt zwei Saetze aus, die an
+# eigener Stelle stehen: `anker.test.mjs` aus wachen/basis.sh und
 # `cloud-login-kennung.test.mjs` aus dem ersten Block dieser Datei. Wer einen
 # der beiden dort entfernt, nimmt ihn aus dem ganzen Tor.
+#
+# SEIT MO-086 (G11) fragt jeder Satz `waehle` nach seiner gemessenen
+# Lesemenge; die Pfade dahinter sind sein alter Ausloeser und gelten nur, wenn
+# die Lesemenge unbestimmt oder nicht da ist. Was hier nicht laeuft, faehrt
+# `tools/regression.mjs`.
 
 # Die Anmeldung mit der Weltkennung (stre-T-135). Der Satz liegt direkt unter
 # `scripts/` und damit ausserhalb der Sammlung der Streamsaetze weiter unten;
 # ohne diese Zeile liefe er in keinem Tor. Unter einer Sekunde, kein Netz.
-fahre "scripts/cloud-login-kennung.test.mjs"      "cloud-login-kennung.test.mjs"
+# Seit MO-086 nach seiner Lesemenge und nicht mehr auf jeden Commit.
+# OHNE waehle LAEUFT KEIN SATZ (MO-086, Kalt-Review). Der Kern kommt von der
+# Platte, diese Datei aus dem Index. Ist der Kern aelter als die Auswahl nach
+# Lesemenge (Teil-Commit, Port auf einen Zweig ohne sie), ist jedes
+# `if waehle` falsch, kein Satz laeuft, und der Haken endete gruen.
+if ! command -v waehle >/dev/null 2>&1; then
+  meld ""
+  meld "pre-commit: ROT  Kern ohne waehle, die Saetze dieser Wachendatei laufen nicht (MO-086)"
+  ROT=$((ROT + 1))
+fi
+
+if waehle "scripts/cloud-login-kennung.test.mjs"; then
+  fahre "scripts/cloud-login-kennung.test.mjs"      "cloud-login-kennung.test.mjs"
+fi
 
 # Die Pruefsaetze des Streamings, und nur wenn ihr Gegenstand angefasst wird.
 #
@@ -83,11 +101,16 @@ fahre "scripts/cloud-login-kennung.test.mjs"      "cloud-login-kennung.test.mjs"
 # SEIT stre-T-144 (19.11.2026) GEHOERT `templates` DAZU. cloud-kaufknopf.test.mjs
 # liest `templates/cloud-v2/parts/results-pane.hbs`; eine Aenderung nur an
 # dieser Vorlage weckte das Tor nicht. Derselbe Befund wie oben, zum vierten Mal.
-if git diff --cached --name-only --diff-filter=ACMRD \
-     -- scripts lang templates tools/lib ui tools/ersatzbilder.py \
-   | grep -q .
-then
-  meld "pre-commit: Streamdateien vorgemerkt, die Streampruefsaetze laufen mit"
+#
+# SEIT MO-086 (G11, 29.11.2026) FRAGT JEDER SATZ EINZELN. Der Ausloeser oben
+# war fuer alle Saetze derselbe, also startete jede Datei unter `scripts/` die
+# ganze Sammlung, gemessen 51 Saetze und rund 59 s. Jetzt laeuft ein Satz,
+# wenn der Commit seine gemessene Lesemenge beruehrt (`waehle`, Kern
+# tools/haken/pre-commit). Die alte Ordnerliste hinter `waehle` gilt nur, wenn
+# die Lesemenge des Satzes unbestimmt oder nicht da ist. Die Sammlung und die
+# Mindestzahl laufen auf jeden Commit, denn ein neuer Satz ohne Eintrag muss
+# auffallen; was hier nicht laeuft, faehrt `tools/regression.mjs`.
+{
   # DIE LISTE KOMMT AUS DEM VERZEICHNIS UND IST NICHT AUFGEZAEHLT, seit dem
   # 08.11.2026.
   #
@@ -165,11 +188,11 @@ then
   # wo jeder Austritt ungleich 0 ROT ist.
   for datei in $STAENDE
   do
+    waehle "$datei" scripts lang templates tools/lib ui tools/ersatzbilder.py || continue
     case "$datei" in
       scripts/stream/stream-vertrag-*.test.mjs)
         if [ -f "$datei" ]; then
-          node "$datei" > "$TMP/lauf" 2>&1
-          werte_aus "$?" "$(basename "$datei")"
+          spur_node "$datei" "$(basename "$datei")"
         else
           fahre "$datei" "$(basename "$datei")"
         fi
@@ -179,7 +202,7 @@ then
         ;;
     esac
   done
-fi
+}
 
 # Die Sprachwache, wenn eine Sprachdatei oder eine Streamvorlage angefasst
 # wird.
@@ -226,9 +249,7 @@ fi
 # Sie kostet gemessen 0,9 Sekunden ueber drei Laeufe, kein Netz, kein
 # Foundry. Der breitere Ausloeser weckt sie bei fast jedem Commit, und das
 # ist der Preis dafuer, dass sie den Bereich deckt, den sie liest.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- lang templates scripts tools \
-   | grep -q .
+if waehle "tools/stream-sprachen-bench/bench.mjs" lang templates scripts tools
 then
   meld "pre-commit: Sprach- oder Aufrufdateien vorgemerkt, die Sprachwache laeuft mit"
   fahre "tools/stream-sprachen-bench/bench.mjs" "stream-sprachen-bench, 55 Saetze"
@@ -265,9 +286,10 @@ fi
 # wird sie vorher geleert, sonst stuenden hier die Zeilen des vorigen Satzes.
 #
 # Sie kostet gemessen rund eine Sekunde, kein Netz, kein Foundry.
-if git diff --cached --name-only --diff-filter=ACMRD \
-     -- lang tools/sprachschluessel.test.mjs \
-   | grep -q .
+#
+# Seit MO-086 (G11) waehlt die gemessene Lesemenge; die Pfade dahinter sind der
+# alte Ausloeser, falls der Satz unbestimmt wird.
+if waehle "tools/sprachschluessel.test.mjs" lang tools/sprachschluessel.test.mjs
 then
   meld "pre-commit: Sprachdateien vorgemerkt, die Schluesselpruefung laeuft mit"
   ROT_VORHER=$ROT
@@ -285,14 +307,16 @@ fi
 # Seit stre-T-015 gehoeren der Bench-Laeufer und die gemeinsame Ersetzung
 # dazu, mit dem Satz des Bench-Laeufers (seine Selbstprobe, rund 5 s). Die
 # Laeufer selbst faehrt der Haken nicht, sie brauchen Minuten.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs \
-        tools/lib/ersetze.mjs tools/stream-sabotagen.mjs \
-        tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs \
-   | grep -q .
+#
+# Seit MO-086 fragt jeder der zwei Saetze einzeln nach seiner Lesemenge.
+if waehle "tools/lib/kindlauf.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then
-  meld "pre-commit: Sabotagelaeufer vorgemerkt, die Saetze kindlauf und bench-sabotagen laufen mit"
+  meld "pre-commit: Lesemenge des Sabotagelaeufers vorgemerkt, kindlauf laeuft mit"
   fahre "tools/lib/kindlauf.test.mjs" "kindlauf.test.mjs, 57 Saetze"
+fi
+if waehle "tools/bench-sabotagen.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
+then
+  meld "pre-commit: Lesemenge des Bench-Laeufers vorgemerkt, bench-sabotagen laeuft mit"
   fahre "tools/bench-sabotagen.test.mjs" "bench-sabotagen.test.mjs"
 fi
 
@@ -321,9 +345,7 @@ fi
 # sie am Lauf.
 #
 # Sie kostet gemessen unter einer Sekunde, kein Netz, kein Foundry.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- scripts/beneos_cloud.js tools/waisen-adressform-bench \
-   | grep -q .
+if waehle "tools/waisen-adressform-bench/bench.mjs" scripts/beneos_cloud.js tools/waisen-adressform-bench
 then
   meld "pre-commit: Kreaturen-Installer vorgemerkt, die Adressform laeuft mit"
   fahre "tools/waisen-adressform-bench/bench.mjs" "waisen-adressform-bench"
@@ -357,7 +379,7 @@ fi
 # prueft sie am Lauf.
 #
 # Sie kostet gemessen unter einer Sekunde, kein Netz, kein Foundry.
-if git diff --cached --name-only --diff-filter=ACM      -- scripts/beneos_cloud.js tools/bildform-adresse-bench    | grep -q .
+if waehle "tools/bildform-adresse-bench/bench.mjs" scripts/beneos_cloud.js tools/bildform-adresse-bench
 then
   meld "pre-commit: Bildweg des Installers vorgemerkt, der Stand laeuft mit"
   fahre "tools/bildform-adresse-bench/bench.mjs" "bildform-adresse-bench, 32 Saetze"
@@ -373,7 +395,7 @@ fi
 # unverfolgte Datei auf der Platte darf keinen sauberen Commit sperren.
 # Auch von lang/*.json (stre-T-486): B20a liest den Doppelklick-Hinweis aus
 # jeder Sprachdatei, ein Commit nur an einer Sprachdatei kaeme sonst durch.
-if git diff --cached --name-only --diff-filter=ACM      -- 'scripts/*.js' 'scripts/*.mjs' 'lang/*.json' tools/kompendium-riegel-bench    | grep -q .
+if waehle "tools/kompendium-riegel-bench/bench.mjs" 'scripts/*.js' 'scripts/*.mjs' 'lang/*.json' tools/kompendium-riegel-bench
 then
   meld "pre-commit: Kompendium-Riegel vorgemerkt, der Stand laeuft mit"
   fahre_weich "tools/kompendium-riegel-bench/bench.mjs" "kompendium-riegel-bench" lang
@@ -391,19 +413,10 @@ fi
 # stre-T-158. Austritt 2 sperrt nicht, wie bei `fahre_weich`. Der Satz faehrt
 # diesen Haken in einer Wegwerfkopie, in der jeder hier gefahrene Satz, auch
 # dieser, ein Stub ist; er ruft sich darum nicht selbst wieder auf.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- tools/haken tools/doppelnamen-bench tools/v15-globale-bench \
-        tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs \
-   | grep -q .
+if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs
 then
   meld "pre-commit: Vorhaken oder seine Benches vorgemerkt, sein Satz laeuft mit"
-  if [ -f "tools/haken/vorhaken.test.mjs" ]; then
-    node "tools/haken/vorhaken.test.mjs" > "$TMP/lauf" 2>&1
-    werte_aus "$?" "vorhaken.test.mjs"
-  elif git cat-file -e "HEAD:tools/haken/vorhaken.test.mjs" 2>/dev/null; then
-    meld "pre-commit: vorhaken.test.mjs fehlt im Arbeitsbaum, HEAD kennt sie aber"
-    ROT=$((ROT + 1))
-  fi
+  spur_node "tools/haken/vorhaken.test.mjs" "vorhaken.test.mjs"
 fi
 
 # DER PUSH-RIEGEL (stre-T-028). Wird er angefasst, faehrt sein Satz mit: er
@@ -411,19 +424,10 @@ fi
 # durchgeht und mit Versionssprung nur samt passendem Tag. Er ist langsam,
 # deshalb nur bei Aenderung am Riegel, seiner Bruecke oder der module.json, deren
 # Adressen er prueft. Seine Sabotagen: `tools/stream-sabotagen.mjs --satz vorpush`.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- tools/haken/pre-push tools/haken/pre-push.mjs tools/haken/bruecke-pre-push \
-        tools/haken/vorpush.test.mjs module.json \
-   | grep -q .
+if waehle "tools/haken/vorpush.test.mjs" tools/haken/pre-push tools/haken/pre-push.mjs tools/haken/bruecke-pre-push tools/haken/vorpush.test.mjs module.json
 then
   meld "pre-commit: Push-Riegel oder module.json vorgemerkt, sein Satz laeuft mit"
-  if [ -f "tools/haken/vorpush.test.mjs" ]; then
-    node "tools/haken/vorpush.test.mjs" > "$TMP/lauf" 2>&1
-    werte_aus "$?" "vorpush.test.mjs"
-  elif git cat-file -e "HEAD:tools/haken/vorpush.test.mjs" 2>/dev/null; then
-    meld "pre-commit: vorpush.test.mjs fehlt im Arbeitsbaum, HEAD kennt sie aber"
-    ROT=$((ROT + 1))
-  fi
+  spur_node "tools/haken/vorpush.test.mjs" "vorpush.test.mjs"
 fi
 
 # DER KENNUNGSRIEGEL (stre-T-047). Wird er angefasst, faehrt sein Satz mit: er
@@ -432,36 +436,19 @@ fi
 # und Merges frei bleiben. Ausgeloest auch von module.json, an deren Manifest die
 # Huelle den Stand erkennt. Seine Sabotagen:
 # `tools/stream-sabotagen.mjs --satz betreffkennung`.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- tools/haken/commit-msg tools/haken/commit-msg.mjs tools/haken/bruecke-commit-msg \
-        tools/haken/commit-msg.test.mjs module.json \
-   | grep -q .
+if waehle "tools/haken/commit-msg.test.mjs" tools/haken/commit-msg tools/haken/commit-msg.mjs tools/haken/bruecke-commit-msg tools/haken/commit-msg.test.mjs module.json
 then
   meld "pre-commit: Kennungsriegel oder module.json vorgemerkt, sein Satz laeuft mit"
-  if [ -f "tools/haken/commit-msg.test.mjs" ]; then
-    node "tools/haken/commit-msg.test.mjs" > "$TMP/lauf" 2>&1
-    werte_aus "$?" "commit-msg.test.mjs"
-  elif git cat-file -e "HEAD:tools/haken/commit-msg.test.mjs" 2>/dev/null; then
-    meld "pre-commit: commit-msg.test.mjs fehlt im Arbeitsbaum, HEAD kennt sie aber"
-    ROT=$((ROT + 1))
-  fi
+  spur_node "tools/haken/commit-msg.test.mjs" "commit-msg.test.mjs"
 fi
 
 # Das Messwerkzeug fuer das Tag-ZIP der Beta (stre-T-028) misst nach einem
 # Push, ob Betatester das Modul bekommen. Sein Satz laeuft ohne Netz und
 # schnell. Seine Sabotagen: `tools/stream-sabotagen.mjs --satz betazip`.
-if git diff --cached --name-only --diff-filter=ACM \
-     -- tools/pruefe-beta-zip.mjs tools/pruefe-beta-zip.test.mjs \
-   | grep -q .
+if waehle "tools/pruefe-beta-zip.test.mjs" tools/pruefe-beta-zip.mjs tools/pruefe-beta-zip.test.mjs
 then
   meld "pre-commit: Messwerkzeug Beta-ZIP vorgemerkt, sein Satz laeuft mit"
-  if [ -f "tools/pruefe-beta-zip.test.mjs" ]; then
-    node "tools/pruefe-beta-zip.test.mjs" > "$TMP/lauf" 2>&1
-    werte_aus "$?" "pruefe-beta-zip.test.mjs"
-  elif git cat-file -e "HEAD:tools/pruefe-beta-zip.test.mjs" 2>/dev/null; then
-    meld "pre-commit: pruefe-beta-zip.test.mjs fehlt im Arbeitsbaum, HEAD kennt sie aber"
-    ROT=$((ROT + 1))
-  fi
+  spur_node "tools/pruefe-beta-zip.test.mjs" "pruefe-beta-zip.test.mjs"
 fi
 
 # Die Teilung des Hakens in Kern und Wachendateien (stre-T-070). Wird der Kern,
@@ -474,17 +461,17 @@ fi
 # Klon, etwa einem flachen) und sperrt nicht. Rund 15 s, deshalb nur bei
 # Beruehrung, auch der Pruefhilfe, aus der er importiert. Seine Sabotagen:
 # `tools/stream-sabotagen.mjs --satz wachen`.
-if git diff --cached --name-only --diff-filter=ACMRD \
-     -- tools/haken/pre-commit tools/haken/wachen tools/haken/wachen.test.mjs \
-        tools/lib/foundry-attrappe.mjs \
-   | grep -q .
+if waehle "tools/haken/wachen.test.mjs" tools/haken/pre-commit tools/haken/wachen tools/haken/wachen.test.mjs tools/lib/foundry-attrappe.mjs
 then
   meld "pre-commit: Kern oder Wachendatei vorgemerkt, der Satz der Teilung laeuft mit"
-  if [ -f "tools/haken/wachen.test.mjs" ]; then
-    node "tools/haken/wachen.test.mjs" > "$TMP/lauf" 2>&1
-    werte_aus "$?" "wachen.test.mjs"
-  elif git cat-file -e "HEAD:tools/haken/wachen.test.mjs" 2>/dev/null; then
-    meld "pre-commit: wachen.test.mjs fehlt im Arbeitsbaum, HEAD kennt sie aber"
-    ROT=$((ROT + 1))
-  fi
+  spur_node "tools/haken/wachen.test.mjs" "wachen.test.mjs"
+fi
+
+# DIE AUSWAHL NACH LESEMENGE (MO-086, G11). Faehrt den vorgemerkten Kern mit
+# lesemenge.mjs und lesespur.mjs in einem Wegwerf-Repo: Zwei-Werte-Probe der
+# Auswahl, Wachstum, neuer Satz, beide Sperrklinken, Gegenprobe der Spur, und
+# die G10-Sperre im commit-msg-Haken. Austritt 2 heisst, das G10-Werkzeug aus
+# dem Hub fehlt auf diesem Rechner. Gemessen 26 s, deshalb nach Lesemenge.
+if waehle "tools/haken/lesemenge.test.mjs"; then
+  spur_node "tools/haken/lesemenge.test.mjs" "lesemenge.test.mjs"
 fi

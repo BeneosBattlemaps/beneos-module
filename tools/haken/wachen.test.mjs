@@ -10,15 +10,22 @@
  *
  * WAS DIESER SATZ FESTHAELT
  *
- * Erhalt. Die Saetze, die der Haken auf cf5ddc5 (letzter Stand vor der
- * Teilung) gefahren hat, sind eine Teilmenge der Saetze aus Kern und
- * Wachendateien. Teilmenge und nicht Gleichheit, damit eine neue Wache den
- * Satz nicht bricht. Dazu je Datei eine Untergrenze.
+ * Erhalt. Die Saetze, die der Haken auf e7c9bf5 (letzter Stand vor G11,
+ * MO-086, mit RG-16) fahren konnte, sind eine Teilmenge der Saetze aus Kern und
+ * Wachendateien, und jeder davon steht in der Liste der Regression
+ * (`node tools/regression.mjs --liste`). Teilmenge und nicht Gleichheit,
+ * damit eine neue Wache den Satz nicht bricht. Dazu je Datei eine
+ * Untergrenze. Bis MO-086 war die Basis cf5ddc5; die sah kompendium-riegel,
+ * tree-rebuild und diesen Satz nicht. Zuerst e6bf6a7, nach dem Neuaufsatz auf
+ * RG-16 e7c9bf5, damit die Schluesselpruefung der Sprachdateien mitzaehlt.
  *
- * Code unveraendert. Jede Codezeile (ohne Kommentar) eines alten Blocks steht
- * unveraendert, zusammenhaengend und in der alten Reihenfolge in der Datei
- * ihrer Domaene. Kommentare durften sich aendern, weil ihre Lageverweise
- * ("darueber", "oben") nach dem Umzug auf andere Stellen zeigten.
+ * Auswahl nach Lesemenge (G11). Seit MO-086 faehrt der Haken einen Satz nur,
+ * wenn `waehle` ihn nennt. Jeder benannte Satz steht deshalb hinter einem
+ * `waehle` mit seinem eigenen Namen, und die Sammlung fragt je Satz. Ein Satz
+ * ohne `waehle` liefe auf jeden Commit, einer mit fremdem Namen nach der
+ * falschen Lesemenge. Das ersetzt die Zeichengleichheit der alten Bloecke,
+ * die bis MO-086 hier stand: die Bloecke haben sich mit G11 gewollt
+ * geaendert.
  *
  * Lader. In einem Wegwerf-Repositorium faehrt der echte Kern gegen kleine
  * Wachendateien: eine rote Wache macht ihn rot, ohne sie ist er gruen; eine
@@ -29,12 +36,12 @@
  * Datei oder Liste nicht lesbar rot, `exit 0` in einer Datei rot, eine Datei
  * in einem Unterordner laeuft nicht.
  *
- * Erhalt und Zeichengleichheit lesen Kern und Wachendateien aus dem Index,
- * wie der Haken sie laedt; nur ausserhalb eines Arbeitsbaums die Platte.
+ * Erhalt und Auswahl lesen Kern und Wachendateien aus dem Index, wie der
+ * Haken sie laedt; nur ausserhalb eines Arbeitsbaums die Platte.
  *
  * Die Sabotagen stehen in `tools/stream-sabotagen.mjs`, Satz `wachen`.
  *
- * Austritt 2, nicht 0, wenn `git` oder `sh` fehlt oder cf5ddc5 nicht lesbar
+ * Austritt 2, nicht 0, wenn `git` oder `sh` fehlt oder e7c9bf5 nicht lesbar
  * ist: ein Satz, der nicht messen konnte, ist nicht gruen.
  *
  * Lauf:  node tools/haken/wachen.test.mjs
@@ -43,12 +50,12 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { execFileSync, spawnSync } from "node:child_process"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
 
 const HIER = dirname(fileURLToPath(import.meta.url))
-const ALT = "cf5ddc5"
+const ALT = "e7c9bf5"
 const KERN = join(HIER, "pre-commit")
 const ORDNER = join(HIER, "wachen")
 
@@ -69,17 +76,20 @@ function gitDir() {
 }
 const GIT_DIR = gitDir()
 if (!GIT_DIR || !existsSync(GIT_DIR)) nichtMessbar("kein Repositorium gefunden (VORHAKEN_GIT_DIR oder git rev-parse)")
+// Kern und Wachendateien auf ALT, so wie der Haken dort lud.
 let ALTTEXT
 try {
-  ALTTEXT = execFileSync("git", ["--git-dir", GIT_DIR, "show", `${ALT}:tools/haken/pre-commit`], { encoding: "utf8" })
+  const g = (...a) => execFileSync("git", ["--git-dir", GIT_DIR, ...a], { encoding: "utf8" })
+  const namen = g("ls-tree", "--name-only", ALT, "tools/haken/wachen/").split("\n").filter((n) => n.endsWith(".sh")).sort()
+  ALTTEXT = [g("show", `${ALT}:tools/haken/pre-commit`), ...namen.map((n) => g("show", `${ALT}:${n}`))].join("\n")
 } catch {
-  nichtMessbar(`${ALT}:tools/haken/pre-commit nicht lesbar`)
+  nichtMessbar(`${ALT}:tools/haken nicht lesbar`)
 }
 
 // ------------------------------------------------------------ Saetze
 
 const SCHLEIFE = "<Streamsaetze-Schleife unter scripts>"
-const AUFRUF = /^\s*(?:fahre|fahre_weich|node)\s+"([^"$]+)"/gm
+const AUFRUF = /^\s*(?:fahre|fahre_weich|node|spur_node)\s+"([^"$]+)"/gm
 
 /** Die Saetze eines Hakentexts: jeder per Namen gefahrene, dazu die Schleife. */
 function saetze(text) {
@@ -95,47 +105,42 @@ const DOMAENE = {
     "tools/tree-rebuild.test.mjs"],
 }
 const domaeneVon = (satz) => Object.keys(DOMAENE).find((d) => DOMAENE[d].includes(satz)) ?? "stre"
-// stre: die 11 alten Saetze und dieser Satz selbst, den stre.sh seit stre-T-070 faehrt,
-// dazu kompendium-riegel-bench und seit stre-T-496 die Schluesselpruefung der
-// Sprachdateien, also 14. DIE ZAHL IST DER STAND, NICHT EIN ABSTAND DARUNTER: sie
-// stand auf 12, waehrend stre.sh 13 Saetze fuhr, und dann blieb der Verlust eines
+// modul: 7 seit tree-rebuild (MO-085), nachgezogen mit MO-086.
+// stre: 14 benannte (dazu kompendium-riegel-bench, seit stre-T-496 die
+// Schluesselpruefung der Sprachdateien, seit MO-086 lesemenge.test) und die
+// Sammlung, die saetze() als eigenen Satz zaehlt, also 15. DIE ZAHL IST DER
+// STAND, NICHT EIN ABSTAND DARUNTER: stand sie darunter, blieb der Verlust eines
 // Satzes gruen (Sabotage W3 in tools/stream-sabotagen.mjs, gemessen am 26.11.2026
-// auf 883acf3). Wer in stre.sh einen Satz dazunimmt, zieht sie hier nach.
-const MINDEST = { basis: 3, modul: 6, stre: 14 }
-
-const istCode = (z) => z.trim() !== "" && !z.trim().startsWith("#")
+// auf 883acf3 und erneut mit MO-086). Wer in stre.sh einen Satz dazunimmt, zieht
+// sie hier nach.
+const MINDEST = { basis: 3, modul: 7, stre: 15 }
 
 /**
- * Die Wachenbloecke des alten Hakens: ab dem ersten `fahre` auf Spalte 0 bis
- * zum Ausgang. Ein Block ist ein `fahre` auf Spalte 0 oder ein `if` auf
- * Spalte 0 bis zu seinem `fi` auf Spalte 0. Zurueck kommen nur Codezeilen.
+ * Die Saetze, die in `text` ohne `waehle` mit ihrem eigenen Namen gefahren
+ * werden. Ein Satz zaehlt als gewaehlt, wenn vor seiner Fahrzeile ein
+ * `waehle "<satz>"` steht und dazwischen kein anderes `waehle` und kein `fi`
+ * auf Spalte 0.
  */
-function bloecke(text) {
+function ohneWaehle(text) {
   const z = text.split(/\r?\n/)
-  const a = z.findIndex((l) => /^fahre "/.test(l))
-  const e = z.findIndex((l) => /^# -+ Ausgang/.test(l))
-  if (a < 0 || e < a) return []
-  const out = []
-  let akt = null
-  for (let i = a; i < e; i += 1) {
-    const l = z[i]
-    if (akt) {
-      akt.push(l)
-      if (l === "fi") { out.push(akt); akt = null }
-      continue
-    }
-    if (/^fahre /.test(l)) out.push([l])
-    else if (/^if /.test(l)) akt = [l]
+  const fehlt = []
+  let gewaehlt = null
+  for (const l of z) {
+    const w = /^\s*(?:if\s+)?waehle\s+"([^"$]+)"/.exec(l)
+    if (w) { gewaehlt = w[1]; continue }
+    if (l === "fi") { gewaehlt = null; continue }
+    const f = /^\s*(?:spur_node|fahre_weich|fahre|node)\s+"([^"$]+)"/.exec(l)
+    if (f && f[1] !== gewaehlt) fehlt.push(f[1])
   }
-  return out.map((b) => b.filter(istCode))
+  return fehlt
 }
 
-/** Stelle, ab der `teil` zusammenhaengend in `ganz` steht, sonst -1. */
-function stelle(ganz, teil, ab = 0) {
-  for (let i = ab; i + teil.length <= ganz.length; i += 1) {
-    if (teil.every((z, j) => ganz[i + j] === z)) return i
-  }
-  return -1
+/** Die Liste der Regression, aus derselben Quelle wie der Haken (Index oder Platte). */
+function regressionsliste(art) {
+  const r = spawnSync(process.execPath, [join(HIER, "..", "regression.mjs"), "--liste", ...(art === "Index" ? ["--index"] : [])],
+    { cwd: join(HIER, "..", ".."), encoding: "utf8" })
+  if (r.status !== 0) nichtMessbar(`regression.mjs --liste: Austritt ${r.status} ${String(r.stderr).split("\n")[0]}`)
+  return r.stdout.split("\n").filter(Boolean).map((z) => z.split("\t")[0])
 }
 
 /**
@@ -178,7 +183,7 @@ const NEUTEXT = [KERNTEXT, ...Object.values(FRAGMENT)].join("\n")
 
 const alt = saetze(ALTTEXT)
 const neu = saetze(NEUTEXT)
-const altBloecke = bloecke(ALTTEXT)
+const REGRESSION = regressionsliste(QUELLE.art)
 
 // ------------------------------------------------------------ Lader
 
@@ -308,10 +313,26 @@ const l12 = r12.fahr()
 
 const p = pruefstand("wachen: die Wachen des Vorhakens je Domaene in einer Datei (stre-T-070)")
 
-p.abschnitt("Erhalt gegen cf5ddc5")
-p.gleich("der alte Haken zerfaellt in 19 Wachenbloecke", altBloecke.length, 19)
-p.gleich("der alte Haken faehrt 20 Saetze", alt.length, 20)
+p.abschnitt(`Erhalt gegen ${ALT}`)
+p.gleich(`der Haken auf ${ALT} faehrt 23 benannte Saetze und die Sammlung`, alt.length, 24)
 p.gleich("jeder alte Satz steht in Kern oder Wachendatei", alt.filter((s) => !neu.includes(s)).join(", "), "")
+p.gleich("jeder benannte Satz steht in der Regression", neu.filter((s) => s !== SCHLEIFE && !REGRESSION.includes(s)).join(", "), "")
+p.gleich("die Sammlung steht in der Regression, mindestens 29 Saetze unter scripts",
+  REGRESSION.filter((s) => /^scripts\/.+\.test\.mjs$/.test(s)).length >= 29, true)
+p.gleich("die Regression faehrt beide Sabotagebaenke",
+  ["tools/stream-sabotagen.mjs", "tools/bench-sabotagen.mjs"].filter((s) => !REGRESSION.includes(s)).join(", "), "")
+{
+  const rg = await import(pathToFileURL(join(HIER, "..", "regression.mjs")).href)
+  p.gleich("eine Bank mit Befunden und nicht pruefbaren Sabotagen ist rot, nicht ungemessen",
+    rg.urteil("bank", 2, "1274.1 s, Befunde 7, nicht pruefbar 3"), "rot")
+  p.gleich("Gegenwert: eine Bank nur mit nicht pruefbaren Sabotagen ist nicht gemessen",
+    rg.urteil("bank", 2, "12.0 s, Befunde 0, nicht pruefbar 1"), "nicht gemessen")
+  p.gleich("das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende",
+    rg.auszug("bank", ["  BEFUND S1 a: x", ...Array(20).fill("  ok y"), "Befunde 1, nicht pruefbar 0"].join("\n")).includes("  BEFUND S1 a: x"), true)
+}
+p.gleich("die Regression faehrt jeden Zuruf-Satz der Bank einzeln (doppelwache, vorpush, vertrag, betreffkennung)",
+  ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"]
+    .filter((s) => !REGRESSION.includes(`tools/stream-sabotagen.mjs --satz ${s}`)).join(", "), "")
 p.gleich("kein Satz steht zweimal", neu.filter((s, i) => neu.indexOf(s) !== i).join(", "), "")
 p.gleich("der Kern faehrt keine Wache selbst", saetze(KERNTEXT).join(", "), "")
 for (const d of Object.keys(MINDEST)) {
@@ -320,17 +341,21 @@ for (const d of Object.keys(MINDEST)) {
   p.gleich(`${d}.sh faehrt nur Saetze seiner Domaene`, hier.filter((s) => domaeneVon(s) !== d && s !== "tools/haken/wachen.test.mjs").join(", "), "")
 }
 
-p.abschnitt("Code jedes alten Blocks unveraendert in der Datei seiner Domaene")
-const ab = { basis: 0, modul: 0, stre: 0 }
-const fehlt = []
-for (const b of altBloecke) {
-  const d = domaeneVon(saetze(b.join("\n"))[0])
-  const ziel = (FRAGMENT[d] ?? "").split(/\r?\n/).filter(istCode)
-  const i = stelle(ziel, b, ab[d])
-  if (i < 0) fehlt.push(`${d}: ${b[b.length > 1 ? b.length - 2 : 0].trim()}`)
-  else ab[d] = i + b.length
-}
-p.gleich("jeder alte Block steht zeichengleich und in alter Reihenfolge", fehlt.join(" | "), "")
+p.abschnitt("Auswahl nach Lesemenge (G11)")
+p.gleich("jeder benannte Satz faehrt nur hinter waehle mit seinem Namen",
+  Object.entries(FRAGMENT).flatMap(([d, t]) => ohneWaehle(t).map((s) => `${d}: ${s}`)).join(", "), "")
+p.gleich("die Sammlung fragt waehle je Satz", /^\s*waehle "\$datei"/m.test(FRAGMENT.stre ?? ""), true)
+p.gleich("der Kern kennt waehle, spur_node und die Nachmessung",
+  ["waehle() {", "spur_node() {", "--nachmessen", "beneos-haken-zeiten.tsv"].filter((s) => !KERNTEXT.includes(s)).join(", "), "")
+// Kern von der Platte, Wachendatei aus dem Index: ein aelterer Kern ohne waehle
+// liesse jedes `if waehle` still falsch werden (Kalt-Review MO-086). Das
+// Verhalten haelt lesemenge.test fest, hier steht, dass jede Datei den Waechter traegt.
+p.struktur("jede Wachendatei mit waehle prueft vor dem ersten Satz, ob der Kern waehle kennt",
+  Object.entries(FRAGMENT).filter(([, t]) => {
+    const erst = t.search(/^\s*if waehle /m)
+    const wache = t.indexOf("if ! command -v waehle >/dev/null 2>&1; then")
+    return erst >= 0 && !(wache >= 0 && wache < erst)
+  }).map(([d]) => d).join(", "), "")
 
 p.abschnitt("Lader im Wegwerf-Repositorium")
 p.gleich("rote Wache in einer Wachendatei: Haken endet rot", l1.rc, 1)

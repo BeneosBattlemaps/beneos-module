@@ -1,0 +1,165 @@
+/**
+ * DIE REGRESSION VON beneos-module: alles, ohne Zeitbudget (MO-086, G11).
+ *
+ * WARUM ES SIE GIBT. Seit G11 (beneos-guardian, 29.11.2026) faehrt der
+ * Commit-Haken einen Satz nur, wenn der Commit seine gemessene Lesemenge
+ * beruehrt (tools/haken/lesemenge.mjs). Was er auslaesst, muss nachweislich
+ * woanders laufen. Das ist hier: am Ende eines Ziels von Hand, und jede Nacht
+ * ueber die geplante Aufgabe aus tools/regression-planen.ps1.
+ *
+ * WAS SIE FAEHRT, in dieser Reihenfolge:
+ *   1. Jeden Satz, den der Haken fahren kann, unbedingt. Die Liste kommt aus
+ *      denselben Wachendateien und derselben Sammlung wie im Haken
+ *      (`saetze()` in lesemenge.mjs), sie ist nicht aufgezaehlt. `hart` ist
+ *      nur mit Austritt 0 gruen, `weich` kennt Austritt 2 (nicht gemessen).
+ *   2. Jeden davon unter der Spur, und vergleicht, was er las, mit seinem
+ *      Eintrag in tools/haken/lesemenge.json. Das ist `lesemenge.mjs
+ *      --pruefen` ohne zweiten Durchgang. Es faengt, was am Haken vorbeiging:
+ *      Merge-Commits, `--no-verify`, Lesestellen ausserhalb des Repos.
+ *   3. Die Sabotagebaenke tools/stream-sabotagen.mjs und
+ *      tools/bench-sabotagen.mjs (mutation.md M5: Sabotageschleifen gehoeren
+ *      in die Bank, nicht in den Haken). Die Saetze, die stream-sabotagen nur
+ *      auf Zuruf faehrt (`NUR_AUF_ZURUF`), faehrt sie je einzeln mit
+ *      `--satz`; die Liste liest sie aus dem Quelltext der Bank, damit ein
+ *      neuer Zuruf-Satz nicht still aus der Regression faellt (Kalt-Review).
+ *
+ * DIE MARKE. Am Ende steht `<git-common-dir>/beneos-nachtlauf.json` mit
+ * `{ zeit, ok, dauer_s, kopf, baum, rot, nicht_gemessen }`. `baum` nennt den
+ * Arbeitsbaum, in dem sie lief: regression-planen.ps1 traegt erst ein, wenn
+ * der Kopf der Marke auf origin/stream-beta liegt (Kalt-Review). Die Pruefzeit-Wache im
+ * Plugin beneos-guardian liest daraus Alter und Ausgang. `ok` ist nur wahr,
+ * wenn nichts rot UND alles gemessen ist: ein Lauf, der nicht messen konnte,
+ * ist nicht gruen.
+ *
+ * AUFRUF
+ *   node tools/regression.mjs                       alles, schreibt die Marke
+ *   node tools/regression.mjs --liste [--index]     was sie faehrt, je Zeile `satz<TAB>art`
+ *
+ * Austritt: 0 gruen, 1 rot, 2 nicht alles gemessen.
+ */
+
+import { execFileSync, spawnSync } from "node:child_process"
+import { readFileSync, writeFileSync } from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { abgleich, DATEI, eintrag, messen, saetze } from "./haken/lesemenge.mjs"
+
+const HIER = path.dirname(fileURLToPath(import.meta.url))
+const WURZEL = path.resolve(HIER, "..").split(path.sep).join("/")
+
+/** Die Baenke: je ein Lauf ueber alle ihre Saetze. Austritt 2 heisst bei beiden "nicht pruefbar". */
+export const BAENKE = ["tools/stream-sabotagen.mjs", "tools/bench-sabotagen.mjs"]
+const ZEIT_SATZ = 20 * 60 * 1000
+const ZEIT_BANK = 4 * 60 * 60 * 1000
+
+/**
+ * Die Saetze, die stream-sabotagen.mjs nur auf Zuruf faehrt, aus ihrem
+ * Quelltext. Fehlt die Zeile, ist die Liste leer, und wachen.test meldet es.
+ */
+export function zurufSaetze() {
+  try {
+    const t = readFileSync(path.join(WURZEL, BAENKE[0]), "utf8")
+    const m = /^const NUR_AUF_ZURUF = \[([^\]]*)\]/m.exec(t)
+    return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : []
+  } catch { return [] }
+}
+
+/** Was die Regression faehrt: jeder Satz des Hakens, dann die Baenke, dann die Zuruf-Saetze. */
+export function regressionsliste(quelle = "platte") {
+  return [
+    ...saetze(WURZEL, quelle),
+    ...BAENKE.map((satz) => ({ satz, art: "bank" })),
+    ...zurufSaetze().map((s) => ({ satz: `${BAENKE[0]} --satz ${s}`, art: "bank" })),
+  ]
+}
+
+const ohneGit = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k)))
+const git = (...a) => execFileSync("git", ["-C", WURZEL, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim()
+
+/**
+ * Ok, rot oder nicht gemessen. Eine Bank endet mit 2, sobald eine Sabotage
+ * nicht pruefbar war, auch wenn andere Befunde haben; ohne den Blick auf ihre
+ * Zaehlzeile hiess das "nicht gemessen", und die Marke trug kein Rot
+ * (erster voller Lauf MO-086: Befunde 7, nicht pruefbar 3).
+ */
+export function urteil(art, rc, aus = "") {
+  if (rc === 0) return "ok"
+  if (art === "bank" && /\bBefunde [1-9]\d*/.test(aus)) return "rot"
+  if (rc === 2 && art !== "hart") return "nicht gemessen"
+  return "rot"
+}
+
+/** Was von einem Lauf ins Protokoll kommt: bei einer Bank jede Befundzeile, sonst das Ende. */
+export function auszug(art, aus) {
+  const zeilen = aus.replace(/\s+$/, "").split("\n")
+  if (art !== "bank") return zeilen.slice(-12)
+  return zeilen.filter((z) => /BEFUND|NICHT PRUEFBAR|UNBEWACHT|Befunde \d|^\S.*: \d+ Proben/.test(z))
+}
+
+function hauptprogramm(argv) {
+  if (argv[0] === "--liste") {
+    for (const { satz, art } of regressionsliste(argv.includes("--index") ? "index" : "platte")) console.log(`${satz}\t${art}`)
+    return 0
+  }
+  const t0 = Date.now()
+  const rot = []
+  const nichtGemessen = []
+  // Die Karte der Platte: der Nachtlauf faehrt einen frisch ausgecheckten
+  // Baum, dort ist die Platte der Stand. Fehlt sie, ist jeder Satz ohne
+  // Eintrag, und abgleich() meldet ihn.
+  let karte = {}
+  try { karte = JSON.parse(readFileSync(path.join(WURZEL, DATEI), "utf8")) } catch { rot.push(`${DATEI} fehlt oder ist kein JSON`) }
+  const verfolgt = new Set(git("ls-files").split("\n").filter(Boolean))
+  const melde = (z) => console.error(z)
+
+  for (const { satz, art } of regressionsliste("platte")) {
+    const s0 = Date.now()
+    let rc
+    let aus
+    let befunde = []
+    if (art === "bank") {
+      const r = spawnSync(process.execPath, satz.split(" "), { cwd: WURZEL, env: ohneGit(), encoding: "utf8", timeout: ZEIT_BANK, maxBuffer: 256 * 1024 * 1024 })
+      rc = r.status ?? 1
+      aus = `${r.stdout ?? ""}${r.stderr ?? ""}`
+    } else {
+      const lauf = messen(WURZEL, satz, { zeit: ZEIT_SATZ })
+      rc = lauf.rc
+      aus = lauf.aus
+      if (rc === 0 || rc === 2) {
+        const neu = eintrag(WURZEL, satz, lauf, verfolgt)
+        const alt = karte.saetze?.[satz]
+        if (!(rc === 2 && neu.unbestimmt && alt?.unbestimmt)) befunde = abgleich(satz, alt, neu)
+      }
+    }
+    const u = urteil(art, rc, aus)
+    const sek = ((Date.now() - s0) / 1000).toFixed(1)
+    if (u === "rot") rot.push(`${satz}: Austritt ${rc}${art === "bank" ? ` (${(/Befunde \d+, nicht pruefbar \d+/.exec(aus) ?? [""])[0]})` : ""}`)
+    if (u === "nicht gemessen") nichtGemessen.push(satz)
+    for (const b of befunde) rot.push(`Lesemenge: ${b}`)
+    melde(`${u === "ok" && !befunde.length ? "ok   " : u === "nicht gemessen" ? "N.G. " : "ROT  "} ${satz} (${sek} s)`)
+    if (u !== "ok") melde(auszug(art, aus).map((z) => `       ${z}`).join("\n"))
+    for (const b of befunde) melde(`       Lesemenge: ${b}`)
+  }
+
+  const dauer = Math.round((Date.now() - t0) / 1000)
+  const ok = rot.length === 0 && nichtGemessen.length === 0
+  const marke = {
+    zeit: new Date().toISOString(),
+    ok,
+    dauer_s: dauer,
+    kopf: git("rev-parse", "HEAD"),
+    baum: WURZEL,
+    rot,
+    nicht_gemessen: nichtGemessen,
+  }
+  const ziel = path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "beneos-nachtlauf.json")
+  writeFileSync(ziel, `${JSON.stringify(marke, null, 1)}\n`)
+  console.log(`regression: ${ok ? "GRUEN" : "NICHT GRUEN"}, ${rot.length} rot, ${nichtGemessen.length} nicht gemessen, ${dauer} s -> ${ziel}`)
+  for (const r of rot) console.log(`ROT ${r}`)
+  for (const n of nichtGemessen) console.log(`NICHT GEMESSEN ${n}`)
+  return rot.length ? 1 : (nichtGemessen.length ? 2 : 0)
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = hauptprogramm(process.argv.slice(2))
+}

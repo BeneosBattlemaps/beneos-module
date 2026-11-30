@@ -70,6 +70,28 @@ WURZEL=$(git rev-parse --show-toplevel) || exit 1
 cd "$WURZEL" || exit 1
 
 TMP=$(mktemp -d) || exit 1
+HAKEN_T0=$(date +%s)
+
+# DIE HAKENZEIT WIRD AUFGESCHRIEBEN (MO-086, G11). Je Lauf eine Zeile in
+# `<git-common-dir>/beneos-haken-zeiten.tsv`: Zeit, Kopf, Baum, Sekunden,
+# Ausgang. Dieselbe Spaltenfolge wie im Cloud-Bestand, die Sekunden stehen
+# in Spalte 3 (ab 0 gezaehlt). Die Pruefzeit-Wache im Plugin beneos-guardian
+# liest daraus den Median gegen das Budget von 60 s. Ein Fehler beim
+# Schreiben aendert das Urteil des Hakens nicht.
+#
+# PRUEFLAEUFE SCHREIBEN NICHT MIT. vorhaken.test faehrt diesen Kern aus
+# Wegwerfbaeumen mit GIT_DIR des echten Repos; ohne die Variable standen nach
+# einem Nachmittag 368 Testzeilen in der echten Datei (Kalt-Review MO-086).
+# Ein Pruefsatz setzt BENEOS_HAKEN_ZEIT=aus.
+zeit_protokoll() {
+  [ "${BENEOS_HAKEN_ZEIT:-}" = aus ] && return 0
+  zp_ziel=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  zp_kopf=$(git rev-parse -q --verify HEAD 2>/dev/null) || zp_kopf=-
+  if [ "$1" -eq 0 ]; then zp_aus=ok; else zp_aus=rot; fi
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$zp_kopf" "$WURZEL" \
+    "$(( $(date +%s) - HAKEN_T0 ))" "$zp_aus" >> "$zp_ziel/beneos-haken-zeiten.tsv" 2>/dev/null || true
+}
+
 # `wache_laedt` steht auf 1, solange eine Wachendatei laeuft (Abschnitt
 # "Wachen" unten). Endet der Haken in diesem Moment mit 0, hat ein `exit` in
 # der Datei Schlussurteil und spaetere Wachendateien uebersprungen; das ist rot.
@@ -80,8 +102,10 @@ aufraeumen() {
   rm -rf "$TMP"
   if [ "$wache_laedt" -eq 1 ] && [ "$wache_rc" -eq 0 ]; then
     printf '%s\n' "pre-commit: ROT  die Wachendatei $wache_pfad hat den Haken vorzeitig beendet" >&2
+    zeit_protokoll 1
     exit 1
   fi
+  zeit_protokoll "$wache_rc"
 }
 trap aufraeumen EXIT
 
@@ -153,7 +177,7 @@ fahre() {
     # Kennt HEAD sie nicht, ist dies ein Zweig ohne diese Pruefung. Kein Befund.
     return
   fi
-  if node "$datei" > "$TMP/lauf" 2>&1; then
+  if lm_lauf "$WURZEL" "$datei" "$datei"; then
     meld "pre-commit: ok  $name"
   else
     meld ""
@@ -205,7 +229,7 @@ fahre_weich() {
     ROT=$((ROT + 1))
     return
   fi
-  node "$TMP/index/$datei" > "$TMP/lauf" 2>&1
+  lm_lauf "$LM_ORT/index" "$datei" "$TMP/index/$datei" "$TMP/index"
   werte_aus "$?" "$name"
 }
 
@@ -223,6 +247,133 @@ werte_aus() {
     meld ""
     meld "pre-commit: ROT  $name"
     tail -n 25 "$TMP/lauf" >&2
+    ROT=$((ROT + 1))
+  fi
+}
+
+# -------------------------------------------------------------- Lesemenge ---
+# EIN SATZ LAEUFT NUR, WENN DER COMMIT SEINE LESEMENGE BERUEHRT (MO-086, G11).
+#
+# Bis dahin hingen die Ausloeser von Hand an jedem Block, und viermal war einer
+# schmaler als das, was sein Satz liest (die Kommentare in wachen/stre.sh und
+# wachen/modul.sh erzaehlen es). Zugleich fuhr jede Datei unter `scripts/` die
+# ganze Sammlung; gemessen am 29.11.2026 lag der Haken an einer einzigen
+# Produktdatei im Median bei 89,8 s, das Budget von G11 ist 60 s.
+#
+# Jetzt steht je Satz die GEMESSENE Lesemenge in `tools/haken/lesemenge.json`,
+# erzeugt von `node tools/haken/lesemenge.mjs --schreiben`. Die Wachendateien
+# fragen `waehle "<satz>"`, ob er laeuft. Was hier nicht laeuft, laeuft in der
+# Regression (`node tools/regression.mjs`, am Ende eines Ziels und nachts).
+#
+# EINE LESEMENGE KANN NUR WACHSEN, WENN SICH EINE DATEI DARIN AENDERT. Dann
+# laeuft der Satz, und er laeuft unter der Spur `lesespur.mjs`. Liest er mehr
+# als eingetragen, ist das rot (Nachmessung vor dem Ausgang). Merge-Commits
+# und `--no-verify` laufen an diesem Haken vorbei; das faengt erst die
+# Regression mit `lesemenge.mjs --pruefen`.
+#
+# UNBESTIMMT ist ein Satz, dessen Lesemenge die Spur nicht vollstaendig sieht
+# (ein Fremdprozess im Repo, oder Austritt 2 beim Messen). Er behaelt den
+# Ausloeser, den die Wachendatei hinter seinem Namen nennt; das ist die
+# Ausnahme mit Grund, die G11 erlaubt. Ohne Pfade laeuft er auf jeden Commit.
+# Die Zahl der unbestimmten Saetze und die der Saetze mit Sabotagelaeufer
+# duerfen nur sinken (Sperrklinke in `lesemenge.mjs --auswahl`).
+#
+# Gefahren wird die VORGEMERKTE Fassung des Werkzeugs, aus einer Kopie unter
+# $TMP, wie die Wachendateien unten. Kennt der Index es nicht, gilt fuer jeden
+# Satz der alte Ausloeser; kennt HEAD es und der Index nicht, ist das rot.
+LM_AN=0
+LM_ORT=""
+LM_SPUR=""
+lm_n=0
+TAB=$(printf '\t')
+: > "$TMP/auswahl"
+: > "$TMP/nachmessen"
+if git cat-file -e ":tools/haken/lesemenge.mjs" 2>/dev/null; then
+  mkdir -p "$TMP/lm"
+  if git show ":tools/haken/lesemenge.mjs" > "$TMP/lm/lesemenge.mjs" 2>"$TMP/fehler" \
+     && git show ":tools/haken/lesespur.mjs" > "$TMP/lm/lesespur.mjs" 2>>"$TMP/fehler" \
+     && node "$TMP/lm/lesemenge.mjs" --auswahl > "$TMP/auswahl" 2>>"$TMP/fehler"
+  then
+    LM_ORT=$(sed -n "s/^ort$TAB//p" "$TMP/auswahl")
+    LM_SPUR=$(sed -n "s/^spur$TAB//p" "$TMP/auswahl")
+    if grep -qx 'unbekannt' "$TMP/auswahl"; then LM_AN=0; else LM_AN=1; fi
+    grep "^ROT$TAB" "$TMP/auswahl" > "$TMP/lm-rot"
+    while IFS= read -r lm_zeile; do
+      [ -n "$lm_zeile" ] || continue
+      meld ""
+      meld "pre-commit: ROT  Lesemenge: ${lm_zeile#ROT$TAB}"
+      ROT=$((ROT + 1))
+    done < "$TMP/lm-rot"
+  else
+    meld ""
+    meld "pre-commit: ROT  Lesemenge nicht auswertbar, jeder Satz laeuft nach seinem alten Ausloeser"
+    sed -n '1,6p' "$TMP/fehler" >&2
+    ROT=$((ROT + 1))
+  fi
+elif git cat-file -e "HEAD:tools/haken/lesemenge.mjs" 2>/dev/null; then
+  meld ""
+  meld "pre-commit: ROT  tools/haken/lesemenge.mjs fehlt im Index, HEAD kennt sie aber"
+  ROT=$((ROT + 1))
+fi
+
+# lm_hat <art> <satz>: steht eine Zeile `<art><TAB><satz>` in der Auswahl?
+lm_hat() {
+  awk -F '\t' -v a="$1" -v s="$2" '$1 == a && $2 == s { f = 1; exit } END { exit !f }' "$TMP/auswahl"
+}
+
+# waehle <satz> [<alter Ausloeser> ...]: Austritt 0, wenn der Satz laeuft.
+#   gemessen    laeuft genau dann, wenn die Auswahl ihn nennt
+#   neu         (ohne Eintrag) laeuft, und die Auswahl hat ihn schon rot gemeldet
+#   fehlt im Index: laeuft, damit `fahre` meldet, dass HEAD ihn kennt
+#   unbestimmt oder Lesemenge aus: alter Ausloeser, ohne Pfade jeder Commit
+waehle() {
+  w_satz=$1
+  shift
+  if [ "$LM_AN" -eq 1 ]; then
+    lm_hat lauf "$w_satz" && return 0
+    lm_hat gemessen "$w_satz" && return 1
+    lm_hat unbestimmt "$w_satz" || return 0
+  fi
+  [ "$#" -eq 0 ] && return 0
+  git diff --cached --name-only --diff-filter=ACMRD -- "$@" | grep -q .
+}
+
+# lm_lauf <wurzel> <satz> <datei> [<kopie>]: faehrt `node <datei>` nach
+# $TMP/lauf und gibt seinen Austritt zurueck. Ist der Satz gemessen, laeuft er
+# unter der Spur, und die Nachmessung vor dem Ausgang vergleicht sie mit dem
+# Eintrag. <wurzel> ist die Wurzel des Laufs in Windowsform (bei fahre_weich
+# die Indexkopie), denn die Spur zeichnet Windowspfade auf.
+#
+# <kopie> ist die Indexkopie von fahre_weich. Sie wird nach einem gespurten
+# Lauf unter eigener Nummer aufgehoben, denn der naechste fahre_weich loescht
+# `$TMP/index`, und die Nachmessung braucht die Kopie noch: sie fragt, ob ein
+# gelesener Pfad dort liegt. Ohne Kopie galt jeder Pfad als fehlend und damit
+# als neu gelesen (gefunden mit vorhaken.test, MO-086).
+lm_lauf() {
+  if [ "$LM_AN" -eq 1 ] && lm_hat gemessen "$2"; then
+    lm_n=$((lm_n + 1))
+    lm_aus="$LM_ORT/spur-$lm_n.jsonl"
+    NODE_OPTIONS="${NODE_OPTIONS:-} --import=\"$LM_SPUR\"" LESESPUR_AUS="$lm_aus" \
+      node "$3" > "$TMP/lauf" 2>&1
+    lm_rc=$?
+    lm_wurzel=$1
+    if [ -n "${4:-}" ] && mv "$4" "$4-$lm_n" 2>/dev/null; then
+      lm_wurzel="$1-$lm_n"
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$2" "$lm_aus" "$lm_wurzel" "$lm_rc" >> "$TMP/nachmessen"
+    return "$lm_rc"
+  fi
+  node "$3" > "$TMP/lauf" 2>&1
+}
+
+# spur_node <satz> <name>: ein Satz mit drei Austritten (werte_aus), aus dem
+# Arbeitsbaum gefahren. Fehlt er und HEAD kennt ihn, ist das rot.
+spur_node() {
+  if [ -f "$1" ]; then
+    lm_lauf "$WURZEL" "$1" "$1"
+    werte_aus "$?" "$2"
+  elif git cat-file -e "HEAD:$1" 2>/dev/null; then
+    meld "pre-commit: $2 fehlt im Arbeitsbaum, HEAD kennt sie aber"
     ROT=$((ROT + 1))
   fi
 }
@@ -308,6 +459,22 @@ while IFS= read -r wache_pfad <&3; do
   . "$wache_ziel"
   wache_laedt=0
 done 3< "$TMP/wachen-index"
+
+# ------------------------------------------------------------ Nachmessung ---
+# Jeder gemessene Satz, der hier lief, lief unter der Spur. Liest er mehr als
+# sein Eintrag, ist die Lesemenge gewachsen, und die Auswahl haette ihn bei
+# einem Commit an der neuen Datei nicht gestartet. Das ist rot, bis der
+# Eintrag mit `node tools/haken/lesemenge.mjs --schreiben` nachgezogen ist.
+if [ "$LM_AN" -eq 1 ] && [ -s "$TMP/nachmessen" ]; then
+  if ! node "$TMP/lm/lesemenge.mjs" --nachmessen "$LM_ORT/nachmessen" > "$TMP/befund" 2>&1; then
+    meld ""
+    meld "pre-commit: ROT  Lesemenge gewachsen: node tools/haken/lesemenge.mjs --schreiben"
+    sed -n '1,12p' "$TMP/befund" >&2
+    ROT=$((ROT + 1))
+  else
+    meld "pre-commit: Lesemenge nachgemessen ueber $lm_n Satz/Saetze"
+  fi
+fi
 
 # ----------------------------------------------------------------- Ausgang ---
 if [ "$ROT" -gt 0 ]; then

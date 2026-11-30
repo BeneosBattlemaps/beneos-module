@@ -10,6 +10,31 @@
 #
 # git setzt fuer den Haken GIT_INDEX_FILE, `git show :module.json` liest also
 # den Index, der committet wird.
+#
+# G10 AM MERGE (MO-086, G11, beneos-guardian). Vor dem Kennungsriegel und vor
+# seinem fruehen Ausstieg, denn die Sperre gilt auf jedem Integrationszweig.
+# `g10-merge-zeile.mjs` lehnt einen Merge ab, der eine neue Testdatei ohne die
+# Zeile `G10: <pfad> <URTEIL>` in der Nachricht bringt. Es liegt im Hub; fehlt
+# es (fremder Rechner, CI), laeuft der Haken ohne diese Sperre weiter, so wie
+# es das Werkzeug fuer seinen Einbau vorgibt.
+#
+# Die Integrationszweige liest das Werkzeug aus `git config beneos.g10-zweig`,
+# und ohne Eintrag gelten nur main, master und v2-Restart. Hier ist stream-beta
+# der Integrationszweig. Eine Einstellung im Klon ginge mit dem naechsten Klon
+# verloren und stuende in keinem Repo; deshalb setzt die Huelle sie nur fuer
+# diesen Aufruf ueber GIT_CONFIG_COUNT. Ist dort schon etwas gesetzt, wird
+# hochgezaehlt und nichts ueberschrieben.
+G10_WERKZEUG="J:/Beneos_programming/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
+if [ -f "$G10_WERKZEUG" ] && command -v node >/dev/null 2>&1; then
+  G10_N=${GIT_CONFIG_COUNT:-0}
+  if ! env GIT_CONFIG_COUNT=$((G10_N + 1)) \
+         "GIT_CONFIG_KEY_$G10_N=beneos.g10-zweig" \
+         "GIT_CONFIG_VALUE_$G10_N=stream-beta,main" \
+         node "$G10_WERKZEUG" "$1"; then
+    exit 1
+  fi
+fi
+
 MARKE='BeneosBattlemaps/beneos-module/stream-beta/module.json'
 if ! git show :module.json 2>/dev/null | grep -qF "$MARKE"; then
   exit 0
