@@ -24,7 +24,7 @@
  */
 
 import { kreaturBildZiel, kreaturDateiOk, kreaturOrdner } from "./kreatur-ziele.mjs"
-import { dokumentPlan, FLAGGE_PFAD } from "./stream-umstellung.mjs"
+import { dokumentPlan } from "./stream-umstellung.mjs"
 import { releaseFromPackage } from "./stream-install.mjs"
 import { KREATUR_PRAEFIX, VIDEO_EXT } from "./stream-settings.mjs"
 
@@ -42,7 +42,10 @@ const tokenKeyVon = (doc) => doc?.toObject?.()?.flags?.world?.beneos?.tokenKey
  *   packActors          Actors aus world.beneos_module_actors
  *   weltActors, szenen  alle Actors und Szenen der Welt
  *   posenliste(release), tokenbildImSpiegel(liste, pfad)   aus stream-posen.mjs
- *   adresse(tokenKey, datei)   die Toradresse, wie `_beneosKreaturAdresse`
+ *   adresse(tokenKey, datei)   die Toradresse mit Schluessel (`assetUrl` im
+ *                              Kreaturenraum). Sie wird geprobt; geschrieben
+ *                              wird ihre schluesselfreie Form, wie
+ *                              `_beneosKreaturPlatzhalter` im Installer.
  */
 export async function planeKreaturen(d) {
   const lokal = { untauglich: 0, nichtAmTor: 0, schonStream: 0 }
@@ -99,13 +102,9 @@ export async function planeKreaturen(d) {
 
 /** Die Toradressen, die ein Dokumentplan schreiben wuerde. */
 function zieleImPlan(plan) {
-  const ziele = plan.felder.map((f) => f.ziel)
-  for (const e of plan.eingebettet) {
-    for (const u of e.updates) {
-      for (const [k, v] of Object.entries(u)) if (k !== "_id" && k !== FLAGGE_PFAD) ziele.push(v)
-    }
-  }
-  return ziele
+  // Die Toradressen, nicht die geschriebene schluesselfreie Form: die
+  // erreicht das Tor nicht.
+  return plan.tore
 }
 
 /**

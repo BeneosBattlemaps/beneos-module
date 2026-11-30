@@ -20,6 +20,15 @@ function gleich(name, ist, soll) {
 
 const KEY = "PlanSchluesselNurFuerDiesenSatz01"
 const adresse = (k, f) => `https://gate.beneos.stream/c/${KEY}/beneos_ct_${k}/${f}`
+
+// Eine Welt mit Streamschluessel: erst damit unterscheidet sich die geschriebene
+// schluesselfreie Form von der Toradresse, die geprobt wird.
+const { SETTING } = await import("./stream-settings.mjs")
+globalThis.game = { settings: { get(_m, name) {
+  if (name === SETTING.key) return KEY
+  if (name === SETTING.base) return "https://gate.beneos.stream"
+  throw new Error(`Attrappe: Einstellung ${name} nicht gesetzt`)
+} } }
 const lokal = (k, f) => `beneos_assets/cloud/tokens/${k}/${f}`
 
 class Dok {
@@ -157,6 +166,8 @@ function kartenWelt(manifeste, { docs = { byPath: { "data/Scene.json": ["s1"] },
     ["beneos_assets/cloud/packaged/map.webp", "beneos_assets/cloud/packaged/tiles/baum.webp"])
   gleich("Karte: Szene und Playlist sind Dokumente", e.dokumente.map((x) => x.id), ["s1", "pl"])
   gleich("Karte: geprobt wird, was geschrieben wuerde (Hintergrund, Kachel)", e.proben.length, 2)
+  gleich("Karte: die Proben sind Toradressen mit Schluessel, nicht die geschriebene Form",
+    e.proben.map((p) => p.url.startsWith("https://gate.beneos.stream/") && p.url.includes(KEY)), [true, true])
   gleich("Karte: keine Registerschluessel", e.fullIds, [])
 }
 

@@ -24,6 +24,10 @@
  *  2. ERST PROBEN, DANN SCHREIBEN. Jede Zieladresse einer Einheit wird vorher
  *     gelesen. Eine einzige Absage, ein Stummel oder eine falsche Pruefsumme,
  *     und die Einheit bleibt ganz lokal. Ohne Netz endet der Lauf.
+ *     Geprobt wird die Toradresse MIT Schluessel, denn nur sie erreicht das
+ *     Tor. Geschrieben wird ihre schluesselfreie Form, dieselbe, die der
+ *     Installer seit stre-T-102 schreibt (E5): sonst truege jede umgestellte
+ *     Welt den Streamschluessel in Export und Kompendium.
  *  3. DER RUECKWEG STEHT AM FELD. Je geschriebenem Feld eine Flagge mit dem
  *     alten Wert und dem Ziel OHNE Schluessel. Zurueckgeschrieben wird nur, wo
  *     der heutige Wert maskiert noch das Ziel ist; was der Spielleiter danach
@@ -32,6 +36,7 @@
 
 import { gateAdresseFuer } from "./stream-install.mjs"
 import { ohneSchluessel } from "./stream-report.mjs"
+import { schluesselfreiAdresse } from "./stream-settings.mjs"
 
 /** Blattnamen, die ein Bildpfad sein duerfen. `img` fehlt mit Absicht. */
 export const FELDNAMEN = new Set(["src", "path", "foreground", "thumb"])
@@ -44,9 +49,11 @@ export const FLAGGE_PFAD = "flags.beneos-module.umstellung.vorher"
 /**
  * Ist der heutige Wert noch das, was die Umstellung geschrieben hat?
  *
- * Verglichen wird der maskierte PFAD, nicht die ganze Adresse: zieht die Welt
- * spaeter auf einen anderen Torhost um (streamBase), ist die Datei dieselbe,
- * und der Rueckweg soll sie weiter erkennen. Ohne URL-Form gilt Gleichheit.
+ * Geschrieben wird die schluesselfreie Form ohne Torhost, dort genuegt die
+ * Gleichheit. Steht ein Ziel doch als Toradresse da (eine Welt ohne
+ * Schluessel), wird der maskierte PFAD verglichen, nicht die ganze Adresse:
+ * zieht die Welt spaeter auf einen anderen Torhost um (streamBase), ist die
+ * Datei dieselbe, und der Rueckweg soll sie weiter erkennen.
  */
 function istZiel(heute, ziel) {
   if (typeof heute !== "string" || typeof ziel !== "string") return false
@@ -72,6 +79,8 @@ function eingebettet(doc) {
 /**
  * Die Felder eines Objekts, die umgestellt werden. Liefert die Treffer und die
  * Zahl der Map-Treffer, die stehenbleiben, weil Feld oder Ort nicht erlaubt ist.
+ * Je Treffer `tor` (die Toradresse, fuer die Leseprobe) und `ziel` (was ins
+ * Feld geschrieben wird, schluesselfrei).
  */
 function felderIn(obj, map, auslassen) {
   const felder = []
@@ -82,10 +91,10 @@ function felderIn(obj, map, auslassen) {
       const pfad = praefix ? `${praefix}.${k}` : k
       if (typeof v === "string") {
         if (v.includes("<")) continue
-        const ziel = gateAdresseFuer(v, map)
-        if (!ziel) continue
+        const tor = gateAdresseFuer(v, map)
+        if (!tor) continue
         if (inListe || !FELDNAMEN.has(k)) uebersprungen++
-        else felder.push({ pfad, lokal: v, ziel })
+        else felder.push({ pfad, lokal: v, tor, ziel: schluesselfreiAdresse(tor) })
       } else if (Array.isArray(v)) {
         lauf(Object.fromEntries(v.map((x, i) => [i, x])), pfad, true)
       } else if (v && typeof v === "object") {
@@ -108,13 +117,16 @@ function flaggeMit(obj, felder) {
 }
 
 /**
- * Was an einem Dokument umgestellt wuerde, ohne zu schreiben.
- * @returns {{felder: Array, eingebettet: Array<{typ, updates}>, uebersprungen: number, stellen: number}}
+ * Was an einem Dokument umgestellt wuerde, ohne zu schreiben. `tore` sind die
+ * Toradressen aller Stellen, oben und eingebettet: das, was vor dem Schreiben
+ * geprobt werden muss.
+ * @returns {{felder: Array, eingebettet: Array<{typ, updates}>, tore: string[], uebersprungen: number, stellen: number}}
  */
 export function dokumentPlan(doc, map) {
   const obj = doc.toObject()
   const samml = eingebettet(doc)
   const oben = felderIn(obj, map, new Set(Object.values(samml)))
+  const tore = oben.felder.map((f) => f.tor)
   const unten = []
   let uebersprungen = oben.uebersprungen
   let stellen = oben.felder.length
@@ -125,13 +137,14 @@ export function dokumentPlan(doc, map) {
       uebersprungen += r.uebersprungen
       if (!r.felder.length) continue
       stellen += r.felder.length
+      for (const f of r.felder) tore.push(f.tor)
       const u = { _id: kind._id, [FLAGGE_PFAD]: flaggeMit(kind, r.felder) }
       for (const f of r.felder) u[f.pfad] = f.ziel
       updates.push(u)
     }
     if (updates.length) unten.push({ typ, updates })
   }
-  return { obj, felder: oben.felder, eingebettet: unten, uebersprungen, stellen }
+  return { obj, felder: oben.felder, eingebettet: unten, tore, uebersprungen, stellen }
 }
 
 async function dokumentSchreiben(doc, plan) {
@@ -171,14 +184,18 @@ export async function leseprobe(probe, abruf = globalThis.fetch) {
 
 const istKompendium = (doc) => Boolean(doc?.pack)
 
-/** Registerfelder einer Einheit, die auf einen Map-Schluessel zeigen. */
+/**
+ * Registerfelder einer Einheit, die auf einen Map-Schluessel zeigen. Das
+ * Register bekommt dieselbe schluesselfreie Form wie die Dokumente, wie beim
+ * Installer (`registerTopDown` mit `_beneosKreaturPlatzhalter`).
+ */
 function registerTreffer(reg, einheit) {
   const treffer = []
   for (const id of einheit.fullIds || []) {
     for (const feld of ["token", "topDown"]) {
       const alt = reg?.[id]?.[feld]
-      const ziel = typeof alt === "string" ? gateAdresseFuer(alt, einheit.map) : null
-      if (ziel) treffer.push({ id, feld, alt, ziel })
+      const tor = typeof alt === "string" ? gateAdresseFuer(alt, einheit.map) : null
+      if (tor) treffer.push({ id, feld, alt, ziel: schluesselfreiAdresse(tor) })
     }
   }
   return treffer

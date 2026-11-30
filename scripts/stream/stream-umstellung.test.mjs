@@ -31,7 +31,19 @@ const wahr = (name, w) => gleich(name, Boolean(w), true)
 const KEY = "TestSchluesselNurHier0123456789ab"
 const TOR = "https://gate.beneos.stream"
 const tor = (k, f) => `${TOR}/c/${KEY}/beneos_ct_${k}/${f}`
+// Was geschrieben wird: die schluesselfreie Form wie beim Installer seit stre-T-102.
+const frei = (k, f) => `beneos://c/beneos_ct_${k}/${f}`
 const lokal = (k, f) => `beneos_assets/cloud/tokens/${k}/${f}`
+
+// Eine Welt mit Streamschluessel. Ohne ihn liesse `schluesselfreiAdresse` jede
+// Adresse stehen, und die Probe auf die Schreibform waere blind.
+const ST = await import("./stream-settings.mjs")
+let torBasis = TOR
+globalThis.game = { settings: { get(_m, name) {
+  if (name === ST.SETTING.key) return KEY
+  if (name === ST.SETTING.base) return torBasis
+  throw new Error(`Attrappe: Einstellung ${name} nicht gesetzt`)
+} } }
 
 function holen(obj, pfad) {
   return pfad.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj)
@@ -199,7 +211,7 @@ console.log("Nur benannte Felder")
   gleich("flags bleibt", d.flags.welt.bild, lokal(k, tok))
   gleich("HTML bleibt", d.beschreibung, `<img src="${lokal(k, tok)}">`)
   gleich("lose Liste bleibt", d.liste, [lokal(k, tok)])
-  gleich("Prototyp-Textur aufs Tor", d.prototypeToken.texture.src, tor(k, tok))
+  gleich("Prototyp-Textur aufs Tor", d.prototypeToken.texture.src, frei(k, tok))
 }
 
 // ======================================================= 3 Normalisierung
@@ -217,9 +229,9 @@ console.log("Normalisierung wie gateAdresseFuer")
   const szene = new Dok({ _id: "s", tokens: Object.entries(formen).map(([id, src]) => ({ _id: id, texture: { src } })) }, { embedded: { Token: "tokens" } })
   await umstellen([{ id: "n", map, proben: [{ url: tor(k, tok) }], dokumente: [szene], fullIds: [] }], umgebung())
   const src = (id) => szene.data.tokens.find((t) => t._id === id).texture.src
-  gleich("gleicher Pfad ersetzt", src("gleich"), tor(k, tok))
-  gleich("fuehrender Schraegstrich ersetzt", src("schraeg"), tor(k, tok))
-  gleich("kodiert ersetzt", src("kodiert"), tor(k, tok))
+  gleich("gleicher Pfad ersetzt", src("gleich"), frei(k, tok))
+  gleich("fuehrender Schraegstrich ersetzt", src("schraeg"), frei(k, tok))
+  gleich("kodiert ersetzt", src("kodiert"), frei(k, tok))
   gleich("mit Abfrage bleibt", src("abfrage"), formen.abfrage)
   gleich("volle Adresse bleibt", src("voll"), formen.voll)
   gleich("Rueckweg-Flagge haelt den Wert wie er stand", holen(szene.data.tokens.find((t) => t._id === "schraeg"), FLAGGE_PFAD)[0].lokal, "/" + pfad)
@@ -250,8 +262,8 @@ console.log("Abbruch nach 10 von 50, Fortsetzen bei 11")
   u.nachEinheit = () => { if (++fertig === 10) ctl.abort() }
   const erg = await umstellen(ks.map((x) => x.einheit), u)
   gleich("Lauf meldet Abbruch", erg.abgebrochen, true)
-  gleich("10 umgestellt", ks.filter((x) => x.welt.data.prototypeToken.texture.src.startsWith(TOR)).length, 10)
-  gleich("40 lokal", ks.filter((x) => !x.welt.data.prototypeToken.texture.src.startsWith(TOR)).length, 40)
+  gleich("10 umgestellt", ks.filter((x) => x.welt.data.prototypeToken.texture.src.startsWith("beneos://")).length, 10)
+  gleich("40 lokal", ks.filter((x) => x.welt.data.prototypeToken.texture.src.startsWith("beneos_assets/")).length, 40)
   gleich("Fortschritt haelt 10", u.stand.erledigt.length, 10)
   gleich("Paket nach Abbruch zu", u.paketOffen, false)
   gleich("Riegel nach Abbruch frei", u.riegelGesetzt, false)
@@ -261,7 +273,7 @@ console.log("Abbruch nach 10 von 50, Fortsetzen bei 11")
   const erg2 = await umstellen(ks.map((x) => x.einheit), u2)
   gleich("zweiter Lauf: Leseproben nur fuer 40 Kreaturen", u2.abruf.aufrufe.length, 80)
   gleich("zweiter Lauf: 40 umgestellt", erg2.umgestellt, 40)
-  gleich("alle 50 aufs Tor", ks.filter((x) => x.szene.data.tokens.every((t) => t.texture.src.startsWith(TOR))).length, 50)
+  gleich("alle 50 aufs Tor", ks.filter((x) => x.szene.data.tokens.every((t) => t.texture.src.startsWith("beneos://"))).length, 50)
   keinSchluessel("kein Schluesselstueck im Fortschritt", u2.stand)
 }
 
@@ -281,8 +293,8 @@ console.log("Halb geschriebene Einheit")
   gleich("Einheit nicht als erledigt vermerkt", (u.stand?.erledigt || []).length, 0)
   const erg = await umstellen([x.einheit], u)
   gleich("Wiederaufnahme stellt die Einheit fertig", erg.umgestellt, 1)
-  gleich("Kompendiumsactor aufs Tor", x.pack.data.prototypeToken.texture.src, tor("halb", "halb-1-token.webp"))
-  gleich("Weltactor aufs Tor", x.welt.data.prototypeToken.texture.src, tor("halb", "halb-1-top.webp"))
+  gleich("Kompendiumsactor aufs Tor", x.pack.data.prototypeToken.texture.src, frei("halb", "halb-1-token.webp"))
+  gleich("Weltactor aufs Tor", x.welt.data.prototypeToken.texture.src, frei("halb", "halb-1-top.webp"))
   gleich("Flagge des Kompendiumsactors ohne Doppel", holen(x.pack.data, FLAGGE_PFAD).length, 1)
   keinSchluessel("kein Schluesselstueck in den Flaggen", [x.pack.data.flags, x.welt.data.flags, x.szene.data.tokens.map((t) => t.flags)])
 }
@@ -318,10 +330,39 @@ console.log("Beide Ansichten derselben Variante")
 {
   const x = kreatur("beide")
   await umstellen([x.einheit], umgebung())
-  gleich("2.5D-Token aufs Tor", x.szene.data.tokens[0].texture.src, tor("beide", "beide-1-token.webp"))
-  gleich("Draufsicht-Token aufs Tor", x.szene.data.tokens[1].texture.src, tor("beide", "beide-1-top.webp"))
+  gleich("2.5D-Token aufs Tor", x.szene.data.tokens[0].texture.src, frei("beide", "beide-1-token.webp"))
+  gleich("Draufsicht-Token aufs Tor", x.szene.data.tokens[1].texture.src, frei("beide", "beide-1-top.webp"))
   gleich("Token-delta bleibt", x.szene.data.tokens[0].delta.img, lokal("beide", "beide-1-token.webp"))
   gleich("Token-flags bleiben (ausser der Umstellungsflagge)", x.szene.data.tokens[0].flags.x, lokal("beide", "beide-1-token.webp"))
+}
+
+// ======================================================= 8b Schluesselfrei wie der Installer
+console.log("Geschrieben wird schluesselfrei, geprobt mit Schluessel (E5, D3)")
+{
+  const k = "frei", tok = `${k}-1-token.webp`, top = `${k}-1-top.webp`
+  // Die Attrappe bildet die Toradresse so, wie das Fenster sie baut.
+  const release = `${ST.KREATUR_PRAEFIX}${k}`
+  gleich("Attrappe: tor() ist die Adresse aus assetUrl", tor(k, tok), ST.assetUrl(release, "", tok))
+  gleich("E5: schluesselfreie Form der Toradresse ist die Form des Installers",
+    ST.schluesselfreiAdresse(ST.assetUrl(release, "", tok)), ST.platzhalterAdresse(release, "", tok))
+
+  const x = kreatur(k)
+  const u = umgebung({ register: { [`full-${k}`]: { token: lokal(k, tok), topDown: lokal(k, top) } } })
+  await umstellen([x.einheit], u)
+  gleich("Kompendiumsactor traegt die Form des Installers", x.pack.data.prototypeToken.texture.src, ST.platzhalterAdresse(release, "", tok))
+  gleich("Register traegt die Form des Installers", u.reg[`full-${k}`], { token: frei(k, tok), topDown: frei(k, top) })
+  gleich("Flagge haelt das geschriebene Ziel", holen(x.welt.data, FLAGGE_PFAD)[0].ziel, frei(k, top))
+  keinSchluessel("kein Schluesselstueck in den Dokumenten", [x.pack.data, x.welt.data, x.szene.data])
+  keinSchluessel("kein Schluesselstueck im Register", u.reg)
+  // Die Leseprobe fragt das Tor selbst; die schluesselfreie Form kennt nur
+  // die Leinwand, ein fetch darauf kaeme nie am Tor an.
+  gleich("Leseprobe fragt die Toradressen mit Schluessel", u.abruf.aufrufe, [tor(k, tok), tor(k, top)])
+
+  const nochmal = await umstellen([x.einheit], umgebung({ trocken: true, register: u.reg }))
+  gleich("zweiter Lauf findet nichts mehr zu tun", nochmal.stellen, 0)
+  const zurueck = await zurueckstellen(x.einheit.dokumente, u)
+  gleich("Rueckweg erkennt das schluesselfreie Ziel", [zurueck.belassen, x.pack.data.prototypeToken.texture.src, u.reg[`full-${k}`].token],
+    [0, lokal(k, tok), lokal(k, tok)])
 }
 
 // ======================================================= 9 Register
@@ -331,8 +372,8 @@ console.log("Register hin und zurueck")
   const reg = { "full-reg": { token: lokal("reg", "reg-1-top.webp"), topDown: lokal("reg", "reg-1-top.webp"), avatar: lokal("reg", "reg-1-avatar.webp") }, "full-anders": { token: "x" } }
   const u = umgebung({ register: reg })
   await umstellen([x.einheit], u)
-  gleich("Register token aufs Tor", u.reg["full-reg"].token, tor("reg", "reg-1-top.webp"))
-  gleich("Register topDown aufs Tor", u.reg["full-reg"].topDown, tor("reg", "reg-1-top.webp"))
+  gleich("Register token aufs Tor", u.reg["full-reg"].token, frei("reg", "reg-1-top.webp"))
+  gleich("Register topDown aufs Tor", u.reg["full-reg"].topDown, frei("reg", "reg-1-top.webp"))
   gleich("Register avatar bleibt", u.reg["full-reg"].avatar, lokal("reg", "reg-1-avatar.webp"))
   gleich("fremder Registereintrag bleibt", u.reg["full-anders"], { token: "x" })
   keinSchluessel("Fortschritt mit Registerwerten ohne Schluessel", u.stand)
@@ -367,7 +408,7 @@ console.log("Register hin und zurueck")
   await umstellen([x.einheit], u)
   gleich("fremder neuer Registereintrag bleibt", u.reg["neu99"], { token: "neu" })
   gleich("parallel geaendertes Feld bleibt", u.reg["full-parallel"].topDown, "von/anderswo.webp")
-  gleich("eigenes unveraendertes Feld aufs Tor", u.reg["full-parallel"].token, tor("parallel", "parallel-1-token.webp"))
+  gleich("eigenes unveraendertes Feld aufs Tor", u.reg["full-parallel"].token, frei("parallel", "parallel-1-token.webp"))
   gleich("Fortschritt merkt nur das geschriebene Feld", Object.keys(u.stand.register), ["full-parallel|token"])
 }
 {
@@ -392,7 +433,7 @@ console.log("Rueckweg nur bei unveraendertem Ziel")
   ks[3].szene.data.tokens[0].texture.src = "eigenes/bild.webp"
   // Ohne Planung: nur die Dokumente, Szenen doppelt wie in der echten Welt.
   const erg = await zurueckstellen(ks.flatMap((x) => [...x.einheit.dokumente, x.szene]), u)
-  gleich("alle Weltactors wieder lokal", ks.every((x) => !x.welt.data.prototypeToken.texture.src.startsWith(TOR)), true)
+  gleich("alle Weltactors wieder lokal", ks.every((x) => x.welt.data.prototypeToken.texture.src.startsWith("beneos_assets/")), true)
   gleich("Kompendium wieder lokal", ks.every((x) => x.pack.data.prototypeToken.texture.src === lokal(x.pack.data._id.slice(1), `${x.pack.data._id.slice(1)}-1-token.webp`)), true)
   gleich("vom SL geaendertes Token bleibt", ks[3].szene.data.tokens[0].texture.src, "eigenes/bild.webp")
   gleich("ein Feld als geaendert gezaehlt", erg.belassen, 1)
@@ -402,13 +443,13 @@ console.log("Rueckweg nur bei unveraendertem Ziel")
   gleich("Paket nach Rueckweg zu", u.paketOffen, false)
 }
 {
-  // Die Welt zieht nach der Umstellung auf einen anderen Torhost um.
+  // Die Welt zieht nach der Umstellung auf einen anderen Torhost um. Die
+  // geschriebene Form traegt keinen Host, der Rueckweg erkennt sie weiter.
   const x = kreatur("host")
   const u = umgebung()
   await umstellen([x.einheit], u)
-  const neu = (s) => s.replace(TOR, "https://tor2.beneos.stream")
-  x.welt.data.prototypeToken.texture.src = neu(x.welt.data.prototypeToken.texture.src)
-  await zurueckstellen(x.einheit.dokumente, u)
+  torBasis = "https://tor2.beneos.stream"
+  try { await zurueckstellen(x.einheit.dokumente, u) } finally { torBasis = TOR }
   gleich("Rueckweg erkennt das Ziel auch unter neuem Host", x.welt.data.prototypeToken.texture.src, lokal("host", "host-1-top.webp"))
 }
 
@@ -424,7 +465,7 @@ console.log("Trockenlauf und Lauf zaehlen gleich")
   const z = await umstellen([x.einheit], umgebung({ trocken: true }))
   const erg = await umstellen([x.einheit], u)
   gleich("Trockenlauf zaehlt die neue Stelle", z.stellen, 1)
-  gleich("der Lauf schreibt sie auch", [erg.stellen, spaet.data.tokens[0].texture.src], [1, tor("nach", "nach-1-token.webp")])
+  gleich("der Lauf schreibt sie auch", [erg.stellen, spaet.data.tokens[0].texture.src], [1, frei("nach", "nach-1-token.webp")])
   gleich("erledigt ohne Doppel", u.stand.erledigt, ["kreatur:nach"])
 }
 
