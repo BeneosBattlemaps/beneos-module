@@ -36,6 +36,7 @@ import { fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
 import { flaggenUmstellen } from "./stream-flaggen.mjs"
 import { installStreamKlang } from "./stream-klang.mjs"
 import { registerOfflineWindow, BeneosOfflineWindow } from "./stream-offline-window.mjs"
+import { registerUmstellungWindow, umstellungOeffnen } from "./stream-umstellung-window.mjs"
 import { explainOnce } from "./stream-intro.mjs"
 import { loadStreamManifest, buildStreamPack, applyStreamAddresses, streamUrlsOf, releaseFromPackage, listReleases } from "./stream-install.mjs"
 import { rebuildScenesForStream, stillPathFor } from "./stream-scenes.mjs"
@@ -53,6 +54,8 @@ Hooks.once("init", () => {
   // Moduleinstellungen. Muss im init stehen, weil registerMenu dort erwartet
   // wird; es kostet nichts, solange niemand es oeffnet.
   registerOfflineWindow()
+  // Die Umstellung einer Bestandswelt aufs Tor, stre-T-064. Ebenso im init.
+  registerUmstellungWindow()
 
   // Only patch fetch and the rest when the switch is on. A world with
   // streaming turned off pays nothing for those, not even a wrapped fetch.
@@ -242,6 +245,8 @@ Hooks.once("init", () => {
     schalteKarte,
     /** Das Fenster mit dem Offline-Vorrat oeffnen. */
     offlineFenster: () => BeneosOfflineWindow.open(),
+    /** Das Fenster zur Umstellung einer Bestandswelt aufs Tor, stre-T-064. */
+    umstellung: () => umstellungOeffnen(),
     diagnose,
     resetDiagnosis,
     reportedSoFar,
