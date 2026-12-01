@@ -60,6 +60,11 @@ export const SETTING = {
   // Ob die eigenen Flags dieser Welt schon schluesselfrei umgestellt sind
   // (stre-T-122 E). Siehe `stream-flaggen.mjs`.
   flaggenGefaltet: "beneos-stream-flaggen-gefaltet",
+  // Die Umstellung einer Bestandswelt auf das Tor, stre-T-064: Fortschritt
+  // (erledigte Einheiten, lokale Registerwerte von vorher) und ihr Riegel.
+  // Siehe stream-umstellung.mjs.
+  umstellung: "beneos-stream-umstellung",
+  umstellungRiegel: "beneos-stream-umstellung-riegel",
 }
 
 const DEFAULT_BASE = "https://gate.beneos.stream"
@@ -274,6 +279,17 @@ export function registerStreamSettings() {
   // Grund je Welt und erst nach einem Lauf ohne Fehlschlag gesetzt.
   game.settings.register(MODULE_ID, SETTING.flaggenGefaltet, {
     ...world, type: Boolean, default: false,
+  })
+
+  // Die Umstellung einer Bestandswelt, stre-T-064. Der Fortschritt steht als
+  // JSON und traegt nur Einheitenkennungen und lokale Pfade, nie eine
+  // Toradresse. Der Riegel folgt der Bauart des Nachzugs: Marke mit
+  // Zeitstempel, `riegelEntscheid` entscheidet.
+  game.settings.register(MODULE_ID, SETTING.umstellung, {
+    ...world, type: String, default: "",
+  })
+  game.settings.register(MODULE_ID, SETTING.umstellungRiegel, {
+    ...world, type: String, default: "",
   })
 
   // DER GEMEINSCHAFTSVORRAT, UND WARUM ER EIN EIGENES VERZEICHNIS BRAUCHT.

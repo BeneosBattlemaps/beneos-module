@@ -127,6 +127,10 @@ console.log("Die Formunterscheidung, am geschnittenen echten Code gefahren")
     // Sieben Stuecke seit T-056 (Release und Variante des Traegers). Die alte
     // fuenfteilige Form gilt seitdem als fremd; nachgezogen in stre-T-102.
     adressForm(`${B}/s/${K}/beneos_bm_0113/4k/shared/${"a".repeat(64)}/ui.webp`), "tor")
+  // Die Form davor ohne Release und Variante beantwortet das Tor mit 404
+  // no-route; der Erkenner haelt sie deshalb nicht fuer eine Toradresse.
+  gleich("die geteilte Form vor T-056 ist keine Toradresse",
+    adressForm(`${B}/s/${K}/shared/${"a".repeat(64)}/ui.webp`), "oertlich")
   gleich("ein oertlich installierter Pfad ist oertlich",
     adressForm("beneos_assets/cloud/tokens/000-goblin/000-goblin-1-top.webp"),
     "oertlich")
