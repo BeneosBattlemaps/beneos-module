@@ -66,7 +66,7 @@ function absturz(fehler) {
 process.on("uncaughtException", absturz)
 process.on("unhandledRejection", absturz)
 
-const { inDerKette, entsperre, sperre, verwirfImRiegel, sperreNach, wartetAufNutzer, einmalJe } =
+const { inDerKette, entsperre, sperre, verwirfImRiegel, sperreNach, wartetAufNutzer, einmalJe, dialogeNachVorn } =
   await import(pathToFileURL(RIEGEL).href)
 
 // ═══════════════════════════════════════════════════════════ Attrappen ═════
@@ -666,6 +666,94 @@ pruefe("A22 der Wartehinweis nennt den Dialog nur bei offenem Dialog und meldet 
     && JSON.stringify(a22.zweiterVorgang) === JSON.stringify([A22_DIALOG]),
   JSON.stringify(a22))
 
+beginne("A23")
+// Ein offener Dialog im Auftrag kommt nach vorn (stre-T-685). Der Halter
+// bekommt seine Funktion erst beim Rendern, darum ein Objekt statt einer
+// Funktion. Gemeldet wird jeder Dialog einmal, nach der Antwort ist er weg,
+// und ein werfender Halter kippt nichts.
+const a23fehlt = fehltA("dialogeNachVorn", dialogeNachVorn)
+const a23 = {}
+if (!a23fehlt) {
+  const halter = { n: 0 }
+  halter.bringToFront = () => { halter.n++ }
+  const kaputt = { bringToFront: () => { throw new Error("Fenster weg") } }
+  let antwort, antwortKaputt
+  const offen = wartetAufNutzer(new Promise((r) => { antwort = r }), halter)
+  const offenKaputt = wartetAufNutzer(new Promise((r) => { antwortKaputt = r }), kaputt)
+  const warnAlt = console.warn
+  console.warn = () => { }
+  try {
+    a23.erst = dialogeNachVorn()
+    a23.zweit = dialogeNachVorn()
+  } finally {
+    console.warn = warnAlt
+  }
+  a23.vorn = halter.n
+  antwort("ja"); antwortKaputt("nein")
+  a23.antwort = await zeitgrenze(offen)
+  await zeitgrenze(offenKaputt)
+  a23.danach = dialogeNachVorn()
+  a23.vornDanach = halter.n
+  const ohneHalter = wartetAufNutzer(Promise.resolve("ohne"))
+  a23.ohneHalter = dialogeNachVorn()
+  await zeitgrenze(ohneHalter)
+}
+pruefe("A23 offene Dialoge kommen nach vorn und werden je Dialog einmal gemeldet",
+  !a23fehlt && a23.erst === 2 && a23.zweit === 0 && a23.vorn === 2 && a23.antwort === "ja"
+    && a23.danach === 0 && a23.vornDanach === 2 && a23.ohneHalter === 1,
+  a23fehlt || JSON.stringify(a23))
+
+beginne("A24")
+// Der Wartehinweis der Installation: still ohne Dialog, denn in der
+// Sammelinstallation wartet jeder Eintrag regulaer; mit offenem Dialog bei
+// jedem Aufruf nach vorn, der Text aber nur einmal je Dialog.
+const a24gezeigt = []
+const a24alt = { ui: globalThis.ui, game: globalThis.game }
+globalThis.ui = { notifications: { info: (t) => a24gezeigt.push(t) } }
+globalThis.game = { i18n: { localize: (k) => `<${k}>` } }
+const a24 = {}
+try {
+  const { installWartehinweis } = await import(pathToFileURL(join(WURZEL, "scripts", "kompendium-wartehinweis.mjs")).href)
+  if (typeof installWartehinweis !== "function") throw new Error("installWartehinweis FEHLT")
+  installWartehinweis({ dialogOffen: false })
+  a24.ohneDialog = a24gezeigt.splice(0)
+
+  const halter = { n: 0 }
+  halter.bringToFront = () => { halter.n++ }
+  let antwort
+  const dlg = inDerKette(() => wartetAufNutzer(new Promise((r) => { antwort = r }), halter))
+  await takte(3)
+  const installs = [1, 2, 3].map((i) => inDerKette(async () => i, { beimWarten: installWartehinweis }))
+  a24.einDialog = a24gezeigt.splice(0)
+  a24.vorn = halter.n
+  antwort("ja")
+  await zeitgrenze(dlg)
+  a24.installs = await Promise.all(installs.map(zeitgrenze))
+
+  const zweiter = { n: 0 }
+  zweiter.bringToFront = () => { zweiter.n++ }
+  let antwort2
+  const dlg2 = inDerKette(() => wartetAufNutzer(new Promise((r) => { antwort2 = r }), zweiter))
+  await takte(3)
+  const nochEiner = inDerKette(async () => "x", { beimWarten: installWartehinweis })
+  a24.zweiterDialog = a24gezeigt.splice(0)
+  a24.zweiterVorn = zweiter.n
+  antwort2("ja")
+  await zeitgrenze(dlg2); await zeitgrenze(nochEiner)
+} catch (e) {
+  a24.fehler = e.message
+} finally {
+  globalThis.ui = a24alt.ui
+  globalThis.game = a24alt.game
+}
+const A24_DIALOG = "<BENEOS.Cloud.Notification.WaitingForDialog>"
+pruefe("A24 die Installation holt den Dialog nach vorn und meldet ihn einmal",
+  !a24.fehler && a24.ohneDialog.length === 0
+    && JSON.stringify(a24.einDialog) === JSON.stringify([A24_DIALOG]) && a24.vorn === 3
+    && JSON.stringify(a24.installs) === "[1,2,3]"
+    && JSON.stringify(a24.zweiterDialog) === JSON.stringify([A24_DIALOG]) && a24.zweiterVorn === 1,
+  JSON.stringify(a24))
+
 // ═══════════════════════════════════════════════════════════ Lage B ════════
 //
 // Der Quelltext. Ohne Foundry erreicht kein Lauf beneos_cloud.js und
@@ -747,7 +835,7 @@ pruefe("B15 Heilung, Entfernen und Waisenbereinigung schreiben in der Kette",
 
 const enqueue = methode(cloud, "enqueueInstall")
 pruefe("B3 enqueueInstall gibt an die gemeinsame Kette",
-  enqueue !== null && /return inDerKette\(job\)/.test(enqueue),
+  enqueue !== null && /return inDerKette\(job(?:, \{ beimWarten: installWartehinweis \})?\)/.test(enqueue),
   enqueue === null ? "NICHT GESCHNITTEN" : enqueue.split("\n").slice(0, 3).join(" ").trim().slice(0, 100))
 
 const verify = methode(utility, "verifySettingsAgainstCompendium")
@@ -949,6 +1037,19 @@ pruefe("B20a der Doppelklick-Hinweis trifft offenen Dialog und laufendes Entfern
     + (removingOhne.length ? ` · ohne: ${removingOhne.join(", ")}` : "")
     + (removingAlt.length ? ` · alter Wortlaut: ${removingAlt.join(", ")}` : "")
     + (removingStrich.length ? ` · Strich: ${removingStrich.join(", ")}` : ""))
+
+// Die Installation gibt den Wartehinweis mit, und beide Dialoge im Auftrag
+// reichen einen Halter, den render mit bringToFront fuellt (stre-T-685).
+const einreihen = methode(cloud, "enqueueInstall")
+const MIT_HALTER = /const vorne = \{\}[\s\S]*?wartetAufNutzer\(foundry\.applications\.api\.DialogV2\.wait\(\{[\s\S]*?render: \(_e, d\) => \{ vorne\.bringToFront = \(\) => d\.bringToFront\(\) \}[\s\S]*?\}\), vorne\)/
+const b21 = {
+  einreihen: einreihen !== null && /return inDerKette\(job, \{ beimWarten: installWartehinweis \}\)/.test(einreihen),
+  update: propagiere !== null && MIT_HALTER.test(propagiere),
+  neu: neuAufsetzen !== null && MIT_HALTER.test(neuAufsetzen),
+}
+pruefe("B21 die Installation holt den offenen Dialog nach vorn",
+  b21.einreihen && b21.update && b21.neu,
+  `enqueueInstall ${b21.einreihen ? "ja" : "NEIN"} · Update-Dialog ${b21.update ? "ja" : "NEIN"} · Neu-Aufsetzen ${b21.neu ? "ja" : "NEIN"}`)
 
 console.log("")
 console.log("NICHT PRUEFBAR: ob Foundry pack.configure unter Last so antwortet wie")
