@@ -15,6 +15,12 @@
  * mit einem Namen, der kein gewoehnlicher Dateiname ist, oder mit einer Datei,
  * die laut Posenliste am Tor fehlt, bleibt ganz lokal.
  *
+ * Eine Einheit bekommt nur die Dokumente, die einen Pfad ihrer Map tragen
+ * (stre-T-695). Die Zuordnung ist eine Momentaufnahme beim Oeffnen des
+ * Fensters: bekommt ein Dokument danach den Pfad einer anderen Kreatur, bleibt
+ * es bis zum naechsten Lauf lokal. Verloren geht dabei nichts, und auch vorher
+ * entstand der Plan beim Oeffnen.
+ *
  * KARTEN: je Vermerk mit Modus "download" oder "" eine Einheit, mit der Map aus
  * `buildStreamPack`, genau den Zielen einer Streaminstallation. Ganz lokal
  * bleibt ein Release mit einem geteilten Eintrag (E6), mit einem Video an der
@@ -25,7 +31,7 @@
 
 import { kreaturBildZiel, kreaturDateiOk, kreaturOrdner } from "./kreatur-ziele.mjs"
 import { dokumentPlan } from "./stream-umstellung.mjs"
-import { releaseFromPackage } from "./stream-install.mjs"
+import { gateAdresseFuer, releaseFromPackage } from "./stream-install.mjs"
 import { KREATUR_PRAEFIX, VIDEO_EXT } from "./stream-settings.mjs"
 
 function gegenansicht(name) {
@@ -33,8 +39,6 @@ function gegenansicht(name) {
   if (/-top\.webp$/i.test(name)) return name.replace(/-top\.webp$/i, "-token.webp")
   return null
 }
-
-const tokenKeyVon = (doc) => doc?.toObject?.()?.flags?.world?.beneos?.tokenKey
 
 /**
  * @param {object} d
@@ -59,11 +63,23 @@ export async function planeKreaturen(d) {
     g.werte.push(e.token, e.topDown)
   }
 
+  // Das Kompendium einmal nach tokenKey ordnen: je Actor ein toObject, nicht
+  // eines je Actor und Gruppe (stre-T-695).
+  const packNach = new Map()
+  for (const a of d.packActors || []) {
+    const obj = a?.toObject?.()
+    const key = obj?.flags?.world?.beneos?.tokenKey
+    if (!key) continue
+    if (!packNach.has(key)) packNach.set(key, [])
+    packNach.get(key).push({ a, src: obj?.prototypeToken?.texture?.src })
+  }
+
   const einheiten = []
   for (const [key, g] of gruppen) {
     const ordner = kreaturOrdner(key)
-    const pack = (d.packActors || []).filter((a) => tokenKeyVon(a) === key)
-    for (const a of pack) g.werte.push(a.toObject()?.prototypeToken?.texture?.src)
+    const packEintraege = packNach.get(key) || []
+    const pack = packEintraege.map((x) => x.a)
+    for (const x of packEintraege) g.werte.push(x.src)
     const namen = new Set(g.werte
       .filter((w) => typeof w === "string" && w.startsWith(`${ordner}/`))
       .map((w) => w.slice(ordner.length + 1)))
@@ -92,12 +108,40 @@ export async function planeKreaturen(d) {
     }
     if (fehlt) { lokal.nichtAmTor++; continue }
 
-    einheiten.push({
-      id: `kreatur:${key}`, art: "kreatur", map, proben, fullIds: g.fullIds,
-      dokumente: [...pack, ...(d.weltActors || []), ...(d.szenen || [])],
-    })
+    einheiten.push({ id: `kreatur:${key}`, art: "kreatur", map, proben, fullIds: g.fullIds, dokumente: pack })
+  }
+
+  // Weltactors und Szenen EINMAL lesen und nur den Einheiten geben, deren
+  // Pfad sie tragen (stre-T-695). Vorher bekam jede Einheit alle, und der
+  // Trockenlauf beim Oeffnen las jedes Dokument einmal je Kreatur.
+  const zuEinheit = new Map()
+  for (const e of einheiten) for (const pfad of e.map.keys()) zuEinheit.set(pfad, e)
+  for (const doc of [...(d.weltActors || []), ...(d.szenen || [])]) {
+    for (const e of einheitenIn(doc, zuEinheit)) e.dokumente.push(doc)
   }
   return { einheiten, lokal }
+}
+
+/**
+ * Die Einheiten, deren lokaler Pfad irgendwo in einem Dokument steht. Jedes
+ * Zeichenkettenblatt wird mit `gateAdresseFuer` nachgeschlagen, derselben
+ * Normalisierung wie im Kern (Schraegstrich vorn, kodiert). Das ist eine
+ * Obermenge dessen, was `dokumentPlan` schreibt: ein Treffer in NIE oder in
+ * einer losen Liste macht das Dokument zum Kandidaten, geschrieben wird er
+ * dort weiter nicht.
+ */
+function einheitenIn(doc, zuEinheit) {
+  const gefunden = new Set()
+  const lauf = (v) => {
+    if (typeof v === "string") {
+      const e = gateAdresseFuer(v, zuEinheit)
+      if (e) gefunden.add(e)
+    } else if (v && typeof v === "object") {
+      for (const x of Object.values(v)) lauf(x)
+    }
+  }
+  lauf(doc?.toObject?.())
+  return gefunden
 }
 
 /**

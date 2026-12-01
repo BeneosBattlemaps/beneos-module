@@ -13,7 +13,8 @@
               BeneosScrapeGraphTreon, und die Regression soll nicht unter
               fremder Last in ihre Zeitgrenzen laufen). Nur, wenn
               origin/stream-beta die Regression kennt und der letzte Lauf
-              gruen war (Marke beneos-nachtlauf.json, ok true). Betreiberentscheid
+              gruen war (Marke beneos-regression.json des Baums, ersatzweise
+              beneos-nachtlauf.json, ok true). Betreiberentscheid
               MO-086: eingetragen wird erst nach gruener Regression.
   -Austragen  entfernt die Aufgabe. Der Baum bleibt liegen.
   -Laufen     das, was die Aufgabe startet: holt origin/stream-beta, zieht
@@ -22,8 +23,10 @@
               danach nur nachgezogen (LFS laedt sonst jede Nacht neu). Ist
               er nicht sauber, bricht der Lauf ab und verwirft nichts.
 
-  Die Marke `<git-common-dir>/beneos-nachtlauf.json` schreibt
-  regression.mjs; die Ausgabe des Laufs steht in
+  -Laufen setzt vorher die sh von Git (mingw64\bin, usr\bin) vorn in den
+  PATH und ruft `regression.mjs --nachtlauf` auf (MO-090). Nur so schreibt
+  regression.mjs die gemeinsame Marke `<git-common-dir>/beneos-nachtlauf.json`;
+  ein Handlauf schreibt `<git-dir>/beneos-regression.json`. Die Ausgabe des Laufs steht in
   `<git-common-dir>/beneos-nachtlauf.log`.
 
 .EXAMPLE
@@ -75,13 +78,20 @@ if ($Eintragen) {
     Write-Error "$Zweig kennt tools/regression.mjs nicht. Erst nach dem Merge eintragen."
     exit 1
   }
-  if (-not (Test-Path $Marke)) {
-    Write-Error "Keine Marke $Marke. Erst node tools/regression.mjs gruen fahren."
+  # Ein Handlauf schreibt seit MO-090 die Marke seines eigenen Baums; die
+  # gemeinsame gilt ebenso, damit ein zweites Eintragen (neue Uhrzeit) ohne
+  # neuen Handlauf geht. Es zaehlt die juengere nach `zeit`: eine alte gruene
+  # Handlauf-Marke darf eine juengere rote Nacht nicht ueberdecken (Kalt-Review).
+  $eigeneMarke = Join-Path (Git-Text $PSScriptRoot @('rev-parse', '--path-format=absolute', '--git-dir')) 'beneos-regression.json'
+  $gelesen = @($eigeneMarke, $Marke) | Where-Object { Test-Path $_ } |
+    Sort-Object { [datetimeoffset](Get-Content $_ -Raw | ConvertFrom-Json).zeit } -Descending | Select-Object -First 1
+  if (-not $gelesen) {
+    Write-Error "Keine Marke $eigeneMarke und keine $Marke. Erst node tools/regression.mjs gruen fahren."
     exit 1
   }
-  $m = Get-Content $Marke -Raw | ConvertFrom-Json
+  $m = Get-Content $gelesen -Raw | ConvertFrom-Json
   if ($m.ok -ne $true) {
-    Write-Error "Letzte Regression nicht gruen (Marke $Marke, kopf $($m.kopf), rot: $($m.rot -join ', ')). Eingetragen wird erst nach gruener Regression."
+    Write-Error "Letzte Regression nicht gruen (Marke $gelesen, kopf $($m.kopf), rot: $($m.rot -join ', ')). Eingetragen wird erst nach gruener Regression."
     exit 1
   }
   # Eine gruene Marke aus einem Paketbaum sagt nichts ueber stream-beta: sie
@@ -123,9 +133,20 @@ try {
     throw "Der Nachtbaum $Baum ist nicht sauber; nichts wird verworfen.`n$schmutz"
   }
   Git-Text $Baum @('checkout', '-q', '--detach', $Zweig) | Out-Null
+  # >>> sh-pfad
+  # Die Aufgabe erbt den PATH aus Machine und User, darin steht nur Git\cmd.
+  # Die Haken-Saetze starten aber `sh` (MO-090: in der Nacht zum 01.12.2026
+  # acht Saetze "sh nicht gefunden"). Vorn kommt, was Git Bash vorn hat,
+  # mingw64\bin und usr\bin; mit Git\bin faende sich eine andere sh.exe.
+  $gitWurzel = Split-Path (Split-Path (Split-Path (& git --exec-path) -Parent) -Parent) -Parent
+  if (-not (Test-Path (Join-Path $gitWurzel 'usr\bin\sh.exe'))) {
+    throw "Keine sh unter $gitWurzel\usr\bin (abgeleitet aus git --exec-path); die Haken-Saetze koennen nicht laufen."
+  }
+  $env:Path = "$(Join-Path $gitWurzel 'mingw64\bin');$(Join-Path $gitWurzel 'usr\bin');$env:Path"
+  # <<< sh-pfad
   Push-Location $Baum
   try {
-    & node tools/regression.mjs *>&1 | Out-File -FilePath $Protokoll -Append -Encoding utf8
+    & node tools/regression.mjs --nachtlauf *>&1 | Out-File -FilePath $Protokoll -Append -Encoding utf8
     $rc = $LASTEXITCODE
   } finally { Pop-Location }
 } catch {

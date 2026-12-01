@@ -21,14 +21,21 @@
   </section>
   {{/if}}
 
-  {{#if laeuft}}<p class="beneos-um-lauf" role="status">{{fortschritt}}</p>{{/if}}
+  {{#if laeuft}}<p class="beneos-um-lauf" role="status">{{status}}</p>{{/if}}
 
+  {{!
+    Stop nur bei der Umstellung; der Rueckweg laesst sich nicht anhalten und
+    zeigt waehrend des Laufs keine Knoepfe, nur die Statuszeile (stre-T-695).
+  }}
+  {{#if stopZeigen}}
   <footer class="beneos-um-knoepfe">
-    {{#if laeuft}}
-      <button type="button" data-action="stop">{{localize "BENEOS.Stream.Umstellung.Stop"}}</button>
-    {{else}}
-      <button type="button" data-action="start" {{#unless kannStarten}}disabled{{/unless}}>{{localize "BENEOS.Stream.Umstellung.Start"}}</button>
-      <button type="button" data-action="revert">{{localize "BENEOS.Stream.Umstellung.Revert"}}</button>
-    {{/if}}
+    <button type="button" data-action="stop">{{localize "BENEOS.Stream.Umstellung.Stop"}}</button>
   </footer>
+  {{/if}}
+  {{#unless laeuft}}
+  <footer class="beneos-um-knoepfe">
+    <button type="button" data-action="start" {{#unless kannStarten}}disabled{{/unless}}>{{localize "BENEOS.Stream.Umstellung.Start"}}</button>
+    <button type="button" data-action="revert">{{localize "BENEOS.Stream.Umstellung.Revert"}}</button>
+  </footer>
+  {{/unless}}
 </div>

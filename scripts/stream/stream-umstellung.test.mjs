@@ -412,6 +412,89 @@ console.log("Register hin und zurueck")
   gleich("Fortschritt merkt nur das geschriebene Feld", Object.keys(u.stand.register), ["full-parallel|token"])
 }
 {
+  // Dasselbe, aber der fremde Schreiber kommt WAEHREND fortschritt.schreiben
+  // (eine Serverrundreise, stre-T-695 Kalt-Review Befund 1). Das Register
+  // muss danach frisch gelesen werden, sonst schreibt der Lauf einen Stand
+  // zurueck, der den fremden Eintrag nicht kennt.
+  const x = kreatur("imtakt")
+  const u = umgebung({ register: {
+    "full-imtakt": { token: lokal("imtakt", "imtakt-1-token.webp"), topDown: lokal("imtakt", "imtakt-1-top.webp") },
+  } })
+  const basis = u.fortschritt.schreiben
+  let einmal = false
+  u.fortschritt.schreiben = async (s) => {
+    await basis(s)
+    if (einmal || !Object.keys(s.register || {}).length) return
+    einmal = true
+    u.reg["neu98"] = { token: "neu" }
+    u.reg["full-imtakt"].topDown = "von/anderswo.webp"
+  }
+  await umstellen([x.einheit], u)
+  gleich("im Takt: fremder neuer Registereintrag bleibt", u.reg["neu98"], { token: "neu" })
+  gleich("im Takt: parallel geaendertes Feld bleibt", u.reg["full-imtakt"].topDown, "von/anderswo.webp")
+  gleich("im Takt: eigenes unveraendertes Feld aufs Tor", u.reg["full-imtakt"].token, frei("imtakt", "imtakt-1-token.webp"))
+  gleich("im Takt: Fortschritt merkt nur das geschriebene Feld", Object.keys(u.stand.register), ["full-imtakt|token"])
+}
+
+console.log("Fehlerpfade am Ende des Laufs")
+{
+  // Befund 5: am Ende wird IMMER gesichert, auch nach einem Fehler. Drei
+  // Kreaturen, die dritte scheitert beim Schreiben; die ersten beiden
+  // muessen danach in Fortschritt und Register stehen.
+  const ks = ["fa", "fb", "fc"].map((k) => kreatur(k, { mitSzene: false }))
+  const reg = Object.fromEntries(ks.map((_, i) => {
+    const k = ["fa", "fb", "fc"][i]
+    return [`full-${k}`, { token: lokal(k, `${k}-1-token.webp`), topDown: null }]
+  }))
+  const u = umgebung({ register: reg })
+  updates = 0
+  wirfBei = 5 // je Kreatur zwei updates (Kompendium, Welt): das fuenfte ist die dritte
+  let f = null
+  try { await umstellen(ks.map((x) => x.einheit), u) } catch (e) { f = e } finally { wirfBei = 0 }
+  gleich("Fehler der dritten Einheit wird durchgereicht", f?.message, "Attrappe: update scheitert")
+  gleich("nach dem Fehler gesichert: Fortschritt kennt die ersten beiden", u.stand?.erledigt, ["kreatur:fa", "kreatur:fb"])
+  gleich("nach dem Fehler gesichert: Register der ersten beiden aufs Tor", [u.reg["full-fa"].token, u.reg["full-fb"].token], [frei("fa", "fa-1-token.webp"), frei("fb", "fb-1-token.webp")])
+  gleich("nach dem Fehler: dritte bleibt lokal", u.reg["full-fc"].token, lokal("fc", "fc-1-token.webp"))
+  gleich("nach dem Fehler: Paket zu", u.paketOffen, false)
+  gleich("nach dem Fehler: Riegel frei", u.riegelGesetzt, false)
+}
+{
+  // Befund 2: eine Einheit scheitert, danach scheitert auch paket.schliessen.
+  // Weitergereicht wird der ERSTE Fehler, und der Riegel ist frei.
+  const x = kreatur("schl", { mitSzene: false })
+  const u = umgebung()
+  u.paket.schliessen = async () => { throw new Error("Attrappe: schliessen scheitert") }
+  updates = 0
+  wirfBei = 2 // das Kompendium ist geschrieben und das Paket offen
+  let f = null
+  try { await umstellen([x.einheit], u) } catch (e) { f = e } finally { wirfBei = 0 }
+  gleich("schliessen scheitert: der erste Fehler wird weitergereicht", f?.message, "Attrappe: update scheitert")
+  gleich("schliessen scheitert: Riegel frei", u.riegelGesetzt, false)
+}
+{
+  // Befund 2, Zwilling: riegel.geben scheitert nach einem Einheitenfehler.
+  const x = kreatur("geb", { mitSzene: false })
+  const u = umgebung()
+  u.riegel.geben = async () => { throw new Error("Attrappe: geben scheitert") }
+  updates = 0
+  wirfBei = 2
+  let f = null
+  try { await umstellen([x.einheit], u) } catch (e) { f = e } finally { wirfBei = 0 }
+  gleich("geben scheitert: der erste Fehler wird weitergereicht", f?.message, "Attrappe: update scheitert")
+}
+{
+  // Befund 3: im Rueckweg scheitert paket.schliessen. Der Riegel wird
+  // trotzdem freigegeben, der Fehler wird weitergereicht.
+  const x = kreatur("rschl", { mitSzene: false })
+  const u = umgebung()
+  await umstellen([x.einheit], u)
+  u.paket.schliessen = async () => { throw new Error("Attrappe: schliessen scheitert") }
+  let f = null
+  try { await zurueckstellen(x.einheit.dokumente, u) } catch (e) { f = e }
+  gleich("Rueckweg, schliessen scheitert: Fehler weitergereicht", f?.message, "Attrappe: schliessen scheitert")
+  gleich("Rueckweg, schliessen scheitert: Riegel frei", u.riegelGesetzt, false)
+}
+{
   // Der Spielleiter installiert die Kreatur danach neu: das Register traegt
   // ein anderes Ziel. Der Rueckweg laesst diesen Wert stehen.
   const x = kreatur("neu")
@@ -499,6 +582,127 @@ console.log("Riegel wird bei jedem Durchlauf erneuert")
   u.riegel.erneuern = async () => { erneuert++ }
   await umstellen(ks.map((x) => x.einheit), u)
   gleich("dreimal erneuert, auch nach zwei Absagen", erneuert, 3)
+}
+
+// ======================================================= 10d Schreibmenge (stre-T-695, W2)
+// Eine Welt mit Register, je Kreatur token und topDown. Fortschritt und
+// Register werden im Takt geschrieben, nicht je Einheit.
+const mitRegister = (namen) => Object.fromEntries(namen.map((k) => [`full-${k}`, { token: lokal(k, `${k}-1-token.webp`), topDown: lokal(k, `${k}-1-top.webp`) }]))
+function zaehlend(u) {
+  const z = { schreibungen: 0, bytes: 0 }
+  const fs = u.fortschritt.schreiben, rs = u.register.schreiben
+  u.fortschritt.schreiben = async (s) => { z.schreibungen++; z.bytes += JSON.stringify(s).length; return fs(s) }
+  u.register.schreiben = async (r) => { z.schreibungen++; z.bytes += JSON.stringify(r).length; return rs(r) }
+  return z
+}
+console.log("Schreibmenge bei 800 Kreaturen (W2)")
+{
+  const N = 800
+  const namen = Array.from({ length: N }, (_, i) => `v${i}`)
+  const ks = namen.map((k) => kreatur(k, { mitSzene: false }))
+  const u = umgebung({ register: mitRegister(namen) })
+  const z = zaehlend(u)
+  const erg = await umstellen(ks.map((x) => x.einheit), u)
+  gleich("800 umgestellt", erg.umgestellt, N)
+  wahr(`Schreibungen hoechstens 2*ceil(N/25)+2 = ${2 * Math.ceil(N / 25) + 2} (ist ${z.schreibungen})`, z.schreibungen <= 2 * Math.ceil(N / 25) + 2)
+  // Vor T-695 bei dieser Welt: 2400 Schreibungen, 258.5 MB (rot vor dem Bau),
+  // mit Takt 25: 65 Schreibungen, 7.1 MB. Jeder Takt schreibt den ganzen
+  // Stand, darum waechst die Menge weiter etwa mit N^2/50; 30 MB laesst Luft
+  // ueber dem Takt 25 und faellt schon bei Takt 5.
+  wahr(`Bytes unter 30 MB (ist ${(z.bytes / 1e6).toFixed(1)} MB)`, z.bytes < 30e6)
+  gleich("Register vollstaendig aufs Tor", Object.values(u.reg).every((e) => e.token.startsWith("beneos://") && e.topDown.startsWith("beneos://")), true)
+  gleich("Fortschritt kennt jedes Registerfeld", Object.keys(u.stand.register).length, 2 * N)
+  gleich("Fortschritt kennt jede Einheit", u.stand.erledigt.length, N)
+}
+
+console.log("Abbruch mitten in einem Takt (W2)")
+{
+  const namen = Array.from({ length: 50 }, (_, i) => `m${i}`)
+  const ks = namen.map((k) => kreatur(k))
+  const reg = mitRegister(namen)
+  const ctl = new AbortController()
+  const u = umgebung({ signal: ctl.signal, register: reg })
+  let n = 0
+  u.nachEinheit = () => { if (++n === 30) ctl.abort() }
+  const erg = await umstellen(ks.map((x) => x.einheit), u)
+  gleich("Abbruch nach 30, mitten im zweiten Takt", [erg.abgebrochen, erg.umgestellt], [true, 30])
+  gleich("Fortschritt haelt alle 30", u.stand.erledigt.length, 30)
+  gleich("Register der 30 aufs Tor, der Rest lokal",
+    namen.map((k) => u.reg[`full-${k}`].token.startsWith("beneos://")), namen.map((_, i) => i < 30))
+  gleich("Fortschritt kennt die Registerfelder der 30", Object.keys(u.stand.register).length, 60)
+  await zurueckstellen(ks.flatMap((x) => x.einheit.dokumente), u)
+  gleich("Rueckweg: Register wie vorher", u.reg, reg)
+  gleich("Rueckweg: alle Dokumente lokal", ks.every((x) => x.welt.data.prototypeToken.texture.src.startsWith("beneos_assets/")), true)
+}
+
+console.log("Harter Abbruch ohne finally nach Einheit 37, Fortsetzen (W2, orch)")
+{
+  const N = 50
+  const namen = Array.from({ length: N }, (_, i) => `h${i}`)
+  const welt = () => namen.map((k) => kreatur(k))
+
+  // Vergleichslauf ohne Abbruch.
+  const ref = welt()
+  const uRef = umgebung({ register: mitRegister(namen) })
+  await umstellen(ref.map((x) => x.einheit), uRef)
+
+  // Lauf 1: die Leseprobe der Einheit 38 (Index 37) kehrt nie zurueck. Der
+  // Lauf haengt, sein finally laeuft nie. Gespeichert ist, was bis dahin in
+  // Fortschritt, Register und Dokumenten steht.
+  const ks = welt()
+  const u = umgebung({ register: mitRegister(namen) })
+  let haengt
+  const angekommen = new Promise((r) => { haengt = r })
+  const basis = abrufAttrappe()
+  u.abruf = async (url, opt) => {
+    if (url.includes("/beneos_ct_h37/")) { haengt(); return new Promise(() => {}) }
+    return basis(url, opt)
+  }
+  umstellen(ks.map((x) => x.einheit), u)
+  await angekommen
+  gleich("Lauf 1: gesichert ist Takt 25", u.stand?.erledigt?.length, 25)
+  gleich("Lauf 1: Einheiten 26 bis 37 an den Dokumenten umgestellt",
+    ks.slice(25, 37).every((x) => x.welt.data.prototypeToken.texture.src.startsWith("beneos://")), true)
+  gleich("Lauf 1: Register der Einheiten 26 bis 37 noch lokal",
+    namen.slice(25, 37).every((k) => u.reg[`full-${k}`].token.startsWith("beneos_assets/")), true)
+
+  // Lauf 2: frische Umgebung auf dem gesicherten Stand.
+  const u2 = umgebung({ register: u.reg })
+  u2.stand = structuredClone(u.stand)
+  await umstellen(ks.map((x) => x.einheit), u2)
+  const geprobt = [...new Set(u2.abruf.aufrufe.map((url) => /beneos_ct_(h\d+)\//.exec(url)?.[1]))]
+  gleich("Lauf 2: geprobt werden genau die Einheiten 26 bis 50", geprobt, namen.slice(25))
+  const flaggen = ks.flatMap((x) => [x.pack.data, x.welt.data, ...x.szene.data.tokens].map((o) => holen(o, FLAGGE_PFAD)))
+  gleich("kein doppelter Eintrag in einer Flagge", flaggen.every((f) => Array.isArray(f) && new Set(f.map((e) => e.pfad)).size === f.length), true)
+  keinSchluessel("kein Schluesselstueck in Dokumenten, Register und Fortschritt",
+    [ks.map((x) => [x.pack.data, x.welt.data, x.szene.data]), u2.reg, u2.stand])
+  gleich("Endzustand der Dokumente wie ohne Abbruch",
+    ks.map((x) => [x.pack.data, x.welt.data, x.szene.data]), ref.map((x) => [x.pack.data, x.welt.data, x.szene.data]))
+  gleich("Register wie ohne Abbruch", u2.reg, uRef.reg)
+  gleich("Fortschritt wie ohne Abbruch", u2.stand, uRef.stand)
+  await zurueckstellen(ks.flatMap((x) => x.einheit.dokumente), u2)
+  gleich("Rueckweg danach: Register lokal", u2.reg, mitRegister(namen))
+  gleich("Rueckweg danach: Dokumente lokal",
+    ks.every((x) => x.pack.data.prototypeToken.texture.src.startsWith("beneos_assets/") && x.szene.data.tokens.every((t) => t.texture.src.startsWith("beneos_assets/"))), true)
+}
+
+// ======================================================= 10e Zaehler (stre-T-695, W3)
+console.log("Zaehler zaehlt jede bearbeitete Einheit (W3)")
+{
+  const fertig = kreatur("schon"), nein = kreatur("nein"), gut = kreatur("gut")
+  await umstellen([fertig.einheit], umgebung())
+  const u = umgebung({ abruf: abrufAttrappe({ [tor("nein", "nein-1-token.webp")]: { kopf: { "x-beneos-denied": "1" } } }) })
+  const gesehen = []
+  u.nachEinheit = (e) => gesehen.push(e.id)
+  const erg = await umstellen([fertig.einheit, nein.einheit, gut.einheit], u)
+  gleich("drei Aufrufe: schon umgestellt, abgewiesen, umgestellt", gesehen, ["kreatur:schon", "kreatur:nein", "kreatur:gut"])
+  gleich("umgestellt bleibt 1", erg.umgestellt, 1)
+
+  const off = umgebung({ abruf: abrufAttrappe({ [tor("o9", "o9-1-token.webp")]: { kopf: { "x-beneos-offline": "1" } } }) })
+  let n = 0
+  off.nachEinheit = () => n++
+  await umstellen([kreatur("o9").einheit], off)
+  gleich("offline: kein Aufruf", n, 0)
 }
 
 // ======================================================= 11 Riegel

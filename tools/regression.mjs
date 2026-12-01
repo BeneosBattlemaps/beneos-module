@@ -23,16 +23,19 @@
  *      `--satz`; die Liste liest sie aus dem Quelltext der Bank, damit ein
  *      neuer Zuruf-Satz nicht still aus der Regression faellt (Kalt-Review).
  *
- * DIE MARKE. Am Ende steht `<git-common-dir>/beneos-nachtlauf.json` mit
- * `{ zeit, ok, dauer_s, kopf, baum, rot, nicht_gemessen }`. `baum` nennt den
+ * DIE MARKE. Am Ende steht `{ zeit, ok, dauer_s, kopf, baum, rot,
+ * nicht_gemessen }` in einer Datei. Mit `--nachtlauf` ist das die gemeinsame
+ * `<git-common-dir>/beneos-nachtlauf.json`, sonst die eigene
+ * `<git-dir>/beneos-regression.json` des Baums (MO-090, `markenZiel`). `baum` nennt den
  * Arbeitsbaum, in dem sie lief: regression-planen.ps1 traegt erst ein, wenn
  * der Kopf der Marke auf origin/stream-beta liegt (Kalt-Review). Die Pruefzeit-Wache im
- * Plugin beneos-guardian liest daraus Alter und Ausgang. `ok` ist nur wahr,
+ * Plugin beneos-guardian liest aus der gemeinsamen Marke Alter und Ausgang. `ok` ist nur wahr,
  * wenn nichts rot UND alles gemessen ist: ein Lauf, der nicht messen konnte,
  * ist nicht gruen.
  *
  * AUFRUF
- *   node tools/regression.mjs                       alles, schreibt die Marke
+ *   node tools/regression.mjs                       alles, schreibt die Marke des Baums
+ *   node tools/regression.mjs --nachtlauf           alles, schreibt die gemeinsame Marke (nur die Aufgabe)
  *   node tools/regression.mjs --liste [--index]     was sie faehrt, je Zeile `satz<TAB>art`
  *
  * Austritt: 0 gruen, 1 rot, 2 nicht alles gemessen.
@@ -87,6 +90,19 @@ export function urteil(art, rc, aus = "") {
   if (art === "bank" && /\bBefunde [1-9]\d*/.test(aus)) return "rot"
   if (rc === 2 && art !== "hart") return "nicht gemessen"
   return "rot"
+}
+
+/**
+ * Wohin die Marke geht (MO-090). Die gemeinsame Marke liest die
+ * Pruefzeit-Wache, also schreibt sie nur der Nachtlauf mit `--nachtlauf`.
+ * Jeder andere Lauf schreibt in seinen eigenen git-Ordner, unter anderem
+ * Namen, weil im Hauptklon git-dir und common-dir derselbe Ordner sind.
+ * Am 01.12.2026 hatte ein Handlauf aus einem Paketbaum die Nachtmarke ersetzt.
+ */
+export function markenZiel(argv, commonDir, gitDir) {
+  return argv.includes("--nachtlauf")
+    ? path.join(commonDir, "beneos-nachtlauf.json")
+    : path.join(gitDir, "beneos-regression.json")
 }
 
 /** Was von einem Lauf ins Protokoll kommt: bei einer Bank jede Befundzeile, sonst das Ende. */
@@ -152,7 +168,7 @@ function hauptprogramm(argv) {
     rot,
     nicht_gemessen: nichtGemessen,
   }
-  const ziel = path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "beneos-nachtlauf.json")
+  const ziel = markenZiel(argv, git("rev-parse", "--path-format=absolute", "--git-common-dir"), git("rev-parse", "--path-format=absolute", "--git-dir"))
   writeFileSync(ziel, `${JSON.stringify(marke, null, 1)}\n`)
   console.log(`regression: ${ok ? "GRUEN" : "NICHT GRUEN"}, ${rot.length} rot, ${nichtGemessen.length} nicht gemessen, ${dauer} s -> ${ziel}`)
   for (const r of rot) console.log(`ROT ${r}`)
