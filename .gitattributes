@@ -74,3 +74,5 @@
 #   curl -sL https://github.com/BeneosBattlemaps/beneos-module/archive/refs/tags/<version>.zip -o /tmp/m.zip
 #   unzip -l /tmp/m.zip | grep -c '\.test\.mjs'     # soll 0 sein
 *.test.mjs export-ignore
+# Testhilfe ohne Testendung, setzt beim Import Foundry-Globals (MO-095).
+scripts/cloud-v2/installer-testwelt.mjs export-ignore

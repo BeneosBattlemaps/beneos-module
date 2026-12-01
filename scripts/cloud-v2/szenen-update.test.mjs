@@ -20,49 +20,8 @@ import assert from "node:assert/strict"
 
 // Welt und Vermerk als Attrappen, so dass auch der echte run() laeuft (Teil
 // "Verdrahtung" unten, Kalt-Review MO-091). Die reinen Funktionen brauchen
-// davon nichts.
-const stub = class {}
-for (const n of ["FormApplication", "Application"]) globalThis[n] = stub
-const dialoge = []
-globalThis.Dialog = class { constructor(o) { dialoge.push(o) } render() {} }
-globalThis.foundry = { utils: { randomID: () => "x".repeat(16), mergeObject: (a, b) => ({ ...a, ...b }), duplicate: (o) => JSON.parse(JSON.stringify(o)) }, applications: { api: { ApplicationV2: stub, HandlebarsApplicationMixin: (c) => c, DialogV2: stub } } }
-const welt = new Map()
-let vermerk = {}
-globalThis.game = {
-  settings: { get: (_m, k) => (k === "battlemap-installs" ? vermerk : null), set: async (_m, k, v) => { if (k === "battlemap-installs") vermerk = v } },
-  i18n: { has: () => false, localize: (k) => k, format: (k, d) => `${k}|${d?.names ?? ""}` },
-  scenes: { get: (id) => welt.get(id) || null },
-  system: { id: "dnd5e" },
-}
-globalThis.Hooks = { on() {}, once() {}, callAll() {} }
-globalThis.ui = { notifications: { info() {}, warn() {}, error() {} } }
-globalThis.window = globalThis
-globalThis.document = { createElement: () => ({ style: {}, appendChild() {}, setAttribute() {} }), querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, head: { appendChild() {} }, body: { appendChild() {} } }
-let kopiert = ""
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async (t) => { kopiert = t } } } })
-const abschluss = []
-const fortschritt = new Proxy({
-  markCompleted(o) { abschluss.push(["markCompleted", o]) },
-  markCompletedWithIssues(o) { abschluss.push(["issues", o]) },
-  markFailed(m) { abschluss.push(["failed", m]) },
-}, { get: (t, k) => (k in t ? t[k] : (k === "then" ? undefined : () => {})) })
-globalThis.BeneosBattlemapInstallProgress = { open: async () => fortschritt }
-globalThis.FilePicker = { createDirectory: async () => ({}), upload: async (_s, dir, file) => ({ path: `${dir}/${file.name}` }), browse: async () => ({ files: [], dirs: [] }) }
-
-const FELDER = ["tokens", "tiles", "walls", "lights", "sounds", "notes", "drawings", "regions", "templates"]
-function weltSzene(id, name, flag) {
-  const s = { id, name, thumb: "x.webp", flags: { "beneos-module": flag ? { packEmbedIds: flag } : {} }, updates: [],
-    getFlag(m, k) { return this.flags?.[m]?.[k] },
-    async setFlag(m, k, v) { this.flags[m] ??= {}; this.flags[m][k] = v },
-    async update(u) { this.updates.push(u); if (u.name !== undefined) this.name = u.name },
-    async deleteEmbeddedDocuments() {}, async updateEmbeddedDocuments() {}, async createEmbeddedDocuments() {} }
-  for (const f of FELDER) s[f] = []
-  return s
-}
-globalThis.Scene = class {
-  static async createDocuments(arr) { return arr.map(d => { const s = weltSzene(d._id, d.name, null); welt.set(d._id, s); return s }) }
-  static async deleteDocuments() {}
-}
+// davon nichts. Die Welt liegt in installer-testwelt.mjs (MO-095).
+const { welt, zustand, dialoge, abschluss, weltSzene, enc, still, leeren } = await import("./installer-testwelt.mjs")
 
 const { szenenNameNachUpdate, packEmbedIdsMerker, zurueckgezogeneSzenen, zurueckgezogenSatz, BeneosNativeBattlemapInstaller } = await import("./beneos-native-installer.mjs")
 const { zurueckgezogenBlock } = await import("./beneos-install-report.mjs")
@@ -101,6 +60,10 @@ test("Teil 1: der Merker traegt den Paketnamen und das Release", () => {
   assert.deepEqual(m.ids.tokens, ["t1"])
 })
 
+// Reine Funktionsprobe: ueber run() erreicht eine Szene ganz ohne Merker, deren
+// Name vom Paket abweicht, das schonende Update seit MO-095 nicht mehr (sie gilt
+// als fremd, kollisionsschutz.test.mjs). Der Ablauf gilt fuer Szenen mit einem
+// Merker aus 14.4.10 bis 14.4.13, der noch keinen Namen traegt.
 // Variante A (Betreiberentscheid 01.12.2026): der erste Lauf ohne Namensmerker
 // merkt den Paketnamen. Eine schon frueher umbenannte Szene bleibt damit auch
 // im zweiten Lauf geschuetzt; eine Umbenennung des Pakets ab jetzt kommt an.
@@ -208,27 +171,20 @@ test("Teil 1: Leerraum am Rand zaehlt nicht als Umbenennung (Foundry trimmt den 
 // Der echte run() mit ZIP-Quelle. Welt: a traegt den gemerkten Paketnamen,
 // b ist zurueckgezogen, c hat der Kunde umbenannt.
 
-const enc = (o) => () => new TextEncoder().encode(JSON.stringify(o))
 async function lauf({ pack, extra = [], sceneSlugs = null }) {
-  welt.clear(); abschluss.length = 0; dialoge.length = 0; kopiert = ""
-  // Das echte Fenstermodul (Test oben) setzt sich beim Import selbst als Global.
-  globalThis.BeneosBattlemapInstallProgress = { open: async () => fortschritt }
+  leeren()
   welt.set("a", weltSzene("a", "Old Forest", { releaseDir: "bm_0300", ids: {}, name: "Old Forest" }))
   welt.set("b", weltSzene("b", "Beta Cave", { releaseDir: "bm_0300", ids: {} }))
   welt.set("c", weltSzene("c", "Unser Lager", { releaseDir: "bm_0300", ids: {}, name: "Camp" }))
   for (const [id, name] of extra) welt.set(id, weltSzene(id, name, null))
-  vermerk = { bm_0300: { releaseDir: "bm_0300", variant: "", sceneIds: ["a", "b", "c"] } }
+  zustand.vermerk = { bm_0300: { releaseDir: "bm_0300", variant: "", sceneIds: ["a", "b", "c"] } }
   const entries = new Map([["data/Scene.json", enc(pack)]])
   if (sceneSlugs) {
     entries.set(".scenes/a.json", enc({ scene_id: "a", files: [{ path: "data/assets/a.webp" }] }))
     entries.set("data/assets/a.webp", () => new Uint8Array([1, 2, 3]))
   }
-  const still = { warn: console.warn, debug: console.debug, log: console.log, error: console.error }
-  console.warn = console.debug = console.log = console.error = () => {}
-  try {
-    return await BeneosNativeBattlemapInstaller.install({ packageId: "zip_mo091",
-      source: { kind: "zip", entries }, record: { releaseDir: "bm_0300" }, overwrite: true, sceneSlugs })
-  } finally { Object.assign(console, still) }
+  return still(() => BeneosNativeBattlemapInstaller.install({ packageId: "zip_mo091",
+    source: { kind: "zip", entries }, record: { releaseDir: "bm_0300" }, overwrite: true, sceneSlugs }))
 }
 const PACK = [{ _id: "a", name: "New Forest" }, { _id: "c", name: "New Camp" }]
 
@@ -258,7 +214,7 @@ test("Verdrahtung: mit Fehlern nennt der Bericht die Szene, im HTML und im kopie
   assert.equal(dialoge.length, 1)
   assert.match(dialoge[0].content, /This release no longer contains: Beta Cave\./)
   await dialoge[0].buttons.copy.callback()
-  assert.match(kopiert, /\nWithdrawn scenes: Beta Cave$/)
+  assert.match(zustand.kopiert, /\nWithdrawn scenes: Beta Cave$/)
 })
 
 test("Verdrahtung: ein Lauf fuer einzelne Szenen nennt nichts", async () => {

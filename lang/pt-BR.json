@@ -2447,6 +2447,7 @@
   "BENEOS.Cloud.Uninstall.Cancel": "Cancelar",
   "BENEOS.Cloud.Uninstall.Started": "Removendo o lançamento deste mundo...",
   "BENEOS.Cloud.Uninstall.Done": "{name} removido. Cerca de {mb} MB de espaço liberados.",
+  "BENEOS.Cloud.Uninstall.KeptScenes": "Estas cenas permanecem no seu mundo porque talvez não pertençam a esta versão: {names}",
   "BENEOS.Cloud.Uninstall.DoneWithErrors": "{name} removido, mas {count} etapa(s) relataram problemas. Veja o console do navegador.",
   "BENEOS.Cloud.Uninstall.ManifestFailed": "Não foi possível ler o manifesto do lançamento. Nada foi alterado.",
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Não foi possível verificar todos os outros lançamentos instalados, então os arquivos baixados não foram tocados. Os documentos do mundo foram removidos.",

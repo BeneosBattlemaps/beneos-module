@@ -30,7 +30,7 @@
  */
 
 import { BeneosInstallState } from "./beneos-install-state.mjs"
-import { BeneosNativeBattlemapInstaller } from "./beneos-native-installer.mjs"
+import { BeneosNativeBattlemapInstaller, istUnsereSzene } from "./beneos-native-installer.mjs"
 
 /** Document collections to remove, children before the folders that hold them. */
 const DOC_PATHS = [
@@ -99,6 +99,8 @@ export class BeneosNativeUninstaller {
     this.result = {
       docsDeleted: 0, foldersDeleted: 0, tracksRemoved: 0, playlistsDeleted: 0,
       filesCleared: 0, bytesFreed: 0, filesSkippedShared: 0, errors: [],
+      // MO-095: fremde Kundenszenen mit der Kennung einer Paketszene, {id,name}.
+      scenesKeptForeign: [],
     }
   }
 
@@ -179,6 +181,9 @@ export class BeneosNativeUninstaller {
     const docs = await this.#loadPackDocs(target.jsons)
 
     await this.#deleteDocuments(docs)
+    // MO-095: eine stehen gelassene Szene behaelt ihre Dateien. Sonst bliebe sie
+    // stehen und zeigte danach eine geleerte Karte.
+    this.#dateienStehenGelassenerSzenen(target.assets, claimedByOthers)
     await this.#removePlaylistTracks(docs.playlists)
     await this.#deleteFolders(docs.folders)
     await this.#clearAssetFiles(target.assets, claimedByOthers)
@@ -196,6 +201,11 @@ export class BeneosNativeUninstaller {
       + `${r.tracksRemoved} playlist tracks, ${r.filesCleared} files (~${mb} MB freed), `
       + `${r.filesSkippedShared} files kept for other releases, ${r.errors.length} errors`)
 
+    if (r.scenesKeptForeign.length) {
+      const names = r.scenesKeptForeign.map(s => s.name || s.id).join(", ")
+      ui_?.warn?.(game.i18n.format("BENEOS.Cloud.Uninstall.KeptScenes", { names })
+        || `These scenes stay in your world because they may not belong to this release: ${names}`)
+    }
     if (r.errors.length) {
       ui_?.warn?.(game.i18n.format("BENEOS.Cloud.Uninstall.DoneWithErrors", { name: this.label, count: r.errors.length })
         || `${this.label} removed, but ${r.errors.length} step(s) reported problems (see console).`)
@@ -297,7 +307,11 @@ export class BeneosNativeUninstaller {
       if (!cls || !collection) continue
       // Only ids that actually exist here: the user may have deleted some by
       // hand, and Foundry throws on unknown ids.
-      const ids = arr.map(d => String(d?._id)).filter(id => id && collection.get(id))
+      let ids = arr.map(d => String(d?._id)).filter(id => id && collection.get(id))
+      // Eine Szene mit der Kennung einer Paketszene ist nicht automatisch
+      // unsere (MO-095, Variante A): gleiche Kennung bei fremdem Namen und ohne
+      // Merker dieses Release ist eine Kundenszene, und die bleibt stehen.
+      if (spec.key === "scenes") ids = this.#nurEigeneSzenen(arr, ids, collection)
       if (!ids.length) continue
       try {
         const gone = await cls.deleteDocuments(ids)
@@ -305,6 +319,43 @@ export class BeneosNativeUninstaller {
       } catch (err) {
         this.#fail(`delete ${spec.key}`, err)
       }
+    }
+  }
+
+  /**
+   * Die Kennungen aus `ids`, deren Weltszene zum Release gehoert. Die anderen
+   * landen in result.scenesKeptForeign und im Konsolenprotokoll.
+   */
+  #nurEigeneSzenen(arr, ids, collection) {
+    const paket = new Map(arr.map(d => [String(d?._id), d]))
+    const eigene = []
+    for (const id of ids) {
+      const cur = collection.get(id)
+      if (istUnsereSzene(cur, paket.get(id), this.releaseDir)) { eigene.push(id); continue }
+      this.result.scenesKeptForeign.push({ id, name: String(cur?.name || "") })
+      console.warn(`BeneosNativeUninstaller | scene ${id} "${cur?.name || "?"}" shares a pack id but is not part of this release, kept`)
+    }
+    return eigene
+  }
+
+  /**
+   * Nimmt jede Datei des Release, die eine stehen gelassene Szene benutzt, in
+   * `claimed` auf, damit #clearAssetFiles sie nicht leert (MO-095). Gesucht
+   * wird der Zielpfad im Szenendokument als Text.
+   */
+  #dateienStehenGelassenerSzenen(assets, claimed) {
+    if (!this.result.scenesKeptForeign.length) return
+    const coll = game.collections?.get?.(globalThis.Scene?.documentName)
+    const texte = []
+    for (const { id } of this.result.scenesKeptForeign) {
+      const s = coll?.get?.(id)
+      if (!s) continue
+      try { texte.push(JSON.stringify(s.toObject ? s.toObject() : s)) }
+      catch (err) { this.#fail(`read kept scene ${id}`, err) }
+    }
+    for (const a of (assets || [])) {
+      const t = String(a?.target || "")
+      if (t && texte.some(x => x.includes(t))) claimed.add(t)
     }
   }
 

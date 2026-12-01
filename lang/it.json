@@ -2447,6 +2447,7 @@
   "BENEOS.Cloud.Uninstall.Cancel": "Annulla",
   "BENEOS.Cloud.Uninstall.Started": "Rimozione della release da questo mondo...",
   "BENEOS.Cloud.Uninstall.Done": "{name} rimossa. Liberati circa {mb} MB di spazio su disco.",
+  "BENEOS.Cloud.Uninstall.KeptScenes": "Queste scene restano nel tuo mondo perché forse non appartengono a questa versione: {names}",
   "BENEOS.Cloud.Uninstall.DoneWithErrors": "{name} rimossa, ma {count} passaggio/i hanno segnalato problemi. Vedi la console del browser.",
   "BENEOS.Cloud.Uninstall.ManifestFailed": "Impossibile leggere il manifesto della release. Non è stato modificato nulla.",
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Non è stato possibile controllare tutte le altre release installate, quindi i file scaricati sono stati lasciati intatti. I documenti del mondo sono stati rimossi.",

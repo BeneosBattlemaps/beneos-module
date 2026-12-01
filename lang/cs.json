@@ -2447,6 +2447,7 @@
   "BENEOS.Cloud.Uninstall.Cancel": "Zrušit",
   "BENEOS.Cloud.Uninstall.Started": "Odebírání vydání z tohoto světa...",
   "BENEOS.Cloud.Uninstall.Done": "{name} odebráno. Uvolněno přibližně {mb} MB místa na disku.",
+  "BENEOS.Cloud.Uninstall.KeptScenes": "Tyto scény zůstávají ve tvém světě, protože možná nepatří k tomuto vydání: {names}",
   "BENEOS.Cloud.Uninstall.DoneWithErrors": "{name} odebráno, ale {count} krok(ů) hlásilo problémy. Viz konzole prohlížeče.",
   "BENEOS.Cloud.Uninstall.ManifestFailed": "Manifest vydání se nepodařilo přečíst. Nic nebylo změněno.",
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Nepodařilo se zkontrolovat všechna ostatní nainstalovaná vydání, proto zůstaly stažené soubory nedotčené. Dokumenty světa byly odebrány.",

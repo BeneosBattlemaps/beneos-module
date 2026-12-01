@@ -2447,6 +2447,7 @@
   "BENEOS.Cloud.Uninstall.Cancel": "Отмена",
   "BENEOS.Cloud.Uninstall.Started": "Удаление релиза из этого мира...",
   "BENEOS.Cloud.Uninstall.Done": "{name} удалён. Освобождено примерно {mb} МБ места на диске.",
+  "BENEOS.Cloud.Uninstall.KeptScenes": "Эти сцены остаются в вашем мире, так как, возможно, не относятся к этому выпуску: {names}",
   "BENEOS.Cloud.Uninstall.DoneWithErrors": "{name} удалён, но {count} шаг(и) сообщили о проблемах. Смотрите консоль браузера.",
   "BENEOS.Cloud.Uninstall.ManifestFailed": "Не удалось прочитать манифест релиза. Ничего не изменилось.",
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Не удалось проверить все остальные установленные релизы, поэтому загруженные файлы остались нетронутыми. Документы мира были удалены.",

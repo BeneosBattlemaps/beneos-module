@@ -2447,6 +2447,7 @@
   "BENEOS.Cloud.Uninstall.Cancel": "Anuluj",
   "BENEOS.Cloud.Uninstall.Started": "Usuwanie wydania z tego świata...",
   "BENEOS.Cloud.Uninstall.Done": "Usunięto {name}. Zwolniono około {mb} MB miejsca na dysku.",
+  "BENEOS.Cloud.Uninstall.KeptScenes": "Te sceny pozostają w Twoim świecie, ponieważ mogą nie należeć do tego wydania: {names}",
   "BENEOS.Cloud.Uninstall.DoneWithErrors": "Usunięto {name}, ale {count} krok(ów) zgłosiło problemy. Sprawdź konsolę przeglądarki.",
   "BENEOS.Cloud.Uninstall.ManifestFailed": "Nie udało się odczytać manifestu wydania. Nic nie zostało zmienione.",
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Nie udało się sprawdzić wszystkich innych zainstalowanych wydań, więc pobrane pliki pozostały nietknięte. Dokumenty świata zostały usunięte.",

@@ -410,7 +410,7 @@ export function szenenSammlungAbgleich(packListe, vorhanden, frueher) {
 }
 
 /**
- * Gehoert die vorhandene Szene zu DIESEM Release? Drei Belege, jeder reicht,
+ * Gehoert die vorhandene Szene zu DIESEM Release? Zwei Belege, jeder reicht,
  * und jeder bindet an dieses Release statt nur an Beneos.
  *
  * Der Namensvergleich ist der alte Test und bleibt der haeufigste Fall. Er
@@ -424,12 +424,29 @@ export function szenenSammlungAbgleich(packListe, vorhanden, frueher) {
  * darin geloescht. Genau den Kollisionsfall faengt der Zweig ab, der diese
  * Frage stellt.
  *
- * Merker und Vermerk werden ueber den Alias verglichen (MO-039). Eine Welt,
+ * Der Merker wird ueber den Alias verglichen (MO-039). Eine Welt,
  * die vor der Umbenennung installiert hat, traegt `bm_0057b`, der Lauf kommt
  * mit dem Katalogschluessel `bm_9108`. Roh verglichen, galt eine umbenannte
  * Szene dann als fremd und bekam statt des Updates eine Kollisionsmeldung.
  * Der Kollisionsschutz bleibt: ein ANDERES umbenanntes Release loest auf eine
  * andere Nummer auf und trifft nicht.
+ *
+ * Der Install-Vermerk ist KEIN Beleg (MO-095, Betreiberentscheid 01.12.2026,
+ * Variante A). Er nennt jede Kennung, die ein Lauf aus dem Paket gelesen hat,
+ * und bis 14.4.13 auch eine fremde Szene, die als Kollision abgewiesen wurde.
+ * Der naechste Lauf hielt sie damit fuer eine eigene und fuehrte sie zusammen.
+ * Preis: eine eigene Szene ohne Merker (installiert vor 14.4.10 und seither
+ * nie aktualisiert), deren Name nicht mehr dem Paket gleicht, gilt als fremd.
+ * Das trifft eine vom Kunden umbenannte Szene ebenso wie eine, die das Paket
+ * seither umbenannt hat. Sie wird gemeldet statt aktualisiert, beim Neubau
+ * nicht ersetzt und beim Deinstallieren samt ihren Dateien stehen gelassen;
+ * verloren geht nichts. Sie verlaesst aber den Install-Vermerk, und damit
+ * entfaellt fuer die Auswertung ihre Zuordnung zum Release.
+ *
+ * Grenze: eine fremde Szene, die eine Version bis 14.4.13 schon einmal
+ * zusammengefuehrt hat, traegt seither den Merker dieses Release. Sie ist von
+ * einer eigenen, vom Kunden umbenannten Szene nicht mehr zu unterscheiden und
+ * gilt weiter als unsere (kollisionsschutz.test.mjs haelt das fest).
  *
  * Eine Modulfunktion und keine private Methode, damit
  * release-alias-vergleich.test.mjs die echte Entscheidung faehrt.
@@ -442,11 +459,7 @@ export function istUnsereSzene(cur, d, releaseDir) {
   if (String(cur?.name || "") === String(d?.name || "")) return true
   const meins = String(releaseDir || "")
   if (!meins) return false
-  if (BeneosInstallState.gleichesRelease(cur?.getFlag?.("beneos-module", "packEmbedIds")?.releaseDir, meins)) return true
-  try {
-    if (BeneosInstallState.gleichesRelease(BeneosInstallState.findReleaseDirByScene?.(String(cur?.id || "")), meins)) return true
-  } catch (_) { /* Vermerk nicht lesbar, dann zaehlt er eben nicht */ }
-  return false
+  return BeneosInstallState.gleichesRelease(cur?.getFlag?.("beneos-module", "packEmbedIds")?.releaseDir, meins)
 }
 
 /**
@@ -694,6 +707,10 @@ export class BeneosNativeBattlemapInstaller {
     this._result = result
     this._startedAt = Date.now()
     this._importedScenes = []   // Task E: {id,name} of imported scenes
+    // MO-095: Kennungen der Paketszenen, die dieser Lauf als fremd abgewiesen
+    // hat. Sie stehen in _importedScenes (alles aus Scene.json), gehoeren aber
+    // nicht in den Vermerk, nicht ins Open-Ziel und nicht zur Vorschaubild-Runde.
+    this._abgewieseneSzenen = new Set()
     this._fp     = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker
     this._isForge = typeof ForgeVTT !== "undefined" && ForgeVTT.usingTheForge === true
     this._source = this._isForge ? "forgevtt" : "data"
@@ -900,8 +917,9 @@ export class BeneosNativeBattlemapInstaller {
    * active/initial-view flag, so we resolve it by scene name.
    */
   #pickOpenSceneId() {
-    if (this._sceneScope?.primarySceneId) return this._sceneScope.primarySceneId
-    const scenes = this._importedScenes || []
+    const primaer = this._sceneScope?.primarySceneId
+    if (primaer) return this._abgewieseneSzenen?.has(String(primaer)) ? null : primaer
+    const scenes = this.#eigeneImportierteSzenen()
     if (!scenes.length) return null
     const startHere = scenes.find(s => /^\s*start\s*here\s*$/i.test(s.name))
     const exact = scenes.find(s => /^\s*overview\s*$/i.test(s.name))
@@ -967,7 +985,7 @@ export class BeneosNativeBattlemapInstaller {
    * until the GM opens the scene).
    */
   async #regenerateSceneThumbs() {
-    const scenes = (this._importedScenes || [])
+    const scenes = this.#eigeneImportierteSzenen()
       .map(s => game.scenes?.get(String(s.id)))
       .filter(sc => sc && !sc.thumb)
     if (!scenes.length) return
@@ -982,12 +1000,30 @@ export class BeneosNativeBattlemapInstaller {
   }
 
   /**
+   * Die Szenen aus Scene.json ohne die, die dieser Lauf als fremd abgewiesen
+   * hat (MO-095). Abgewiesen heisst: nicht als unsere belegt, also eine fremde
+   * Kundenszene oder eine eigene ohne Merker mit anderem Namen.
+   */
+  #eigeneImportierteSzenen() {
+    const ab = this._abgewieseneSzenen || new Set()
+    return (this._importedScenes || []).filter(s => !ab.has(String(s.id)))
+  }
+
+  /**
    * Persist the install + ping the download log, but only when at least one
    * scene was actually imported and the caller handed us release metadata.
    */
   async #recordInstallIfAny() {
     if (!this.record?.releaseDir) return
-    const sceneIds = (this._importedScenes || []).map(s => String(s.id)).filter(Boolean)
+    // MO-095: eine abgewiesene fremde Szene verlaesst den Vermerk in jeder
+    // Variante dieses Release, auch wenn der Lauf sonst nichts installiert hat.
+    // Bis 14.4.13 kam sie hinein, und die Vereinigung in recordInstall hielte
+    // sie fuer immer fest.
+    if (this._abgewieseneSzenen?.size) {
+      try { await BeneosInstallState.fremdeSzenenVergessen(this.record.releaseDir, [...this._abgewieseneSzenen]) }
+      catch (err) { console.warn("BeneosNativeInstaller | foreign scenes not removed from the install record", err?.message || err) }
+    }
+    const sceneIds = this.#eigeneImportierteSzenen().map(s => String(s.id)).filter(Boolean)
     if (!sceneIds.length) return
     try {
       await BeneosInstallState.recordInstall({
@@ -2458,38 +2494,38 @@ export class BeneosNativeBattlemapInstaller {
       if (this.overwrite && !NO_OVERWRITE_TYPES.has(relPath)) {
         // User confirmed the world-overwrite dialog: replace EVERY existing
         // pack doc of this type by _id (scenes + actors + journals + playlists
-        // + items …). No name-guard — the overwrite was deliberate. Folders
-        // stay create-if-missing (NO_OVERWRITE_TYPES above).
-        const existing = arr.filter(exists)
+        // + items …). Folders stay create-if-missing (NO_OVERWRITE_TYPES above).
+        // Szenen nur, wenn sie zum Release gehoeren (MO-095): eine fremde
+        // Kundenszene mit derselben Kennung bleibt stehen und wird gemeldet,
+        // wie im schonenden Weg. Der Neubau loeschte sie bis 14.4.13.
+        let existing = arr.filter(exists)
+        let fremdeIds = new Set()
+        if (relPath === "data/Scene.json") {
+          fremdeIds = this.#fremdeSzenenMelden(existing.map(d => [coll.get(String(d._id)), d]), meta, "not overwritten")
+          existing = existing.filter(d => !fremdeIds.has(String(d._id)))
+        }
         if (existing.length) {
           try {
             await docClass.deleteDocuments(existing.map(d => String(d._id)))
             overwritten = existing.length
-            toCreate = arr.slice()   // all recreated fresh from the pack
+            // all recreated fresh from the pack, except a foreign scene that stays
+            toCreate = arr.filter(d => !fremdeIds.has(String(d?._id)))
           } catch (err) {
             console.warn(`BeneosNativeInstaller | overwrite delete failed for ${relPath}`, err)
             // fall through with create-if-missing only (toCreate unchanged)
           }
         }
       } else if (OVERWRITE_TYPES.has(relPath)) {
-        // Same _id AND same name => the same scene (re-install or 4K<->HD switch)
-        // => safe to overwrite (delete + recreate from the pack). Same _id but a
-        // DIFFERENT name => a foreign scene happens to hold this id (cross-pack id
-        // collision in relinked packs) => do NOT clobber it; record a conflict so
-        // the report warns instead of destroying unrelated content.
-        const sameScene = []
-        for (const d of arr) {
-          if (!exists(d)) continue
-          const cur = coll.get(String(d._id))
-          if (cur && String(cur.name || "") === String(d?.name || "")) {
-            sameScene.push(d)
-          } else {
-            this._result.docFailures.push({
-              type: meta.phaseKey, id: String(d?._id || "?"),
-              error: `_id already used by a different scene "${cur?.name || "?"}", not overwritten (pack id collision)`,
-            })
-          }
-        }
+        // Same _id and a scene of THIS release (istUnsereSzene: same name or
+        // our marker) => the same scene (re-install or 4K<->HD switch) => safe
+        // to overwrite (delete + recreate from the pack). Otherwise a foreign
+        // scene happens to hold this id (cross-pack id collision in relinked
+        // packs) => do NOT clobber it; record a conflict so the report warns
+        // instead of destroying unrelated content. Seit MO-095 dieselbe Pruefung
+        // wie in den anderen Wegen statt des reinen Namensvergleichs.
+        const vorhanden = arr.filter(exists)
+        const fremdeIds = this.#fremdeSzenenMelden(vorhanden.map(d => [coll.get(String(d._id)), d]), meta, "not overwritten")
+        const sameScene = vorhanden.filter(d => !fremdeIds.has(String(d._id)))
         if (sameScene.length) {
           try {
             await docClass.deleteDocuments(sameScene.map(d => String(d._id)))
@@ -2544,6 +2580,9 @@ export class BeneosNativeBattlemapInstaller {
             if (cr.length) {
               ok += 1
               this._result.totals.docsCreated += 1
+              // Wie der Stapelweg oben (MO-095): ohne Merker gilt eine vom
+              // Kunden spaeter umbenannte Szene beim naechsten Lauf als fremd.
+              if (relPath === "data/Scene.json") await this.#stampAlleSzenen(cr, [d])
             } else {
               recordRejected([d], cr)
             }
@@ -2631,8 +2670,7 @@ export class BeneosNativeBattlemapInstaller {
         // Gleiche Kennung, fremde Szene. Kommt bei neu verknuepften Paketen
         // vor. Nicht anfassen, sondern melden: eine fremde Szene zu
         // ueberschreiben waere schlimmer als ein nicht angekommenes Update.
-        this._result.docFailures.push({ type: meta.phaseKey, id,
-          error: `_id already used by a different scene "${cur?.name || "?"}", not merged (pack id collision)` })
+        this.#fremdeSzenenMelden([[cur, d]], meta, "not merged")
         return leer
       }
       const geschont = await this.#mergeEineSzene(cur, d)
@@ -2644,6 +2682,24 @@ export class BeneosNativeBattlemapInstaller {
         error: String(err?.message || err) })
       return leer
     }
+  }
+
+  /**
+   * Prueft Paare [Weltszene, Paketszene] mit `istUnsereSzene`. Jede fremde
+   * wird als Kollision gemeldet und fuer diesen Lauf als abgewiesen vermerkt
+   * (MO-095). Gibt die Kennungen der fremden zurueck.
+   */
+  #fremdeSzenenMelden(paare, meta, wirkung) {
+    const fremde = new Set()
+    for (const [cur, d] of paare) {
+      if (!cur || this.#istUnsereSzene(cur, d)) continue
+      const id = String(d?._id || "")
+      fremde.add(id)
+      this._abgewieseneSzenen.add(id)
+      this._result.docFailures.push({ type: meta.phaseKey, id,
+        error: `_id already used by a different scene "${cur?.name || "?"}", ${wirkung} (pack id collision)` })
+    }
+    return fremde
   }
 
   /** Siehe die Modulfunktion `istUnsereSzene`. */

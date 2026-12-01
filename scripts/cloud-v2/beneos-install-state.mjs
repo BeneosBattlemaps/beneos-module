@@ -494,6 +494,35 @@ export class BeneosInstallState {
   }
 
   /**
+   * Nimmt Szenenkennungen aus jedem Vermerk dieses Release, in allen Varianten
+   * und unter altem Namen (Alias). Fuer Szenen, die ein Lauf als nicht unsere
+   * abgewiesen hat (fremde Kundenszene oder eigene ohne Merker mit anderem
+   * Namen) und die bis 14.4.13 trotzdem in den Vermerk kamen (MO-095). Eine
+   * Zeile ohne Szenen faellt weg: von diesem Release liegt dann nichts in der
+   * Welt, wie bei einem Lauf, der alles abweist. Schreibt nur bei Aenderung.
+   *
+   * @param {string}        releaseDir der Katalogschluessel des Laufs
+   * @param {Array<string>} ids        die abgewiesenen Kennungen
+   */
+  static async fremdeSzenenVergessen(releaseDir, ids) {
+    const weg = new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))
+    if (!releaseDir || !weg.size) return
+    const all = this.getAll()
+    let geaendert = false
+    for (const [key, entry] of Object.entries(all)) {
+      if (!entry || typeof entry !== "object" || !this.gleichesRelease(entry.releaseDir, releaseDir)) continue
+      const alt = Array.isArray(entry.sceneIds) ? entry.sceneIds.map(String) : []
+      const neu = alt.filter(id => !weg.has(id))
+      if (neu.length === alt.length) continue
+      if (neu.length) { entry.sceneIds = neu; entry.sceneCount = neu.length }
+      else delete all[key]
+      geaendert = true
+    }
+    if (!geaendert) return
+    await game.settings.set(BeneosUtility.moduleID(), SETTING_KEY, all)
+  }
+
+  /**
    * Drop an install record. Used when the dialog confirms a variant-switch
    * and we replace the old entry. Idempotent: missing key is a no-op.
    */

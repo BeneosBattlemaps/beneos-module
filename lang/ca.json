@@ -2447,6 +2447,7 @@
   "BENEOS.Cloud.Uninstall.Cancel": "Cancel·la",
   "BENEOS.Cloud.Uninstall.Started": "S'està eliminant la versió d'aquest món...",
   "BENEOS.Cloud.Uninstall.Done": "{name} eliminada. S'han alliberat uns {mb} MB de disc.",
+  "BENEOS.Cloud.Uninstall.KeptScenes": "Aquestes escenes es queden al teu món perquè potser no pertanyen a aquesta versió: {names}",
   "BENEOS.Cloud.Uninstall.DoneWithErrors": "{name} eliminada, però {count} pas(sos) han informat de problemes. Consulta la consola del navegador.",
   "BENEOS.Cloud.Uninstall.ManifestFailed": "No s'ha pogut llegir el manifest de la versió. No s'ha canviat res.",
   "BENEOS.Cloud.Uninstall.SharedUnknown": "No s'han pogut comprovar totes les altres versions instal·lades, de manera que els fitxers descarregats s'han deixat intactes. Els documents del món sí que s'han eliminat.",

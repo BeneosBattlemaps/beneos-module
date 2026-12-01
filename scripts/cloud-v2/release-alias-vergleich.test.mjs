@@ -60,8 +60,13 @@ test("gleichesRelease: zwei verschiedene Releases bleiben verschieden, leer ist 
   assert.equal(BeneosInstallState.gleichesRelease("bm_0112", "bm_0112"), true)
 })
 
-test("Installer: umbenannte Szene mit Altvermerk gehoert zum Release", () => {
-  assert.equal(istUnsereSzene(weltSzene("szeneAlt"), paketSzene, "bm_9108"), true)
+// Umgekehrt mit MO-095 (Betreiberentscheid 01.12.2026, Variante A): der
+// Install-Vermerk allein belegt kein Eigentum mehr, denn er nannte auch fremde
+// Kundenszenen, die als Kollision abgewiesen wurden. Eine umbenannte Szene ohne
+// Merker gilt deshalb als fremd und wird gemeldet statt aktualisiert. MO-039
+// bleibt ueber den Merker mit altem Namen abgedeckt (naechster Test).
+test("Installer: umbenannte Szene mit Altvermerk, aber ohne Merker, gilt als fremd (MO-095)", () => {
+  assert.equal(istUnsereSzene(weltSzene("szeneAlt"), paketSzene, "bm_9108"), false)
 })
 
 test("Installer: Merker mit altem Namen gehoert zum Release", () => {
