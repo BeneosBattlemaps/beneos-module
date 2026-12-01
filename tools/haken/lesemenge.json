@@ -1228,6 +1228,7 @@
     "scripts/stream/stream-umstellung-plan.mjs",
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "templates/stream/umstellung.hbs",
     "tools/lib/foundry-attrappe.mjs"
    ]
