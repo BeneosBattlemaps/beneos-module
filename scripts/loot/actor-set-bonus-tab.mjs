@@ -7,6 +7,7 @@ import {
   diffAndMaybeFarewell,
   clearActorState,
 } from "./sense-compass-data.mjs";
+import { beneosBildAusVorrat } from "../stream/stream-bilder.mjs";
 
 /** True if the actor has at least one attuned item whose loot-flag
  *  carries a Beneos Origin slug. Drives the Beneos-tab injection:
@@ -197,6 +198,13 @@ export class ActorSetBonusTab {
       ?? root.querySelector('.sheet-body')
       ?? root;
     lastPrimarySection.insertAdjacentHTML("afterend", html);
+
+    // DIE SYMBOLE KOMMEN NACH DEM TAUSCH, stre-T-698 (Kalt-Review W3). Der
+    // Tausch im Haken `renderActorSheetV2` ist vorbei, wenn der Reiter nach dem
+    // `await` oben eingefuegt wird. Ein gestreamtes `item.img` luede sonst
+    // direkt oder gar nicht. Halter ist das Blatt, losgelassen wird beim
+    // Schliessen (`closeActorSheetV2`).
+    beneosBildAusVorrat(root, sheet, { nachDemLaufenden: true }).catch((e) => console.warn("Beneos | Set-Bonus-Symbole nicht ueber den Abrufweg:", e));
 
     // Preserve the "active" state across re-renders.
     if (wasActive) {
