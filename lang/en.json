@@ -1554,6 +1554,7 @@
   "BENEOS.Cloud.Install.RateLimited": "Beneos Cloud is busy. Waiting {seconds} s before continuing.",
   "BENEOS.Cloud.Install.ConvertedUploads": "{count} file(s) were converted to another format by a third-party module (such as Media Optimizer) during install. Beneos adjusted all references automatically.",
   "BENEOS.Cloud.Install.WithdrawnScenes": "This release no longer contains: {names}. Your copies stay in your world.",
+  "BENEOS.Cloud.Install.KeptOwnScenes": "Kept your own scenes: {names}.",
   "BENEOS.Cloud.Install.Report.ConvertedUploads": "{count} uploaded file(s) were converted to another format by a third-party module (such as Media Optimizer). Beneos adjusted all references automatically, this is not an error.",
   "BENEOS.Cloud.Install.Report.Cat.permission": "write blocked",
   "BENEOS.Cloud.Install.Report.Cat.quota": "out of space",

@@ -1554,6 +1554,7 @@
   "BENEOS.Cloud.Install.RateLimited": "Beneos Cloud està ocupat. Es reprèn d'aquí a {seconds} s.",
   "BENEOS.Cloud.Install.ConvertedUploads": "{count} fitxer(s) s'han convertit a un altre format per un mòdul de tercers (com Media Optimizer) durant la instal·lació. Beneos ha ajustat totes les referències automàticament.",
   "BENEOS.Cloud.Install.WithdrawnScenes": "Aquesta versió ja no conté: {names}. Les teves còpies es queden al teu món.",
+  "BENEOS.Cloud.Install.KeptOwnScenes": "S'han conservat les teves escenes: {names}.",
   "BENEOS.Cloud.Install.Report.ConvertedUploads": "{count} fitxer(s) pujat(s) s'han convertit a un altre format per un mòdul de tercers (com Media Optimizer). Beneos ha ajustat totes les referències automàticament, això no és un error.",
   "BENEOS.Cloud.Install.Report.Cat.permission": "escriptura bloquejada",
   "BENEOS.Cloud.Install.Report.Cat.quota": "sense espai",

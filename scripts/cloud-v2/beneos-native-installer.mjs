@@ -555,6 +555,16 @@ export function zurueckgezogenSatz(szenen, format) {
   return format("BENEOS.Cloud.Install.WithdrawnScenes", { names: namen.join(", ") })
 }
 
+/**
+ * MO-095 B1: der Satz fuer die Szenen, die der Kunde in der Rueckfrage mit
+ * "Keep mine" behalten hat. Leer ohne solche Szenen.
+ */
+export function behaltenSatz(szenen, format) {
+  const namen = (Array.isArray(szenen) ? szenen : []).map(s => String(s?.name || "")).filter(Boolean)
+  if (!namen.length) return ""
+  return format("BENEOS.Cloud.Install.KeptOwnScenes", { names: namen.join(", ") })
+}
+
 const JSON_FILE_TO_PHASE = {
   "data/folders.json":      { phaseKey: "data",       collection: "folders",   docClass: () => globalThis.Folder },
   "data/Scene.json":        { phaseKey: "scenes",     collection: "scenes",    docClass: () => globalThis.Scene },
@@ -722,6 +732,9 @@ export class BeneosNativeBattlemapInstaller {
     // MO-095: Kennungen, die der Kunde in der Rueckfrage zum Ueberschreiben
     // freigegeben hat. Sie gelten in diesem Lauf als unsere.
     this._fremdeFreigegeben = new Set()
+    // MO-095 B1: Kennungen, die der Kunde in der Rueckfrage behalten hat (Nein
+    // oder geschlossen). Sie bleiben abgewiesen, gelten aber nicht als Fehler.
+    this._behalteneSzenen = new Set()
     this._fp     = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker
     this._isForge = typeof ForgeVTT !== "undefined" && ForgeVTT.usingTheForge === true
     this._source = this._isForge ? "forgevtt" : "data"
@@ -908,7 +921,8 @@ export class BeneosNativeBattlemapInstaller {
         // Honest completion: if nothing was created or refreshed (everything was
         // already present), say so instead of "ready in the scene directory".
         const noChanges = (result.totals.docsCreated === 0 && result.totals.docsUpdated === 0)
-        this.progress.markCompleted({ noChanges, zusatz: this.#zurueckgezogenSatz(result) })
+        const zusatz = [this.#zurueckgezogenSatz(result), this.#behaltenSatz(result)].filter(Boolean).join(" ")
+        this.progress.markCompleted({ noChanges, zusatz })
       }
       this.ausgang = "fertig"
     } catch (err) {
@@ -985,7 +999,7 @@ export class BeneosNativeBattlemapInstaller {
     }
     if (!fremde.length) return
     const ja = await BeneosPreInstallDialog.confirmForeignScenes({ szenen: fremde, art: "overwrite" })
-    if (ja) for (const s of fremde) this._fremdeFreigegeben.add(s.id)
+    for (const s of fremde) (ja ? this._fremdeFreigegeben : this._behalteneSzenen).add(s.id)
   }
 
   /** The stored install record for this release + variant, or null. */
@@ -1257,6 +1271,7 @@ export class BeneosNativeBattlemapInstaller {
       totals:    { assets: 0, ok: 0, repaired: 0, failed: 0, docsCreated: 0, docsUpdated: 0, docsSkippedExisting: 0, docsFailed: 0, packagedAssets: 0, convertedUploads: 0, bytes: 0 },
       assetFailures: [], // {target, category, attempts, lastError}
       docFailures:   [], // {type, id, error}
+      keptScenes:    [], // MO-095 B1: {id, name}, vom Kunden behalten, kein Fehler
       preflight:     null,
       fatalCategory: null,
       fatalError:    null,
@@ -2737,6 +2752,12 @@ export class BeneosNativeBattlemapInstaller {
       const id = String(d?._id || "")
       fremde.add(id)
       this._abgewieseneSzenen.add(id)
+      // B1: hat der Kunde die Szene in der Rueckfrage behalten, ist das seine
+      // Entscheidung und kein Fehler: kein Bericht, kein Retry, ein Hinweis.
+      if (this._behalteneSzenen?.has(id)) {
+        if (!this._result.keptScenes.some(k => k.id === id)) this._result.keptScenes.push({ id, name: String(cur?.name || "") })
+        continue
+      }
       this._result.docFailures.push({ type: meta.phaseKey, id,
         error: `_id already used by a different scene "${cur?.name || "?"}", ${wirkung} (pack id collision)` })
     }
@@ -2803,6 +2824,12 @@ export class BeneosNativeBattlemapInstaller {
     }
   }
 
+  /** Der Satz zu result.keptScenes, uebersetzt; leer ohne Szenen. */
+  #behaltenSatz(result) {
+    try { return behaltenSatz(result?.keptScenes, (k, data) => game.i18n.format(k, data)) }
+    catch (_) { return "" }
+  }
+
   /** Der Satz zu result.withdrawnScenes, uebersetzt; leer ohne Szenen. */
   #zurueckgezogenSatz(result) {
     try { return zurueckgezogenSatz(result?.withdrawnScenes, (k, data) => game.i18n.format(k, data)) }
@@ -2831,7 +2858,12 @@ export class BeneosNativeBattlemapInstaller {
       update[k] = v
     }
     // MO-091: der neue Paketname, wenn der Kunde nicht selbst umbenannt hat.
-    const neuerName = szenenNameNachUpdate(cur.name, d?.name, merkerVorher, this.record?.releaseDir)
+    // MO-095 B2: hat der Kunde die Szene zum Ueberschreiben freigegeben, kommt
+    // die Beneos-Fassung samt Paketname, wie im Neubau.
+    const freigegeben = this._fremdeFreigegeben?.has(String(cur.id))
+    const neuerName = freigegeben
+      ? (String(d?.name || "").trim() || null)
+      : szenenNameNachUpdate(cur.name, d?.name, merkerVorher, this.record?.releaseDir)
     if (neuerName) update.name = neuerName
     // Aus demselben Grund darf der Merker des Pakets nicht mitgeschrieben werden.
     if (update.flags?.["beneos-module"]?.packEmbedIds !== undefined) {

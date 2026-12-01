@@ -21,7 +21,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-const { welt, zustand, geloescht, weltSzene, enc, still, leeren, sceneSchalter, rueckfrage } = await import("./installer-testwelt.mjs")
+const { welt, zustand, geloescht, abschluss, weltSzene, enc, still, leeren, sceneSchalter, rueckfrage } = await import("./installer-testwelt.mjs")
 const { BeneosNativeBattlemapInstaller } = await import("./beneos-native-installer.mjs")
 const { BeneosNativeUninstaller } = await import("./beneos-native-uninstaller.mjs")
 
@@ -222,6 +222,10 @@ test("Rueckfrage: Ja ueberschreibt die fremde Szene und setzt den Merker", async
   assert.equal(welt.get("f").getFlag("beneos-module", "packEmbedIds")?.releaseDir, R)
   assert.deepEqual(kollisionen(inst), [])
   assert.deepEqual(vermerkIds().sort(), ["a", "c", "f"])
+  // B2 (Live-Probe 01.12.2026): Overwrite heisst Beneos-Fassung, also auch der Paketname.
+  assert.equal(welt.get("f").name, "Pack Tavern")
+  // Gegenwert: die eigene, vom Kunden umbenannte Szene ohne Kollision behaelt ihren Namen.
+  assert.equal(welt.get("c").name, "Unser Lager")
 })
 
 test("Rueckfrage, Gegenwert: Nein laesst die fremde Szene unberuehrt", async () => {
@@ -230,7 +234,40 @@ test("Rueckfrage, Gegenwert: Nein laesst die fremde Szene unberuehrt", async () 
   const inst = await installiere({ mitRueckfrage: true })
   assert.equal(rueckfrage.fragen.length, 1)
   assert.equal(welt.get("f").updates.length, 0)
+  // B1 (Live-Probe 01.12.2026): die Entscheidung des Kunden ist kein Fehler.
+  assert.deepEqual(kollisionen(inst), [])
+  assert.deepEqual(inst._result.keptScenes, [{ id: "f", name: "Kundentaverne" }])
+  assert.equal(abschluss.length, 1)
+  assert.equal(abschluss[0][0], "markCompleted", "kein Fehlerstatus, kein Bericht")
+  assert.match(abschluss[0][1].zusatz, /BENEOS\.Cloud\.Install\.KeptOwnScenes\|Kundentaverne/)
+  assert.deepEqual(vermerkIds().sort(), ["a", "c"], "die behaltene Szene kommt nicht in den Vermerk")
+})
+
+test("Rueckfrage, B1 Gegenwert: ohne Rueckfrage bleibt die Kollision ein Fehler mit Bericht", async () => {
+  welt0()
+  const inst = await installiere()
   assert.deepEqual(kollisionen(inst), ["f"])
+  assert.deepEqual(inst._result.keptScenes, [])
+  assert.equal(abschluss[0][0], "issues")
+})
+
+test("Rueckfrage, B1 Gegenwert: ein echter Fehler zeigt nach Nein weiter den Fehlerstatus", async () => {
+  welt0()
+  welt.get("a").update = async () => { throw new Error("gestellter Fehler") }
+  rueckfrage.antwort = false
+  const inst = await installiere({ mitRueckfrage: true })
+  assert.ok(inst._result.docFailures.some(f => f.id === "a" && /gestellter Fehler/.test(f.error)))
+  assert.deepEqual(kollisionen(inst), [])
+  assert.equal(abschluss[0][0], "issues")
+})
+
+test("Rueckfrage, B1: Neubau mit Nein meldet die Szene als behalten, nicht als Fehler", async () => {
+  welt0()
+  rueckfrage.antwort = false
+  const inst = await installiere({ schonen: false, mitRueckfrage: true })
+  assert.deepEqual(kollisionen(inst), [])
+  assert.deepEqual(inst._result.keptScenes, [{ id: "f", name: "Kundentaverne" }])
+  assert.equal(abschluss[0][0], "markCompleted")
 })
 
 test("Rueckfrage: Dialog geschlossen zaehlt als Nein", async () => {
