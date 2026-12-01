@@ -225,7 +225,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS } from "./lib/kindlauf.mjs";
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 
 // Jede Ausgabe dieses Laeufers geht durch die Maske (stre-T-126). Proben- und
@@ -246,16 +246,9 @@ try {
 } catch {
   // Ohne Repositorium meldet der Satz selbst NICHT MESSBAR.
 }
-// Er faehrt den Haken zehnmal, hoechstens zwei zugleich, mit Stubs statt der
-// Streampruefsaetze. Gemessen allein 204 s, neben einem zweiten Lauf 459 s,
-// unter vier parallelen Kopien mehr (mit 600 s liefen drei Sabotagen in die
-// Grenze). Im
-// Grundlauf gilt die Satzgrenze immer (er liest --zeitgrenze nicht), in den
-// Sabotagelaeufen geht eine ausdrueckliche --zeitgrenze vor.
-// vorpush pusht je Fall wirklich und lag nach dem Kalt-Review von stre-T-028
-// knapp ueber der Vorgabegrenze; unter Last mehr.
-const GRENZE_SATZ = { doppelwache: 1500000, vorpush: 600000 };
-const grenzeFuer = (satz, sonst) => (arg("--zeitgrenze") == null && GRENZE_SATZ[satz]) || sonst;
+// The limit of every run of a set comes from `grundGrenze` (base run) and
+// `laufGrenze` (sabotage run) in `tools/lib/kindlauf.mjs`, together with the
+// table of slow sets and why each one is slow (MO-099).
 
 // Ein Satz liegt unter scripts/stream, ausser er steht in dieser Tabelle.
 const SATZ_AUSSERHALB = {
@@ -3348,12 +3341,14 @@ const kinder = new Set();
  * nicht pruefbar, nie als bewacht.
  */
 //
-// `--zeitgrenze <ms>` gilt fuer die Sabotagelaeufe und fuer `--alle-saetze`,
-// der Grundlauf behaelt 120 s. Sie ist die Probe dafuer, dass eine Toetung
-// als nicht pruefbar endet: mit `--zeitgrenze 1` waere sonst schon der
-// Grundlauf getoetet, und der Weg mit S-Nummer liefe nie. `--alle-saetze`
-// hat keinen Grundlauf; ohne die Grenze war sein Weg bei einer Toetung
-// nicht erreichbar und rc 2 dort nur gelesen (stre-T-126 Nachtrag).
+// `--zeitgrenze <ms>` applies to the sabotage runs (`laufGrenze`) and to
+// `--alle-saetze`. The base run never reads it and keeps the limit of its set
+// (`grundGrenze`, 120 s unless the set is in the table in kindlauf.mjs). It is
+// the probe that a kill ends as not checkable: with `--zeitgrenze 1` the base
+// run would otherwise be killed already, and the path with an S number would
+// never run. `--alle-saetze` has no base run; without the limit its path on a
+// kill was unreachable and rc 2 there only read (stre-T-126 addendum). Every
+// message about a run names the limit that run had (MO-099).
 const zeitgrenze = Number(arg("--zeitgrenze") ?? ZEITGRENZE_MS);
 // execFile setzt bei 0 keinen Zeitgeber und wirft bei NaN oder Bruch erst im
 // ersten Sabotagelauf. Beides wuerde die Probe still entwerten.
@@ -3533,7 +3528,7 @@ lauf: try {
   // 1. Ohne Sabotage gruen, und die Probenliste je Satz.
   const proben = {};
   for (const satz of SAETZE) {
-    const r = await fahre(kopienNeu[0], SATZDATEI(satz), GRENZE_SATZ[satz] ?? ZEITGRENZE_MS);
+    const r = await fahre(kopienNeu[0], SATZDATEI(satz), grundGrenze(satz));
     proben[satz] = r.gruen;
     // Zwei Proben mit einem Namen sind fuer die Deckung eine: wird nur eine rot,
     // gaelten beide als bewacht (Kaltdurchsicht 15.11.2026, maske).
@@ -3546,14 +3541,14 @@ lauf: try {
       // Rueckgabe 2 ohne Toetung: der Satz sagt selbst, warum (NICHT GEMESSEN
       // auf stdout, etwa ein fehlender Nachbarklon); das gehoert in die Zeile.
       const selbst = r.rc === 2 && !r.getoetet ? r.ausgabe.slice(-1)[0] : "";
-      const warum = art === "rot" ? `${r.rot.size} rot` : `${art}: ${erklaere(r)}${selbst ? `; ${selbst}` : ""}`;
+      const warum = art === "rot" ? `${r.rot.size} rot` : `${art}: ${erklaere(r, grundGrenze(satz))}${selbst ? `; ${selbst}` : ""}`;
       console.log(`NICHT PRUEFBAR: ${satz} ist schon ohne Sabotage nicht gruen (${warum}).`);
       nichtPruefbar += 1;
     }
     if (mitAlt && mitBasis(satz)) {
-      const a = await fahre(kopienAlt[0], SATZDATEI(satz));
+      const a = await fahre(kopienAlt[0], SATZDATEI(satz), grundGrenze(satz));
       if (a.rc !== 0 || a.getoetet) {
-        console.log(`NICHT PRUEFBAR: der alte Satz ${satz} ist schon ohne Sabotage nicht gruen (${einordnen(a)}: ${erklaere(a)}).`);
+        console.log(`NICHT PRUEFBAR: der alte Satz ${satz} ist schon ohne Sabotage nicht gruen (${einordnen(a)}: ${erklaere(a, grundGrenze(satz))}).`);
         nichtPruefbar += 1;
       }
     }
@@ -3573,7 +3568,7 @@ lauf: try {
       const e = ersetze(lies, s.ersetze, liegtImBaum);
       if (e.fehler) { ergebnisse.push({ s, fehler: e.fehler }); continue; }
       for (const [datei, text] of e.neu) writeFileSync(join(kopienNeu[i], datei), text);
-      const r = await fahre(kopienNeu[i], SATZDATEI(s.satz), grenzeFuer(s.satz, zeitgrenze));
+      const r = await fahre(kopienNeu[i], SATZDATEI(s.satz), laufGrenze(s.satz, arg("--zeitgrenze")));
       for (const datei of e.neu.keys()) {
         if (existsSync(join(WURZEL, datei))) writeFileSync(join(kopienNeu[i], datei), lies(datei));
         else rmSync(join(kopienNeu[i], datei), { force: true });
@@ -3586,7 +3581,7 @@ lauf: try {
         if (ea.fehler) a = { fehlerAlt: ea.fehler };
         else {
           for (const [datei, text] of ea.neu) writeFileSync(join(kopienAlt[i], datei), text);
-          a = await fahre(kopienAlt[i], SATZDATEI(s.satz), zeitgrenze);
+          a = await fahre(kopienAlt[i], SATZDATEI(s.satz), laufGrenze(s.satz, arg("--zeitgrenze")));
           for (const datei of ea.neu.keys()) {
             if (existsSync(join(WURZEL, datei))) writeFileSync(join(kopienAlt[i], datei), liesAlt(datei));
             else rmSync(join(kopienAlt[i], datei), { force: true });
@@ -3619,7 +3614,7 @@ lauf: try {
     if (r.getoetet) {
       nichtPruefbar += 1;
       for (const n of s.ziel) getoetetZiele[s.satz].add(n);
-      console.log(`  NICHT PRUEFBAR ${kopf}: ${erklaere(r, zeitgrenze)}`);
+      console.log(`  NICHT PRUEFBAR ${kopf}: ${erklaere(r, laufGrenze(s.satz, arg("--zeitgrenze")))}`);
       continue;
     }
     // Ein Ziel muss eine Probe des ungestoerten Satzes sein. Traegt ein
@@ -3636,7 +3631,7 @@ lauf: try {
     // Seit stre-T-126 mit dem, was der Prozess auf stderr gesagt hat.
     if (einordnen(r) === "absturz") {
       befund += 1;
-      console.log(`  BEFUND ${kopf}: ohne rote Probe abgebrochen, ${erklaere(r, zeitgrenze)}`);
+      console.log(`  BEFUND ${kopf}: ohne rote Probe abgebrochen, ${erklaere(r, laufGrenze(s.satz, arg("--zeitgrenze")))}`);
     }
     for (const n of s.ziel) if (r.rot.has(n) && proben[s.satz].has(n)) bewacht[s.satz].add(n);
     const verfehlt = s.ziel.filter((z) => !r.rot.has(z));
@@ -3651,7 +3646,7 @@ lauf: try {
     } else if (a && a.getoetet) {
       luecken[s.satz] += 1;
       nichtPruefbar += 1;
-      console.log(`  NICHT PRUEFBAR ${kopf}: im alten Stand ${erklaere(a, zeitgrenze)}`);
+      console.log(`  NICHT PRUEFBAR ${kopf}: im alten Stand ${erklaere(a, laufGrenze(s.satz, arg("--zeitgrenze")))}`);
     } else if (a) {
       luecken[s.satz] += 1;
       if (a.rc === 0) altGruen[s.satz] += 1;

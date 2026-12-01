@@ -14,7 +14,7 @@
  * Lauf:  node tools/lib/kindlauf.test.mjs
  */
 
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -180,6 +180,55 @@ try {
   p.gleich("rc 0 ist sauber", art({ rc: 0, rot: leer, getoetet: false }), "sauber")
   p.gleich("rc 0 mit roter Zeile ist rot", art({ rc: 0, rot: new Set(["x"]), getoetet: false }), "rot")
   p.gleich("rc 1 ohne rote Zeile ist absturz", art({ rc: 1, rot: leer, getoetet: false }), "absturz")
+
+  // MO-099: every run of a set and every message about it takes its limit
+  // from one named function. betreffkennung needed more than 120 s for its
+  // base run under load, and the regression calls it without --zeitgrenze.
+  p.abschnitt("limit per set")
+  const grund = baustein?.grundGrenze ?? (() => null)
+  const lauf = baustein?.laufGrenze ?? (() => null)
+  p.gleich("base run: betreffkennung gets 600000", grund("betreffkennung"), 600000)
+  p.gleich("sabotage run without --zeitgrenze: betreffkennung gets 600000", lauf("betreffkennung", null), 600000)
+  p.gleich("base run: heilung keeps 120000", grund("heilung"), 120000)
+  p.gleich("base run: doppelwache keeps 1500000", grund("doppelwache"), 1500000)
+  p.gleich("base run: vorpush keeps 600000", grund("vorpush"), 600000)
+  p.gleich("base run: a prototype name is no set and gets 120000", grund("constructor"), 120000)
+  p.gleich("sabotage run without --zeitgrenze: heilung keeps 120000", lauf("heilung", null), 120000)
+  p.gleich("sabotage run: an explicit --zeitgrenze 1 wins for heilung", lauf("heilung", "1"), 1)
+  p.gleich("sabotage run: an explicit --zeitgrenze 1 wins for betreffkennung", lauf("betreffkennung", "1"), 1)
+  const wirft = (roh) => { try { lauf("heilung", roh); return false } catch (e) { return e instanceof RangeError } }
+  p.gleich("sabotage run: --zeitgrenze 0, empty, a fraction or text throws",
+    ["0", "", "1.5", "abc"].map(wirft).join(","), "true,true,true,true")
+  p.gleich("erklaere names the limit grundGrenze gives doppelwache",
+    String(baustein?.erklaere?.({ getoetet: true, ms: 5, signal: null, stderr: [] }, grund("doppelwache")) ?? "")
+      .includes("Zeitgrenze 1500000 ms"), true)
+
+  // The call sites in the runner, read from its source: the runner starts on
+  // import and cannot be loaded here. --alle-saetze is cut out, it runs no set
+  // from the limit table and keeps the plain --zeitgrenze.
+  const quelle = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "stream-sabotagen.mjs"), "utf8")
+  const start = quelle.indexOf('if (process.argv.includes("--alle-saetze")) {')
+  const ende = quelle.indexOf("// ------------------------------------------------------------- Lauf")
+  const rumpf = start >= 0 && ende > start ? quelle.slice(0, start) + quelle.slice(ende) : ""
+  const zeilen = rumpf.split("\n")
+  const GRUND = "grundGrenze(satz)"
+  const LAUF = 'laufGrenze(s.satz, arg("--zeitgrenze"))'
+  const laeufe = zeilen.filter((z) => z.includes("fahre(") && z.includes("SATZDATEI("))
+  p.gleich("runner: four runs of a set file", laeufe.length, 4)
+  p.gleich("runner: two base runs take grundGrenze",
+    laeufe.filter((z) => z.includes(`SATZDATEI(satz), ${GRUND})`)).length, 2)
+  p.gleich("runner: two sabotage runs take laufGrenze with the raw --zeitgrenze",
+    laeufe.filter((z) => z.includes(`SATZDATEI(s.satz), ${LAUF})`)).length, 2)
+  // Counted per kind: in the sabotage loop no `satz` is bound, so a base
+  // limit there would throw instead of reporting.
+  const meldungen = [...rumpf.matchAll(/erklaere\(/g)].length
+  const grundMeldungen = [...rumpf.matchAll(/erklaere\([ra], grundGrenze\(satz\)\)/g)].length
+  const laufMeldungen = [...rumpf.matchAll(/erklaere\([ra], laufGrenze\(s\.satz, arg\("--zeitgrenze"\)\)\)/g)].length
+  p.gleich("runner: five messages explain a run", meldungen, 5)
+  p.gleich("runner: two base run messages name grundGrenze", grundMeldungen, 2)
+  p.gleich("runner: three sabotage run messages name laufGrenze", laufMeldungen, 3)
+  p.gleich("runner: no local limit table and no grenzeFuer left",
+    /const GRENZE_SATZ\b|grenzeFuer/.test(quelle), false)
 } finally {
   rmSync(ordner, { recursive: true, force: true })
 }
