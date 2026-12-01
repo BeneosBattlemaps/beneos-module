@@ -54,8 +54,14 @@ function setzen(obj, pfad, wert) {
   let o = obj
   for (const t of teile) { if (o[t] == null || typeof o[t] !== "object") o[t] = {}; o = o[t] }
   if (letzt.startsWith("-=")) delete o[letzt.slice(2)]
+  else if (wert instanceof ForcedDeletionAttrappe) delete o[letzt]
   else o[letzt] = wert
 }
+// Der Loeschoperator von Foundry 14 (common/data/operators.mjs), als Attrappe.
+// Foundry 13 kennt ihn nicht und loescht mit dem Schluessel "-=".
+class ForcedDeletionAttrappe {}
+const RAUM = "umstellung"
+const ohneRest = (o) => !Object.hasOwn(o?.flags?.["beneos-module"] ?? {}, RAUM)
 
 let updates = 0
 let wirfBei = 0 // wirft beim n-ten update, 0 = nie
@@ -521,7 +527,9 @@ console.log("Rueckweg nur bei unveraendertem Ziel")
   gleich("vom SL geaendertes Token bleibt", ks[3].szene.data.tokens[0].texture.src, "eigenes/bild.webp")
   gleich("ein Feld als geaendert gezaehlt", erg.belassen, 1)
   gleich("Flaggen weg", ks.every((x) => !Array.isArray(holen(x.welt.data, FLAGGE_PFAD))), true)
-  gleich("Flagge mit null geloescht, nicht mit der Altsyntax -=", ks[0].welt.data.flags["beneos-module"].umstellung.vorher, null)
+  gleich("Flagge ganz geloescht, kein Stummel am Weltactor", ks.every((x) => ohneRest(x.welt.data)), true)
+  gleich("Flagge ganz geloescht, kein Stummel am Kompendiumsactor", ks.every((x) => ohneRest(x.pack.data)), true)
+  gleich("Flagge ganz geloescht, kein Stummel an Tokens", ks.every((x) => x.szene.data.tokens.every(ohneRest)), true)
   gleich("Fortschritt leer", u.stand.erledigt.length, 0)
   gleich("Paket nach Rueckweg zu", u.paketOffen, false)
 }
@@ -703,6 +711,52 @@ console.log("Zaehler zaehlt jede bearbeitete Einheit (W3)")
   off.nachEinheit = () => n++
   await umstellen([kreatur("o9").einheit], off)
   gleich("offline: kein Aufruf", n, 0)
+}
+
+// ======================================================= 10b Flagge ohne Rest (stre-T-777)
+console.log("Rueckweg loescht die Flagge ganz")
+{
+  // Foundry 13: kein Operator, geloescht wird mit dem Schluessel "-=".
+  const x = kreatur("v13")
+  const u = umgebung()
+  await umstellen([x.einheit], u)
+  const gesehen = []
+  const alt = Dok.prototype.update
+  Dok.prototype.update = async function (a) { gesehen.push(...Object.keys(a)); return alt.call(this, a) }
+  try { await zurueckstellen([...x.einheit.dokumente, x.szene], u) } finally { Dok.prototype.update = alt }
+  gleich("Hin und zurueck ohne Rest (v13)", [x.welt.data, x.pack.data, ...x.szene.data.tokens].every(ohneRest), true)
+  wahr("v13 loescht mit dem Schluessel -=umstellung", gesehen.includes("flags.beneos-module.-=umstellung"))
+}
+{
+  // Foundry 14: der Operator ForcedDeletion, kein veralteter Schluessel "-=".
+  const x = kreatur("v14")
+  const u = umgebung()
+  await umstellen([x.einheit], u)
+  const gesehen = []
+  const alt = Dok.prototype.update
+  Dok.prototype.update = async function (a) { gesehen.push(a); return alt.call(this, a) }
+  const vorher = globalThis.foundry
+  globalThis.foundry = { data: { operators: { ForcedDeletion: ForcedDeletionAttrappe } } }
+  try { await zurueckstellen([...x.einheit.dokumente, x.szene], u) } finally { Dok.prototype.update = alt; globalThis.foundry = vorher }
+  gleich("Hin und zurueck ohne Rest (v14)", [x.welt.data, x.pack.data, ...x.szene.data.tokens].every(ohneRest), true)
+  wahr("v14 loescht mit dem Operator am Namensraum", gesehen.some((a) => a["flags.beneos-module.umstellung"] instanceof ForcedDeletionAttrappe))
+  gleich("v14 ohne Schluessel -=", gesehen.flatMap(Object.keys).filter((k) => k.includes("-=")), [])
+}
+{
+  // Bestandsstummel aus einem Rueckweg vor stre-T-777: { vorher: null }.
+  const stummel = { "beneos-module": { umstellung: { vorher: null } } }
+  const actor = new Dok({ _id: "stumm", img: "a.webp", flags: structuredClone(stummel) })
+  const sauber = new Dok({ _id: "sauber", img: "b.webp", flags: { "beneos-module": { anderes: 1 } } })
+  const szene = new Dok({ _id: "sz", tokens: [{ _id: "t1", texture: { src: "x.webp" }, flags: structuredClone(stummel) }] }, { embedded: { Token: "tokens" } })
+  const u = umgebung()
+  updates = 0
+  const erg = await zurueckstellen([actor, sauber, szene], u)
+  gleich("Bestandsstummel am Actor geraeumt", ohneRest(actor.data), true)
+  gleich("Bestandsstummel am Token geraeumt", ohneRest(szene.data.tokens[0]), true)
+  gleich("Bestandsstummel als aufgeraeumt gezaehlt", erg.aufgeraeumt, 2)
+  gleich("Bestandsstummel zaehlen nicht als zurueck", erg.zurueck, 0)
+  gleich("Dokument ohne Flagge bekommt kein Update", updates, 2)
+  gleich("fremde Flagge bleibt", sauber.data.flags["beneos-module"].anderes, 1)
 }
 
 // ======================================================= 11 Riegel
