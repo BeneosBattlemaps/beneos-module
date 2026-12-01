@@ -1368,6 +1368,7 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-umstellung.mjs",
     "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]

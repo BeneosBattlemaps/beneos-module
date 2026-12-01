@@ -90,6 +90,7 @@ const { flaggenAenderung } = await import("./stream-fremdflaggen.mjs")
 const { ohneSchluesselImText } = await import("./stream-report.mjs")
 const { streamAdressenVon } = await import("./stream-online.mjs")
 const { schildNoetig } = await import("./stream-hinweis.mjs")
+const { dokumentPlan, FLAGGE_PFAD } = await import("./stream-umstellung.mjs")
 
 let z = null
 try { z = await import("./stream-zeichen.mjs") } catch (_) { z = null }
@@ -257,6 +258,28 @@ abschnitt("3b. Schreibnetz nur am Tor: ein fremder Host bekommt nie den Schluess
   const unterstrich = { s: `https://tor_1.beneos.stream/a/${ZEICHEN}/p.webp` }
   await haken.rufe("preUpdateScene", {}, unterstrich, {}, "nutzer")
   gleich("Torhost mit Unterstrich: kein z. mehr", unterstrich.s.includes("/z."), false)
+}
+
+abschnitt("3d. Umstellung (stre-T-064) durch das Schreibnetz")
+{
+  // Die Umstellung schreibt die schluesselfreie Form beneos://... und eine
+  // Rueckwegflagge. Das Schreibnetz haengt an jedem preUpdate: es darf daraus
+  // weder eine Schluessel- noch eine Zeichenform machen. Der Plan kommt aus
+  // dem echten dokumentPlan, das Aenderungsobjekt wie in dokumentSchreiben.
+  const lokal = "modules/beneos-module/actors/token.webp"
+  const tor = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0113/4k/token.webp`
+  const quelle = { _id: "akt1", name: "Kreatur", prototypeToken: { texture: { src: lokal } }, flags: {} }
+  const plan = dokumentPlan({ toObject: () => JSON.parse(JSON.stringify(quelle)) }, new Map([[lokal, tor]]))
+  gleich("Umstellung: ein Feld geplant", plan.felder.length, 1)
+  const aenderung = { [FLAGGE_PFAD]: [{ pfad: plan.felder[0].pfad, lokal, ziel: plan.felder[0].ziel }] }
+  for (const feld of plan.felder) aenderung[feld.pfad] = feld.ziel
+  const vorher = JSON.stringify(aenderung)
+  gleich("Umstellung: Ziel ist beneos://", String(plan.felder[0].ziel).startsWith("beneos://"), true)
+  await haken.rufe("preUpdateActor", {}, aenderung, {}, "nutzer")
+  const nachher = JSON.stringify(aenderung)
+  gleich("Umstellung nach dem Netz: kein Schluessel", nachher.includes(SCHLUESSEL), false)
+  gleich("Umstellung nach dem Netz: kein z.", nachher.includes("z."), false)
+  gleich("Umstellung nach dem Netz: Aenderung unveraendert", nachher, vorher)
 }
 
 abschnitt("3c. Warnungen aus dem Kalt-Review")

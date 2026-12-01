@@ -2968,6 +2968,11 @@ const SABOTAGEN = [
     ersetze: [[BILDER, "const tor = medienAdresse(adresse)", "const tor = leinwandAdresse(adresse)"]] },
   { satz: "zeichen", ziel: ["[Struktur] stream-karten.mjs Kartenbild ueber zeichenAdresse"],
     ersetze: [[KARTEN, "    src: zeichenAdresse(assetUrl(wer.release, \"\", eintrag.pfad)),", "    src: assetUrl(wer.release, \"\", eintrag.pfad),"]] },
+  // Umstellung (stre-T-064) durch das Schreibnetz: schreibt die Umstellung die
+  // Toradresse statt der schluesselfreien Form, darf das Netz den Schluessel
+  // nicht durchlassen, ohne dass die Probe es merkt.
+  { satz: "zeichen", ziel: ["Umstellung: Ziel ist beneos://", "Umstellung nach dem Netz: kein Schluessel"],
+    ersetze: [[SETTINGS, "export function schluesselfreiAdresse(url) {\n  if (!streamKey()) return url\n", "export function schluesselfreiAdresse(url) {\n  return url\n"]] },
 ];
 
 /*
@@ -2978,6 +2983,12 @@ const EIGENPROBEN = {
   zeichen: {
     "ohne Wechsel: genau ein Abruf":
       "Gegenwert der Schluesselwechsel-Probe (Kalt-Review 01.12.): eine Sabotage, die nach jedem Abruf neu holt, liefe ohne Ende; die Wechsel-Seite ist per Sabotage bewacht.",
+    "Umstellung: ein Feld geplant":
+      "Vorbedingung von 3d: ohne geplantes Feld prueft der Abschnitt nichts. Der Plan gehoert stre-T-064 und ist dort bewacht (stream-umstellung.test).",
+    "Umstellung nach dem Netz: kein z.":
+      "Das Schreibnetz setzt nie ein Zeichen ein, es nimmt nur welche heraus; eine beneos://-Adresse traegt keins. Eine Sabotage, die hier ein Zeichen einsetzt, muesste ein Verhalten erfinden, das kein Codeweg hat.",
+    "Umstellung nach dem Netz: Aenderung unveraendert":
+      "Das Netz fasst nur Werte mit der Zeichenform an (VERDACHT); jede Sabotage, die Werte ohne Zeichen aendert, muesste ein neues Verhalten erfinden. Die Gegenseite (ein Zeichen wird getauscht) bewachen Abschnitt 3 und 3b.",
     "[Struktur] stream-zeichen.mjs ist ladbar":
       "Vorbedingung des Satzes: ohne die Datei laeuft keine Probe. Der Laeufer kann keine Datei entfernen; bewacht ist jede Probe dahinter.",
     "503: Schluessel im vorbereiteten Feld":
