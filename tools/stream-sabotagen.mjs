@@ -2968,6 +2968,18 @@ const SABOTAGEN = [
     ersetze: [[BILDER, "const tor = medienAdresse(adresse)", "const tor = leinwandAdresse(adresse)"]] },
   { satz: "zeichen", ziel: ["[Struktur] stream-karten.mjs Kartenbild ueber zeichenAdresse"],
     ersetze: [[KARTEN, "    src: zeichenAdresse(assetUrl(wer.release, \"\", eintrag.pfad)),", "    src: assetUrl(wer.release, \"\", eintrag.pfad),"]] },
+  // Klappkarten ueber den Abrufweg (stre-T-698, Befund B1 aus stre-T-062).
+  { satz: "klappkarten", ziel: ["Blatt: Vorderseite ist blob:", "Blatt: Rueckseite ist blob:", "Blatt: kein Schluessel in den Karten",
+    "Blatt: drei Bilder gehalten", "Blatt: die Karten wurden am Tor geholt", "Ersatz: beide Karten blob:", "Ersatz: kein Schluessel in den Karten"],
+    ersetze: [[SHEET, "    beneosBildAusVorrat(root, sheet).catch(", "    Promise.resolve().catch("]] },
+  { satz: "klappkarten", ziel: ["Begleiter: beide Karten blob:", "Begleiter: kein Schluessel in den Karten", "Begleiter: zwei Bilder gehalten"],
+    ersetze: [[COMP, "    beneosBildAusVorrat(node, this).catch(", "    Promise.resolve().catch("]] },
+  { satz: "klappkarten", ziel: ["Begleiter abgebaut: alles losgelassen"],
+    ersetze: [[COMP, "    this.element = null;\n    bilderLoslassen(this);\n", "    this.element = null;\n"]] },
+  { satz: "klappkarten", ziel: ["Reihe: ein Rerender ohne Karte laesst sie los"],
+    ersetze: [[BILDER, "  const davor = laufend.get(fenster) ?? Promise.resolve()", "  const davor = Promise.resolve()"]] },
+  { satz: "klappkarten", ziel: ["Reihe: loslassen raeumt den Halter"],
+    ersetze: [[BILDER, "  return allesLoslassen(halter)\n", "  return 0\n"]] },
   // Umstellung (stre-T-064) durch das Schreibnetz: schreibt die Umstellung die
   // Toradresse statt der schluesselfreien Form, darf das Netz den Schluessel
   // nicht durchlassen, ohne dass die Probe es merkt.
@@ -2980,6 +2992,18 @@ const SABOTAGEN = [
  */
 const VM_VORLAGE = "Aussage ueber die Vorlage des Erzeugers, nicht ueber das Modul: keine Sabotage am Modul kann sie rot machen. Bewacht beim Erzeuger, /4 in beneos-cloud-server tests/test-vertrag-manifest.php, /2 in beneos-stream-beta test_vertrag_manifest2.py; aendert ein Erzeuger seine Form, wird sie hier rot, sobald die Vorlage auf dem Integrationszweig liegt.";
 const EIGENPROBEN = {
+  klappkarten: {
+    "Blatt: zwei Karten eingefuegt":
+      "Vorbedingung des Abschnitts: das Einfuegen gehoert dem Blatt und ist in stream-beute.test bewacht (der Rufer erreicht die Vorlage).",
+    "Blatt: das Beschreibungsbild bleibt blob:":
+      "Gegenwert: das Beschreibungsbild tauscht schon der Flaechenhaken, das bewacht stream-bilder.test; hier steht nur, dass der zweite Durchlauf es nicht kaputt macht.",
+    "Blatt zu: alles losgelassen":
+      "Der Schliesshaken laesst los, bewacht in stream-bilder.test (der close-Haken gibt beide frei).",
+    "Reihe: die Karte ist blob:":
+      "Vorbedingung der Reihe-Probe: ein Tausch ohne Reihe setzt die Karte ebenso; bewacht ist der Stand danach.",
+    "Begleiter: zwei Karten":
+      "Vorbedingung des Abschnitts: die Vorlage des Begleiters ist in stream-beute.test bewacht.",
+  },
   zeichen: {
     "ohne Wechsel: genau ein Abruf":
       "Gegenwert der Schluesselwechsel-Probe (Kalt-Review 01.12.): eine Sabotage, die nach jedem Abruf neu holt, liefe ohne Ende; die Wechsel-Seite ist per Sabotage bewacht.",
@@ -3337,7 +3361,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "flaggen", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "flaggen", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

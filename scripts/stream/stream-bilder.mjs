@@ -395,8 +395,36 @@ function melde(adresse, grund) {
  * `fenster` ist die Anwendung, die das Element haelt. Sie wird gebraucht, um die
  * Blob-Adressen beim naechsten Render und beim Schliessen wieder loszulassen.
  */
-export async function beneosBildAusVorrat(wurzel, fenster) {
-  const leer = { angefasst: 0, fehlgeschlagen: 0, uebersprungen: 0, imEditorFenster: false }
+export function beneosBildAusVorrat(wurzel, fenster) {
+  /*
+   * IN REIHE JE HALTER (stre-T-698). Eine Flaeche kann zweimal tauschen
+   * lassen: der Haken beim Render und die Flaeche selbst, wenn sie Bilder
+   * erst nach einem `await` einfuegt (Klappkarten im Gegenstandsblatt).
+   * Liefen beide nebeneinander, schriebe der zuerst gestartete, aber spaeter
+   * fertige Durchlauf seinen Stand ueber den des zweiten, und die Karten
+   * fehlten in `jeFenster`: ein Rerender liesse sie dann bis zum Schliessen
+   * stehen.
+   */
+  const davor = laufend.get(fenster) ?? Promise.resolve()
+  const lauf = davor.catch(() => {}).then(() => tauschLauf(wurzel, fenster))
+  laufend.set(fenster, lauf)
+  lauf.catch(() => {}).finally(() => { if (laufend.get(fenster) === lauf) laufend.delete(fenster) })
+  return lauf
+}
+
+/** Laufende Tauschdurchlaeufe je Halter, fuer die Reihe oben. */
+const laufend = new Map()
+
+/**
+ * Laesst alles los, was ein Halter haelt. Fuer Flaechen ohne eigenen
+ * Schliesshaken, etwa das Begleitfenster des Gegenstandsblatts (stre-T-698).
+ */
+export function bilderLoslassen(halter) {
+  return allesLoslassen(halter)
+}
+
+async function tauschLauf(wurzel, fenster) {
+  const leer ={ angefasst: 0, fehlgeschlagen: 0, uebersprungen: 0, imEditorFenster: false }
   // AM SCHLUESSEL, NICHT AM MODUS (stre-T-116). Seit das HTML Form (a) traegt,
   // zeigt ohne diesen Tausch auch eine Welt mit Schluessel und Modus aus nur
   // den Platzhalter. Bei Modus aus wird nur Form (a) getauscht, der Abruf geht

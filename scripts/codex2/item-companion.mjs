@@ -18,6 +18,7 @@
 
 import { getLootFlags, beneosCloudCardPaths, isBeneosSrdItem } from "../loot/loot-schema.mjs";
 import { karteFuerBlatt } from "../stream/stream-karten.mjs";
+import { beneosBildAusVorrat, bilderLoslassen } from "../stream/stream-bilder.mjs";
 import { OriginsRegistry } from "../loot/origins-registry.mjs";
 import { ORIGIN_META, RARITY_COLOR, RARITY_MODIFIER } from "./origin-meta.mjs";
 
@@ -115,6 +116,7 @@ export class ItemCompanion {
     this._teardownObservers();
     this.element?.remove();
     this.element = null;
+    bilderLoslassen(this);
     this.mode = null;
     if (!keepCache) {
       this.flipped = false;
@@ -140,6 +142,10 @@ export class ItemCompanion {
 
     document.body.appendChild(node);
     this._positionSide(sheetEl, node);
+    // Das Begleitfenster haengt an `document.body`, kein Flaechenhaken von
+    // `stream-bilder.mjs` erreicht es (OP-PRJ-215). Also tauscht es selbst,
+    // mit sich als Halter; `destroy()` laesst los (stre-T-698).
+    beneosBildAusVorrat(node, this).catch((e) => console.warn("Beneos | Companion-Karten nicht ueber den Abrufweg:", e));
 
     this._bindActions(node);
     this.element = node;

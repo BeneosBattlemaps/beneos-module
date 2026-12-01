@@ -1,5 +1,6 @@
 import { getLootFlags, beneosCloudCardPaths, isBeneosSrdItem } from "./loot-schema.mjs";
 import { karteFuerBlatt } from "../stream/stream-karten.mjs";
+import { beneosBildAusVorrat } from "../stream/stream-bilder.mjs";
 import { OriginsRegistry } from "./origins-registry.mjs";
 
 const TEMPLATE_PATH = "modules/beneos-module/templates/loot/item-sheet-extras.hbs";
@@ -90,6 +91,14 @@ export class ItemSheetExtender {
       ?? root;
 
     target.insertAdjacentHTML("afterbegin", html);
+
+    // DIE KARTEN KOMMEN NACH DEM TAUSCH, stre-T-698. Der Tausch in
+    // `stream-bilder.mjs` laeuft synchron im selben Haken und ist vorbei, wenn
+    // die Karten nach den beiden `await` oben eingefuegt werden. Ohne diesen
+    // Ruf laden sie direkt ueber die Toradresse, ohne Vorrat und ohne
+    // Ersatzbild. Die ganze Wurzel geht hinein, damit die Beschreibungsbilder
+    // weiter als gehalten zaehlen; losgelassen wird beim Schliessen des Blatts.
+    beneosBildAusVorrat(root, sheet).catch((e) => console.warn("Beneos | Klappkarten nicht ueber den Abrufweg:", e));
 
     // After injecting our extras, mark the legacy Type/Cards/Flavor blocks
     // in the description so they don't render alongside our dynamic version.
