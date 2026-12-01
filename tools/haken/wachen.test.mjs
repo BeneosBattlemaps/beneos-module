@@ -329,6 +329,15 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
     rg.urteil("bank", 2, "12.0 s, Befunde 0, nicht pruefbar 1"), "nicht gemessen")
   p.gleich("das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende",
     rg.auszug("bank", ["  BEFUND S1 a: x", ...Array(20).fill("  ok y"), "Befunde 1, nicht pruefbar 0"].join("\n")).includes("  BEFUND S1 a: x"), true)
+  // MO-090: Die gemeinsame Marke liest die Pruefzeit-Wache, sie gehoert allein
+  // dem Nachtlauf. Ein Handlauf schreibt in seinen eigenen Baum, auch im
+  // Hauptklon, wo git-dir und common-dir derselbe Ordner sind.
+  p.gleich("mit --nachtlauf liegt die Marke im gemeinsamen git-Ordner",
+    rg.markenZiel(["--nachtlauf"], "C:/k/.git", "C:/k/.git/worktrees/b"), join("C:/k/.git", "beneos-nachtlauf.json"))
+  p.gleich("Gegenwert: ohne --nachtlauf liegt die Marke im eigenen Baum, auch im Hauptklon unter anderem Namen",
+    rg.markenZiel([], "C:/k/.git", "C:/k/.git"), join("C:/k/.git", "beneos-regression.json"))
+  p.gleich("ohne --nachtlauf liegt die Marke im git-Ordner des Paketbaums, nicht im gemeinsamen",
+    rg.markenZiel([], "C:/k/.git", "C:/k/.git/worktrees/b"), join("C:/k/.git/worktrees/b", "beneos-regression.json"))
 }
 p.gleich("die Regression faehrt jeden Zuruf-Satz der Bank einzeln (doppelwache, vorpush, vertrag, betreffkennung)",
   ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"]

@@ -2402,6 +2402,9 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["eine Bank mit Befunden und nicht pruefbaren Sabotagen ist rot, nicht ungemessen"], ersetze: [[REGRESSION, "  if (art === \"bank\" && /\\bBefunde [1-9]\\d*/.test(aus)) return \"rot\"\n", ""]] }, // W39
   { satz: "wachen", ziel: ["Gegenwert: eine Bank nur mit nicht pruefbaren Sabotagen ist nicht gemessen"], ersetze: [[REGRESSION, "  if (art === \"bank\" && /\\bBefunde [1-9]\\d*/.test(aus)) return \"rot\"\n", "  if (art === \"bank\") return \"rot\"\n"]] }, // W40
   { satz: "wachen", ziel: ["das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende"], ersetze: [[REGRESSION, "  if (art !== \"bank\") return zeilen.slice(-12)\n", "  return zeilen.slice(-12)\n"]] }, // W41
+  { satz: "wachen", ziel: ["mit --nachtlauf liegt die Marke im gemeinsamen git-Ordner"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return false\n"]] }, // W42 (MO-090)
+  { satz: "wachen", ziel: ["Gegenwert: ohne --nachtlauf liegt die Marke im eigenen Baum, auch im Hauptklon unter anderem Namen"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return true\n"]] }, // W43 (MO-090)
+  { satz: "wachen", ziel: ["ohne --nachtlauf liegt die Marke im git-Ordner des Paketbaums, nicht im gemeinsamen"], ersetze: [[REGRESSION, "    : path.join(gitDir, \"beneos-regression.json\")\n", "    : path.join(commonDir, \"beneos-regression.json\")\n"]] }, // W44 (MO-090)
   // ------------------------------------------------------------- lesemenge
   // MO-086 (G11): Auswahl nach Lesemenge, Nachmessung, Sperrklinken, Spur, G10.
   { satz: "lesemenge", ziel: ["nur fremde Datei vorgemerkt: x laeuft nicht", "alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht"], ersetze: [[HAKEN, "    lm_hat gemessen \"$w_satz\" && return 1", "    lm_hat gemessen \"$w_satz\" && return 0"]] }, // L1
