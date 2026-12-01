@@ -9,17 +9,35 @@ All notable changes to this module will be documented in this file.
 **Fixes**
 - Fixed: Beneos Cloud requests now carry your world ID inside the request instead of the web address, which keeps it out of server logs.
 - Fixed: Map notes linked to the Beneos documentation no longer show the hidden link code in their label.
+- Fixed: Loading a world no longer writes a compatibility warning from the Beneos module to the browser console.
 - Fixed: On Foundry V14, repairing or removing a missing map file now also reaches the scene background and foreground.
 - Fixed: On Foundry V14, the missing files list now calls a scene's background "Scene background" instead of "Underground background".
-- Fixed: On Foundry V14, scenes with several levels now get every level's map checked, repaired and switched between animated and still, and the missing files list names the level.
-- Fixed: The repair dialog no longer reports success when a change did not take effect, and the animated or still map switch now tells you when it fails and puts a half-switched map back.
-- Fixed: Removing a missing file in the repair dialog now removes only that file: a journal page keeps its text, tokens, map notes and roll table results keep their place with a placeholder icon, and "Delete Actor" now also works for an effect on an item.
-- Fixed: The repair dialog can now reset a missing roll table picture, and it checks journal images by the file they actually show instead of listing ones it cannot fix.
-- Fixed: Repairing missing file paths now also fixes pictures and videos in Markdown journal pages, including reference-style images, and a page only counts as repaired when the change took effect.
+- Fixed: On Foundry V14, the check for missing files now covers the map on every level of a scene.
+- Fixed: On Foundry V14, repairing missing file paths now reaches the map on every level of a scene.
+- Fixed: On Foundry V14, the switch between animated and still maps now changes the map on every level of a scene.
+- Fixed: On Foundry V14, the missing files list now names the level a missing map belongs to.
+- Fixed: Names with special characters now show correctly in the confirmation questions of the repair dialog.
+- Fixed: The repair dialog no longer reports success when a change did not take effect.
+- Fixed: The animated or still map switch now tells you when it fails or only partly works.
+- Fixed: When the animated or still map switch fails halfway, the map now goes back to how it was before.
+- Fixed: Removing a missing file from a journal page's text now removes only that file, so the rest of the page stays as you wrote it.
+- Fixed: Removing a missing picture from an image journal page now keeps the page.
+- Fixed: A token, map note or roll table result with a missing icon now gets a placeholder icon in the repair dialog instead of being deleted.
+- Fixed: The repair dialog no longer overwrites a picture you replaced by hand while the dialog was open.
+- Fixed: A file that is missing several times on the same journal page now appears only once in the missing files list.
+- Fixed: "Delete Actor" in the repair dialog now works for a missing icon on an effect of an item.
+- Fixed: For an effect inside a copied actor, the repair dialog now acts on the right copy.
+- Fixed: The repair dialog can now reset a missing roll table picture.
+- Fixed: The repair dialog now checks pictures and videos in journal pages by the file they actually show.
+- Fixed: Repairing missing file paths now also fixes pictures and videos in Markdown journal pages, including reference-style images.
+- Fixed: Repairing missing file paths now counts a page as repaired only when the change took effect.
+- Fixed: Removing a missing file from a Markdown journal page now also works for reference-style images.
+- Fixed: Removing a reference-style image from a Markdown journal page no longer leaves its link line visible on the page.
 - Fixed: After importing a scene pack, the check for missing files now also covers roll table pictures.
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.
+- Changed: The troubleshooting report you copy from the repair dialog now uses commas instead of dashes.
 
 ### 14.4.13 # 2026-11-26
 
