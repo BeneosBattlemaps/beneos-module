@@ -35,6 +35,47 @@
 import { execFile } from "node:child_process"
 
 export const ZEITGRENZE_MS = 120000
+
+/**
+ * LIMITS PER SET (MO-099). The keys are set names of `tools/stream-sabotagen.mjs`.
+ * Every other set gets `ZEITGRENZE_MS`.
+ *   doppelwache     runs the pre-commit hook ten times, at most two at once,
+ *                   with stubs instead of the stream sets. Measured 204 s
+ *                   alone, 459 s next to a second run, more under four
+ *                   parallel copies (at 600 s three sabotages hit the limit).
+ *   vorpush         pushes for real in every case and was just above the
+ *                   default after the cold review of stre-T-028; more under load.
+ *   betreffkennung  makes real commits in throwaway repositories. Its base run
+ *                   took more than 120 s under load and ended the whole set as
+ *                   not checkable; with 600000 it was green (MO-099).
+ * Without `--zeitgrenze` the sabotage runs of a set keep the same limit, they
+ * do the same work as its base run. Read only through `grundGrenze` and
+ * `laufGrenze`.
+ */
+const GRENZE_SATZ = Object.freeze({ doppelwache: 1500000, vorpush: 600000, betreffkennung: 600000 })
+
+/**
+ * Limit of the base run of a set, the run without sabotage. It ignores
+ * `--zeitgrenze` on purpose: `--zeitgrenze 1` must kill a sabotage run, not
+ * the base run, or the path that reports a kill with an S number never runs.
+ */
+export function grundGrenze(satz) {
+  return Object.hasOwn(GRENZE_SATZ, satz) ? GRENZE_SATZ[satz] : ZEITGRENZE_MS
+}
+
+/**
+ * Limit of a sabotage run. `roh` is the raw value of `--zeitgrenze` or null;
+ * an explicit value wins, otherwise the set keeps its base limit. A value that
+ * is no whole number of milliseconds from 1 throws: execFile sets no timer at
+ * 0 and throws on NaN or a fraction only inside the first run.
+ */
+export function laufGrenze(satz, roh) {
+  if (roh == null) return grundGrenze(satz)
+  const ms = Number(roh)
+  if (!Number.isInteger(ms) || ms < 1) throw new RangeError(`--zeitgrenze needs whole milliseconds from 1, got "${roh}"`)
+  return ms
+}
+
 export const ROT_PRAEFIXE = ["  ROT  "]
 export const OK_PRAEFIXE = ["  ok   "]
 const STDERR_ZEILEN = 12
