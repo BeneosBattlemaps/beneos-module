@@ -92,7 +92,18 @@ gleich("Modus aus mit Schluessel: die Konsole ist maskiert", zeile.includes(SCHL
 gleich("Modus aus mit Schluessel: die Konsolenzeile bleibt erhalten", zeile.startsWith(`Loaded ${GATE}/a/`), true)
 gleich("Modus aus mit Schluessel: prepareBaseData ist gewickelt",
   Object.hasOwn(Kachel.prototype, Symbol.for("beneos.stream.leinwand")), true)
-gleich("Modus aus mit Schluessel: das Schreibnetz haengt", haken.namen().includes("preUpdateTile"), true)
+/*
+ * Auch hier die Wirkung, nicht der Hakenname (stre-T-124 Teil M): seit
+ * `installZeichen` haengt ein zweiter Behandler an `preUpdateTile`, und die
+ * Namensprobe blieb gruen, als die Leinwand nicht eingebaut war (S696).
+ * Gefragt wird, ob eine Toradresse im eigenen Feld schluesselfrei wird.
+ */
+{
+  const aenderung = { texture: { src: `${GATE}/a/${SCHLUESSEL}/beneos_bm_0113/4k/karte.webp` } }
+  await haken.rufe("preUpdateTile", {}, aenderung, {}, "nutzer")
+  gleich("Modus aus mit Schluessel: das Schreibnetz haengt",
+    aenderung.texture.src.startsWith("beneos://") && !aenderung.texture.src.includes(SCHLUESSEL), true)
+}
 /*
  * DIE WIRKUNG, NICHT DER HAKENNAME (stre-T-119). Bis dahin stand hier
  * `haken.namen().includes("updateSetting")`. Seit `installStreamKlang` haengt
