@@ -64,7 +64,8 @@
  * in ihrem eigenen DOM; das Dokument behaelt Form (a).
  */
 
-import { istPlatzhalter, assetUrl, streamKey, streamMode, zerlegeAdresse, leinwandAdresse } from "./stream-settings.mjs"
+import { istPlatzhalter, assetUrl, streamKey, streamMode, zerlegeAdresse } from "./stream-settings.mjs"
+import { medienAdresse } from "./stream-zeichen.mjs"
 import { ours, sammelSchluessel } from "./stream-fetch.mjs"
 import { reportFailure } from "./stream-report.mjs"
 import { isOffline } from "./stream-online.mjs"
@@ -458,7 +459,7 @@ export async function beneosBildAusVorrat(wurzel, fenster) {
       // gespeichert wird aus dem Dokument, und im Editor tauscht dieser Weg
       // gar nicht (`imEditor`).
       if (formA) {
-        const tor = leinwandAdresse(adresse)
+        const tor = medienAdresse(adresse)
         if (tor !== adresse) el.setAttribute("src", tor)
       }
     }
@@ -589,7 +590,7 @@ function linkKlick(ereignis) {
     if (!a || imEditor(a) || !streamKey()) return false
     const roh = a.getAttribute("data-beneos-href")
     if (!istPlatzhalter(roh)) return false
-    const ziel = leinwandAdresse(roh)
+    const ziel = medienAdresse(roh)
     if (typeof ziel !== "string" || ziel === roh || !/^https:\/\//i.test(ziel) || !ours(ziel)) return false
     ereignis.preventDefault()
     ereignis.stopPropagation?.()
@@ -624,7 +625,7 @@ export function medienAnzeigen(wurzel, fenster) {
     for (const [haupt, datenName] of MEDIEN_PAARE) {
       const roh = el.getAttribute(datenName)
       if (!istPlatzhalter(roh)) continue
-      const ziel = leinwandAdresse(roh)
+      const ziel = medienAdresse(roh)
       if (typeof ziel !== "string" || ziel === roh || !/^https:\/\//i.test(ziel) || !ours(ziel)) continue
       const maske = maskiere(ziel)
       const jetzt = el.getAttribute(haupt) ?? ""
@@ -658,7 +659,7 @@ function srcsetAnzeigen(el) {
   for (const f of srcsetTeile(roh)) {
     if (!/^beneos:/i.test(f.adresse)) continue
     if (!istPlatzhalter(f.adresse)) return false
-    const ziel = leinwandAdresse(f.adresse)
+    const ziel = medienAdresse(f.adresse)
     if (typeof ziel !== "string" || ziel === f.adresse || !/^https:\/\//i.test(ziel) || !ours(ziel)) return false
     ziele.set(f.adresse, ziel)
   }

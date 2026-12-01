@@ -25,6 +25,7 @@ import { ohneSchluessel, ohneSchluesselImText, reportFailure, reportedSoFar } fr
 import { isOffline, noteResult } from "./stream-online.mjs"
 import { meldeAusfall, merkeVideoToast } from "./stream-hinweis.mjs"
 import { merkeErsatz } from "./stream-ersatz-speicher.mjs"
+import { istZeichenAdresse, schluesselAdresse, zeichenAbgewiesen, zeichenAdresse, zeichenBereit, zeichenVerwerfen } from "./stream-zeichen.mjs"
 
 const CACHE_NAME = "beneos-stream-v1"
 const TTL_MS = 72 * 60 * 60 * 1000
@@ -2048,8 +2049,13 @@ async function alleImSpeicherBei(urls, an) {
     urspruenglicherAbruf = original
 
     globalThis.fetch = async function beneosStreamFetch(input, init) {
-      const url = typeof input === "string" ? input : input?.url
-      if (!url || !ours(url)) return original(input, init)
+      const roh = typeof input === "string" ? input : input?.url
+      if (!roh || !ours(roh)) return original(input, init)
+      // Innen gilt nur die Schluesselform (stre-T-124 Teil M): ein vorbereitetes
+      // Feld kann ein Zeichen tragen, und Vorrat, Zusammenlegen, Zaehler,
+      // Abweisungslisten und Meldungen sollen dieselbe Datei nicht zweimal
+      // fuehren. Erst der Netzabruf unten setzt das Zeichen wieder ein.
+      const url = schluesselAdresse(roh)
 
       // Der Berichtskanal geht am Ersatz vorbei.
       //
@@ -2078,6 +2084,11 @@ async function alleImSpeicherBei(urls, an) {
       // ihren eigenen Fehlschlag meldet, verfaelscht genau die Zahl, fuer die
       // sie da ist.
       if (/\/health(\?|$)/.test(url)) return original(input, init)
+
+      // Der Abruf des Sitzungszeichens (stre-T-124 Teil M) ist keine Datei und
+      // traegt den Schluessel im Rumpf. Kein Vorrat, keine Zeitgrenze von hier,
+      // keine Meldung; `zeichenHolen` bringt seine eigene Grenze mit.
+      if (/^https?:\/\/[^/]+\/zeichen(\?|$)/.test(url)) return original(input, init)
 
       // In the measuring mode neither of the two applies, and both would falsify
       // the measurement. The store would answer the second run of a comparison
@@ -2134,6 +2145,12 @@ async function alleImSpeicherBei(urls, an) {
       // vor (siehe stream-ersatz-speicher.mjs).
       if (!measuring && isOffline() && istBild(url) && !fuerOberflaeche(init)) merkeErsatz(url)
       if (!measuring && isOffline()) return offlineAntwort(url)
+
+      // Laeuft gerade der Abruf des Sitzungszeichens (Weltstart, Erneuerung),
+      // wartet die Anfrage darauf, damit schon die erste Szene ohne Schluessel
+      // laedt. Vor dem Platz und vor dem Budget: das Warten (hoechstens die
+      // Zeitgrenze von `zeichenHolen`) belegt die Leitung nicht.
+      await zeichenBereit()
 
       // Laeuft schon jemand fuer diese Adresse? Dann mitwarten statt zweimal
       // holen. Die Begruendung steht bei `gleicheAdresse` ganz oben.
@@ -2268,9 +2285,26 @@ async function alleImSpeicherBei(urls, an) {
         ? AbortSignal.any([callerSignal, controller.signal])
         : controller.signal
 
+      // DAS SITZUNGSZEICHEN STATT DES SCHLUESSELS, NUR AN DIESER STELLE
+      // (stre-T-124 Teil M). Vorrat, Zusammenlegen, Zaehler und Meldungen
+      // oben und unten behalten die Adresse des Aufrufers; erst was ans Netz
+      // geht, traegt das Zeichen. Auf das erste Zeichen wird weiter oben vor
+      // dem Platz gewartet.
+      const leitung = zeichenAdresse(url)
+      const mitAdresse = (adresse) => (adresse === roh ? input
+        : (typeof input === "string" || input instanceof URL) ? adresse : new Request(adresse, input))
+
       let response
       try {
-        response = await original(input, { ...(init || {}), signal })
+        response = await original(mitAdresse(leitung), { ...(init || {}), signal })
+        // Das Tor kann das Zeichen nicht oeffnen (abgelaufen, rotiert): einmal
+        // mit dem Schluessel, den das Tor unbegrenzt annimmt. Eine Abweisung
+        // mit Zeichen schreibt am Tor nichts.
+        if (istZeichenAdresse(leitung) && zeichenAbgewiesen(response)) {
+          zeichenVerwerfen()
+          const ohne = schluesselAdresse(leitung)
+          if (ohne !== leitung) response = await original(mitAdresse(ohne), { ...(init || {}), signal })
+        }
       } catch (err) {
         if (controller.signal.aborted) {
           // Erst zaehlen, dann beenden: `beenden` setzt die Sperre, die

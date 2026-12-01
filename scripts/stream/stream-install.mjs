@@ -43,6 +43,7 @@ import { MODULE_ID, assetUrl, downloadMode, pinStillsEnabled, schluesselfreiAdre
 // Die Gegenrichtung gibt es nicht: stream-fetch kennt weder diese Datei noch
 // `assetUrl`, deshalb kann kein Ladekreis entstehen.
 import { merkePruefsummen } from "./stream-fetch.mjs"
+import { istZeichenAdresse, schluesselAdresse, zeichenAbgewiesen, zeichenAdresse, zeichenVerwerfen } from "./stream-zeichen.mjs"
 import { htmlSchluesselfrei, textSchluesselfrei } from "./stream-html.mjs"
 
 const PACK_SOURCE_PREFIX = "beneos_assets/beneos_battlemaps/"
@@ -287,7 +288,17 @@ export function buildStreamPack(manifest, release, variant) {
  * from them without knowing where they came from.
  */
 export async function listReleases() {
-  const response = await fetch(`${streamBase().replace(/\/+$/, "")}/catalog/${streamKey()}`)
+  // Mit Sitzungszeichen auch ohne eingebauten Ersatz (Modus aus); mit Ersatz
+  // ist der Tausch dort derselbe und aendert nichts mehr (stre-T-124).
+  const adresse = zeichenAdresse(`${streamBase().replace(/\/+$/, "")}/catalog/${streamKey()}`)
+  let response = await fetch(adresse)
+  // Ohne Ersatz (Modus aus) fehlt dessen Rueckweg: weist das Tor das Zeichen
+  // ab, einmal mit Schluessel (Kalt-Review 01.12.). Mit Ersatz kommt hier nie
+  // eine Abweisung an, der Ersatz hat schon getauscht.
+  if (istZeichenAdresse(adresse) && zeichenAbgewiesen(response)) {
+    zeichenVerwerfen()
+    response = await fetch(schluesselAdresse(adresse))
+  }
   if (!response.ok) {
     // Der Status geht mit, damit das Fenster 403 (abgewiesen) vom Ausfall
     // unterscheiden kann (stre-T-130). Die Meldung bleibt, wie sie war.

@@ -27,7 +27,8 @@
  * with a budget of its own. Losing it costs motion and nothing else.
  */
 
-import { drawBudget, maxConcurrent, streamEnabled, leinwandAdresse } from "./stream-settings.mjs"
+import { drawBudget, maxConcurrent, streamEnabled } from "./stream-settings.mjs"
+import { medienAdresse } from "./stream-zeichen.mjs"
 import { abortAll, inFlightCount, laufendeAbrufe } from "./stream-fetch.mjs"
 import { reportFailure } from "./stream-report.mjs"
 import { aufbauEnde } from "./stream-hinweis.mjs"
@@ -46,7 +47,7 @@ export function videoTilesOf(scene) {
     // Die Flagge ist kein vorbereitetes Feld und traegt seit stre-T-102 die
     // schluesselfreie Form. Geladen wird mit dem Schluessel von heute; die
     // Flagge selbst bleibt unberuehrt, denn sie wird gespeichert.
-    if (flag?.role === "stream-video" && flag.video) out.push({ tile, url: leinwandAdresse(flag.video) })
+    if (flag?.role === "stream-video" && flag.video) out.push({ tile, url: medienAdresse(flag.video) })
   }
   return out
 }
