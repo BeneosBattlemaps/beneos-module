@@ -37,6 +37,8 @@ All notable changes to this module will be documented in this file.
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.
+- Changed: Scene renames in future releases now reach you when you update a battlemap that you installed or updated with this version, unless you renamed the scene yourself.
+- Changed: After an update, the install window now names the scenes that the release no longer contains.
 
 ### 14.4.13 # 2026-11-26
 

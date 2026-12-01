@@ -1553,6 +1553,7 @@
   "BENEOS.Cloud.Install.AssetsMissing": "Impossibile installare {count} risorsa/e, potrebbero apparire come mancanti. Controlla la console o reinstalla il pacchetto.",
   "BENEOS.Cloud.Install.RateLimited": "Beneos Cloud è occupato. Si riprende tra {seconds} s.",
   "BENEOS.Cloud.Install.ConvertedUploads": "{count} file sono stati convertiti in un altro formato da un modulo di terze parti (come Media Optimizer) durante l'installazione. Beneos ha aggiornato automaticamente tutti i riferimenti.",
+  "BENEOS.Cloud.Install.WithdrawnScenes": "Questa versione non contiene più: {names}. Le tue copie restano nel tuo mondo.",
   "BENEOS.Cloud.Install.Report.ConvertedUploads": "{count} file caricati sono stati convertiti in un altro formato da un modulo di terze parti (come Media Optimizer). Beneos ha aggiornato automaticamente tutti i riferimenti, non è un errore.",
   "BENEOS.Cloud.Install.Report.Cat.permission": "scrittura bloccata",
   "BENEOS.Cloud.Install.Report.Cat.quota": "spazio esaurito",

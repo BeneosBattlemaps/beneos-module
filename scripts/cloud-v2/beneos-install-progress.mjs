@@ -358,13 +358,15 @@ export class BeneosBattlemapInstallProgress extends HandlebarsApplicationMixin(A
     this.#maybeAutoLaunchTour()
   }
 
-  markCompleted({ noChanges = false } = {}) {
+  markCompleted({ noChanges = false, zusatz = "" } = {}) {
     this._state = "completed"
     this._currentLabel   = null
     this._currentSpinner = false
     this._completedMessage = game.i18n.localize(noChanges
       ? "BENEOS.Cloud.Bmap.InstallProgress.CompletedNoChangesBody"
       : "BENEOS.Cloud.Bmap.InstallProgress.CompletedBody")
+    // MO-091: der Satz zu den Szenen, die das Release nicht mehr enthaelt.
+    if (zusatz) this._completedMessage += " " + zusatz
     // Any phase still active or pending => mark done (process() returned, so
     // we trust scene-packer's "everything ran" semantics).
     for (const v of this._phases.values()) {

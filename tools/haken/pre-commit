@@ -217,6 +217,7 @@ scripts/cloud-v2/origin-schluessel.test.mjs
 scripts/cloud-v2/otp-fehler.test.mjs
 scripts/cloud-v2/release-alias-vergleich.test.mjs
 scripts/cloud-v2/retry-nachlauf.test.mjs
+scripts/cloud-v2/szenen-update.test.mjs
 scripts/cloud-v2/transfer-drossel.test.mjs
 scripts/canvas/map-sharpen-curve.test.mjs
 scripts/analytics-scene-pack.test.mjs

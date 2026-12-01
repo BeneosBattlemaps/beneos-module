@@ -1553,6 +1553,7 @@
   "BENEOS.Cloud.Install.AssetsMissing": "{count} assetů se nepodařilo nainstalovat a mohou se zobrazovat jako chybějící. Zkontroluj konzoli nebo balíček nainstaluj znovu.",
   "BENEOS.Cloud.Install.RateLimited": "Beneos Cloud je zaneprázdněný. Pokračování za {seconds} s.",
   "BENEOS.Cloud.Install.ConvertedUploads": "{count} soubor(y) byly během instalace převedeny do jiného formátu modulem třetí strany (např. Media Optimizer). Beneos automaticky upravil všechny odkazy.",
+  "BENEOS.Cloud.Install.WithdrawnScenes": "Toto vydání již neobsahuje: {names}. Tvoje kopie zůstávají ve tvém světě.",
   "BENEOS.Cloud.Install.Report.ConvertedUploads": "{count} nahrané soubory byly převedeny do jiného formátu modulem třetí strany (např. Media Optimizer). Beneos automaticky upravil všechny odkazy, nejde o chybu.",
   "BENEOS.Cloud.Install.Report.Cat.permission": "zápis blokován",
   "BENEOS.Cloud.Install.Report.Cat.quota": "nedostatek místa",

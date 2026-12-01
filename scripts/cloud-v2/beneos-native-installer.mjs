@@ -359,9 +359,10 @@ export function szenenEmbeds() {
  * die gerade offene Szene, und ein Update darf den Tisch nicht umschalten.
  *
  * `name` steht hier, weil #istUnsereSzene eine umbenannte Szene ausdruecklich
- * wiedererkennt. Beides zusammen zu haben und den Namen dann doch
- * zurueckzusetzen, waere ein Versprechen, das der naechste Lauf bricht. Preis:
- * ein Release, das eine Szene umbenennt, liefert den neuen Namen nicht nach.
+ * wiedererkennt. Die Schleife in #mergeEineSzene setzt ihn deshalb nie blind.
+ * Einen neuen Paketnamen schreibt allein `szenenNameNachUpdate`, und nur, wenn
+ * die Szene noch den Namen traegt, den der Merker beim letzten Lauf gemerkt hat
+ * (MO-091).
  *
  * `thumb` steht NICHT hier. Das Paket setzt es auf null (#importDocuments), und
  * genau daran erkennt #regenerateSceneThumbs, dass ein neues Vorschaubild
@@ -446,6 +447,95 @@ export function istUnsereSzene(cur, d, releaseDir) {
     if (BeneosInstallState.gleichesRelease(BeneosInstallState.findReleaseDirByScene?.(String(cur?.id || "")), meins)) return true
   } catch (_) { /* Vermerk nicht lesbar, dann zaehlt er eben nicht */ }
   return false
+}
+
+/**
+ * Der Inhalt des Merkers packEmbedIds fuer ein Pack-Szenendokument: welche
+ * eingebetteten Kennungen aus dem Paket kamen, aus welchem Release, und unter
+ * welchem Namen (MO-091).
+ *
+ * @param {object} d          die Szene aus dem Paket
+ * @param {string} releaseDir der Katalogschluessel dieses Laufs
+ */
+export function packEmbedIdsMerker(d, releaseDir) {
+  const ids = {}
+  for (const feld of Object.keys(szenenEmbeds())) {
+    ids[feld] = (Array.isArray(d?.[feld]) ? d[feld] : [])
+      .map(e => String(e?._id || "")).filter(Boolean)
+  }
+  // Getrimmt wie Foundrys Szenenname (StringField trim), sonst gaelte ein
+  // Paketname mit Leerraum am Rand dauerhaft als Kundenumbenennung.
+  return { releaseDir: String(releaseDir || ""), ids, name: String(d?.name || "").trim() }
+}
+
+/**
+ * Welcher Name nach dem schonenden Update an der Szene stehen soll, oder
+ * `null` fuer "Name bleibt" (MO-091).
+ *
+ * Ein neuer Paketname kommt nur an, wenn die Szene noch genau den Namen
+ * traegt, den der Merker DIESES Release beim letzten Lauf gemerkt hat. Weicht
+ * sie davon ab, hat der Kunde umbenannt, und sein Name bleibt.
+ *
+ * Ohne Namen im Merker bleibt der Name immer (Betreiberentscheid 01.12.2026,
+ * Variante A): ob eine Szene frueher vom Paket oder vom Kunden umbenannt
+ * wurde, ist dann nicht zu unterscheiden, und ein Kundenname geht vor. Der
+ * Merker, den dieser Lauf schreibt, traegt den Paketnamen. Traegt die Szene
+ * in diesem Lauf denselben Namen, wirkt ab da jede weitere Umbenennung.
+ * Traegt sie einen anderen, weil ein frueheres Release schon umbenannt hatte
+ * oder das erste Update nach dem Modulupdate umbenennt, gilt ihr Name ab da
+ * als Kundenname und bleibt auch bei jeder spaeteren Umbenennung stehen. Das
+ * ist der Preis von Variante A.
+ *
+ * Der Merker eines anderen Release zaehlt nicht, derselbe unter altem Namen
+ * (Alias) schon, wie in `istUnsereSzene`.
+ */
+export function szenenNameNachUpdate(kundenName, packName, merker, releaseDir) {
+  const gemerkt = typeof merker?.name === "string" ? merker.name.trim() : ""
+  if (!gemerkt) return null
+  if (!BeneosInstallState.gleichesRelease(merker?.releaseDir, releaseDir)) return null
+  const paket = String(packName || "").trim()
+  if (!paket || paket === gemerkt) return null
+  if (String(kundenName || "").trim() !== gemerkt) return null
+  return paket
+}
+
+/**
+ * Die Szenen dieses Release, die das neue Paket nicht mehr enthaelt (MO-091).
+ * Reine Rechnung; geloescht wird nichts, die Liste wird nur genannt.
+ *
+ * Eine Szene zaehlt nur mit BEIDEN Belegen, denn jeder allein trifft auch
+ * Szenen, die nicht zurueckgezogen sind (Kalt-Review MO-091):
+ *   - ihre Kennung steht im Install-Vermerk des Release. Eine Kopie per
+ *     "Duplicate" erbt den Merker, bekommt aber eine neue Kennung.
+ *   - sie traegt den Merker desselben Release. Eine fremde Szene mit gleicher
+ *     Kennung, die als Kollision abgewiesen wurde, steht trotzdem im Vermerk.
+ * Eine leere Paketliste heisst "nicht gelesen" und nennt nichts.
+ *
+ * @param {Array<{id:string,name:string,merkerReleaseDir:string|null}>} weltSzenen
+ * @param {Array<string>} packIds    Szenenkennungen des Pakets in diesem Lauf
+ * @param {Set<string>}   vermerkIds Kennungen aus dem Vermerk dieses Release
+ * @param {string}        releaseDir der Katalogschluessel dieses Laufs
+ * @returns {Array<{id:string,name:string}>} nach Name sortiert
+ */
+export function zurueckgezogeneSzenen(weltSzenen, packIds, vermerkIds, releaseDir) {
+  const paket = new Set((Array.isArray(packIds) ? packIds : []).map(String).filter(Boolean))
+  if (!paket.size || !String(releaseDir || "")) return []
+  const vermerk = vermerkIds instanceof Set ? vermerkIds : new Set()
+  const out = []
+  for (const s of (Array.isArray(weltSzenen) ? weltSzenen : [])) {
+    const id = String(s?.id || "")
+    if (!id || paket.has(id) || !vermerk.has(id)) continue
+    if (!BeneosInstallState.gleichesRelease(s?.merkerReleaseDir, releaseDir)) continue
+    out.push({ id, name: String(s?.name || "") })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Der Satz fuer die Abschlussmeldung, leer ohne zurueckgezogene Szenen. */
+export function zurueckgezogenSatz(szenen, format) {
+  const namen = (Array.isArray(szenen) ? szenen : []).map(s => String(s?.name || "")).filter(Boolean)
+  if (!namen.length) return ""
+  return format("BENEOS.Cloud.Install.WithdrawnScenes", { names: namen.join(", ") })
 }
 
 const JSON_FILE_TO_PHASE = {
@@ -721,6 +811,9 @@ export class BeneosNativeBattlemapInstaller {
       if (!this._importedScenes?.length && !jsons["data/Scene.json"]) {
         throw new Error(game.i18n.localize("BENEOS.Cloud.Bmap.PoiInstall.NoAccess"))
       }
+      // MO-091: nur bei einem Lauf ueber das ganze Release. Ein Szenen-Lauf
+      // sieht nur einen Teil des Pakets und naennte den Rest faelschlich.
+      result.withdrawnScenes = this._sceneScope ? [] : this.#zurueckgezogeneSzenen()
       await this.#verifyAndRepair(installAssets)
       // F5: #importDocuments nulls the author-world scene.thumb path (it would
       // 404 here), so regenerate thumbnails from the now-uploaded backgrounds.
@@ -784,7 +877,7 @@ export class BeneosNativeBattlemapInstaller {
         // Honest completion: if nothing was created or refreshed (everything was
         // already present), say so instead of "ready in the scene directory".
         const noChanges = (result.totals.docsCreated === 0 && result.totals.docsUpdated === 0)
-        this.progress.markCompleted({ noChanges })
+        this.progress.markCompleted({ noChanges, zusatz: this.#zurueckgezogenSatz(result) })
       }
       this.ausgang = "fertig"
     } catch (err) {
@@ -2586,12 +2679,36 @@ export class BeneosNativeBattlemapInstaller {
 
   /** Der Merkerinhalt fuer ein Pack-Szenendokument. */
   #packEmbedIds(d) {
-    const ids = {}
-    for (const feld of Object.keys(szenenEmbeds())) {
-      ids[feld] = (Array.isArray(d?.[feld]) ? d[feld] : [])
-        .map(e => String(e?._id || "")).filter(Boolean)
+    return packEmbedIdsMerker(d, this.record?.releaseDir)
+  }
+
+  /**
+   * Siehe die Modulfunktion `zurueckgezogeneSzenen`. Gelesen werden nur die
+   * Szenen aus dem Vermerk, denn nur sie koennen beide Belege tragen.
+   */
+  #zurueckgezogeneSzenen() {
+    const releaseDir = String(this.record?.releaseDir || "")
+    if (!releaseDir) return []
+    try {
+      const vermerk = BeneosInstallState.installedSceneIds(releaseDir)
+      const welt = []
+      for (const id of vermerk) {
+        const s = game.scenes?.get?.(id)
+        if (!s) continue
+        welt.push({ id, name: String(s.name || ""), merkerReleaseDir: s.getFlag?.("beneos-module", "packEmbedIds")?.releaseDir ?? null })
+      }
+      const packIds = (this._importedScenes || []).map(s => String(s.id))
+      return zurueckgezogeneSzenen(welt, packIds, vermerk, releaseDir)
+    } catch (err) {
+      console.warn("BeneosNativeInstaller | withdrawn scenes not determined", err?.message || err)
+      return []
     }
-    return { releaseDir: String(this.record?.releaseDir || ""), ids }
+  }
+
+  /** Der Satz zu result.withdrawnScenes, uebersetzt; leer ohne Szenen. */
+  #zurueckgezogenSatz(result) {
+    try { return zurueckgezogenSatz(result?.withdrawnScenes, (k, data) => game.i18n.format(k, data)) }
+    catch (_) { return "" }
   }
 
   /**
@@ -2605,7 +2722,8 @@ export class BeneosNativeBattlemapInstaller {
     // mitbraechte, bestimmte sonst, was gleich als "frueher aus dem Paket" gilt
     // und geloescht wird. Beim ZIP-Weg waehlt der Kunde die Datei selbst, der
     // Wert ist also nicht aus unserer Hand.
-    const vorher = cur.getFlag("beneos-module", "packEmbedIds")?.ids || null
+    const merkerVorher = cur.getFlag("beneos-module", "packEmbedIds") || null
+    const vorher = merkerVorher?.ids || null
 
     // 1. Szenenebene. Alles aus dem Paket ausser den Kundenfeldern und den
     // eingebetteten Sammlungen, die Schritt 2 einzeln behandelt.
@@ -2614,6 +2732,9 @@ export class BeneosNativeBattlemapInstaller {
       if (k === "_id" || EMBEDS[k] || SZENE_KUNDENFELDER.has(k)) continue
       update[k] = v
     }
+    // MO-091: der neue Paketname, wenn der Kunde nicht selbst umbenannt hat.
+    const neuerName = szenenNameNachUpdate(cur.name, d?.name, merkerVorher, this.record?.releaseDir)
+    if (neuerName) update.name = neuerName
     // Aus demselben Grund darf der Merker des Pakets nicht mitgeschrieben werden.
     if (update.flags?.["beneos-module"]?.packEmbedIds !== undefined) {
       update.flags = foundry.utils.duplicate(update.flags)

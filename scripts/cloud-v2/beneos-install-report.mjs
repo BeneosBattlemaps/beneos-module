@@ -46,6 +46,23 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
 }
 
+/**
+ * Die Szenen, die das Release nicht mehr enthaelt (MO-091), als Block fuer den
+ * Bericht: `html` maskiert, `zeilen` fuer den kopierbaren Text. Ohne Szenen
+ * beides leer.
+ */
+export function zurueckgezogenBlock(result) {
+  const namen = (Array.isArray(result?.withdrawnScenes) ? result.withdrawnScenes : [])
+    .map(s => String(s?.name || "")).filter(Boolean)
+  if (!namen.length) return { html: "", zeilen: [] }
+  const satz = _f("BENEOS.Cloud.Install.WithdrawnScenes", { names: namen.join(", ") },
+    "This release no longer contains: {names}. Your copies stay in your world.")
+  return {
+    html: `<p style="background:var(--bc-card);border-left:2px solid var(--bc-border-control);padding:8px;border-radius:var(--bc-edge);font-size:max(12px, 0.9em);">${esc(satz)}</p>`,
+    zeilen: ["", `Withdrawn scenes: ${namen.join(", ")}`],
+  }
+}
+
 // Built-in English fallbacks so the report is meaningful even before i18n keys
 // are localised (WIP: en-only for now). Keyed by failure category.
 const HEADLINE_FALLBACK = {
@@ -264,6 +281,7 @@ export class BeneosInstallReport {
         ${preflightBlock}
         <p style="font-size:max(12px, 0.9em);color:var(--bc-text-muted);">${esc(summary)}</p>
         ${convertedBlock}
+        ${zurueckgezogenBlock(result).html}
         ${assetBlock}
         ${docBlock}
         ${envBlock}
@@ -306,6 +324,7 @@ export class BeneosInstallReport {
       lines.push("", "Failed documents:")
       for (const d of docFailures) lines.push(`  [${d.type}] ${d.id}: ${d.error || ""}`)
     }
+    lines.push(...zurueckgezogenBlock(result).zeilen)
     return lines.join("\n")
   }
 }
