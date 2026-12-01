@@ -173,7 +173,8 @@ abschnitt("Halter in Reihe: ein spaeter Durchlauf verliert die Karten nicht")
   const wurzelEins = { nodeType: 1, querySelectorAll: (s) => (s === "img" ? listeEins : []), querySelector: () => null }
   const wurzelZwei = { nodeType: 1, querySelectorAll: (s) => (s === "img" ? listeZwei : []), querySelector: () => null }
   const eins = bilder.beneosBildAusVorrat(wurzelEins, halter)
-  const zwei = bilder.beneosBildAusVorrat(wurzelZwei, halter)
+  // Der Nachtausch nach dem Einfuegen ruft wie Blatt und Begleiter.
+  const zwei = bilder.beneosBildAusVorrat(wurzelZwei, halter, { nachDemLaufenden: true })
   setTimeout(() => loesen(), 20)
   await Promise.all([eins, zwei])
   gleich("Reihe: die Karte ist blob:", istBlob(karteVorn), true)
@@ -246,6 +247,147 @@ abschnitt("Ersatzbild: ohne Recht oder offline steht ein Blob, nie die Toradress
   gleich("Ersatz: kein Schluessel in den Karten", karten.every(ohneSchluessel), true)
   await haken.rufe("closeItemSheet5e", b.sheet)
   offline = false
+}
+
+/** Ein Netz, dessen Abrufe mit "langsam" im Namen bis `loesen()` haengen. */
+function langsamesNetz() {
+  let loesen
+  const sperre = new Promise((r) => { loesen = r })
+  netz(async (adresse) => {
+    if (!adresse.startsWith("https://gate.beneos.stream/")) return undefined
+    if (adresse.endsWith("/_karten.json")) return new Response(JSON.stringify(LISTE), { status: 200 })
+    if (adresse.includes("langsam")) await sperre
+    return webp()
+  })
+  return () => loesen()
+}
+const flacheWurzel = (liste) => ({ nodeType: 1, querySelectorAll: (s) => (s === "img" ? liste : []), querySelector: () => null })
+const HANDOUT = settings.assetUrl("beneos_bm_0042", "4k", "map_assets/handout.webp")
+const LANGSAM = settings.assetUrl("beneos_bm_0042", "4k", "map_assets/langsam.webp")
+
+// ===========================================================================
+abschnitt("Nach dem Schliessen: ein spaeter Nachtausch haelt nichts mehr (Kalt-Review W1)")
+{
+  /*
+   * Zwei Journalfenster zeigen dasselbe Bild. Ein Nachtausch von S1, der vor
+   * dem Schliessen gerufen wurde, startet in der Reihe erst danach. Er darf
+   * S1 nicht wieder als Halter eintragen: sonst bleibt das Bild bis zum
+   * Neuladen, auch wenn beide Fenster zu sind.
+   */
+  const loesen = langsamesNetz()
+  const S1 = { rendered: true, element: null }
+  const S2 = { rendered: true, element: null }
+  const l1 = [bildElement(HANDOUT)]
+  const l2 = [bildElement(HANDOUT)]
+  await haken.rufe("renderJournalEntrySheet", S1, flacheWurzel(l1))
+  await haken.rufe("renderJournalEntrySheet", S2, flacheWurzel(l2))
+  await warteBis(() => istBlob(l1[0]) && istBlob(l2[0]))
+  l1.push(bildElement(LANGSAM))
+  const haengt = bilder.beneosBildAusVorrat(flacheWurzel(l1), S1)
+  const danach = bilder.beneosBildAusVorrat(flacheWurzel(l1), S1, { nachDemLaufenden: true })
+  S1.rendered = false
+  await haken.rufe("closeJournalEntrySheet", S1)
+  loesen()
+  await Promise.allSettled([haengt, danach])
+  gleich("Nach close: S2 haelt das geteilte Bild noch", bilder.bilderBlobStand().eintraege, 1)
+  S2.rendered = false
+  await haken.rufe("closeJournalEntrySheet", S2)
+  gleich("Nach close: beide zu, nichts gehalten", bilder.bilderBlobStand().eintraege, 0)
+}
+
+// ===========================================================================
+abschnitt("Begleiter abgebaut: ein spaeter Nachtausch haelt nichts mehr (Kalt-Review W1)")
+{
+  /*
+   * Der Begleiter hat kein `rendered`. Was ihn nach `destroy()` schuetzt, ist
+   * die Bedingung am Element: abgebaute Bilder zaehlen nicht als gehalten.
+   */
+  const loesen = langsamesNetz()
+  const begleiter = {}
+  const fenster = { rendered: true, element: null }
+  const lb = [bildElement(HANDOUT)]
+  await haken.rufe("renderJournalEntrySheet", fenster, flacheWurzel([bildElement(HANDOUT)]))
+  await bilder.beneosBildAusVorrat(flacheWurzel(lb), begleiter, { nachDemLaufenden: true })
+  lb.push(bildElement(LANGSAM))
+  const haengt = bilder.beneosBildAusVorrat(flacheWurzel(lb), begleiter, { nachDemLaufenden: true })
+  const danach = bilder.beneosBildAusVorrat(flacheWurzel(lb), begleiter, { nachDemLaufenden: true })
+  for (const el of lb) el.isConnected = false
+  bilder.bilderLoslassen(begleiter)
+  loesen()
+  await Promise.allSettled([haengt, danach])
+  fenster.rendered = false
+  await haken.rufe("closeJournalEntrySheet", fenster)
+  gleich("Begleiter abgebaut: nichts gehalten", bilder.bilderBlobStand().eintraege, 0)
+}
+
+// ===========================================================================
+abschnitt("Seitenwechsel wartet nicht auf die alte Seite (Kalt-Review W2)")
+{
+  /*
+   * Nur der Nachtausch steht in der Reihe. Der Flaechenhaken einer neuen
+   * Journalseite laeuft sofort, auch wenn ein Bild der alten noch laedt.
+   */
+  const loesen = langsamesNetz()
+  const app = { rendered: true, element: null }
+  const alt = bildElement(LANGSAM)
+  const neu = bildElement(settings.assetUrl("beneos_bm_0042", "4k", "map_assets/seite2.webp"))
+  const liste = [alt]
+  await haken.rufe("renderJournalEntrySheet", app, flacheWurzel(liste))
+  alt.isConnected = false
+  liste.length = 0
+  liste.push(neu)
+  await haken.rufe("renderJournalEntrySheet", app, flacheWurzel(liste))
+  await warteBis(() => istBlob(neu))
+  gleich("Seitenwechsel: neue Seite getauscht, waehrend die alte noch laedt", istBlob(neu), true)
+  loesen()
+  await new Promise((r) => setTimeout(r, 20))
+  app.rendered = false
+  await haken.rufe("closeJournalEntrySheet", app)
+  gleich("Seitenwechsel: zu, nichts gehalten", bilder.bilderBlobStand().eintraege, 0)
+}
+
+// ===========================================================================
+abschnitt("Set-Bonus-Reiter: Symbole nach dem await ueber den Abrufweg (Kalt-Review W3)")
+{
+  /*
+   * Der Reiter fuegt `item.img` erst nach `renderTemplate` ein. Die echte
+   * Vorlage kostet mindestens einen Makrotakt (getTemplate); ohne Verzug in
+   * der Attrappe saehe schon der Hakendurchlauf das Bild, und die Probe
+   * bewiese nichts. Foundry ruft beide Haken der Klassenkette im selben Takt.
+   */
+  langsamesNetz()
+  const { ActorSetBonusTab } = await import("../loot/actor-set-bonus-tab.mjs")
+  await ActorSetBonusTab.register()
+  const vorher = foundry.applications.handlebars.renderTemplate
+  foundry.applications.handlebars = {
+    "renderTemplate": async (_pfad, ctx) => {
+      await new Promise((r) => setTimeout(r, 5))
+      return JSON.stringify((ctx.groups ?? []).flatMap((g) => g.attunedItems.map((i) => i.img)))
+    },
+  }
+  const symbol = settings.platzhalterAdresse(RELEASE, "", `${KENNUNG}-icon.webp`)
+  const gegenstand = {
+    id: "g2", name: "Behemoth's Bane", img: symbol, system: { attuned: true, rarity: "rare" },
+    getFlag: () => ({ origin: { slug: "behemoth", isNamed: true } }),
+  }
+  const liste = []
+  const wurzel = Object.assign(new globalThis.HTMLElement(), {
+    nodeType: 1,
+    querySelector: () => null,
+    querySelectorAll: (s) => (s === "img" ? liste : []),
+    insertAdjacentHTML: (_ort, html) => { liste.push(...bilderAus(html)) },
+  })
+  const blatt = { actor: { id: "a1", type: "npc", documentName: "Actor", items: [gegenstand] }, rendered: true, element: wurzel }
+  await Promise.all([
+    haken.rufe("renderNPCActorSheet", blatt, wurzel),
+    haken.rufe("renderActorSheetV2", blatt, wurzel),
+  ])
+  await warteBis(() => liste.length === 1 && istBlob(liste[0]))
+  gleich("Reiter: das Symbol ist blob:", liste.length === 1 && istBlob(liste[0]), true)
+  gleich("Reiter: kein Schluessel im Symbol", liste.every(ohneSchluessel), true)
+  await haken.rufe("closeActorSheetV2", blatt)
+  gleich("Reiter zu: alles losgelassen", bilder.bilderBlobStand().eintraege, 0)
+  foundry.applications.handlebars = { "renderTemplate": vorher }
 }
 
 console.log("")

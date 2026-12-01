@@ -144,8 +144,9 @@ export class ItemCompanion {
     this._positionSide(sheetEl, node);
     // Das Begleitfenster haengt an `document.body`, kein Flaechenhaken von
     // `stream-bilder.mjs` erreicht es (OP-PRJ-215). Also tauscht es selbst,
-    // mit sich als Halter; `destroy()` laesst los (stre-T-698).
-    beneosBildAusVorrat(node, this).catch((e) => console.warn("Beneos | Companion-Karten nicht ueber den Abrufweg:", e));
+    // mit sich als Halter; `destroy()` laesst los (stre-T-698). In Reihe
+    // hinter einem frueheren Durchlauf desselben Begleiters.
+    beneosBildAusVorrat(node, this, { nachDemLaufenden: true }).catch((e) => console.warn("Beneos | Companion-Karten nicht ueber den Abrufweg:", e));
 
     this._bindActions(node);
     this.element = node;

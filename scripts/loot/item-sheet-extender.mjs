@@ -98,7 +98,9 @@ export class ItemSheetExtender {
     // Ruf laden sie direkt ueber die Toradresse, ohne Vorrat und ohne
     // Ersatzbild. Die ganze Wurzel geht hinein, damit die Beschreibungsbilder
     // weiter als gehalten zaehlen; losgelassen wird beim Schliessen des Blatts.
-    beneosBildAusVorrat(root, sheet).catch((e) => console.warn("Beneos | Klappkarten nicht ueber den Abrufweg:", e));
+    // `nachDemLaufenden`: erst nach dem Hakendurchlauf, sonst ueberschreibt er
+    // den Stand mit den Karten.
+    beneosBildAusVorrat(root, sheet, { nachDemLaufenden: true }).catch((e) => console.warn("Beneos | Klappkarten nicht ueber den Abrufweg:", e));
 
     // After injecting our extras, mark the legacy Type/Cards/Flavor blocks
     // in the description so they don't render alongside our dynamic version.

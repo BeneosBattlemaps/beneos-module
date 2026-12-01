@@ -1348,7 +1348,7 @@ const SABOTAGEN = [
   // stre-T-116, Kalt-Review-Behebung: Fragment, kopierte Bilder, Bildseite bei Modus aus, Heilung.
   { satz: "bilder", ziel: ["Fragment ohne data-beneos-src: das Bild wird getauscht","Fragment ohne data-beneos-src: abgerufen wird die Toradresse von heute","fremdes src neben data-beneos-src bleibt"], ersetze: [[BILDER, "    const formA = formAAdresse(src, daten)", "    const formA = daten"]] },
   { satz: "bilder", ziel: ["Form (a) wird eine Blob-Adresse","Form (a): abgerufen wird die Toradresse von heute","Form (a): ein zweiter Render haelt das Bild und holt nichts","Modus aus mit Schluessel: Form (a) wird getauscht","Chat: nicht eingefuegt, Nachricht lebt: das Bild wird gesetzt","Abruf scheitert: die Anzeige laedt die Toradresse direkt","Fragment ohne data-beneos-src: das Bild wird getauscht","Fragment ohne data-beneos-src: abgerufen wird die Toradresse von heute","kopiertes Bild ohne src: getauscht","kopiertes Bild mit fremdem blob: getauscht"], ersetze: [[BILDER, "    const formA = formAAdresse(src, daten)", "    const formA = null"]] },
-  { satz: "bilder", ziel: ["Form (a): ein zweiter Render haelt das Bild und holt nichts"], ersetze: [[BILDER, "      if (adresse) { schonGesetzt.add(adresse); continue }", "      if (adresse) { continue }"]] },
+  { satz: "bilder", ziel: ["Form (a): ein zweiter Render haelt das Bild und holt nichts"], ersetze: [[BILDER, "      if (adresse) { if (lebt(el)) schonGesetzt.add(adresse); continue }", "      if (adresse) { continue }"]] },
   { satz: "bilder", ziel: ["kopiertes Bild mit fremdem blob: getauscht"], ersetze: [[BILDER, "      if (!daten) continue\n", "      continue\n"]] },
   { satz: "bilder", ziel: ["kopiertes Bild ohne src: getauscht"], ersetze: [[BILDER, "    if (!formA && (typeof src !== \"string\" || !src)) continue", "    if (typeof src !== \"string\" || !src) continue"]] },
   { satz: "bilder", ziel: ["Modus aus mit Schluessel: die Platzhalterform wird getauscht","Modus aus: eine Bildseite mit beneos:// wird getauscht","Modus aus: scheitert der Abruf einer Bildseite, laedt die Toradresse direkt"], ersetze: [[BILDER, "    if (nurFormA && !formA && !istPlatzhalter(src)) continue", "    if (nurFormA && !formA) continue"]] },
@@ -2971,13 +2971,23 @@ const SABOTAGEN = [
   // Klappkarten ueber den Abrufweg (stre-T-698, Befund B1 aus stre-T-062).
   { satz: "klappkarten", ziel: ["Blatt: Vorderseite ist blob:", "Blatt: Rueckseite ist blob:", "Blatt: kein Schluessel in den Karten",
     "Blatt: drei Bilder gehalten", "Blatt: die Karten wurden am Tor geholt", "Ersatz: beide Karten blob:", "Ersatz: kein Schluessel in den Karten"],
-    ersetze: [[SHEET, "    beneosBildAusVorrat(root, sheet).catch(", "    Promise.resolve().catch("]] },
+    ersetze: [[SHEET, "    beneosBildAusVorrat(root, sheet, { nachDemLaufenden: true }).catch(", "    Promise.resolve().catch("]] },
   { satz: "klappkarten", ziel: ["Begleiter: beide Karten blob:", "Begleiter: kein Schluessel in den Karten", "Begleiter: zwei Bilder gehalten"],
-    ersetze: [[COMP, "    beneosBildAusVorrat(node, this).catch(", "    Promise.resolve().catch("]] },
+    ersetze: [[COMP, "    beneosBildAusVorrat(node, this, { nachDemLaufenden: true }).catch(", "    Promise.resolve().catch("]] },
   { satz: "klappkarten", ziel: ["Begleiter abgebaut: alles losgelassen"],
     ersetze: [[COMP, "    this.element = null;\n    bilderLoslassen(this);\n", "    this.element = null;\n"]] },
   { satz: "klappkarten", ziel: ["Reihe: ein Rerender ohne Karte laesst sie los"],
-    ersetze: [[BILDER, "  const davor = laufend.get(fenster) ?? Promise.resolve()", "  const davor = Promise.resolve()"]] },
+    ersetze: [[BILDER, "  const lauf = nachDemLaufenden && davor\n", "  const lauf = false && davor\n"]] },
+  // Nachzug Kalt-Review ce49f39: W1 (Halter nach dem Schliessen), W2 (nur der
+  // Nachtausch in Reihe), W3 (Set-Bonus-Reiter tauscht nach dem await).
+  { satz: "klappkarten", ziel: ["Nach close: beide zu, nichts gehalten"],
+    ersetze: [[BILDER, "  if (fenster?.rendered === false) {\n    allesLoslassen(fenster)\n    return leer\n  }\n", ""]] },
+  { satz: "klappkarten", ziel: ["Begleiter abgebaut: nichts gehalten"],
+    ersetze: [[BILDER, "  const lebt = (el) => el.isConnected || lebendeNachricht(fenster)\n", "  const lebt = () => true\n"]] },
+  { satz: "klappkarten", ziel: ["Seitenwechsel: neue Seite getauscht, waehrend die alte noch laedt"],
+    ersetze: [[BILDER, "  const lauf = nachDemLaufenden && davor\n", "  const lauf = davor\n"]] },
+  { satz: "klappkarten", ziel: ["Reiter: das Symbol ist blob:"],
+    ersetze: [[BONUSTAB, "    beneosBildAusVorrat(root, sheet, { nachDemLaufenden: true }).catch(", "    Promise.resolve().catch("]] },
   { satz: "klappkarten", ziel: ["Reihe: loslassen raeumt den Halter"],
     ersetze: [[BILDER, "  return allesLoslassen(halter)\n", "  return 0\n"]] },
   // Umstellung (stre-T-064) durch das Schreibnetz: schreibt die Umstellung die
@@ -3003,6 +3013,14 @@ const EIGENPROBEN = {
       "Vorbedingung der Reihe-Probe: ein Tausch ohne Reihe setzt die Karte ebenso; bewacht ist der Stand danach.",
     "Begleiter: zwei Karten":
       "Vorbedingung des Abschnitts: die Vorlage des Begleiters ist in stream-beute.test bewacht.",
+    "Nach close: S2 haelt das geteilte Bild noch":
+      "Gegenwert der W1-Probe: zeigt, dass das Bild wirklich geteilt ist; die Freigabe je Halter bewacht stream-bilder.test (der close-Haken gibt beide frei).",
+    "Seitenwechsel: zu, nichts gehalten":
+      "Aufraeumen nach der W2-Probe ueber den Schliesshaken, bewacht in stream-bilder.test (der close-Haken gibt beide frei).",
+    "Reiter: kein Schluessel im Symbol":
+      "Gegenwert: auch ungetauscht traegt das Symbol nur die schluesselfreie Form (Form a); bewacht ist der Tausch selbst ueber die Sabotage am Reiter.",
+    "Reiter zu: alles losgelassen":
+      "Der Schliesshaken closeActorSheetV2 laesst los, bewacht in stream-bilder.test (closeActorSheetV2, Zeile um 250).",
   },
   zeichen: {
     "ohne Wechsel: genau ein Abruf":
