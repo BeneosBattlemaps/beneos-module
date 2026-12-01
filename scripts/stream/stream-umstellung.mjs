@@ -260,24 +260,40 @@ export async function umstellen(einheiten, u) {
   // haben. Bricht der Lauf zwischen zwei Takten hart ab,
   // tragen die Dokumente ihren Rueckweg an der Flagge und das Register steht
   // noch lokal; der naechste Lauf findet diese Registerfelder wieder.
+  const fortschrittSchreiben = async () => {
+    try {
+      await u.fortschritt.schreiben(stand)
+    } catch (x) { sicherungKaputt = true; throw x }
+  }
+  const nochLokal = (reg, t) => reg[t.id]?.[t.feld] === t.alt
   const sichern = async () => {
     if (!stand) return
-    const frisch = offen.length ? (await u.register.lesen()) || {} : null
+    const vorab = offen.length ? (await u.register.lesen()) || {} : null
     const gueltig = []
     for (const t of offen) {
       const schluessel = `${t.id}|${t.feld}`
-      if (frisch[t.id]?.[t.feld] === t.alt) {
+      if (nochLokal(vorab, t)) {
         gueltig.push(t)
         stand.register[schluessel] = { lokal: t.alt, ziel: ohneSchluessel(t.ziel) }
       } else delete stand.register[schluessel]
     }
-    try {
-      await u.fortschritt.schreiben(stand)
-    } catch (x) { sicherungKaputt = true; throw x }
+    await fortschrittSchreiben()
     offen = []
     seitSicherung = 0
     if (!gueltig.length) return
-    for (const t of gueltig) frisch[t.id][t.feld] = t.ziel
+    // Das Schreiben des Fortschritts ist eine Serverrundreise. Wer in dieser
+    // Zeit ins Register schreibt, ginge verloren, schriebe der Lauf den Stand
+    // von vorher zurueck (stre-T-695 Kalt-Review Befund 1). Darum hier neu
+    // lesen und nur Felder setzen, die noch den lokalen Wert tragen. Faellt
+    // dabei ein Feld weg, vergisst auch der Fortschritt es wieder.
+    const frisch = (await u.register.lesen()) || {}
+    const setzen = gueltig.filter((t) => nochLokal(frisch, t))
+    if (setzen.length < gueltig.length) {
+      for (const t of gueltig) if (!setzen.includes(t)) delete stand.register[`${t.id}|${t.feld}`]
+      await fortschrittSchreiben()
+    }
+    if (!setzen.length) return
+    for (const t of setzen) frisch[t.id][t.feld] = t.ziel
     await u.register.schreiben(frisch)
   }
   const bearbeitet = async (e) => {
@@ -333,15 +349,13 @@ export async function umstellen(einheiten, u) {
   }
   // Am Ende IMMER sichern, auch nach Abbruch, ohne Netz und nach einem Fehler,
   // ausser das Sichern selbst ist gescheitert. Paket und Riegel werden auch
-  // dann freigegeben, der erste Fehler wird weitergereicht.
+  // dann freigegeben, und weitergereicht wird der ERSTE Fehler, nicht einer
+  // aus dem Aufraeumen (stre-T-695 Kalt-Review Befund 2).
   if (!sicherungKaputt) {
     try { await sichern() } catch (x) { fehler ??= x }
   }
-  try {
-    if (paketOffen) await u.paket.schliessen()
-  } finally {
-    await u.riegel.geben()
-  }
+  try { if (paketOffen) await u.paket.schliessen() } catch (x) { fehler ??= x }
+  try { await u.riegel.geben() } catch (x) { fehler ??= x }
   if (fehler) throw fehler
   return erg
 }
@@ -376,6 +390,7 @@ export async function zurueckstellen(dokumente, u) {
   const erg = { zurueck: 0, belassen: 0 }
   if (!(await u.riegel.nehmen())) return { ...erg, verweigert: true }
   let paketOffen = false
+  let fehler = null
   try {
     const stand = leererStand(await u.fortschritt.lesen())
     for (const d of new Set(dokumente)) {
@@ -408,9 +423,14 @@ export async function zurueckstellen(dokumente, u) {
     }
     if (regGeaendert) await u.register.schreiben(reg)
     await u.fortschritt.schreiben({ erledigt: [], register: {} })
-  } finally {
-    if (paketOffen) await u.paket.schliessen()
-    await u.riegel.geben()
+  } catch (x) {
+    fehler = x
   }
+  // Wie bei der Umstellung: der Riegel wird auch freigegeben, wenn das
+  // Schliessen des Pakets scheitert, und der erste Fehler gewinnt
+  // (stre-T-695 Kalt-Review Befund 3).
+  try { if (paketOffen) await u.paket.schliessen() } catch (x) { fehler ??= x }
+  try { await u.riegel.geben() } catch (x) { fehler ??= x }
+  if (fehler) throw fehler
   return erg
 }

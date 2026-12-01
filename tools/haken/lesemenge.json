@@ -1197,6 +1197,7 @@
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
+    "templates/stream/umstellung.hbs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },

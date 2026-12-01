@@ -412,6 +412,89 @@ console.log("Register hin und zurueck")
   gleich("Fortschritt merkt nur das geschriebene Feld", Object.keys(u.stand.register), ["full-parallel|token"])
 }
 {
+  // Dasselbe, aber der fremde Schreiber kommt WAEHREND fortschritt.schreiben
+  // (eine Serverrundreise, stre-T-695 Kalt-Review Befund 1). Das Register
+  // muss danach frisch gelesen werden, sonst schreibt der Lauf einen Stand
+  // zurueck, der den fremden Eintrag nicht kennt.
+  const x = kreatur("imtakt")
+  const u = umgebung({ register: {
+    "full-imtakt": { token: lokal("imtakt", "imtakt-1-token.webp"), topDown: lokal("imtakt", "imtakt-1-top.webp") },
+  } })
+  const basis = u.fortschritt.schreiben
+  let einmal = false
+  u.fortschritt.schreiben = async (s) => {
+    await basis(s)
+    if (einmal || !Object.keys(s.register || {}).length) return
+    einmal = true
+    u.reg["neu98"] = { token: "neu" }
+    u.reg["full-imtakt"].topDown = "von/anderswo.webp"
+  }
+  await umstellen([x.einheit], u)
+  gleich("im Takt: fremder neuer Registereintrag bleibt", u.reg["neu98"], { token: "neu" })
+  gleich("im Takt: parallel geaendertes Feld bleibt", u.reg["full-imtakt"].topDown, "von/anderswo.webp")
+  gleich("im Takt: eigenes unveraendertes Feld aufs Tor", u.reg["full-imtakt"].token, frei("imtakt", "imtakt-1-token.webp"))
+  gleich("im Takt: Fortschritt merkt nur das geschriebene Feld", Object.keys(u.stand.register), ["full-imtakt|token"])
+}
+
+console.log("Fehlerpfade am Ende des Laufs")
+{
+  // Befund 5: am Ende wird IMMER gesichert, auch nach einem Fehler. Drei
+  // Kreaturen, die dritte scheitert beim Schreiben; die ersten beiden
+  // muessen danach in Fortschritt und Register stehen.
+  const ks = ["fa", "fb", "fc"].map((k) => kreatur(k, { mitSzene: false }))
+  const reg = Object.fromEntries(ks.map((_, i) => {
+    const k = ["fa", "fb", "fc"][i]
+    return [`full-${k}`, { token: lokal(k, `${k}-1-token.webp`), topDown: null }]
+  }))
+  const u = umgebung({ register: reg })
+  updates = 0
+  wirfBei = 5 // je Kreatur zwei updates (Kompendium, Welt): das fuenfte ist die dritte
+  let f = null
+  try { await umstellen(ks.map((x) => x.einheit), u) } catch (e) { f = e } finally { wirfBei = 0 }
+  gleich("Fehler der dritten Einheit wird durchgereicht", f?.message, "Attrappe: update scheitert")
+  gleich("nach dem Fehler gesichert: Fortschritt kennt die ersten beiden", u.stand?.erledigt, ["kreatur:fa", "kreatur:fb"])
+  gleich("nach dem Fehler gesichert: Register der ersten beiden aufs Tor", [u.reg["full-fa"].token, u.reg["full-fb"].token], [frei("fa", "fa-1-token.webp"), frei("fb", "fb-1-token.webp")])
+  gleich("nach dem Fehler: dritte bleibt lokal", u.reg["full-fc"].token, lokal("fc", "fc-1-token.webp"))
+  gleich("nach dem Fehler: Paket zu", u.paketOffen, false)
+  gleich("nach dem Fehler: Riegel frei", u.riegelGesetzt, false)
+}
+{
+  // Befund 2: eine Einheit scheitert, danach scheitert auch paket.schliessen.
+  // Weitergereicht wird der ERSTE Fehler, und der Riegel ist frei.
+  const x = kreatur("schl", { mitSzene: false })
+  const u = umgebung()
+  u.paket.schliessen = async () => { throw new Error("Attrappe: schliessen scheitert") }
+  updates = 0
+  wirfBei = 2 // das Kompendium ist geschrieben und das Paket offen
+  let f = null
+  try { await umstellen([x.einheit], u) } catch (e) { f = e } finally { wirfBei = 0 }
+  gleich("schliessen scheitert: der erste Fehler wird weitergereicht", f?.message, "Attrappe: update scheitert")
+  gleich("schliessen scheitert: Riegel frei", u.riegelGesetzt, false)
+}
+{
+  // Befund 2, Zwilling: riegel.geben scheitert nach einem Einheitenfehler.
+  const x = kreatur("geb", { mitSzene: false })
+  const u = umgebung()
+  u.riegel.geben = async () => { throw new Error("Attrappe: geben scheitert") }
+  updates = 0
+  wirfBei = 2
+  let f = null
+  try { await umstellen([x.einheit], u) } catch (e) { f = e } finally { wirfBei = 0 }
+  gleich("geben scheitert: der erste Fehler wird weitergereicht", f?.message, "Attrappe: update scheitert")
+}
+{
+  // Befund 3: im Rueckweg scheitert paket.schliessen. Der Riegel wird
+  // trotzdem freigegeben, der Fehler wird weitergereicht.
+  const x = kreatur("rschl", { mitSzene: false })
+  const u = umgebung()
+  await umstellen([x.einheit], u)
+  u.paket.schliessen = async () => { throw new Error("Attrappe: schliessen scheitert") }
+  let f = null
+  try { await zurueckstellen(x.einheit.dokumente, u) } catch (e) { f = e }
+  gleich("Rueckweg, schliessen scheitert: Fehler weitergereicht", f?.message, "Attrappe: schliessen scheitert")
+  gleich("Rueckweg, schliessen scheitert: Riegel frei", u.riegelGesetzt, false)
+}
+{
   // Der Spielleiter installiert die Kreatur danach neu: das Register traegt
   // ein anderes Ziel. Der Rueckweg laesst diesen Wert stehen.
   const x = kreatur("neu")

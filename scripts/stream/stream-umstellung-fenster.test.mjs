@@ -89,4 +89,27 @@ abschnitt("Umstellung")
   gleich("die Umstellung bleibt der laufende Lauf", (await w._prepareContext()).stopZeigen, true)
 }
 
+abschnitt("Vorlage: Knoepfe stehen in ihren Bloecken")
+{
+  // Der Kontext oben sagt nur, WAS das Fenster liefert. Ob die Vorlage den
+  // Stop-Knopf an stopZeigen und Start und Rueckweg an "laeuft nicht" haengt,
+  // liest diese Textprobe (stre-T-695 Kalt-Review Befund 4).
+  const { readFileSync } = await import("node:fs")
+  const vorlage = readFileSync(new URL("../../templates/stream/umstellung.hbs", import.meta.url), "utf8")
+    .replace(/\{\{!--[\s\S]*?--\}\}|\{\{![\s\S]*?\}\}/g, "")
+  const block = (auf, zu) => {
+    const m = vorlage.match(new RegExp(`${auf}([\\s\\S]*?)${zu}`))
+    return m ? m[1] : ""
+  }
+  const stopBlock = block("\\{\\{#if stopZeigen\\}\\}", "\\{\\{/if\\}\\}")
+  // Der Block enthaelt ein inneres {{#unless kannStarten}}; sein Ende ist das
+  // {{/unless}} direkt nach dem </footer>.
+  const ruheBlock = block("\\{\\{#unless laeuft\\}\\}", "</footer>\\s*\\{\\{/unless\\}\\}")
+  const aktionen = (s) => [...s.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1]).join(",") // als Text, gleich vergleicht mit ===
+  gleich("Vorlage: im stopZeigen-Block nur Stop", aktionen(stopBlock), "stop")
+  gleich("Vorlage: im laeuft-nicht-Block Start und Rueckweg", aktionen(ruheBlock), "start,revert")
+  gleich("Vorlage: ausserhalb der beiden Bloecke keine Aktion",
+    aktionen(vorlage.replace(stopBlock, "").replace(ruheBlock, "")), "")
+}
+
 ende()
