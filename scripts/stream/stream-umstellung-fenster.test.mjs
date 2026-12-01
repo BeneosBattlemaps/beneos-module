@@ -77,9 +77,145 @@ abschnitt("Oeffnen setzt alte Absagen zurueck")
   gleich("Oeffnen setzt alte Absagen zurueck", JSON.stringify(w2.gruende), "{}")
 }
 
+// ---------------------------------------------------------------- Neu planen
+// Eine kleine Welt fuer die echte Planung (planeKreaturen) und den echten
+// Kern hinter dem Fenster. Das Fenster plant beim Start neu (stre-T-695,
+// Auftrag AN-11:52:12); "geoeffnet" stellt den Plan beim Oeffnen nach.
+const { planeKreaturen } = await import("./stream-umstellung-plan.mjs")
+const { MODULE_ID } = await import("./stream-settings.mjs")
+const REGISTER = "beneos-json-tokenconfig"
+const TOR = "https://gate.beneos.stream"
+const lk = (k) => `beneos_assets/cloud/tokens/${k}/${k}-1-token.webp`
+const istLokal = (s) => String(s).startsWith("beneos_assets/")
+function setze(obj, pfad, wert) {
+  const t = pfad.split("."); const l = t.pop(); let o = obj
+  for (const x of t) { if (o[x] == null || typeof o[x] !== "object") o[x] = {}; o = o[x] }
+  o[l] = wert
+}
+class WDok {
+  constructor(data) { this.data = structuredClone(data); this.geloescht = false; this.meta = { metadata: { embedded: {} } } }
+  get id() { return this.data._id }
+  toObject() { return structuredClone(this.data) }
+  async update(a) {
+    if (this.geloescht) throw new Error("Attrappe: Dokument ist geloescht")
+    for (const [p, w] of Object.entries(a)) setze(this.data, p, w)
+    return this
+  }
+  async updateEmbeddedDocuments() { return [] }
+}
+Object.defineProperty(WDok.prototype, "constructor", { get() { return this.meta } })
+const actor = (k, id = `a-${k}`) => new WDok({ _id: id, prototypeToken: { texture: { src: lk(k) } } })
+
+function welt(keys, { mitActor = true } = {}) {
+  const w = { keys: [...keys], actors: mitActor ? keys.map((k) => actor(k)) : [] }
+  w.registerSetzen = () => game.settings.set(MODULE_ID, REGISTER, JSON.stringify(
+    Object.fromEntries(w.keys.map((k) => [`full-${k}`, { tokenKey: k, token: lk(k), topDown: null }]))))
+  return w
+}
+const planer = (w) => async () => {
+  const register = JSON.parse(game.settings.get(MODULE_ID, REGISTER) || "{}")
+  const kreaturen = await planeKreaturen({
+    register, packActors: [], weltActors: [...w.actors], szenen: [],
+    posenliste: async () => null,
+    tokenbildImSpiegel: () => ({ zustand: null, pfad: null, sha256: null }),
+    adresse: (k, f) => `${TOR}/c/pk_fenster_attrappe/beneos_ct_${k}/${f}`,
+  })
+  return { kreaturen, karten: leer, alle: kreaturen.einheiten }
+}
+async function geoeffnet(w) {
+  await w.registerSetzen()
+  await game.settings.set(MODULE_ID, SETTING.umstellung, "")
+  BeneosUmstellungWindow.planen = planer(w)
+  const f = new BeneosUmstellungWindow()
+  f.render = () => {}
+  f.stand = { ...(await planer(w)()), stellen: 1 }
+  return f
+}
+const antwort = (kopf = {}) => ({ ok: true, status: 200, headers: { get: (n) => kopf[n.toLowerCase()] ?? null },
+  arrayBuffer: async () => new Uint8Array(100).fill(7).buffer })
+const meldungen = []
+globalThis.ui.notifications = {
+  info: (t) => meldungen.push(["info", String(t)]), warn: (t) => meldungen.push(["warn", String(t)]),
+  error: (t) => meldungen.push(["error", String(t)]),
+}
+const zustand = (w) => JSON.stringify({ actors: w.actors.map((a) => a.data), register: game.settings.get(MODULE_ID, REGISTER) })
+
+abschnitt("Neu planen beim Start")
+{
+  globalThis.fetch = async () => antwort()
+  const w = welt(["na"], { mitActor: false })
+  const f = await geoeffnet(w)
+  // Zwischen Oeffnen und Start bekommt ein Actor den Pfad der Kreatur.
+  w.actors.push(actor("na"))
+  await BeneosUmstellungWindow._onStart.call(f)
+  gleich("Dokument mit Kreaturpfad nach dem Oeffnen wird umgestellt", istLokal(w.actors[0].data.prototypeToken.texture.src), false)
+}
+{
+  globalThis.fetch = async () => antwort()
+  const w = welt(["pa"])
+  const f = await geoeffnet(w)
+  // Zwischen Oeffnen und Start kommt eine zweite Kreatur dazu.
+  w.keys.push("pb"); w.actors.push(actor("pb")); await w.registerSetzen()
+  await BeneosUmstellungWindow._onStart.call(f)
+  gleich("Fortschritt zaehlt gegen den frischen Plan", JSON.stringify(f.fortschritt), JSON.stringify({ done: 2, total: 2 }))
+  gleich("die neue Kreatur ist umgestellt", istLokal(w.actors[1].data.prototypeToken.texture.src), false)
+}
+{
+  globalThis.fetch = async () => antwort()
+  const w = welt(["da", "db"])
+  const f = await geoeffnet(w)
+  // Zwischen Oeffnen und Start wird der Actor von db geloescht.
+  const weg = w.actors.pop(); weg.geloescht = true
+  meldungen.length = 0
+  await BeneosUmstellungWindow._onStart.call(f)
+  gleich("geloeschtes Dokument: keine Fehlermeldung", JSON.stringify(meldungen.filter(([a]) => a === "error")), "[]")
+  gleich("geloeschtes Dokument: der Rest ist umgestellt", istLokal(w.actors[0].data.prototypeToken.texture.src), false)
+}
+{
+  // Abbruch und Fortsetzen: Endzustand gleich dem eines Laufs ohne Abbruch.
+  globalThis.fetch = async () => antwort()
+  const ref = welt(["ca", "cb", "cc"])
+  await BeneosUmstellungWindow._onStart.call(await geoeffnet(ref))
+  const soll = zustand(ref)
+
+  const w = welt(["ca", "cb", "cc"])
+  const f = await geoeffnet(w)
+  let n = 0
+  globalThis.fetch = async () => { if (++n === 2) f.steuerung.abort(); return antwort() }
+  await BeneosUmstellungWindow._onStart.call(f)
+  gleich("Abbruch: nicht alle umgestellt", w.actors.some((a) => istLokal(a.data.prototypeToken.texture.src)), true)
+  globalThis.fetch = async () => antwort()
+  f.stand = { ...(await planer(w)()), stellen: 1 } // Neuzeichnen nach dem Lauf plant wieder
+  await BeneosUmstellungWindow._onStart.call(f)
+  gleich("Fortsetzen: Endzustand gleich dem ohne Abbruch", zustand(w), soll)
+}
+
+abschnitt("Start setzt alte Absagen zurueck")
+{
+  const w = welt(["ga"])
+  const f = await geoeffnet(w)
+  globalThis.fetch = async () => antwort({ "x-beneos-denied": "1" })
+  await BeneosUmstellungWindow._onStart.call(f)
+  gleich("Lauf 1: Absage sichtbar", absageZeile(await f._prepareContext()), true)
+  // Lauf 2 im selben Fenster, ohne neues Oeffnen; die Leseprobe haengt.
+  f.stand = { ...(await planer(w)()), stellen: 1 }
+  let probeLaeuft, weiter
+  const angekommen = new Promise((r) => { probeLaeuft = r })
+  globalThis.fetch = () => { probeLaeuft(); return new Promise((r) => { weiter = r }) }
+  const lauf2 = BeneosUmstellungWindow._onStart.call(f)
+  await angekommen
+  gleich("Lauf 2: waehrend des Laufs keine alte Absage", absageZeile(await f._prepareContext()), false)
+  weiter(antwort())
+  await lauf2
+  f.stand = { ...(await planer(w)()), stellen: 0 }
+  gleich("Lauf 2: danach keine alte Absage", absageZeile(await f._prepareContext()), false)
+}
+
 abschnitt("Umstellung")
 {
   const w = fenster()
+  globalThis.fetch = () => new Promise(() => {})
+  BeneosUmstellungWindow.planen = async () => ({ kreaturen: { ...leer, einheiten: [einheit] }, karten: leer, alle: [einheit] })
   BeneosUmstellungWindow._onStart.call(w)
   const mitten = await w._prepareContext()
   gleich("waehrend der Umstellung: Stop-Knopf", mitten.stopZeigen, true)
