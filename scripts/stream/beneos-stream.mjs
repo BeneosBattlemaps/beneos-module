@@ -35,6 +35,7 @@ import { installStreamExport } from "./stream-export.mjs"
 import { installHtmlNetz, altseitenUmstellen } from "./stream-html.mjs"
 import { fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
 import { flaggenUmstellen } from "./stream-flaggen.mjs"
+import { registerUmstellen } from "./stream-register.mjs"
 import { installStreamKlang } from "./stream-klang.mjs"
 import { registerOfflineWindow, BeneosOfflineWindow } from "./stream-offline-window.mjs"
 import { registerUmstellungWindow, umstellungOeffnen } from "./stream-umstellung-window.mjs"
@@ -272,6 +273,8 @@ Hooks.once("init", () => {
     fremdflaggenZurueck: (optionen) => fremdflaggenZurueck(optionen),
     // stre-T-122 E: eigene Flags schluesselfrei. `{ trocken: true }` zaehlt nur.
     flaggenUmstellen: (optionen) => flaggenUmstellen(optionen),
+    // stre-T-687: Kreaturenregister schluesselfrei. `{ trocken: true }` zaehlt nur.
+    registerUmstellen: (optionen) => registerUmstellen(optionen),
     pinStills: () => pinStillsEnabled(),
   }
   globalThis.BeneosStream = api
@@ -321,6 +324,15 @@ async function schluesselLaeufe() {
   } catch (_err) {
     // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
     console.log("Beneos Stream | Eigene Flags uebersprungen")
+  }
+  // stre-T-687, fuenfter Schritt: das Kreaturenregister schluesselfrei. Ohne
+  // Weltmarke, er zaehlt bei jedem Start und schreibt nur bei Fund; siehe
+  // stream-register.mjs.
+  try {
+    await registerUmstellen()
+  } catch (_err) {
+    // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
+    console.log("Beneos Stream | Register uebersprungen")
   }
 }
 
