@@ -47,6 +47,24 @@ export const NIE = new Set(["_id", "_stats", "flags", "delta", "items", "effects
 
 export const FLAGGE_PFAD = "flags.beneos-module.umstellung.vorher"
 
+/** Der Namensraum der Flagge. Der Rueckweg loescht ihn als Ganzes. */
+export const FLAGGE_RAUM = "flags.beneos-module.umstellung"
+
+/**
+ * Die Aenderung, die den Namensraum der Flagge entfernt (stre-T-777).
+ *
+ * Null statt Loeschen liess `umstellung: { vorher: null }` am Dokument stehen,
+ * nach jedem Hin- und Rueckweg an jedem umgestellten Dokument. Foundry 14
+ * loescht mit dem Operator ForcedDeletion und warnt beim Schluessel "-="
+ * (common/utils/helpers.mjs, since 14, until 16). Foundry 13 kennt den
+ * Operator nicht und loescht mit "-=".
+ */
+export function flaggeLoeschen() {
+  const Loeschen = globalThis.foundry?.data?.operators?.ForcedDeletion
+  if (typeof Loeschen === "function") return { [FLAGGE_RAUM]: new Loeschen() }
+  return { "flags.beneos-module.-=umstellung": null }
+}
+
 /**
  * Nach so vielen bearbeiteten Einheiten werden Fortschritt und Register
  * geschrieben, nicht nach jeder (stre-T-695). Beide liegen als ganze
@@ -360,19 +378,23 @@ export async function umstellen(einheiten, u) {
   return erg
 }
 
-/** Die Felder eines Objekts, die laut Flagge zurueckgehen, und die belassenen. */
+/**
+ * Die Felder eines Objekts, die laut Flagge zurueckgehen, und die belassenen.
+ * Traegt das Objekt den Namensraum ohne Eintraege, ist es ein Stummel aus
+ * einem Rueckweg vor stre-T-777: dann wird nur die Flagge geloescht.
+ */
 function rueckFelder(obj) {
+  if (holen(obj, FLAGGE_RAUM) === undefined) return null
   const eintraege = holen(obj, FLAGGE_PFAD)
-  if (!Array.isArray(eintraege) || !eintraege.length) return null
-  // Loeschen durch null statt durch "-=": die Altsyntax ist unter v14 veraltet.
-  const aenderung = { [FLAGGE_PFAD]: null }
+  const aenderung = flaggeLoeschen()
+  if (!Array.isArray(eintraege) || !eintraege.length) return { aenderung, belassen: 0, stummel: true }
   let belassen = 0
   for (const e of eintraege) {
     const heute = holen(obj, String(e?.pfad || ""))
     if (istZiel(heute, e.ziel)) aenderung[e.pfad] = e.lokal
     else belassen++
   }
-  return { aenderung, belassen }
+  return { aenderung, belassen, stummel: false }
 }
 
 /**
@@ -383,11 +405,14 @@ function rueckFelder(obj) {
  * Darum stehen Ruecksprung und Ziel an jedem Feld (Flagge) und im Fortschritt
  * (Register), beide mit maskiertem Ziel.
  *
+ * Ein Dokument, das nur Stummel traegt, zaehlt in `aufgeraeumt`, nicht in
+ * `zurueck`: die Meldung im Fenster nennt nur echte Rueckwege.
+ *
  * @param {Array<object>} dokumente  alle Dokumente, die Flaggen tragen koennen
- * @returns {Promise<{verweigert?, zurueck: number, belassen: number}>}
+ * @returns {Promise<{verweigert?, zurueck: number, aufgeraeumt: number, belassen: number}>}
  */
 export async function zurueckstellen(dokumente, u) {
-  const erg = { zurueck: 0, belassen: 0 }
+  const erg = { zurueck: 0, aufgeraeumt: 0, belassen: 0 }
   if (!(await u.riegel.nehmen())) return { ...erg, verweigert: true }
   let paketOffen = false
   let fehler = null
@@ -397,12 +422,14 @@ export async function zurueckstellen(dokumente, u) {
       const obj = d.toObject()
       const oben = rueckFelder(obj)
       const unten = []
+      let nurStummel = !oben || oben.stummel
       for (const [typ, feld] of Object.entries(eingebettet(d))) {
         const updates = []
         for (const kind of Array.isArray(obj[feld]) ? obj[feld] : []) {
           const r = rueckFelder(kind)
           if (!r) continue
           erg.belassen += r.belassen
+          if (!r.stummel) nurStummel = false
           updates.push({ _id: kind._id, ...r.aenderung })
         }
         if (updates.length) unten.push({ typ, updates })
@@ -411,7 +438,8 @@ export async function zurueckstellen(dokumente, u) {
       if (!paketOffen && istKompendium(d)) { await u.paket.oeffnen(); paketOffen = true }
       if (oben) { erg.belassen += oben.belassen; await d.update(oben.aenderung) }
       for (const x of unten) await d.updateEmbeddedDocuments(x.typ, x.updates)
-      erg.zurueck++
+      if (nurStummel) erg.aufgeraeumt++
+      else erg.zurueck++
     }
     const reg = (await u.register.lesen()) || {}
     let regGeaendert = false
