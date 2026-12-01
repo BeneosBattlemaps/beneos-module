@@ -56,6 +56,35 @@ function registerLebend() {
   }
 }
 
+/**
+ * Eintraege, die in der Einstellung stehen, aber nicht im lebenden Speicher.
+ *
+ * Ein zweiter GM kann installiert haben, nachdem dieser Client sein Register
+ * geladen hat. Der Lauf schreibt den ganzen Speicher; ohne diesen Schritt
+ * loeschte er dessen Eintrag (Kalt-Review RG-24, W1). Uebernommen wird in das
+ * vorhandene Objekt, damit der Installer weiter in dasselbe schreibt (B4), und
+ * schluesselfrei, damit das Schreiben keinen Schluessel zurueckbringt. Ist die
+ * Einstellung nicht lesbar, bleibt es beim Speicher.
+ */
+function uebernehmeFremde(lebend) {
+  let gespeichert = null
+  try {
+    const text = game.settings.get(MODULE_ID, REGISTER)
+    gespeichert = (typeof text === "string" && text) ? JSON.parse(text) : null
+  } catch (_e) {
+    return
+  }
+  if (!gespeichert || typeof gespeichert !== "object") return
+  for (const [id, eintrag] of Object.entries(gespeichert)) {
+    if (id in lebend || !eintrag || typeof eintrag !== "object") continue
+    const frei = { ...eintrag }
+    for (const feld of FELDER) {
+      if (typeof frei[feld] === "string") frei[feld] = schluesselfreiAdresse(frei[feld])
+    }
+    lebend[id] = frei
+  }
+}
+
 /** Was umzuschreiben ist, und wie viele Schluesselstellen danach stehen bleiben. */
 function zaehlen(register) {
   const treffer = []
@@ -107,6 +136,7 @@ export async function registerUmstellen({ trocken = false } = {}) {
           if (eintrag && eintrag[t.feld] === t.alt) { eintrag[t.feld] = t.neu; gesetzt++ }
         }
         if (gesetzt) {
+          uebernehmeFremde(lebend)
           await game.settings.set(MODULE_ID, REGISTER, JSON.stringify(lebend))
           bericht.felder = gesetzt
         }

@@ -28,6 +28,8 @@
  *   Z10 ein zweiter Client schreibt das alte Register zurueck; der naechste
  *       Start heilt es (Review B4: keine Weltmarke)
  *   Z11 ein Eintrag, den der Installer waehrend des Schreibens anlegt, bleibt
+ *   Z12 der Eintrag eines zweiten GM, der nach dem Laden dieses Clients
+ *       installiert hat, bleibt in der Einstellung (Kalt-Review RG-24, W1)
  * Z9, die Folge im echten Weltstart, steht in stream-einbau.test.mjs.
  */
 import { installiereFoundry, pruefstand } from "../../tools/lib/foundry-attrappe.mjs"
@@ -106,12 +108,27 @@ function sauberRegister() {
   return r
 }
 
+/**
+ * Der Speicher liegt wie in der Produktion unter game.beneos.BeneosUtility.
+ * globalThis.BeneosUtility setzt das Modul nie (stream-settings.mjs), also
+ * setzt ihn die Attrappe auch nicht (Kalt-Review RG-24, W3).
+ */
+function speicherSetzen(beneosTokens) {
+  delete globalThis.BeneosUtility
+  globalThis.game.beneos = { ...(globalThis.game.beneos ?? {}), BeneosUtility: { beneosTokens } }
+  return globalThis.game.beneos.BeneosUtility
+}
+function speicher() { return globalThis.game.beneos?.BeneosUtility }
+function speicherEntfernen() {
+  delete globalThis.BeneosUtility
+  if (globalThis.game.beneos) delete globalThis.game.beneos.BeneosUtility
+}
+
 /** Der Weltstart: die Einstellung wie Foundry speichert, der Speicher wie loadJsonSetting ihn baut. */
 function welt(register) {
   einstellungen[REGISTER] = JSON.stringify(register)
-  globalThis.BeneosUtility = { beneosTokens: JSON.parse(einstellungen[REGISTER]) }
   einstellungen[SETTING.nachzugRiegel] = ""
-  return globalThis.BeneosUtility
+  return speicherSetzen(JSON.parse(einstellungen[REGISTER]))
 }
 
 /** Zaehlt die Schreibzugriffe auf das Register. */
@@ -145,6 +162,11 @@ if (typeof registerUmstellen === "function") {
     t.gleich("Z1: das Speicherobjekt ist dasselbe, nicht ersetzt", bu.beneosTokens === vorher, true)
     t.gleich("Z1: genau ein Schreibzugriff auf das Register", z.n, 1)
     t.gleich("Z1: der Bericht zaehlt drei Felder", `${b.felder}|${b.fehler}|${b.grund}`, "3|0|gelaufen")
+    const ohneZiel = (e) => json({ ...e, token: 0, topDown: 0 })
+    t.gleich("Z1: uebrige Felder des Goblin-Eintrags bleiben",
+      ohneZiel(neu.goblin_pack_1_shrublurker_1), ohneZiel(altRegister().goblin_pack_1_shrublurker_1))
+    t.gleich("Z1: uebrige Felder des Troll-Eintrags bleiben",
+      ohneZiel(neu.troll_ironhead_1), ohneZiel(altRegister().troll_ironhead_1))
     t.gleich("Z1: lokale und freie Eintraege bleiben",
       json([neu.lokal_1, neu.frei_1]), json([altRegister().lokal_1, altRegister().frei_1]))
     t.gleich("Z1: der Riegel ist danach wieder frei", einstellungen[SETTING.nachzugRiegel], "")
@@ -182,7 +204,7 @@ if (typeof registerUmstellen === "function") {
     z.loesen()
     schluessel = SCHLUESSEL
     t.gleich("Z3: ohne Schluessel kein Schreiben", `${z.n}|${einstellungen[REGISTER] === text}|${b.grund}`, "0|true|ohne schluessel")
-    t.gleich("Z3: ohne Schluessel bleibt der Speicher", json(globalThis.BeneosUtility.beneosTokens), text)
+    t.gleich("Z3: ohne Schluessel bleibt der Speicher", json(speicher().beneosTokens), text)
   }
   {
     welt(altRegister())
@@ -233,7 +255,7 @@ if (typeof registerUmstellen === "function") {
     const alt = globalThis.game.settings.set
     globalThis.game.settings.set = async (m, n, w) => {
       const r = await alt.call(globalThis.game.settings, m, n, w)
-      if (n === REGISTER) globalThis.BeneosUtility.beneosTokens.neu_1 = { actorName: "Neu", token: FREI("neu_1", "n.webp") }
+      if (n === REGISTER) speicher().beneosTokens.neu_1 = { actorName: "Neu", token: FREI("neu_1", "n.webp") }
       return r
     }
     await mitschnitt(() => registerUmstellen())
@@ -242,12 +264,32 @@ if (typeof registerUmstellen === "function") {
     t.gleich("Z11: der Speicher ist dasselbe Objekt", bu.beneosTokens === vorher, true)
   }
   {
+    // Z12: ein zweiter GM installiert, nachdem dieser Client geladen hat. Die
+    // Einstellung waechst um seinen Eintrag, der Speicher hier kennt ihn nicht
+    // (Kalt-Review RG-24, W1).
+    const bu = welt(altRegister())
+    const vorher = bu.beneosTokens
+    const vonB = JSON.parse(einstellungen[REGISTER])
+    vonB.vonB_1 = { actorName: "VonB", avatar: LOKAL, token: MIT("vonB_1", "b-token.webp"), topDown: FREI("vonB_1", "b-top.webp") }
+    einstellungen[REGISTER] = JSON.stringify(vonB)
+    const { wert: b } = await mitschnitt(() => registerUmstellen())
+    const neu = JSON.parse(einstellungen[REGISTER])
+    t.gleich("Z12: der Eintrag des zweiten GM bleibt in der Einstellung", neu.vonB_1?.actorName ?? "fehlt", "VonB")
+    t.gleich("Z12: sein token steht schluesselfrei", neu.vonB_1?.token, FREI("vonB_1", "b-token.webp"))
+    t.gleich("Z12: sein topDown bleibt wie er war", neu.vonB_1?.topDown, FREI("vonB_1", "b-top.webp"))
+    t.gleich("Z12: die Einstellung traegt keinen Schluessel", einstellungen[REGISTER].includes("pk_"), false)
+    t.gleich("Z12: der Speicher kennt den Eintrag jetzt auch, als dasselbe Objekt",
+      `${bu.beneosTokens === vorher}|${bu.beneosTokens.vonB_1?.actorName}`, "true|VonB")
+    t.gleich("Z12: Speicher und Einstellung sind gleich", json(bu.beneosTokens), einstellungen[REGISTER])
+    t.gleich("Z12: der Bericht zaehlt nur die eigenen Felder", `${b.felder}|${b.fehler}`, "3|0")
+  }
+  {
     // Z10: ein zweiter Client mit altem Speicher schreibt nach dem Lauf alles zurueck.
     welt(altRegister())
     await mitschnitt(() => registerUmstellen())
     einstellungen[REGISTER] = JSON.stringify(altRegister())
     // naechster Start: loadJsonSetting baut den Speicher aus der Einstellung
-    globalThis.BeneosUtility = { beneosTokens: JSON.parse(einstellungen[REGISTER]) }
+    speicherSetzen(JSON.parse(einstellungen[REGISTER]))
     const { wert: b } = await mitschnitt(() => registerUmstellen())
     t.gleich("Z10: der naechste Start findet das Zurueckgeschriebene und heilt es",
       `${b.felder}|${einstellungen[REGISTER].includes("pk_")}`, "3|false")
@@ -255,7 +297,7 @@ if (typeof registerUmstellen === "function") {
   {
     // Kein Speicher (BeneosUtility fehlt): die Einstellung wird gelesen und geschrieben.
     welt(altRegister())
-    delete globalThis.BeneosUtility
+    speicherEntfernen()
     const { wert: b } = await mitschnitt(() => registerUmstellen())
     t.gleich("ohne Speicher: die Einstellung wird schluesselfrei", `${b.felder}|${einstellungen[REGISTER].includes("pk_")}`, "3|false")
   }
@@ -288,7 +330,7 @@ if (typeof registerUmstellen === "function") {
   {
     // Ein kaputtes Register: nichts geschrieben, ein Fehler, keine Ausnahme.
     einstellungen[REGISTER] = "{kaputt"
-    delete globalThis.BeneosUtility
+    speicherEntfernen()
     const z = schreibzaehler()
     const { wert: b } = await mitschnitt(() => registerUmstellen())
     z.loesen()
