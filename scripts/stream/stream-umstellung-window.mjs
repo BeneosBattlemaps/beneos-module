@@ -246,11 +246,17 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
   static async open() {
     if (!this.#instanz) this.#instanz = new BeneosUmstellungWindow()
     this.#instanz.stand = null
+    this.#instanz.gruende = {}
     return this.#instanz.render(true)
   }
 
   stand = null
-  laeuft = false
+  /**
+   * Welcher Lauf gerade schreibt: null, "umstellung" oder "rueckweg". Nur die
+   * Umstellung laesst sich anhalten; der Rueckweg kennt kein Signal und zeigt
+   * darum keinen Stop-Knopf (stre-T-695).
+   */
+  lauf = null
   steuerung = null
   fortschritt = { done: 0, total: 0 }
   gruende = {}
@@ -273,22 +279,28 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       }
     }
     const { kreaturen, karten, stellen } = this.stand
+    const laeuft = this.lauf !== null
+    let status = ""
+    if (this.lauf === "umstellung") {
+      status = game.i18n.format("BENEOS.Stream.Umstellung.Progress", { done: this.fortschritt.done, total: this.fortschritt.total })
+    } else if (this.lauf === "rueckweg") {
+      status = T("Reverting")
+    }
     return {
       kreaturen: kreaturen.einheiten.length,
       karten: karten.einheiten.length,
       stellen,
       lokal: lokalZeilen(kreaturen, karten, this.gruende),
-      laeuft: this.laeuft,
-      fortschritt: this.laeuft
-        ? game.i18n.format("BENEOS.Stream.Umstellung.Progress", { done: this.fortschritt.done, total: this.fortschritt.total })
-        : "",
-      kannStarten: !this.laeuft && stellen > 0,
+      laeuft,
+      stopZeigen: this.lauf === "umstellung",
+      status,
+      kannStarten: !laeuft && stellen > 0,
     }
   }
 
   static async _onStart() {
-    if (this.laeuft || !lieferungStreamt() || !this.stand?.alle.length) return
-    this.laeuft = true
+    if (this.lauf || !lieferungStreamt() || !this.stand?.alle.length) return
+    this.lauf = "umstellung"
     this.steuerung = new AbortController()
     this.fortschritt = { done: 0, total: this.stand.alle.length }
     this.render()
@@ -305,7 +317,7 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       console.error("Beneos Stream | Umstellung gescheitert:", e)
       ui.notifications.error(T("Failed"))
     } finally {
-      this.laeuft = false
+      this.lauf = null
       this.stand = null
       this.render()
     }
@@ -316,8 +328,10 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
   }
 
   static async _onRevert() {
-    if (this.laeuft) return
-    this.laeuft = true
+    if (this.lauf) return
+    this.lauf = "rueckweg"
+    // Absagen eines frueheren Laufs gehoeren nicht zum Rueckweg.
+    this.gruende = {}
     this.render()
     try {
       const erg = await imRiegel(async () => zurueckstellen(await dokumenteAusWelt(), umgebungAusWelt()))
@@ -327,7 +341,7 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       console.error("Beneos Stream | Rueckweg der Umstellung gescheitert:", e)
       ui.notifications.error(T("Failed"))
     } finally {
-      this.laeuft = false
+      this.lauf = null
       this.stand = null
       this.render()
     }

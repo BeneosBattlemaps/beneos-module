@@ -48,6 +48,14 @@ export const NIE = new Set(["_id", "_stats", "flags", "delta", "items", "effects
 export const FLAGGE_PFAD = "flags.beneos-module.umstellung.vorher"
 
 /**
+ * Nach so vielen bearbeiteten Einheiten werden Fortschritt und Register
+ * geschrieben, nicht nach jeder (stre-T-695). Beide liegen als ganze
+ * Einstellung vor; je Einheit geschrieben waren das bei 800 Kreaturen 2400
+ * Schreibungen und rund 260 MB.
+ */
+export const SCHREIB_TAKT = 25
+
+/**
  * Ist der heutige Wert noch das, was die Umstellung geschrieben hat?
  *
  * Geschrieben wird die schluesselfreie Form ohne Torhost, dort genuegt die
@@ -213,7 +221,9 @@ function leererStand(s) {
  * Der Lauf. `u` ist die Umgebung:
  *   fortschritt {lesen, schreiben}, riegel {nehmen, geben},
  *   paket {oeffnen, schliessen}, register {lesen, schreiben},
- *   abruf, signal, trocken, nachEinheit (optional, fuer Fortschrittsanzeige)
+ *   abruf, signal, trocken, nachEinheit (optional, fuer Fortschrittsanzeige;
+ *   gerufen fuer jede bearbeitete Einheit, auch ohne Stellen und abgewiesen,
+ *   nicht bei Abbruch und ohne Netz)
  *
  * @returns {Promise<{verweigert?, abgebrochen, offline, umgestellt, stellen, uebersprungen, gruende}>}
  */
@@ -234,8 +244,50 @@ export async function umstellen(einheiten, u) {
 
   if (!(await u.riegel.nehmen())) return { ...erg, verweigert: true }
   let paketOffen = false
+  let stand = null
+  // Registerfelder umgestellter Einheiten, die noch nicht im Register stehen.
+  let offen = []
+  let seitSicherung = 0
+  let sicherungKaputt = false
+
+  // ERST DER RUECKWEG, DANN DAS REGISTER, im Takt statt je Einheit
+  // (stre-T-695). Scheiterte das Sichern nach dem Schreiben, stuende das
+  // Register auf dem Tor und kein Fortschritt kennte den lokalen Wert. Darum
+  // das Register frisch lesen, den Rueckweg nur fuer die eigenen Felder
+  // sichern, die noch den lokalen Wert tragen, und erst danach genau diese
+  // setzen: zwischen dem ersten Lesen und hier liefen Leseproben uebers Netz,
+  // und ein anderer Schreiber (Installer, Nachzug) kann das Register geaendert
+  // haben. Bricht der Lauf zwischen zwei Takten hart ab,
+  // tragen die Dokumente ihren Rueckweg an der Flagge und das Register steht
+  // noch lokal; der naechste Lauf findet diese Registerfelder wieder.
+  const sichern = async () => {
+    if (!stand) return
+    const frisch = offen.length ? (await u.register.lesen()) || {} : null
+    const gueltig = []
+    for (const t of offen) {
+      const schluessel = `${t.id}|${t.feld}`
+      if (frisch[t.id]?.[t.feld] === t.alt) {
+        gueltig.push(t)
+        stand.register[schluessel] = { lokal: t.alt, ziel: ohneSchluessel(t.ziel) }
+      } else delete stand.register[schluessel]
+    }
+    try {
+      await u.fortschritt.schreiben(stand)
+    } catch (x) { sicherungKaputt = true; throw x }
+    offen = []
+    seitSicherung = 0
+    if (!gueltig.length) return
+    for (const t of gueltig) frisch[t.id][t.feld] = t.ziel
+    await u.register.schreiben(frisch)
+  }
+  const bearbeitet = async (e) => {
+    u.nachEinheit?.(e, erg)
+    if (++seitSicherung >= SCHREIB_TAKT) await sichern()
+  }
+
+  let fehler = null
   try {
-    const stand = leererStand(await u.fortschritt.lesen())
+    stand = leererStand(await u.fortschritt.lesen())
     for (const e of einheiten) {
       if (u.signal?.aborted) { erg.abgebrochen = true; break }
       // Bei JEDEM Durchlauf, auch einem mit abgewiesener Leseprobe: sonst gilt
@@ -253,7 +305,7 @@ export async function umstellen(einheiten, u) {
       erg.uebersprungen += plaene.reduce((n, x) => n + x.p.uebersprungen, 0)
       if (!stellen) {
         if (!stand.erledigt.includes(e.id)) stand.erledigt.push(e.id)
-        await u.fortschritt.schreiben(stand)
+        await bearbeitet(e)
         continue
       }
 
@@ -263,41 +315,34 @@ export async function umstellen(einheiten, u) {
         if (r !== "ok") { fehl = r; break }
       }
       if (fehl === "offline") { erg.offline = true; break }
-      if (fehl) { erg.gruende[fehl] = (erg.gruende[fehl] || 0) + 1; await u.fortschritt.schreiben(stand); continue }
+      if (fehl) { erg.gruende[fehl] = (erg.gruende[fehl] || 0) + 1; await bearbeitet(e); continue }
 
       if (!paketOffen && plaene.some((x) => istKompendium(x.d) && x.p.stellen)) {
         await u.paket.oeffnen()
         paketOffen = true
       }
       for (const { d, p } of plaene) await dokumentSchreiben(d, p)
-      if (regTreffer.length) {
-        // ERST DER RUECKWEG, DANN DAS REGISTER. Scheiterte das Sichern nach dem
-        // Schreiben, stuende das Register auf dem Tor und kein Fortschritt
-        // kennte den lokalen Wert. Dann frisch lesen und nur die eigenen Felder
-        // setzen, und nur dort, wo noch der lokale Wert steht: zwischen dem
-        // ersten Lesen und hier liefen Leseproben uebers Netz, und ein anderer
-        // Schreiber (Installer, Nachzug) kann das Register geaendert haben.
-        for (const t of regTreffer) stand.register[`${t.id}|${t.feld}`] = { lokal: t.alt, ziel: ohneSchluessel(t.ziel) }
-        await u.fortschritt.schreiben(stand)
-        const frisch = (await u.register.lesen()) || {}
-        let geaendert = false
-        for (const t of regTreffer) {
-          if (frisch[t.id]?.[t.feld] !== t.alt) { delete stand.register[`${t.id}|${t.feld}`]; continue }
-          frisch[t.id][t.feld] = t.ziel
-          geaendert = true
-        }
-        if (geaendert) await u.register.schreiben(frisch)
-      }
+      offen.push(...regTreffer)
       if (!stand.erledigt.includes(e.id)) stand.erledigt.push(e.id)
-      await u.fortschritt.schreiben(stand)
       erg.umgestellt++
       erg.stellen += stellen
-      u.nachEinheit?.(e, erg)
+      await bearbeitet(e)
     }
-  } finally {
+  } catch (x) {
+    fehler = x
+  }
+  // Am Ende IMMER sichern, auch nach Abbruch, ohne Netz und nach einem Fehler,
+  // ausser das Sichern selbst ist gescheitert. Paket und Riegel werden auch
+  // dann freigegeben, der erste Fehler wird weitergereicht.
+  if (!sicherungKaputt) {
+    try { await sichern() } catch (x) { fehler ??= x }
+  }
+  try {
     if (paketOffen) await u.paket.schliessen()
+  } finally {
     await u.riegel.geben()
   }
+  if (fehler) throw fehler
   return erg
 }
 

@@ -85,7 +85,10 @@ console.log("Kreaturen")
   gleich("Wolf: Proben mit sha256 aus der Posenliste", wolf.proben.map((p) => p.sha256).sort(), [sha("a"), sha("b"), sha("c")])
   gleich("Wolf: fullIds beider Varianten", wolf.fullIds.sort(), ["w-1", "w-2"])
   gleich("Wolf: Kompendiumsactor des Wolfs dabei, fremder nicht", wolf.dokumente.filter((d) => d.pack).map((d) => d.id), ["p"])
-  gleich("Wolf: Weltactors und Szenen dabei", wolf.dokumente.filter((d) => !d.pack).map((d) => d.id), ["w", "s"])
+  // stre-T-695 (W1): bis T-064 bekam jede Einheit ALLE Weltactors und Szenen,
+  // auch diese beiden ohne Pfad. Seit T-695 nur Dokumente mit einem Pfad der
+  // Kreatur; die Probe dazu steht unten unter "Nur betroffene Dokumente".
+  gleich("Wolf: Weltactor und Szene ohne Wolfspfad nicht dabei", wolf.dokumente.filter((d) => !d.pack).map((d) => d.id), [])
   gleich("Avatar nie in der Map", [...wolf.map.keys()].some((k) => k.includes("avatar")), false)
   gleich("Baer mit untauglichem Namen: keine Einheit", r.einheiten.some((e) => e.id === "kreatur:baer"), false)
   gleich("Baer gezaehlt", r.lokal.untauglich, 1)
@@ -105,6 +108,52 @@ console.log("Kreaturen")
   })
   gleich("Datei laut Liste nicht am Tor: keine Einheit", r.einheiten.length, 0)
   gleich("als nicht am Tor gezaehlt", r.lokal.nichtAmTor, 1)
+}
+
+// ======================================================= Nur betroffene Dokumente (W1)
+console.log("Nur betroffene Dokumente je Einheit (stre-T-695, W1)")
+const ohneListe = { posenliste: async () => null, tokenbildImSpiegel: () => ({ zustand: null, pfad: null, sha256: null }), adresse }
+{
+  const register = {
+    "a-1": { tokenKey: "adler", token: lokal("adler", "adler-1-token.webp"), topDown: null },
+    "e-1": { tokenKey: "eule", token: lokal("eule", "eule-1-token.webp"), topDown: null },
+  }
+  const adlerActor = new Dok({ _id: "wa", prototypeToken: { texture: { src: lokal("adler", "adler-1-token.webp") } } })
+  const eulenActor = new Dok({ _id: "we", prototypeToken: { texture: { src: lokal("eule", "eule-1-token.webp") } } })
+  const leer = new Dok({ _id: "w0" })
+  // Schraegstrich vorn und kodiert: dieselbe Normalisierung wie im Kern.
+  const schraeg = new Dok({ _id: "ss", tokens: [{ _id: "t", texture: { src: "/" + lokal("adler", "adler-1-token.webp") } }] }, { embedded: { Token: "tokens" } })
+  const kodiert = new Dok({ _id: "sk", tokens: [{ _id: "t", texture: { src: lokal("adler", "adler-1-token.webp").replace("cloud", "cl%6Fud") } }] }, { embedded: { Token: "tokens" } })
+  const beide = new Dok({ _id: "sb", tokens: [
+    { _id: "t1", texture: { src: lokal("adler", "adler-1-token.webp") } },
+    { _id: "t2", texture: { src: lokal("eule", "eule-1-token.webp") } },
+  ] }, { embedded: { Token: "tokens" } })
+  const leereSzene = new Dok({ _id: "s0", tokens: [] }, { embedded: { Token: "tokens" } })
+  const r = await planeKreaturen({ register, packActors: [], weltActors: [adlerActor, eulenActor, leer], szenen: [schraeg, kodiert, beide, leereSzene], ...ohneListe })
+  const ids = (k) => r.einheiten.find((e) => e.id === `kreatur:${k}`).dokumente.map((d) => d.id)
+  gleich("Adler: nur Dokumente mit Adlerpfad, auch mit Schraegstrich und kodiert", ids("adler"), ["wa", "ss", "sk", "sb"])
+  gleich("Eule: nur Dokumente mit Eulenpfad", ids("eule"), ["we", "sb"])
+}
+{
+  // Mengenprobe: eine grosse Welt. Gezaehlt wird, nicht gemessen, damit die
+  // Probe auf jeder Maschine gleich ausfaellt.
+  const K = 200, SZ = 100, WA = 300
+  const key = (i) => `m${i}`
+  let toObj = 0
+  class ZDok extends Dok { toObject() { toObj++; return super.toObject() } }
+  const register = {}
+  for (let i = 0; i < K; i++) register[`f${i}`] = { tokenKey: key(i), token: lokal(key(i), `${key(i)}-1-token.webp`), topDown: null }
+  const packActors = Array.from({ length: K }, (_, i) => new ZDok({ _id: `p${i}`, flags: { world: { beneos: { tokenKey: key(i) } } }, prototypeToken: { texture: { src: lokal(key(i), `${key(i)}-1-token.webp`) } } }, { pack: "world.beneos_module_actors" }))
+  const weltActors = Array.from({ length: WA }, (_, i) => new ZDok({ _id: `w${i}`, prototypeToken: { texture: { src: lokal(key(i % K), `${key(i % K)}-1-token.webp`) } } }))
+  const szenen = Array.from({ length: SZ }, (_, s) => new ZDok({ _id: `s${s}`,
+    walls: Array.from({ length: 50 }, (_, w) => ({ _id: `w${w}`, c: [w, w, w, w] })),
+    tokens: [{ _id: "t", texture: { src: lokal(key(s), `${key(s)}-1-token.webp`) } }],
+  }, { embedded: { Token: "tokens", Wall: "walls" } }))
+  const r = await planeKreaturen({ register, packActors, weltActors, szenen, ...ohneListe })
+  const docs = K + WA + SZ
+  gleich("Planung: hoechstens ein toObject je Dokument", toObj <= docs, true)
+  // Je Weltactor eine Kreatur, je Szene eine: Pack + Welt + Szenen.
+  gleich("Dokumente ueber alle Einheiten: nur Pack und Treffer", r.einheiten.reduce((n, e) => n + e.dokumente.length, 0), K + WA + SZ)
 }
 
 // ======================================================= Karten
