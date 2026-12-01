@@ -8,6 +8,7 @@ import { headCheck as beneosHeadCheck } from "./beneos-asset-watcher.js";
 import { ansichtGeprueft, ansichtGibtEs } from "./stream/stream-posen.mjs";
 import { zerlegeAdresse, schluesselfreiAdresse } from "./stream/stream-settings.mjs";
 import { entsperre, sperre, verwirfImRiegel } from "./kompendium-riegel.mjs";
+import { felderAnlegen, mitWarlockRueckfall, pactLage } from "./pact-wahl.mjs";
 
 /********************************************************************************* */
 globalThis.BENEOS_MODULE_NAME = "Beneos Module"
@@ -1528,16 +1529,26 @@ export class BeneosUtility {
   }
 
   /**
-   * Mutate a spell item's data object to be cast via Pact Magic. dnd5e 5.x
-   * uses `system.method`; older versions used `system.preparation.mode`. We
-   * write both so Beneos installs work across the supported version range.
+   * Pact class and regular spellcasting classes of an actor (stre-T-779).
+   * Older characters may lack `spellcastingClasses` while isWarlockActor
+   * still finds the Warlock class item; they count as a pure Warlock.
    */
-  static applyPactMagicToSpellData(itemData) {
+  static pactLageFuer(actor) {
+    const lage = pactLage(actor?.spellcastingClasses);
+    return mitWarlockRueckfall(lage, !lage.pact && BeneosUtility.isWarlockActor(actor));
+  }
+
+  /**
+   * Write the chosen casting into a spell item's data object. `felder` comes
+   * from pactFelder (scripts/pact-wahl.mjs) and carries `sourceItem`, so dnd5e
+   * keeps the choice instead of assigning its own class (stre-T-779). Without
+   * `felder` the spell is marked as Pact Magic in both the dnd5e 5.x field
+   * `method` and the older `preparation.mode`.
+   */
+  static applyPactMagicToSpellData(itemData, felder = { method: "pact", preparation: { mode: "pact" } }) {
     if (!itemData || itemData.type !== "spell") return itemData;
     if (!itemData.system) itemData.system = {};
-    itemData.system.method = "pact";
-    if (!itemData.system.preparation) itemData.system.preparation = {};
-    itemData.system.preparation.mode = "pact";
+    felderAnlegen(itemData.system, felder);
     return itemData;
   }
 

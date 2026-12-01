@@ -6,6 +6,7 @@ import "./beneos-tree-performance.js";
 import "./beneos_tours.js";
 import { libWrapper } from "./shim.js";
 import { BeneosUtility } from "./beneos_utility.js";
+import { pactFelder, pactSchritt } from "./pact-wahl.mjs";
 import { offlineGesperrt } from "./stream/stream-online.mjs";
 import { schluesselfreiAdresse } from "./stream/stream-settings.mjs";
 import { BeneosModuleMenu, BeneosDatabaseHolder } from "./beneos_search_engine.js";
@@ -1070,13 +1071,14 @@ Hooks.once("ready", () => {
   } catch (e) { /* setting not registered yet, module init order */ }
 })
 /********************************************************************************** */
-// Warlock Pact-Magic prompt for the manual compendium → actor drop. The cloud
+// Warlock Pact-Magic prompt for the manual compendium to actor drop. The cloud
 // import path runs its own prompt inside drainPendingItemDrops; this hook
 // catches the case where a GM drags a spell directly out of the Beneos pack
 // (or any other source carrying the world.beneos.spellKey flag) onto a
-// Warlock sheet. We cancel the default create, run the async prompt, then
-// re-create the embedded item with the chosen method. The
-// `beneosPactMagicHandled` option flag prevents the hook from re-prompting
+// Warlock sheet. A pure Warlock has no choice and gets Pact Magic right away.
+// With another class that has regular slots we cancel the default create, run
+// the async prompt, then re-create the embedded item with the chosen fields.
+// The `beneosPactMagicHandled` option flag prevents the hook from re-prompting
 // itself on the second create call.
 Hooks.on("preCreateItem", (item, data, options, userId) => {
   if (options?.beneosPactMagicHandled) return true;
@@ -1085,7 +1087,11 @@ Hooks.on("preCreateItem", (item, data, options, userId) => {
   if ((item?.system?.level ?? 0) === 0) return true; // cantrips never use slots
   const actor = item?.parent;
   if (!(actor && actor.documentName === "Actor")) return true;
-  if (!BeneosUtility.isWarlockActor(actor)) return true;
+  // `data` is the unchanged input: dnd5e's _preCreate ran before this hook
+  // and may already have written method and sourceItem into the item.
+  const lage = BeneosUtility.pactLageFuer(actor);
+  const schritt = pactSchritt(lage, data?.system);
+  if (schritt === "keine") return true;
 
   // Only fire for Beneos spells. The flag is stamped during cloud-import
   // (importSpellToCompendium) and rides along when the world item is
@@ -1096,10 +1102,17 @@ Hooks.on("preCreateItem", (item, data, options, userId) => {
                 || item.pack === "world.beneos_module_spells";
   if (!isBeneos) return true;
 
+  // A pure Warlock: no question, the create goes on with Pact Magic. dnd5e
+  // 5.3 and later set this already; older versions need it written here.
+  if (schritt === "pact") {
+    item.updateSource({ system: pactFelder("pact", lage) })
+    return true;
+  }
+
   (async () => {
-    let choice = "normal";
+    let wahl = "normal";
     try {
-      choice = await BeneosUtility.askPactMagicChoice({
+      wahl = await BeneosUtility.askPactMagicChoice({
         spellItem: item,
         actor,
         batchToken: "" // no batch cache for manual compendium drops
@@ -1107,8 +1120,11 @@ Hooks.on("preCreateItem", (item, data, options, userId) => {
     } catch (e) {
       console.warn("Beneos | Pact-Magic prompt failed during preCreateItem:", e);
     }
+    // dnd5e's _preCreate ran before this hook and may already have bound the
+    // spell to the Warlock. The fields carry sourceItem and overwrite that,
+    // so the answer holds on the second create (stre-T-779).
     const itemData = (item.toObject ? item.toObject() : foundry.utils.deepClone(data)) || {};
-    if (choice === "pact") BeneosUtility.applyPactMagicToSpellData(itemData);
+    BeneosUtility.applyPactMagicToSpellData(itemData, pactFelder(wahl, lage));
     try {
       await actor.createEmbeddedDocuments("Item", [itemData], { beneosPactMagicHandled: true });
     } catch (err) {

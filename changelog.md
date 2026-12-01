@@ -21,8 +21,12 @@ All notable changes to this module will be documented in this file.
   with a Change email button, so a typo is easy to spot.
 - Changed: Item card frames now match the new card format, so new item cards
   fill them exactly.
+- Changed: A Warlock without another spellcasting class no longer gets the
+  Pact Magic question, and Beneos spells go straight to the pact slots.
 
 **Fixed**
+- Fixed: Answering No to the Pact Magic question on a Warlock with another
+  spellcasting class now keeps the spell on your regular spell slots.
 - Fixed: When Beneos Cloud withholds the stream key because this world's
   Foundry ID is no longer linked to your account, the module now asks you
   to sign in again.
