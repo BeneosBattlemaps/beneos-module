@@ -453,6 +453,27 @@ console.log("Rueckweg nur bei unveraendertem Ziel")
   gleich("Rueckweg erkennt das Ziel auch unter neuem Host", x.welt.data.prototypeToken.texture.src, lokal("host", "host-1-top.webp"))
 }
 
+{
+  // Ein Ziel, das als Toradresse stehen bleibt: die Map zeigt auf einen Host,
+  // der nicht die Basis dieser Welt ist, darum laesst schluesselfreiAdresse
+  // sie stehen. Die Flagge haelt sie maskiert unter der damaligen Basis
+  // (ohneSchluessel setzt den Host der Basis). Zieht die Welt danach auf
+  // eine andere Basis um, ist die maskierte Form eine andere, und der
+  // Rueckweg erkennt das Ziel nur noch am Pfad.
+  const ALT = "https://tor-alt.beneos.stream"
+  const x = kreatur("pfad")
+  x.einheit.map = new Map([...x.einheit.map].map(([l, t]) => [l, t.replace(TOR, ALT)]))
+  x.einheit.proben = x.einheit.proben.map((p) => ({ url: p.url.replace(TOR, ALT) }))
+  const u = umgebung()
+  await umstellen([x.einheit], u)
+  gleich("fremder Host: Toradresse bleibt stehen", x.welt.data.prototypeToken.texture.src, tor("pfad", "pfad-1-top.webp").replace(TOR, ALT))
+  torBasis = "https://tor2.beneos.stream"
+  let erg
+  try { erg = await zurueckstellen(x.einheit.dokumente, u) } finally { torBasis = TOR }
+  gleich("Rueckweg erkennt eine Toradresse am Pfad, auch unter neuem Host",
+    [x.welt.data.prototypeToken.texture.src, erg.belassen], [lokal("pfad", "pfad-1-top.webp"), 0])
+}
+
 // ======================================================= 10b Trockenlauf und Lauf, dieselbe Regel
 console.log("Trockenlauf und Lauf zaehlen gleich")
 {

@@ -3,7 +3,8 @@
  *
  * Kunden mit lokal installierten Kreaturen und Karten bekommen einen Lauf, der
  * NUR UMSCHREIBT (E1): benannte Bildfelder ihrer Dokumente zeigen danach auf
- * die Toradresse, jede Datei bleibt liegen. Darum ist der Rueckweg ein
+ * die schluesselfreie Form `beneos://...`, die der Installer seit stre-T-102
+ * schreibt (Regel 2), jede Datei bleibt liegen. Darum ist der Rueckweg ein
  * Zurueckschreiben ohne Netz.
  *
  * Dieser Kern kennt keine Welt. Er bekommt fertige Einheiten (eine Kreatur,

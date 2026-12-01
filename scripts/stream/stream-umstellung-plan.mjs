@@ -100,10 +100,11 @@ export async function planeKreaturen(d) {
   return { einheiten, lokal }
 }
 
-/** Die Toradressen, die ein Dokumentplan schreiben wuerde. */
+/**
+ * Die Toradressen, die vor dem Schreiben eines Dokumentplans geprobt werden.
+ * Nicht die geschriebene schluesselfreie Form: die erreicht das Tor nicht.
+ */
 function zieleImPlan(plan) {
-  // Die Toradressen, nicht die geschriebene schluesselfreie Form: die
-  // erreicht das Tor nicht.
   return plan.tore
 }
 
