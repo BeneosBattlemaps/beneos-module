@@ -37,7 +37,6 @@ All notable changes to this module will be documented in this file.
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.
-- Changed: The troubleshooting report you copy from the repair dialog now uses commas instead of dashes.
 
 ### 14.4.13 # 2026-11-26
 
