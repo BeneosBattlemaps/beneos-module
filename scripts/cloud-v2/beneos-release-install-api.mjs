@@ -336,7 +336,9 @@ export async function runNativeReleaseInstall(releaseDir, list) {
 
 async function delegate(Win, win, releaseDir) {
   try {
-    await Win._onCloudBattlemapInstallNative.call(win, null, releaseDir, "release")
+    // MO-095: ein Lauf ohne Benutzer fragt nie und ueberschreibt nie eine
+    // fremd eingestufte Szene.
+    await Win._onCloudBattlemapInstallNative.call(win, null, releaseDir, "release", { rueckfrage: false })
   } catch (err) {
     console.warn("Beneos | delegated release install failed", { releaseDir, err })
     ui.notifications?.error?.(`${releaseDir}: ${err?.message || err}`)

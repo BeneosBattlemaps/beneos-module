@@ -443,6 +443,10 @@ export function szenenSammlungAbgleich(packListe, vorhanden, frueher) {
  * verloren geht nichts. Sie verlaesst aber den Install-Vermerk, und damit
  * entfaellt fuer die Auswertung ihre Zuordnung zum Release.
  *
+ * Mit Oberflaeche fragt der Lauf vor dem Schreiben nach, ob solche Szenen
+ * ueberschrieben werden sollen (#fremdeSzenenErfragen); nur ein Ja behandelt
+ * sie wie unsere.
+ *
  * Grenze: eine fremde Szene, die eine Version bis 14.4.13 schon einmal
  * zusammengefuehrt hat, traegt seither den Merker dieses Release. Sie ist von
  * einer eigenen, vom Kunden umbenannten Szene nicht mehr zu unterscheiden und
@@ -565,7 +569,7 @@ const JSON_FILE_TO_PHASE = {
 
 export class BeneosNativeBattlemapInstaller {
 
-  constructor({ packageId, label = "", coverUrl = null, sceneSlugs = null, overwrite = false, record = null, source = null, kreaturenLauf = null, schonen = true, nachLauf = null } = {}) {
+  constructor({ packageId, label = "", coverUrl = null, sceneSlugs = null, overwrite = false, record = null, source = null, kreaturenLauf = null, schonen = true, nachLauf = null, rueckfrage = false } = {}) {
     if (!packageId) throw new Error("BeneosNativeBattlemapInstaller: packageId is required")
     this.packageId = packageId
     this.label     = label || packageId
@@ -579,7 +583,11 @@ export class BeneosNativeBattlemapInstaller {
     // Szenen fragen, denn der Kunde kann sie seit dem Bericht geaendert haben.
     // `nachLauf` reist mit, damit ein Retry dasselbe Nachspiel bekommt wie der
     // erste Lauf (MO-012): Releasekarte neu zeichnen, beneos.releaseInstalled.
-    this._aufruf   = { packageId, label, coverUrl, sceneSlugs, record, source, nachLauf }
+    this._aufruf   = { packageId, label, coverUrl, sceneSlugs, record, source, nachLauf, rueckfrage }
+    // MO-095: darf dieser Lauf den Kunden fragen, ob fremd eingestufte Szenen
+    // ueberschrieben werden? Nur ein Lauf mit Oberflaeche; ohne die Option
+    // (Hintergrund, Release-Install-API) wird nie gefragt und nie ueberschrieben.
+    this.rueckfrage = rueckfrage === true
     // Kreaturen, die in DIESEM Lauf schon betrachtet wurden. Ein Bundle baut je
     // Paket einen eigenen Installer, und Releases teilen sich Kreaturen: die
     // sieben Pakete von "Castle Ravenloft" nannten dieselben Kreaturen mehrfach.
@@ -658,8 +666,8 @@ export class BeneosNativeBattlemapInstaller {
    * caller's follow-up (the cloud window refreshes the installed-marker) goes in
    * as `nachLauf`, so the report's Retry runs it too.
    */
-  static async install({ packageId, label, coverUrl, sceneSlugs, overwrite = false, record = null, source = null, kreaturenLauf = null, schonen = true, nachLauf = null } = {}) {
-    const inst = new BeneosNativeBattlemapInstaller({ packageId, label, coverUrl, sceneSlugs, overwrite, record, source, kreaturenLauf, schonen, nachLauf })
+  static async install({ packageId, label, coverUrl, sceneSlugs, overwrite = false, record = null, source = null, kreaturenLauf = null, schonen = true, nachLauf = null, rueckfrage = false } = {}) {
+    const inst = new BeneosNativeBattlemapInstaller({ packageId, label, coverUrl, sceneSlugs, overwrite, record, source, kreaturenLauf, schonen, nachLauf, rueckfrage })
     await inst.run()
     // Here and not at the caller: the report's Retry calls install() again. The
     // follow-up runs only after a run that reached its end ("fertig"); a cancel,
@@ -711,6 +719,9 @@ export class BeneosNativeBattlemapInstaller {
     // hat. Sie stehen in _importedScenes (alles aus Scene.json), gehoeren aber
     // nicht in den Vermerk, nicht ins Open-Ziel und nicht zur Vorschaubild-Runde.
     this._abgewieseneSzenen = new Set()
+    // MO-095: Kennungen, die der Kunde in der Rueckfrage zum Ueberschreiben
+    // freigegeben hat. Sie gelten in diesem Lauf als unsere.
+    this._fremdeFreigegeben = new Set()
     this._fp     = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker
     this._isForge = typeof ForgeVTT !== "undefined" && ForgeVTT.usingTheForge === true
     this._source = this._isForge ? "forgevtt" : "data"
@@ -783,6 +794,9 @@ export class BeneosNativeBattlemapInstaller {
         this.overwrite = true
         this.schonen = (wahl === "schonen")
       }
+      // MO-095: fremd eingestufte Szenen erfragen, BEVOR heruntergeladen oder
+      // in die Welt geschrieben wird. Ein Ja gibt sie fuer diesen Lauf frei.
+      await this.#fremdeSzenenErfragen(jsons, targetSceneIds)
       // Source-overwrite gating (user decision: release-signature gating). The
       // source files are byte-identical when the release is unchanged, so a
       // re-install of an up-to-date, fully-present release skips the download
@@ -935,16 +949,43 @@ export class BeneosNativeBattlemapInstaller {
    * Best-effort — a fetch/parse failure returns [] (no false "already present").
    */
   async #readReleaseSceneIds(jsons) {
+    return (await this.#readReleaseSzenen(jsons)).map(d => String(d?._id || "")).filter(Boolean)
+  }
+
+  /** Die Szenen aus Scene.json, je {_id, name}. Leer bei einem Lesefehler. */
+  async #readReleaseSzenen(jsons) {
     const url = jsons?.["data/Scene.json"]
     if (!url) return []
     try {
       const raw = JSON.parse(await (await this.#fetchAsset(url, "data/Scene.json")).text())
       const arr = Array.isArray(raw) ? raw : (raw && typeof raw === "object" ? Object.values(raw) : [])
-      return arr.map(d => String(d?._id || "")).filter(Boolean)
+      return arr.filter(d => d?._id).map(d => ({ _id: String(d._id), name: String(d?.name || "") }))
     } catch (e) {
       console.warn("BeneosNativeInstaller | could not read Scene.json for existence check", e?.message || e)
       return []
     }
+  }
+
+  /**
+   * MO-095, Rueckfrage (Betreiberentscheid 01.12.2026): Szenen dieses Laufs,
+   * die in der Welt liegen, aber nach `istUnsereSzene` nicht unsere sind,
+   * kommen in EINE Frage. Ein Ja traegt sie in _fremdeFreigegeben ein; dann
+   * werden sie aktualisiert bzw. neu gebaut und bekommen den Merker. Ohne
+   * Option `rueckfrage` wird nicht gefragt.
+   */
+  async #fremdeSzenenErfragen(jsons, targetSceneIds) {
+    if (!this.rueckfrage) return
+    const ziel = new Set((targetSceneIds || []).map(String))
+    if (!ziel.size) return
+    const fremde = []
+    for (const d of await this.#readReleaseSzenen(jsons)) {
+      if (!ziel.has(d._id)) continue
+      const cur = game.scenes?.get?.(d._id)
+      if (cur && !istUnsereSzene(cur, d, this.record?.releaseDir)) fremde.push({ id: d._id, name: String(cur.name || ""), packName: d.name })
+    }
+    if (!fremde.length) return
+    const ja = await BeneosPreInstallDialog.confirmForeignScenes({ szenen: fremde, art: "overwrite" })
+    if (ja) for (const s of fremde) this._fremdeFreigegeben.add(s.id)
   }
 
   /** The stored install record for this release + variant, or null. */
@@ -2704,6 +2745,7 @@ export class BeneosNativeBattlemapInstaller {
 
   /** Siehe die Modulfunktion `istUnsereSzene`. */
   #istUnsereSzene(cur, d) {
+    if (this._fremdeFreigegeben?.has(String(cur?.id || ""))) return true
     return istUnsereSzene(cur, d, this.record?.releaseDir)
   }
 

@@ -21,7 +21,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-const { welt, zustand, geloescht, weltSzene, enc, still, leeren, sceneSchalter } = await import("./installer-testwelt.mjs")
+const { welt, zustand, geloescht, weltSzene, enc, still, leeren, sceneSchalter, rueckfrage } = await import("./installer-testwelt.mjs")
 const { BeneosNativeBattlemapInstaller } = await import("./beneos-native-installer.mjs")
 const { BeneosNativeUninstaller } = await import("./beneos-native-uninstaller.mjs")
 
@@ -38,14 +38,14 @@ function welt0({ fThumb = "x.webp" } = {}) {
   welt.set("c", weltSzene("c", "Unser Lager", MERKER))
 }
 
-function installiere({ pack = PACK, schonen = true, sceneSlugs = null, releaseDir = R } = {}) {
+function installiere({ pack = PACK, schonen = true, sceneSlugs = null, releaseDir = R, mitRueckfrage = false } = {}) {
   const entries = new Map([["data/Scene.json", enc(pack)]])
   for (const id of (sceneSlugs || [])) {
     entries.set(`.scenes/${id}.json`, enc({ scene_id: id, files: [{ path: `data/assets/${id}.webp` }] }))
     entries.set(`data/assets/${id}.webp`, () => new Uint8Array([1, 2, 3]))
   }
   return still(() => BeneosNativeBattlemapInstaller.install({ packageId: "zip_mo095",
-    source: { kind: "zip", entries }, record: { releaseDir }, overwrite: true, schonen, sceneSlugs }))
+    source: { kind: "zip", entries }, record: { releaseDir }, overwrite: true, schonen, sceneSlugs, rueckfrage: mitRueckfrage }))
 }
 
 const vermerkIds = () => Object.values(zustand.vermerk).flatMap(e => e?.sceneIds || [])
@@ -170,13 +170,11 @@ test("A: Rebuild from scratch laesst die fremde Szene stehen und meldet sie, die
   assert.deepEqual(vermerkIds().sort(), ["a", "c"])
 })
 
-test("A: der Deinstaller loescht die eigenen Szenen und laesst die fremde stehen, auch bei vergiftetem Vermerk", async () => {
-  welt0()
-  zustand.vermerk = { [R]: { releaseDir: R, variant: "", sceneIds: ["f", "a", "c"] } }
+/** Deinstalliert R gegen PACK. f benutzt eine Datei, die auch im Release steht; a eine, die nur das Release hat. */
+async function deinstalliere({ mitRueckfrage = false } = {}) {
   const altDescribe = BeneosNativeBattlemapInstaller.describePack
   const altFetch = globalThis.fetch
   const altUpload = globalThis.FilePicker.upload, altWarn = ui.notifications.warn
-  // f benutzt eine Datei, die auch im Release steht; a eine, die nur das Release hat.
   welt.get("f").background = { src: "beneos_assets/cloud/bm_0300/f.webp" }
   const geleert = [], warnungen = []
   BeneosNativeBattlemapInstaller.describePack = async () => ({ jsons: { "data/Scene.json": "mem://Scene.json" },
@@ -187,16 +185,118 @@ test("A: der Deinstaller loescht die eigenen Szenen und laesst die fremde stehen
   globalThis.FilePicker.upload = async (_s, dir, file) => { geleert.push(`${dir}/${file.name}`); return { path: `${dir}/${file.name}` } }
   ui.notifications.warn = (m) => warnungen.push(m)
   try {
-    const u = await still(() => BeneosNativeUninstaller.uninstall({ releaseDir: R, variant: "", packageId: "zip_mo095" }))
-    assert.deepEqual(geloescht.sort(), ["a", "c"])
-    assert.ok(welt.get("f"), "f muss stehen bleiben")
-    assert.deepEqual(u.result.scenesKeptForeign, [{ id: "f", name: "Kundentaverne" }])
-    assert.deepEqual(geleert, ["beneos_assets/cloud/bm_0300/a.webp"], "die Datei von f bleibt, die von a wird geleert")
-    assert.ok(warnungen.some(w => /KeptScenes\|Kundentaverne/.test(w)), "der Kunde erfaehrt, welche Szene blieb")
+    const u = await still(() => BeneosNativeUninstaller.uninstall({ releaseDir: R, variant: "", packageId: "zip_mo095", rueckfrage: mitRueckfrage }))
+    return { u, geleert, warnungen }
   } finally {
     BeneosNativeBattlemapInstaller.describePack = altDescribe
     globalThis.fetch = altFetch
     globalThis.FilePicker.upload = altUpload
     ui.notifications.warn = altWarn
   }
+}
+
+test("A: der Deinstaller loescht die eigenen Szenen und laesst die fremde stehen, auch bei vergiftetem Vermerk", async () => {
+  welt0()
+  zustand.vermerk = { [R]: { releaseDir: R, variant: "", sceneIds: ["f", "a", "c"] } }
+  const { u, geleert, warnungen } = await deinstalliere()
+  assert.deepEqual(geloescht.sort(), ["a", "c"])
+  assert.ok(welt.get("f"), "f muss stehen bleiben")
+  assert.deepEqual(u.result.scenesKeptForeign, [{ id: "f", name: "Kundentaverne" }])
+  assert.deepEqual(geleert, ["beneos_assets/cloud/bm_0300/a.webp"], "die Datei von f bleibt, die von a wird geleert")
+  assert.ok(warnungen.some(w => /KeptScenes\|Kundentaverne/.test(w)), "der Kunde erfaehrt, welche Szene blieb")
+  assert.equal(rueckfrage.fragen.length, 0, "ohne Rueckfrage-Option wird nie gefragt")
+})
+
+// ---------------------------------------------------------------- Rueckfrage
+// Betreiberentscheid 01.12.2026: fremd eingestufte Szenen duerfen ueberschrieben
+// oder geloescht werden, wenn der Kunde es in EINER Meldung mit Ja bestaetigt.
+// Gefragt wird vor dem Schreiben; ohne Oberflaeche nie.
+
+test("Rueckfrage: Ja ueberschreibt die fremde Szene und setzt den Merker", async () => {
+  welt0()
+  rueckfrage.antwort = true
+  const inst = await installiere({ mitRueckfrage: true })
+  assert.equal(rueckfrage.fragen.length, 1)
+  assert.match(rueckfrage.fragen[0].o.content, /Kundentaverne/)
+  assert.ok(welt.get("f").updates.length > 0)
+  assert.equal(welt.get("f").getFlag("beneos-module", "packEmbedIds")?.releaseDir, R)
+  assert.deepEqual(kollisionen(inst), [])
+  assert.deepEqual(vermerkIds().sort(), ["a", "c", "f"])
+})
+
+test("Rueckfrage, Gegenwert: Nein laesst die fremde Szene unberuehrt", async () => {
+  welt0()
+  rueckfrage.antwort = false
+  const inst = await installiere({ mitRueckfrage: true })
+  assert.equal(rueckfrage.fragen.length, 1)
+  assert.equal(welt.get("f").updates.length, 0)
+  assert.deepEqual(kollisionen(inst), ["f"])
+})
+
+test("Rueckfrage: Dialog geschlossen zaehlt als Nein", async () => {
+  welt0()
+  rueckfrage.antwort = null
+  await installiere({ mitRueckfrage: true })
+  assert.equal(welt.get("f").updates.length, 0)
+})
+
+test("Rueckfrage: ohne Oberflaeche wird nie gefragt und nie ueberschrieben", async () => {
+  welt0()
+  rueckfrage.antwort = true
+  await installiere()
+  assert.equal(rueckfrage.fragen.length, 0)
+  assert.equal(welt.get("f").updates.length, 0)
+})
+
+test("Rueckfrage: gefragt wird vor dem Schreiben, mehrere fremde Szenen in EINER Frage, mit Ja-Knopf als Gefahr und Nein als Vorgabe", async () => {
+  welt0()
+  welt.set("g", weltSzene("g", "Kundenkeller", null))
+  rueckfrage.antwort = false
+  await installiere({ pack: [...PACK, { _id: "g", name: "Pack Cellar" }], mitRueckfrage: true })
+  assert.equal(rueckfrage.fragen.length, 1)
+  const f = rueckfrage.fragen[0]
+  assert.equal(f.updates, 0, "im Augenblick der Frage hat keine Szene ein Update")
+  assert.equal(f.geloescht, 0)
+  assert.match(f.o.content, /Kundentaverne/)
+  assert.match(f.o.content, /Kundenkeller/)
+  assert.equal(f.o.yes.default, false)
+  assert.equal(f.o.no.default, true)
+  assert.ok(f.o.classes?.includes("bc-collision-confirm"))
+})
+
+test("Rueckfrage: ohne fremde Szene wird nicht gefragt", async () => {
+  leeren()
+  welt.set("a", weltSzene("a", "Alpha", null))
+  await installiere({ pack: [{ _id: "a", name: "Alpha" }], mitRueckfrage: true })
+  assert.equal(rueckfrage.fragen.length, 0)
+})
+
+test("Rueckfrage: Neubau mit Ja baut die fremde Szene neu, mit Nein bleibt sie", async () => {
+  welt0()
+  rueckfrage.antwort = true
+  await installiere({ schonen: false, mitRueckfrage: true })
+  assert.deepEqual(geloescht.sort(), ["a", "c", "f"])
+  assert.equal(welt.get("f").name, "Pack Tavern")
+  welt0()
+  rueckfrage.antwort = false
+  await installiere({ schonen: false, mitRueckfrage: true })
+  assert.deepEqual(geloescht.sort(), ["a", "c"])
+  assert.equal(welt.get("f").name, "Kundentaverne")
+})
+
+test("Rueckfrage: Deinstaller loescht bei Ja auch die fremde Szene, bei Nein bleibt sie", async () => {
+  welt0()
+  rueckfrage.antwort = true
+  const ja = await deinstalliere({ mitRueckfrage: true })
+  assert.equal(rueckfrage.fragen.length, 1)
+  assert.match(rueckfrage.fragen[0].o.content, /Kundentaverne/)
+  assert.equal(rueckfrage.fragen[0].geloescht, 0, "gefragt wird vor dem Loeschen")
+  assert.deepEqual(geloescht.sort(), ["a", "c", "f"])
+  assert.deepEqual(ja.u.result.scenesKeptForeign, [])
+  assert.equal(ja.geleert.length, 2, "ihre Datei wird mit geleert")
+  welt0()
+  rueckfrage.antwort = false
+  const nein = await deinstalliere({ mitRueckfrage: true })
+  assert.deepEqual(geloescht.sort(), ["a", "c"])
+  assert.deepEqual(nein.u.result.scenesKeptForeign, [{ id: "f", name: "Kundentaverne" }])
 })

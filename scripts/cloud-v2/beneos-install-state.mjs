@@ -739,6 +739,55 @@ export class BeneosPreInstallDialog {
     }
   }
 
+  /**
+   * MO-095, Rueckfrage zu Szenen, die eine Paketkennung tragen, aber nicht als
+   * unsere belegt sind (Betreiberentscheid 01.12.2026). EINE Frage fuer alle,
+   * mit den Namen. Nein ist die Vorgabe, Schliessen zaehlt als Nein, und ohne
+   * DialogV2 wird nichts ueberschrieben oder geloescht.
+   *
+   * @param {Array<{name:string, packName?:string}>} szenen
+   * @param {"overwrite"|"delete"} art Update/Neubau oder Deinstallation
+   * @returns {Promise<boolean>} true nur bei ausdruecklichem Ja
+   */
+  static async confirmForeignScenes({ szenen, art = "overwrite" } = {}) {
+    const liste = Array.isArray(szenen) ? szenen : []
+    if (!liste.length) return false
+    const DialogV2 = foundry?.applications?.api?.DialogV2
+    if (!DialogV2?.confirm) return false
+    const L = (key, fallback) => {
+      try { const s = game.i18n.localize(key); if (s && s !== key) return s } catch (_) {}
+      return fallback
+    }
+    const esc = (s) => foundry.utils.escapeHTML(String(s || ""))
+    const names = liste.map(s => (s.packName && s.packName !== s.name)
+      ? `${esc(s.name)} (${esc(s.packName)})` : esc(s.name)).join(", ")
+    const loeschen = art === "delete"
+    const bodyKey = loeschen ? "BENEOS.Cloud.Collision.BodyDelete" : "BENEOS.Cloud.Collision.BodyOverwrite"
+    const bodyFallback = loeschen
+      ? "These scenes share their ID with scenes in this release but may be your own: {names}. Delete them too?"
+      : "These scenes in your world share their ID with scenes in this release but may be your own: {names}. Overwrite them with the Beneos version?"
+    let body = null
+    try { body = game.i18n.format(bodyKey, { names }) } catch (_) { /* Rueckfall unten */ }
+    if (!body || body === bodyKey) body = bodyFallback.replace("{names}", names)
+    try {
+      const ja = await DialogV2.confirm({
+        window:  { title: L("BENEOS.Cloud.Collision.Title", "Scenes with the same ID") },
+        // Dieselbe Scoping-Klasse wie die Regeln des Deinstall-Dialogs, siehe
+        // css/beneos-cloud.css: der gefaehrliche Knopf ist rot, Nein ist Vorgabe.
+        classes: ["bc-collision-confirm"],
+        content: `<p style="line-height:1.5">${body}</p>`,
+        yes:     { label: loeschen ? L("BENEOS.Cloud.Collision.YesDelete", "Delete") : L("BENEOS.Cloud.Collision.YesOverwrite", "Overwrite"),
+                   default: false, class: "bc-danger-button" },
+        no:      { label: loeschen ? L("BENEOS.Cloud.Collision.NoDelete", "Keep") : L("BENEOS.Cloud.Collision.NoOverwrite", "Keep mine"),
+                   default: true },
+        rejectClose: false,
+      })
+      return ja === true
+    } catch (_) {
+      return false
+    }
+  }
+
   static #formatDate(iso) {
     if (!iso) return "unknown"
     try {

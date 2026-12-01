@@ -2966,19 +2966,24 @@
    cloud app, so it is scoped by the class the dialog itself carries. It picks
    up the same danger red as the trash button on the card, and fills in on
    hover, so the button that deletes scenes and actors no longer looks exactly
-   like the Cancel button beside it. */
-.bc-uninstall-confirm button.bc-danger-button {
+   like the Cancel button beside it. The collision question (MO-095) uses the
+   same rules through a shared selector. */
+.bc-uninstall-confirm button.bc-danger-button,
+.bc-collision-confirm button.bc-danger-button {
   color: var(--bc-error);
   border-color: var(--bc-border-control);
   background: var(--bc-card);
 }
 .bc-uninstall-confirm button.bc-danger-button:hover,
-.bc-uninstall-confirm button.bc-danger-button:focus {
+.bc-uninstall-confirm button.bc-danger-button:focus,
+.bc-collision-confirm button.bc-danger-button:hover,
+.bc-collision-confirm button.bc-danger-button:focus {
   color: var(--bc-error);
   border-color: var(--bc-error);
   background: var(--bc-card-hover);
 }
-.bc-uninstall-confirm button.bc-danger-button:focus-visible {
+.bc-uninstall-confirm button.bc-danger-button:focus-visible,
+.bc-collision-confirm button.bc-danger-button:focus-visible {
   outline: 2px solid var(--bc-accent);
   outline-offset: 2px;
 }

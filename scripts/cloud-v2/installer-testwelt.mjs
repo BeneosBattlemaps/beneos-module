@@ -24,9 +24,23 @@ export const dialoge = []
 export const abschluss = []
 /** Jede Kennung, die Scene.deleteDocuments bekam. */
 export const geloescht = []
+/**
+ * Rueckfrage-Dialog (DialogV2.confirm): `antwort` ist, was der Kunde waehlt
+ * (true, false oder null fuer "geschlossen"). `fragen` haelt je Frage den
+ * Inhalt und den Zustand der Welt im Augenblick der Frage.
+ */
+export const rueckfrage = { antwort: null, fragen: [] }
+class DialogV2Attrappe {
+  static async confirm(o) {
+    let updates = 0
+    for (const s of welt.values()) updates += s.updates.length
+    rueckfrage.fragen.push({ o, geloescht: geloescht.length, updates, szenen: welt.size })
+    return rueckfrage.antwort
+  }
+}
 
 globalThis.Dialog = class { constructor(o) { dialoge.push(o) } render() {} }
-globalThis.foundry = { utils: { randomID: () => "x".repeat(16), mergeObject: (a, b) => ({ ...a, ...b }), duplicate: (o) => JSON.parse(JSON.stringify(o)), escapeHTML: (s) => String(s) }, applications: { api: { ApplicationV2: stub, HandlebarsApplicationMixin: (c) => c, DialogV2: stub } } }
+globalThis.foundry = { utils: { randomID: () => "x".repeat(16), mergeObject: (a, b) => ({ ...a, ...b }), duplicate: (o) => JSON.parse(JSON.stringify(o)), escapeHTML: (s) => String(s) }, applications: { api: { ApplicationV2: stub, HandlebarsApplicationMixin: (c) => c, DialogV2: DialogV2Attrappe } } }
 globalThis.game = {
   settings: {
     get: (_m, k) => (k === "battlemap-installs" ? zustand.vermerk : null),
@@ -105,5 +119,6 @@ export function leeren() {
   welt.clear(); abschluss.length = 0; dialoge.length = 0; geloescht.length = 0
   zustand.kopiert = ""; zustand.offen = null; zustand.vermerk = {}
   sceneSchalter.stapelWirft = false
+  rueckfrage.antwort = null; rueckfrage.fragen.length = 0
   setzeFortschritt()
 }

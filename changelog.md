@@ -34,13 +34,13 @@ All notable changes to this module will be documented in this file.
 - Fixed: Removing a missing file from a Markdown journal page now also works for reference-style images.
 - Fixed: Removing a reference-style image from a Markdown journal page no longer leaves its link line visible on the page.
 - Fixed: After importing a scene pack, the check for missing files now also covers roll table pictures.
-- Fixed: A scene of your own that shares its internal ID with a Beneos scene is no longer overwritten when you update, replaced when you choose Rebuild from scratch, or deleted when you uninstall the release, unless an earlier version already updated it.
+- Fixed: A scene of your own that shares its ID with a Beneos scene is no longer overwritten or deleted unless you confirm it.
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.
 - Changed: Scene renames in future releases now reach you when you update a battlemap that you installed or updated with this version, unless you renamed the scene yourself.
 - Changed: After an update, the install window now names the scenes that the release no longer contains.
-- Changed: A Beneos scene installed before version 14.4.10 and renamed since, by you or in a later release, is no longer updated, replaced by Rebuild from scratch or deleted on uninstall. The install report lists it. To get the current version, delete the scene and update the battlemap again.
+- Changed: When an update or uninstall finds a scene that shares its ID with a Beneos scene but may be your own, the module now asks you first whether to overwrite or delete it.
 
 ### 14.4.13 # 2026-11-26
 

@@ -29,7 +29,7 @@
  * the pack JSONs are the very ids sitting in the world.
  */
 
-import { BeneosInstallState } from "./beneos-install-state.mjs"
+import { BeneosInstallState, BeneosPreInstallDialog } from "./beneos-install-state.mjs"
 import { BeneosNativeBattlemapInstaller, istUnsereSzene } from "./beneos-native-installer.mjs"
 
 /** Document collections to remove, children before the folders that hold them. */
@@ -90,11 +90,15 @@ export class BeneosNativeUninstaller {
    * @param {string}  opts.packageId   on-disk pack dir for this variant
    * @param {string}  opts.label       display name, for progress + report
    */
-  constructor({ releaseDir, variant = "", packageId, label = "" } = {}) {
+  constructor({ releaseDir, variant = "", packageId, label = "", rueckfrage = false } = {}) {
     this.releaseDir = releaseDir
     this.variant    = variant || ""
     this.packageId  = packageId
     this.label      = label || releaseDir
+    // MO-095: nur mit Oberflaeche wird gefragt, ob fremd eingestufte Szenen
+    // mitgeloescht werden. Ohne die Option bleiben sie immer stehen.
+    this.rueckfrage = rueckfrage === true
+    this._fremdeFreigegeben = new Set()
     this._fp        = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker
     this.result = {
       docsDeleted: 0, foldersDeleted: 0, tracksRemoved: 0, playlistsDeleted: 0,
@@ -180,6 +184,8 @@ export class BeneosNativeUninstaller {
 
     const docs = await this.#loadPackDocs(target.jsons)
 
+    // Gefragt wird vor dem ersten Loeschen.
+    await this.#fremdeSzenenErfragen(docs.byKey.scenes || [])
     await this.#deleteDocuments(docs)
     // MO-095: eine stehen gelassene Szene behaelt ihre Dateien. Sonst bliebe sie
     // stehen und zeigte danach eine geleerte Karte.
@@ -323,6 +329,26 @@ export class BeneosNativeUninstaller {
   }
 
   /**
+   * MO-095, Rueckfrage (Betreiberentscheid 01.12.2026): fremd eingestufte
+   * Szenen in EINER Frage. Ja traegt sie in _fremdeFreigegeben ein, dann
+   * werden sie samt Dateien mit entfernt.
+   */
+  async #fremdeSzenenErfragen(packSzenen) {
+    if (!this.rueckfrage || !packSzenen.length) return
+    const coll = game.collections?.get?.(globalThis.Scene?.documentName)
+    if (!coll) return
+    const fremde = []
+    for (const d of packSzenen) {
+      const id = String(d?._id || "")
+      const cur = id ? coll.get(id) : null
+      if (cur && !istUnsereSzene(cur, d, this.releaseDir)) fremde.push({ id, name: String(cur.name || ""), packName: String(d?.name || "") })
+    }
+    if (!fremde.length) return
+    const ja = await BeneosPreInstallDialog.confirmForeignScenes({ szenen: fremde, art: "delete" })
+    if (ja) for (const s of fremde) this._fremdeFreigegeben.add(s.id)
+  }
+
+  /**
    * Die Kennungen aus `ids`, deren Weltszene zum Release gehoert. Die anderen
    * landen in result.scenesKeptForeign und im Konsolenprotokoll.
    */
@@ -331,7 +357,7 @@ export class BeneosNativeUninstaller {
     const eigene = []
     for (const id of ids) {
       const cur = collection.get(id)
-      if (istUnsereSzene(cur, paket.get(id), this.releaseDir)) { eigene.push(id); continue }
+      if (this._fremdeFreigegeben.has(id) || istUnsereSzene(cur, paket.get(id), this.releaseDir)) { eigene.push(id); continue }
       this.result.scenesKeptForeign.push({ id, name: String(cur?.name || "") })
       console.warn(`BeneosNativeUninstaller | scene ${id} "${cur?.name || "?"}" shares a pack id but is not part of this release, kept`)
     }

@@ -5424,6 +5424,10 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
         // several releases reference is looked at once, not once per release.
         kreaturenLauf: (opts.kreaturenLauf instanceof Set) ? opts.kreaturenLauf : null,
         nachLauf,
+        // MO-095: aus dem Fenster heraus darf gefragt werden, ob fremd
+        // eingestufte Szenen ueberschrieben werden. Die Release-Install-API
+        // (Lauf ohne Benutzer) schaltet das mit opts.rueckfrage = false ab.
+        rueckfrage: opts.rueckfrage !== false,
       })
     } catch (err) {
       console.warn("BeneosCloudWindowV2 | native install failed", { packId, sceneSlugs, err })
@@ -5469,7 +5473,7 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
 
     let inst = null
     try {
-      inst = await Uninstaller.uninstall({ releaseDir, variant, packageId, label: displayName })
+      inst = await Uninstaller.uninstall({ releaseDir, variant, packageId, label: displayName, rueckfrage: true })
     } catch (err) {
       console.error("BeneosCloudWindowV2 | uninstall failed", err)
       ui.notifications?.error?.(game.i18n.localize("BENEOS.Cloud.Uninstall.Failed")

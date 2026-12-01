@@ -116,6 +116,8 @@ export class BeneosZipImporter {
         coverUrl,
         source: { kind: "zip", entries },
         record,
+        // MO-095: der Kunde hat die Datei selbst gewaehlt, also darf gefragt werden.
+        rueckfrage: true,
         // Same follow-up as a cloud install: redraw the open cloud window's
         // cards and send beneos.releaseInstalled (MO-021).
         nachLauf: releaseNachLauf({ releaseDir: record.releaseDir, displayName: label, variant: record.variant }),
