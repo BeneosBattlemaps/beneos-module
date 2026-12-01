@@ -48,7 +48,8 @@
  * `canvas.draw()`, das zeichnete die ganze Szene neu.
  */
 
-import { leinwandAdresse, MODULE_ID, SETTING } from "./stream-settings.mjs"
+import { MODULE_ID, SETTING } from "./stream-settings.mjs"
+import { medienAdresse } from "./stream-zeichen.mjs"
 
 const PRAEFIX = "beneos://"
 
@@ -95,7 +96,7 @@ function zustandLaden() {
 function nachDemStoppNeu(objekt, { ereignisse, zustaendig, quelle, ersetze }) {
   const entscheide = () => {
     if (!zustaendig() || objekt.playing) return
-    if (objekt.src === leinwandAdresse(quelle)) return
+    if (objekt.src === medienAdresse(quelle)) return
     try { ersetze() } catch (_) { /* bleibt das alte, wie ohne diesen Haken */ }
   }
   const nachholen = () => { setTimeout(entscheide, 0) }
@@ -143,7 +144,7 @@ export async function klangNachziehen(ps) {
     return "laeuft"
   }
 
-  const soll = leinwandAdresse(quelle)
+  const soll = medienAdresse(quelle)
   if (ps.sound.src === soll) return "gleich"
 
   /*
@@ -217,7 +218,7 @@ export async function szenenklangNachziehen(pl) {
     return "laeuft"
   }
 
-  const soll = leinwandAdresse(quelle)
+  const soll = medienAdresse(quelle)
   if (objekt.src === soll) return "gleich"
 
   if (pl.document.path !== soll) pl.document.reset()
@@ -280,4 +281,11 @@ export function installStreamKlang() {
   }
   Hooks.on("createSetting", nachWechsel)
   Hooks.on("updateSetting", nachWechsel)
+  // stre-T-124 Teil M: ein neues oder verworfenes Sitzungszeichen. Ein
+  // laufender Klang spielt mit dem alten weiter, das noch 12 Stunden gilt,
+  // und wird erst nach dem Stopp neu gebaut (`nachDemStoppNeu`).
+  Hooks.on("beneosStreamZeichen", () => Promise.all([
+    klaengeNachziehen().catch(gescheitert),
+    szenenklaengeNachziehen().catch(gescheitert),
+  ]))
 }

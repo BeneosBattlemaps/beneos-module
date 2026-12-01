@@ -30,6 +30,7 @@ import { installStreamHinweis } from "./stream-hinweis.mjs"
 import { installStreamBilder, bilderBlobStand } from "./stream-bilder.mjs"
 import { installStreamSceneUi } from "./stream-scene-ui.mjs"
 import { installStreamLeinwand } from "./stream-leinwand.mjs"
+import { installZeichen } from "./stream-zeichen.mjs"
 import { installStreamExport } from "./stream-export.mjs"
 import { installHtmlNetz, altseitenUmstellen } from "./stream-html.mjs"
 import { fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
@@ -93,6 +94,11 @@ Hooks.once("init", () => {
   // Der fetch-Ersatz bleibt am Modus: vor T-102 lud der Kern bei Modus aus
   // direkt, und so bleibt es.
   installKonsolenMaske()
+  // stre-T-124 Teil M, am Schluessel wie die Leinwand und bei jedem Nutzer,
+  // auch beim Spieler: Schreibnetz gegen das Sitzungszeichen ueber alle
+  // Dokumentarten und der erste Abruf des Zeichens. Vor der Leinwand, damit
+  // das Zeichen moeglichst schon vor der ersten Vorbereitung da ist.
+  installZeichen()
   installStreamLeinwand()
   // stre-T-134, am Schluessel wie die Leinwand: kein Schluessel in einem
   // Export, und beim Hereinkommen heilt die Spielleitung fremde Flags.

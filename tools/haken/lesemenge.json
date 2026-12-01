@@ -71,6 +71,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -120,7 +121,8 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
-    "scripts/stream/stream-tormaske.mjs"
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/cloud-v2/cloud-kaufknopf.test.mjs": {
@@ -203,7 +205,8 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
-    "scripts/stream/stream-tormaske.mjs"
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/cloud-v2/konto-wechsel.test.mjs": {
@@ -252,7 +255,8 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
-    "scripts/stream/stream-tormaske.mjs"
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/cloud-v2/origin-schluessel.test.mjs": {
@@ -288,7 +292,8 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
-    "scripts/stream/stream-tormaske.mjs"
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/cloud-v2/otp-fehler.test.mjs": {
@@ -337,7 +342,8 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
-    "scripts/stream/stream-tormaske.mjs"
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/codex2/codex-sheet-wiring.test.mjs": {
@@ -391,6 +397,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -430,6 +437,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -480,6 +488,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -495,6 +504,7 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -554,6 +564,7 @@
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -573,6 +584,7 @@
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/ersatzbilder.py",
     "tools/lib/foundry-attrappe.mjs",
     "ui/",
@@ -631,6 +643,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -647,6 +660,7 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -789,6 +803,7 @@
     "scripts/stream/stream-umstellung-plan.mjs",
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "scripts/ui/bn-loader.mjs"
    ]
   },
@@ -850,6 +865,7 @@
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/extract-method.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
@@ -917,6 +933,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/extract-method.mjs"
    ]
   },
@@ -930,7 +947,8 @@
   "scripts/stream/stream-klang.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-klang.mjs",
-    "scripts/stream/stream-settings.mjs"
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-klangwache.test.mjs": {
@@ -938,21 +956,24 @@
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-hinweis.mjs",
     "scripts/stream/stream-online.mjs",
-    "scripts/stream/stream-settings.mjs"
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-leinwand.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-leinwand.mjs",
     "scripts/stream/stream-online.mjs",
-    "scripts/stream/stream-settings.mjs"
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-maske.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
-    "scripts/stream/stream-settings.mjs"
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-offline-geteilt.test.mjs": {
@@ -964,6 +985,7 @@
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1020,6 +1042,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1064,6 +1087,7 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1102,6 +1126,7 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "templates/cloud-v2/parts/results-pane.hbs",
     "tools/lib/extract-method.mjs",
     "tools/lib/foundry-attrappe.mjs"
@@ -1116,7 +1141,8 @@
   "scripts/stream/stream-sperre.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-online.mjs",
-    "scripts/stream/stream-settings.mjs"
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-traeger-ersatz.test.mjs": {
@@ -1128,6 +1154,7 @@
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs",
     "ui/beneos_stream_denied_journal.webp",
     "ui/beneos_stream_offline_journal.webp"
@@ -1142,6 +1169,7 @@
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1178,6 +1206,7 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1197,7 +1226,8 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-umstellung-plan.mjs",
-    "scripts/stream/stream-umstellung.mjs"
+    "scripts/stream/stream-umstellung.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-umstellung.test.mjs": {
@@ -1213,7 +1243,8 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-umstellung-window.mjs",
-    "scripts/stream/stream-umstellung.mjs"
+    "scripts/stream/stream-umstellung.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-unterpfad.test.mjs": {
@@ -1254,6 +1285,7 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1266,7 +1298,8 @@
     "scripts/stream/stream-offline.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
-    "scripts/stream/stream-settings.mjs"
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "scripts/stream/stream-weiche.test.mjs": {
@@ -1313,6 +1346,29 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "tools/lib/foundry-attrappe.mjs"
+   ]
+  },
+  "scripts/stream/stream-zeichen.test.mjs": {
+   "lesemenge": [
+    "scripts/cloud-v2/cloud-kaufknopf.mjs",
+    "scripts/stream/stream-bilder.mjs",
+    "scripts/stream/stream-canvas.mjs",
+    "scripts/stream/stream-ersatz-speicher.mjs",
+    "scripts/stream/stream-fetch.mjs",
+    "scripts/stream/stream-fremdflaggen.mjs",
+    "scripts/stream/stream-hinweis.mjs",
+    "scripts/stream/stream-html.mjs",
+    "scripts/stream/stream-install.mjs",
+    "scripts/stream/stream-karten.mjs",
+    "scripts/stream/stream-klang.mjs",
+    "scripts/stream/stream-leinwand.mjs",
+    "scripts/stream/stream-online.mjs",
+    "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1358,6 +1414,7 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1621,6 +1678,8 @@
     "scripts/stream/stream-vertrag-manifest.test.mjs",
     "scripts/stream/stream-vorrat.test.mjs",
     "scripts/stream/stream-weiche.test.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/stream/stream-zeichen.test.mjs",
     "scripts/stream/stream-zusage.test.mjs",
     "scripts/tour-schritte.test.mjs",
     "scripts/ui",
@@ -2156,6 +2215,8 @@
     "scripts/stream/stream-vertrag-manifest.test.mjs",
     "scripts/stream/stream-vorrat.test.mjs",
     "scripts/stream/stream-weiche.test.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/stream/stream-zeichen.test.mjs",
     "scripts/stream/stream-zusage.test.mjs",
     "scripts/tour-schritte.test.mjs",
     "scripts/ui/",
@@ -2376,6 +2437,7 @@
     "scripts/stream/stream-umstellung-plan.mjs",
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "scripts/ui/",
     "scripts/ui/bn-loader.mjs"
    ]
@@ -2638,6 +2700,8 @@
     "scripts/stream/stream-vertrag-manifest.test.mjs",
     "scripts/stream/stream-vorrat.test.mjs",
     "scripts/stream/stream-weiche.test.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/stream/stream-zeichen.test.mjs",
     "scripts/stream/stream-zusage.test.mjs",
     "scripts/tour-schritte.test.mjs",
     "scripts/ui",
@@ -2999,7 +3063,8 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
-    "scripts/stream/stream-tormaske.mjs"
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs"
    ]
   },
   "tools/scene-merge-token-bench/unit.mjs": {
@@ -3248,6 +3313,8 @@
     "scripts/stream/stream-vertrag-manifest.test.mjs",
     "scripts/stream/stream-vorrat.test.mjs",
     "scripts/stream/stream-weiche.test.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/stream/stream-zeichen.test.mjs",
     "scripts/stream/stream-zusage.test.mjs",
     "scripts/tour-schritte.test.mjs",
     "scripts/ui/",
@@ -3675,6 +3742,8 @@
     "scripts/stream/stream-vertrag-manifest.test.mjs",
     "scripts/stream/stream-vorrat.test.mjs",
     "scripts/stream/stream-weiche.test.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/stream/stream-zeichen.test.mjs",
     "scripts/stream/stream-zusage.test.mjs",
     "scripts/tour-schritte.test.mjs",
     "scripts/ui",

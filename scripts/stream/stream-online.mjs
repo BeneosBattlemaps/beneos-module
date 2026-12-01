@@ -20,6 +20,7 @@
  */
 
 import { streamBase, streamEnabled, streamMode, leinwandAdresse } from "./stream-settings.mjs"
+import { schluesselAdresse } from "./stream-zeichen.mjs"
 
 // Probing while the answer is already known is pointless traffic. These follow
 // the cloud client's own probe loop: start soon, then back off.
@@ -489,7 +490,9 @@ export function streamAdressenVon(scene) {
    */
   const remote = (src) => typeof src === "string" && leinwandAdresse(src).includes(host)
   const raus = []
-  const nimm = (s) => { if (remote(s)) raus.push(leinwandAdresse(s)) }
+  // In Schluesselform (stre-T-124 Teil M): ein vorbereitetes Feld kann ein
+  // Zeichen tragen, die Abweisungsliste fuehrt die Schluesselform.
+  const nimm = (s) => { if (remote(s)) raus.push(schluesselAdresse(leinwandAdresse(s))) }
   const stufe = scene?.firstLevel ?? (Array.isArray(scene?.levels) ? scene.levels[0] : null)
   for (const s of [stufe?.background?.src, scene?._source?.background?.src,
                    stufe?.foreground?.src, scene?._source?.foreground]) {

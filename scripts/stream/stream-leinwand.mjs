@@ -32,7 +32,8 @@
  * `VERBOTEN` in `stream-bilder.mjs` (OP-PRJ-177) bleibt unberuehrt.
  */
 
-import { leinwandAdresse, schluesselfreiAdresse, streamKey, MODULE_ID, SETTING } from "./stream-settings.mjs"
+import { schluesselfreiAdresse, streamKey, MODULE_ID, SETTING } from "./stream-settings.mjs"
+import { medienAdresse } from "./stream-zeichen.mjs"
 
 /**
  * Je Dokumentart die Felder, die eine Adresse tragen, als Punktpfad.
@@ -90,7 +91,10 @@ export function leinwandFelder(art, doc, felder = LEINWAND_FELDER[art]) {
       for (const t of teile) ziel = ziel?.[t]
       if (!ziel || typeof ziel !== "object") continue
       const vorher = ziel[letztes]
-      const nachher = leinwandAdresse(vorher)
+      // Mit Sitzungszeichen, wenn es eines gibt (stre-T-124 Teil M): ein
+      // vorbereitetes Feld laedt der Browser oft selbst, etwa als Bild im
+      // Verzeichnis. Das Schreibnetz haelt das Zeichen aus `_source`.
+      const nachher = medienAdresse(vorher)
       if (nachher !== vorher) {
         ziel[letztes] = nachher
         zahl++
@@ -292,6 +296,30 @@ export function falteWerte(art, daten) {
   return neu
 }
 
+/**
+ * Zieht die Stelle in den vorbereiteten Feldern nach: Schluessel, altes oder
+ * neues Zeichen (stre-T-124 Teil M). `leinwandFelder` laesst eine fertige
+ * Toradresse durch `medienAdresse` laufen, und die tauscht nur die Stelle.
+ * Je Dokument gefangen; ein Dokument darf die anderen nicht aufhalten.
+ *
+ * @returns {number} wie viele Felder umgeschrieben wurden
+ */
+export function zeichenNachziehen() {
+  let zahl = 0
+  const besuche = (art, doc) => {
+    try { zahl += leinwandFelder(art, doc) } catch (_) { /* naechstes Dokument */ }
+    for (const [feld, unterart] of Object.entries(EINGEBETTET[art] ?? {})) {
+      for (const kind of doc?.[feld] ?? []) besuche(unterart, kind)
+    }
+  }
+  const sammlungen = { Scene: game.scenes, Actor: game.actors, Item: game.items, Playlist: game.playlists,
+    RollTable: game.tables, Macro: game.macros, User: game.users }
+  for (const [art, sammlung] of Object.entries(sammlungen)) {
+    for (const doc of sammlung ?? []) besuche(art, doc)
+  }
+  return zahl
+}
+
 /** Die Einstellungen, aus denen `leinwandAdresse` die Toradresse baut. */
 const EINSTELLUNGEN = new Set([SETTING.key, SETTING.base, SETTING.mode].map((s) => `${MODULE_ID}.${s}`))
 let hakenGesetzt = false
@@ -349,6 +377,10 @@ export function installStreamLeinwand() {
   }
   Hooks.on("createSetting", neuVorbereiten)
   Hooks.on("updateSetting", neuVorbereiten)
+  // stre-T-124 Teil M: ein neues oder verworfenes Sitzungszeichen. Kein
+  // `reset()`: das Zeichen wechselt alle 12 Stunden, und eine volle
+  // Neuvorbereitung kostete je Welt jede Akteursvorbereitung ein zweites Mal.
+  Hooks.on("beneosStreamZeichen", () => { zeichenNachziehen() })
 
   /*
    * DAS SCHREIBNETZ (Kalt-Review 16.11.2026, Befund 2). Die Vorbereitung legt
