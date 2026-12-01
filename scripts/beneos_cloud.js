@@ -25,7 +25,7 @@ import {
 } from "./stream/stream-settings.mjs"
 import { karteGibtEs, kartenVergessen } from "./stream/stream-karten.mjs"
 import { inDerKette, entsperre, sperre, sperreNach, wartetAufNutzer } from "./kompendium-riegel.mjs"
-import { wartehinweis } from "./kompendium-wartehinweis.mjs"
+import { wartehinweis, installWartehinweis } from "./kompendium-wartehinweis.mjs"
 import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
 import { anmeldungVerloren } from "./cloud-v2/anmeldung-verloren.mjs"
 import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
@@ -1657,8 +1657,10 @@ export class BeneosCloud {
   // als FIFO-Kette strikt nacheinander. Die Kette liegt im gemeinsamen Riegel
   // (scripts/kompendium-riegel.mjs), damit auch der Schreibteil von
   // BeneosUtility.verifySettingsAgainstCompendium in ihr laeuft (stre-T-233).
+  // Wartet ein Install hinter einem offenen Dialog, etwa "creature already
+  // exists", holt installWartehinweis ihn nach vorn (stre-T-685).
   enqueueInstall(job) {
-    return inDerKette(job)
+    return inDerKette(job, { beimWarten: installWartehinweis })
   }
 
   // Batch-install error log: each entry records an asset whose post-install
@@ -3705,9 +3707,14 @@ export class BeneosCloud {
       `
 
       let dialogResult
+      // Der Dialog ist nicht modal. Klickt der Kunde ins Cloud-Fenster und
+      // installiert weiter, liegt er dahinter; der wartende Install holt ihn
+      // ueber diesen Halter wieder nach vorn (stre-T-685).
+      const vorne = {}
       try {
         dialogResult = await wartetAufNutzer(foundry.applications.api.DialogV2.wait({
           window: { title: game.i18n.localize("BENEOS.Cloud.Update.Title") },
+          render: (_e, d) => { vorne.bringToFront = () => d.bringToFront() },
           classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"],
           position: { width: 560 },
           content,
@@ -3719,7 +3726,7 @@ export class BeneosCloud {
             { action: "no",         label: game.i18n.localize("BENEOS.Cloud.Update.No"),                        callback: () => "no"         }
           ],
           rejectClose: false
-        }))
+        }), vorne)
       } catch (err) {
         console.warn("[Beneos Cloud] Update-confirm dialog failed", err)
         dialogResult = "no"
@@ -3876,9 +3883,12 @@ export class BeneosCloud {
 
     // Compact confirmation — count only, no scene list.
     let confirmResult
+    // Halter fuer den wartenden Install, siehe _propagateTokenUpdateToWorld.
+    const vorne = {}
     try {
       confirmResult = await wartetAufNutzer(foundry.applications.api.DialogV2.wait({
         window: { title: game.i18n.localize("BENEOS.Cloud.Update.Reset") },
+        render: (_e, d) => { vorne.bringToFront = () => d.bringToFront() },
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"],
         content: `<p>${game.i18n.format("BENEOS.Cloud.Update.ResetConfirm", {
           actors: existingWorldActors.length,
@@ -3890,7 +3900,7 @@ export class BeneosCloud {
           { action: "no",  label: game.i18n.localize("BENEOS.Cloud.Update.No"),                      callback: () => "no"  }
         ],
         rejectClose: false
-      }))
+      }), vorne)
     } catch (err) {
       console.warn("[Beneos Cloud] _resetAndReinstall confirm dialog failed", err)
       confirmResult = "no"
