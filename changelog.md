@@ -6,6 +6,12 @@ All notable changes to this module will be documented in this file.
 
 ### Unreleased
 
+**New**
+- New: Game Settings has a new entry, Beneos: Switch World to Streaming. It
+  switches locally installed Beneos creatures and maps in an existing world to
+  streaming. No file is deleted, and the switch can be reverted from the same
+  window.
+
 **Changed**
 - Changed: Once the matching Beneos Cloud update is live, signing in with an
   email code always sends the code first. If there is no Beneos account for

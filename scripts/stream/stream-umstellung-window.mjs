@@ -243,14 +243,26 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
 
   static #instanz = null
 
+  /**
+   * Die Planung aus der Welt. Eine statische Stelle, damit der Pruefsatz eine
+   * kleine Welt einsetzen kann; im Betrieb immer `einheitenAusWelt`.
+   */
+  static planen = () => einheitenAusWelt()
+
   static async open() {
     if (!this.#instanz) this.#instanz = new BeneosUmstellungWindow()
     this.#instanz.stand = null
+    this.#instanz.gruende = {}
     return this.#instanz.render(true)
   }
 
   stand = null
-  laeuft = false
+  /**
+   * Welcher Lauf gerade schreibt: null, "umstellung" oder "rueckweg". Nur die
+   * Umstellung laesst sich anhalten; der Rueckweg kennt kein Signal und zeigt
+   * darum keinen Stop-Knopf (stre-T-695).
+   */
+  lauf = null
   steuerung = null
   fortschritt = { done: 0, total: 0 }
   gruende = {}
@@ -267,33 +279,53 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       if (!lieferungStreamt()) {
         this.stand = { kreaturen: LEER, karten: LEER, alle: [], stellen: 0 }
       } else {
-        const welt = await einheitenAusWelt()
+        const welt = await BeneosUmstellungWindow.planen()
         const zahl = await umstellen(welt.alle, umgebungAusWelt({ trocken: true }))
         this.stand = { ...welt, stellen: zahl.stellen }
       }
     }
     const { kreaturen, karten, stellen } = this.stand
+    const laeuft = this.lauf !== null
+    let status = ""
+    if (this.lauf === "umstellung") {
+      status = game.i18n.format("BENEOS.Stream.Umstellung.Progress", { done: this.fortschritt.done, total: this.fortschritt.total })
+    } else if (this.lauf === "rueckweg") {
+      status = T("Reverting")
+    }
     return {
       kreaturen: kreaturen.einheiten.length,
       karten: karten.einheiten.length,
       stellen,
       lokal: lokalZeilen(kreaturen, karten, this.gruende),
-      laeuft: this.laeuft,
-      fortschritt: this.laeuft
-        ? game.i18n.format("BENEOS.Stream.Umstellung.Progress", { done: this.fortschritt.done, total: this.fortschritt.total })
-        : "",
-      kannStarten: !this.laeuft && stellen > 0,
+      laeuft,
+      stopZeigen: this.lauf === "umstellung",
+      status,
+      kannStarten: !laeuft && stellen > 0,
     }
   }
 
   static async _onStart() {
-    if (this.laeuft || !lieferungStreamt() || !this.stand?.alle.length) return
-    this.laeuft = true
+    if (this.lauf || !lieferungStreamt() || !this.stand?.alle.length) return
+    this.lauf = "umstellung"
+    // Absagen eines frueheren Laufs gehoeren nicht zu diesem (stre-T-695 a).
+    this.gruende = {}
     this.steuerung = new AbortController()
     this.fortschritt = { done: 0, total: this.stand.alle.length }
     this.render()
     try {
-      const erg = await imRiegel(() => umstellen(this.stand.alle, umgebungAusWelt({
+      // NEU PLANEN BEIM START (stre-T-695 b). Der Plan vom Oeffnen kennt kein
+      // Dokument, das seitdem einen Kreaturpfad bekam, und haelt eines, das
+      // seitdem geloescht wurde. Geplant wird direkt vor dem Riegel, nicht
+      // darin: die Kartenplanung fragt den Szenenpacker, und ein Aufruf der
+      // Kompendium-Kette aus einem Kettenauftrag heraus wartete auf sich
+      // selbst. Was zwischen Plan und Riegel geschieht, faengt der Kern ab:
+      // er liest das Register je Einheit frisch und schreibt nur Felder, die
+      // noch den lokalen Pfad tragen.
+      const welt = await BeneosUmstellungWindow.planen()
+      this.stand = { ...welt, stellen: this.stand?.stellen ?? 0 }
+      this.fortschritt = { done: 0, total: welt.alle.length }
+      this.render()
+      const erg = await imRiegel(() => umstellen(welt.alle, umgebungAusWelt({
         signal: this.steuerung.signal,
         nachEinheit: () => { this.fortschritt.done++; this.render() },
       })))
@@ -305,7 +337,7 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       console.error("Beneos Stream | Umstellung gescheitert:", e)
       ui.notifications.error(T("Failed"))
     } finally {
-      this.laeuft = false
+      this.lauf = null
       this.stand = null
       this.render()
     }
@@ -316,8 +348,10 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
   }
 
   static async _onRevert() {
-    if (this.laeuft) return
-    this.laeuft = true
+    if (this.lauf) return
+    this.lauf = "rueckweg"
+    // Absagen eines frueheren Laufs gehoeren nicht zum Rueckweg.
+    this.gruende = {}
     this.render()
     try {
       const erg = await imRiegel(async () => zurueckstellen(await dokumenteAusWelt(), umgebungAusWelt()))
@@ -327,7 +361,7 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       console.error("Beneos Stream | Rueckweg der Umstellung gescheitert:", e)
       ui.notifications.error(T("Failed"))
     } finally {
-      this.laeuft = false
+      this.lauf = null
       this.stand = null
       this.render()
     }
