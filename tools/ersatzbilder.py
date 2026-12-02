@@ -36,7 +36,7 @@ Ein quadratisches Ersatzbild in einem Breitbildfeld wird verzerrt.
 
 WOHER DIE WERTE KOMMEN
 ----------------------
-Farben: Bone-Palette, `J:/_ai/claude/design/standard.md` Abschnitt 2.5,
+Farben: Bone-Palette, `C:/Beneos/_ai/claude/design/standard.md` Abschnitt 2.5,
 Fassung 1.3 vom 2026-11-04. Gemessen an den alten Dateien trugen zwei der drei
 Farben bereits exakt ein Token der Palette; die Scheibe lag mit `#0c0c0a` um
 zwei Stufen daneben und steht hier auf dem Tokenwert.

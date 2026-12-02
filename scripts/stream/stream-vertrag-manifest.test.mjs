@@ -59,12 +59,12 @@ const OHNE_GIT = Object.fromEntries(Object.entries(process.env).filter(([k]) => 
 
 const NACHBARN = {
   cloud: {
-    klon: "J:/Beneos_programming/beneos-cloud-server",
+    klon: "C:/Beneos/Beneos_programming/beneos-cloud-server",
     ref: process.env.VERTRAG_CLOUD_REF || "origin/design/onboarding-2026-07",
     datei: "tests/vertrag/stream-manifest-4.json",
   },
   beta: {
-    klon: "J:/Beneos_programming/beneos-stream-beta",
+    klon: "C:/Beneos/Beneos_programming/beneos-stream-beta",
     ref: process.env.VERTRAG_BETA_REF || "origin/master",
     datei: "vertrag/stream-manifest-2.json",
   },
