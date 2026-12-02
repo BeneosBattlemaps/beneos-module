@@ -389,7 +389,7 @@ export const SABOTAGEN = [
   { bench: "kompendium-riegel", ziel: ["B8 "],
     ersetze: [[CLOUD, "      await inDerKette(() => BeneosUtility.lockUnlockAllPacks(true)).catch((f) => {\n        if (!wurf) throw f\n        console.error(\"[Beneos] relock after a failed batch install failed\", f)\n      })\n", ""]] },
   { bench: "kompendium-riegel", ziel: ["B3 "],
-    ersetze: [[CLOUD, "    return inDerKette(job)", "    return Promise.resolve().then(job)"]] },
+    ersetze: [[CLOUD, "    return inDerKette(job, { beimWarten: installWartehinweis })", "    return Promise.resolve().then(job)"]] },
   { bench: "kompendium-riegel", ziel: ["B4 "],
     ersetze: [[UTIL, "    await verwirfImRiegel({", "    await (async (o) => o)({"]] },
   { bench: "kompendium-riegel", ziel: ["B5 "],
@@ -452,7 +452,7 @@ export const SABOTAGEN = [
     ersetze: [[RIEGEL, "  if (belegt > 0 && beimWarten) {", "  if (false) {"]] },
   // Ein offener Dialog wird nicht gezaehlt.
   { bench: "kompendium-riegel", ziel: ["A20 "],
-    ersetze: [[RIEGEL, "  nutzerDialoge++\n", ""]] },
+    ersetze: [[RIEGEL, "  offeneDialoge.add(eintrag)\n", ""]] },
   // Ein zweiter Lauf je Schluessel wird nicht abgewiesen.
   { bench: "kompendium-riegel", ziel: ["A21 "],
     ersetze: [[RIEGEL, "  if (laufendJe.has(schluessel)) return { lief: false }\n", ""]] },
@@ -489,6 +489,28 @@ export const SABOTAGEN = [
   // einmalHinweis ohne Sperre: ein Vorgang ueber zwei Packs meldet zweimal.
   { bench: "kompendium-riegel", ziel: ["A22 "],
     ersetze: [["scripts/kompendium-wartehinweis.mjs", "    if (gezeigt) return\n", ""]] },
+  // stre-T-685: der wartende Install holt den offenen Dialog nach vorn.
+  // Kein bringToFront: der Dialog bleibt hinter dem Cloud-Fenster.
+  { bench: "kompendium-riegel", ziel: ["A23 ", "A24 "],
+    ersetze: [[RIEGEL, "    try { eintrag.halter?.bringToFront?.() } catch (fehler) {", "    try { } catch (fehler) {"]] },
+  // Ohne Gemeldet-Marke meldet jeder Wartende denselben Dialog erneut.
+  { bench: "kompendium-riegel", ziel: ["A23 ", "A24 "],
+    ersetze: [[RIEGEL, "      eintrag.gemeldet = true\n", ""]] },
+  // Ein beantworteter Dialog bleibt in der Menge und kommt weiter nach vorn.
+  { bench: "kompendium-riegel", ziel: ["A23 "],
+    ersetze: [[RIEGEL, "    offeneDialoge.delete(eintrag)\n", ""]] },
+  // Ohne stillen Zweig meldet die Sammelinstallation auch ohne Dialog.
+  { bench: "kompendium-riegel", ziel: ["A24 "],
+    ersetze: [["scripts/kompendium-wartehinweis.mjs", "  if (!dialogOffen) return\n  if (dialogeNachVorn() > 0) {", "  if (dialogeNachVorn() >= 0) {"]] },
+  // Die Installation reiht ohne Wartehinweis ein.
+  { bench: "kompendium-riegel", ziel: ["B21 "],
+    ersetze: [[CLOUD, "    return inDerKette(job, { beimWarten: installWartehinweis })", "    return inDerKette(job)"]] },
+  // Der Update-Dialog reicht keinen Halter.
+  { bench: "kompendium-riegel", ziel: ["B21 "],
+    ersetze: [[CLOUD, "          rejectClose: false\n        }), vorne)", "          rejectClose: false\n        }))"]] },
+  // Die Rueckfrage beim Neu-Aufsetzen setzt bringToFront nicht.
+  { bench: "kompendium-riegel", ziel: ["B21 "],
+    ersetze: [[CLOUD, "        window: { title: game.i18n.localize(\"BENEOS.Cloud.Update.Reset\") },\n        render: (_e, d) => { vorne.bringToFront = () => d.bringToFront() },\n", "        window: { title: game.i18n.localize(\"BENEOS.Cloud.Update.Reset\") },\n"]] },
   // Entfernen ohne Sperre je Asset: der Doppelklick reiht sich ein.
   { bench: "kompendium-riegel", ziel: ["B20 "],
     ersetze: [["scripts/cloud-v2/cloud-window-v2.mjs", "    const lauf = await einmalJe(`remove:${key}`, () => this.#removeAsset(key, name))", "    const lauf = { lief: true, ergebnis: await this.#removeAsset(key, name) }"]] },

@@ -32,7 +32,7 @@ let kette = Promise.resolve()
 // Eingereihte, noch nicht beendete Auftraege, und offene Dialoge in einem
 // Auftrag (stre-T-485). Beide nur fuer den Wartehinweis.
 let belegt = 0
-let nutzerDialoge = 0
+const offeneDialoge = new Set()
 
 /**
  * Die Huelle um jeden Auftrag. Ihr Name ist die Marke, an der `inDerKette`
@@ -93,7 +93,7 @@ export function inDerKette(job, { beimWarten } = {}) {
     return Promise.reject(fehler)
   }
   if (belegt > 0 && beimWarten) {
-    try { beimWarten({ dialogOffen: nutzerDialoge > 0 }) } catch (fehler) {
+    try { beimWarten({ dialogOffen: offeneDialoge.size > 0 }) } catch (fehler) {
       console.warn("[Beneos] wait notice failed", fehler)
     }
   }
@@ -106,14 +106,41 @@ export function inDerKette(job, { beimWarten } = {}) {
 /**
  * Ein Auftrag wartet auf eine Antwort des Kunden, etwa im Update-Dialog. Wer
  * solange hinter ihm wartet, erfaehrt es ueber `dialogOffen`.
+ *
+ * `halter` ist ein Objekt, dessen `bringToFront` der Dialog beim Rendern
+ * setzt; vorher gibt es das Fenster noch nicht. Ueber ihn holt
+ * `dialogeNachVorn` den Dialog vor das Fenster, aus dem der Kunde gerade
+ * weiter installiert (stre-T-685).
  */
-export async function wartetAufNutzer(antwort) {
-  nutzerDialoge++
+export async function wartetAufNutzer(antwort, halter = null) {
+  const eintrag = { halter, gemeldet: false }
+  offeneDialoge.add(eintrag)
   try {
     return await antwort
   } finally {
-    nutzerDialoge--
+    offeneDialoge.delete(eintrag)
   }
+}
+
+/**
+ * Holt jeden offenen Dialog eines Auftrags nach vorn und gibt zurueck, wie
+ * viele davon noch nicht gemeldet waren; die zaehlen danach als gemeldet. So
+ * zeigt ein Wartender den Hinweis nur einmal je Dialog, holt ihn aber bei
+ * jedem Klick wieder hervor. Ein Wurf im Halter wird geschluckt: das Fenster
+ * kann schon geschlossen sein, und der Auftrag darf daran nie kippen.
+ */
+export function dialogeNachVorn() {
+  let neu = 0
+  for (const eintrag of offeneDialoge) {
+    try { eintrag.halter?.bringToFront?.() } catch (fehler) {
+      console.warn("[Beneos] bringing the waiting dialog to front failed", fehler)
+    }
+    if (!eintrag.gemeldet) {
+      eintrag.gemeldet = true
+      neu++
+    }
+  }
+  return neu
 }
 
 const laufendJe = new Set()
