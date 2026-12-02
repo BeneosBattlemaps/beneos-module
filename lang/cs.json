@@ -2679,6 +2679,8 @@
   "BENEOS.Stream.Umstellung.ReasonName": "neobvyklý název souboru",
   "BENEOS.Stream.Umstellung.ReasonMissing": "na bráně není k dispozici",
   "BENEOS.Stream.Umstellung.ReasonDenied": "přístup odepřen nebo poškozený soubor",
+  "BENEOS.Stream.Umstellung.NothingDownload": "Váš účet dodává plně stažený obsah, takže není co přepnout na streamování.",
+  "BENEOS.Stream.Umstellung.NothingInactive": "Streamování v tomto světě není aktivní, takže není co přepnout.",
   "BENEOS.Stream.Umstellung.Start": "Přepnout na streamování",
   "BENEOS.Stream.Umstellung.Stop": "Zastavit",
   "BENEOS.Stream.Umstellung.Revert": "Zpět na místní soubory",

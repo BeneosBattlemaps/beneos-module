@@ -2679,6 +2679,8 @@
   "BENEOS.Stream.Umstellung.ReasonName": "unusual file name",
   "BENEOS.Stream.Umstellung.ReasonMissing": "not available on the gate",
   "BENEOS.Stream.Umstellung.ReasonDenied": "access denied or file damaged",
+  "BENEOS.Stream.Umstellung.NothingDownload": "Your account delivers fully downloaded content, so there is nothing to switch to streaming.",
+  "BENEOS.Stream.Umstellung.NothingInactive": "Streaming is not active in this world, so there is nothing to switch.",
   "BENEOS.Stream.Umstellung.Start": "Switch to streaming",
   "BENEOS.Stream.Umstellung.Stop": "Stop",
   "BENEOS.Stream.Umstellung.Revert": "Switch back to local files",
