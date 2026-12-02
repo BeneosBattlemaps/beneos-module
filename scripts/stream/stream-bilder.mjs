@@ -64,7 +64,8 @@
  * in ihrem eigenen DOM; das Dokument behaelt Form (a).
  */
 
-import { istPlatzhalter, assetUrl, streamKey, streamMode, zerlegeAdresse, leinwandAdresse } from "./stream-settings.mjs"
+import { istPlatzhalter, assetUrl, streamKey, streamMode, zerlegeAdresse } from "./stream-settings.mjs"
+import { medienAdresse } from "./stream-zeichen.mjs"
 import { ours, sammelSchluessel } from "./stream-fetch.mjs"
 import { reportFailure } from "./stream-report.mjs"
 import { isOffline } from "./stream-online.mjs"
@@ -324,7 +325,7 @@ export function naechsterStand(vorher, jetzt) {
  * spaeter gilt nach der Lesbaren Pruefung als ungeprueft, auch wenn hier beide
  * im selben synchronen Durchlauf lagen.
  */
-function zuTauschende(wurzel, nurFormA = false) {
+function zuTauschende(wurzel, nurFormA = false, lebt = () => true) {
   const elemente = []
   const schonGesetzt = new Set()
   let uebersprungen = 0
@@ -336,7 +337,7 @@ function zuTauschende(wurzel, nurFormA = false) {
       // weiter gehalten, sonst gibt dieser Durchlauf sie frei und das Bild im
       // offenen Fenster stirbt.
       const adresse = blobZuAdresse.get(src)
-      if (adresse) { schonGesetzt.add(adresse); continue }
+      if (adresse) { if (lebt(el)) schonGesetzt.add(adresse); continue }
       // Ein fremdes blob: mit Attribut ist ein kopiertes Bild aus einer
       // anderen Anzeige; getauscht wird es unten nach dem Attribut.
       if (!daten) continue
@@ -394,20 +395,69 @@ function melde(adresse, grund) {
  * `fenster` ist die Anwendung, die das Element haelt. Sie wird gebraucht, um die
  * Blob-Adressen beim naechsten Render und beim Schliessen wieder loszulassen.
  */
-export async function beneosBildAusVorrat(wurzel, fenster) {
+export function beneosBildAusVorrat(wurzel, fenster, { nachDemLaufenden = false } = {}) {
+  /*
+   * NACHTAUSCH IN REIHE (stre-T-698). Eine Flaeche, die Bilder erst nach
+   * einem `await` einfuegt (Klappkarten im Gegenstandsblatt, Begleitfenster,
+   * Set-Bonus-Reiter), ruft mit `nachDemLaufenden: true`. Ihr Durchlauf
+   * wartet dann auf alle laufenden desselben Halters. Liefen beide
+   * nebeneinander, schriebe der zuerst gestartete, aber spaeter fertige
+   * Hakendurchlauf seinen Stand ueber den des Nachtauschs, und die Karten
+   * fehlten in `jeFenster`: ein Rerender liesse sie bis zum Schliessen stehen.
+   *
+   * DER FLAECHENHAKEN WARTET NICHT. Ein Seitenwechsel im Journal soll nicht
+   * auf den Abruf der alten Seite warten (bis zum Bildbudget von 30 s);
+   * gemessen im Kalt-Review zu ce49f39. Er laeuft sofort und traegt sich nur
+   * ein, damit ein spaeterer Nachtausch auf ihn wartet.
+   */
+  const davor = laufend.get(fenster)
+  const lauf = nachDemLaufenden && davor
+    ? davor.then(() => tauschLauf(wurzel, fenster))
+    : tauschLauf(wurzel, fenster)
+  // Gemerkt wird das Ende ALLER laufenden, nie eine Ablehnung.
+  const alle = davor ? Promise.allSettled([davor, lauf]) : lauf.then(() => {}, () => {})
+  laufend.set(fenster, alle)
+  alle.finally(() => { if (laufend.get(fenster) === alle) laufend.delete(fenster) })
+  return lauf
+}
+
+/** Laufende Tauschdurchlaeufe je Halter, fuer den Nachtausch oben. */
+const laufend = new Map()
+
+/**
+ * Laesst alles los, was ein Halter haelt. Fuer Flaechen ohne eigenen
+ * Schliesshaken, etwa das Begleitfenster des Gegenstandsblatts (stre-T-698).
+ */
+export function bilderLoslassen(halter) {
+  return allesLoslassen(halter)
+}
+
+async function tauschLauf(wurzel, fenster) {
   const leer = { angefasst: 0, fehlgeschlagen: 0, uebersprungen: 0, imEditorFenster: false }
   // AM SCHLUESSEL, NICHT AM MODUS (stre-T-116). Seit das HTML Form (a) traegt,
   // zeigt ohne diesen Tausch auch eine Welt mit Schluessel und Modus aus nur
   // den Platzhalter. Bei Modus aus wird nur Form (a) getauscht, der Abruf geht
   // dann ueber das gewoehnliche `fetch`, denn der fetch-Ersatz haengt am Modus.
   if (!wurzel || !streamKey()) return leer
+  // SCHON ZU (stre-T-698, Kalt-Review W1). Ein Nachtausch, der vor dem
+  // Schliessen gerufen wurde, startet in der Reihe erst danach. Er traegt
+  // nichts mehr ein, sonst hielte das geschlossene Fenster ein geteiltes Bild
+  // bis zum Neuladen.
+  if (fenster?.rendered === false) {
+    allesLoslassen(fenster)
+    return leer
+  }
   const nurFormA = !streamMode()
   // Ein Fenster im Bearbeitenmodus wird gar nicht angefasst. Riegel vor dem
   // Riegel: auch ein `<img>` ausserhalb der Editorflaeche kann beim Speichern in
   // den Dokumentzustand geraten, wenn ein Fremdmodul anders serialisiert.
   if (bearbeitet(fenster)) return { ...leer, imEditorFenster: true }
 
-  const { elemente, schonGesetzt, uebersprungen } = zuTauschende(wurzel, nurFormA)
+  // Schon getauschte Bilder zaehlen nur, solange ihr Element lebt; dieselbe
+  // Bedingung wie unten beim Eintragen. Sonst traegt ein Durchlauf auf einem
+  // abgebauten Begleitfenster (ohne `rendered`) es wieder als Halter ein.
+  const lebt = (el) => el.isConnected || lebendeNachricht(fenster)
+  const { elemente, schonGesetzt, uebersprungen } = zuTauschende(wurzel, nurFormA, lebt)
   if (!elemente.length && !schonGesetzt.size) {
     // Ein Render ohne ein einziges Beneos-Bild heisst, dass die Bilder des
     // vorigen Renders niemand mehr ansieht.
@@ -458,7 +508,7 @@ export async function beneosBildAusVorrat(wurzel, fenster) {
       // gespeichert wird aus dem Dokument, und im Editor tauscht dieser Weg
       // gar nicht (`imEditor`).
       if (formA) {
-        const tor = leinwandAdresse(adresse)
+        const tor = medienAdresse(adresse)
         if (tor !== adresse) el.setAttribute("src", tor)
       }
     }
@@ -589,7 +639,7 @@ function linkKlick(ereignis) {
     if (!a || imEditor(a) || !streamKey()) return false
     const roh = a.getAttribute("data-beneos-href")
     if (!istPlatzhalter(roh)) return false
-    const ziel = leinwandAdresse(roh)
+    const ziel = medienAdresse(roh)
     if (typeof ziel !== "string" || ziel === roh || !/^https:\/\//i.test(ziel) || !ours(ziel)) return false
     ereignis.preventDefault()
     ereignis.stopPropagation?.()
@@ -624,7 +674,7 @@ export function medienAnzeigen(wurzel, fenster) {
     for (const [haupt, datenName] of MEDIEN_PAARE) {
       const roh = el.getAttribute(datenName)
       if (!istPlatzhalter(roh)) continue
-      const ziel = leinwandAdresse(roh)
+      const ziel = medienAdresse(roh)
       if (typeof ziel !== "string" || ziel === roh || !/^https:\/\//i.test(ziel) || !ours(ziel)) continue
       const maske = maskiere(ziel)
       const jetzt = el.getAttribute(haupt) ?? ""
@@ -658,7 +708,7 @@ function srcsetAnzeigen(el) {
   for (const f of srcsetTeile(roh)) {
     if (!/^beneos:/i.test(f.adresse)) continue
     if (!istPlatzhalter(f.adresse)) return false
-    const ziel = leinwandAdresse(f.adresse)
+    const ziel = medienAdresse(f.adresse)
     if (typeof ziel !== "string" || ziel === f.adresse || !/^https:\/\//i.test(ziel) || !ours(ziel)) return false
     ziele.set(f.adresse, ziel)
   }

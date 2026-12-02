@@ -31,6 +31,9 @@ All notable changes to this module will be documented in this file.
   up in server logs. The unused password sign-in has been removed.
 - Fixed: Beneos Cloud requests now carry your world ID inside the request
   instead of the web address, which keeps it out of server logs.
+- Fixed: Worlds that installed streamed creatures before mid November no
+  longer keep your stream key in their creature list, so it stays out of
+  world exports.
 - Fixed: When the code could not be sent, the message now says so and asks
   you to try again, instead of asking you to check your credentials.
 - Fixed: In a narrow Beneos Cloud window the filter column no longer cuts

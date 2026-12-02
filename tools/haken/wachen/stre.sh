@@ -312,7 +312,7 @@ fi
 if waehle "tools/lib/kindlauf.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then
   meld "pre-commit: Lesemenge des Sabotagelaeufers vorgemerkt, kindlauf laeuft mit"
-  fahre "tools/lib/kindlauf.test.mjs" "kindlauf.test.mjs, 57 Saetze"
+  fahre "tools/lib/kindlauf.test.mjs" "kindlauf.test.mjs, 75 Saetze"
 fi
 if waehle "tools/bench-sabotagen.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then

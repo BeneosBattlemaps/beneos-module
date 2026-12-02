@@ -30,10 +30,12 @@ import { installStreamHinweis } from "./stream-hinweis.mjs"
 import { installStreamBilder, bilderBlobStand } from "./stream-bilder.mjs"
 import { installStreamSceneUi } from "./stream-scene-ui.mjs"
 import { installStreamLeinwand } from "./stream-leinwand.mjs"
+import { installZeichen } from "./stream-zeichen.mjs"
 import { installStreamExport } from "./stream-export.mjs"
 import { installHtmlNetz, altseitenUmstellen } from "./stream-html.mjs"
 import { fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
 import { flaggenUmstellen } from "./stream-flaggen.mjs"
+import { registerUmstellen } from "./stream-register.mjs"
 import { installStreamKlang } from "./stream-klang.mjs"
 import { registerOfflineWindow, BeneosOfflineWindow } from "./stream-offline-window.mjs"
 import { registerUmstellungWindow, umstellungOeffnen } from "./stream-umstellung-window.mjs"
@@ -93,6 +95,11 @@ Hooks.once("init", () => {
   // Der fetch-Ersatz bleibt am Modus: vor T-102 lud der Kern bei Modus aus
   // direkt, und so bleibt es.
   installKonsolenMaske()
+  // stre-T-124 Teil M, am Schluessel wie die Leinwand und bei jedem Nutzer,
+  // auch beim Spieler: Schreibnetz gegen das Sitzungszeichen ueber alle
+  // Dokumentarten und der erste Abruf des Zeichens. Vor der Leinwand, damit
+  // das Zeichen moeglichst schon vor der ersten Vorbereitung da ist.
+  installZeichen()
   installStreamLeinwand()
   // stre-T-134, am Schluessel wie die Leinwand: kein Schluessel in einem
   // Export, und beim Hereinkommen heilt die Spielleitung fremde Flags.
@@ -266,6 +273,8 @@ Hooks.once("init", () => {
     fremdflaggenZurueck: (optionen) => fremdflaggenZurueck(optionen),
     // stre-T-122 E: eigene Flags schluesselfrei. `{ trocken: true }` zaehlt nur.
     flaggenUmstellen: (optionen) => flaggenUmstellen(optionen),
+    // stre-T-687: Kreaturenregister schluesselfrei. `{ trocken: true }` zaehlt nur.
+    registerUmstellen: (optionen) => registerUmstellen(optionen),
     pinStills: () => pinStillsEnabled(),
   }
   globalThis.BeneosStream = api
@@ -315,6 +324,15 @@ async function schluesselLaeufe() {
   } catch (_err) {
     // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
     console.log("Beneos Stream | Eigene Flags uebersprungen")
+  }
+  // stre-T-687, fuenfter Schritt: das Kreaturenregister schluesselfrei. Ohne
+  // Weltmarke, er zaehlt bei jedem Start und schreibt nur bei Fund; siehe
+  // stream-register.mjs.
+  try {
+    await registerUmstellen()
+  } catch (_err) {
+    // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
+    console.log("Beneos Stream | Register uebersprungen")
   }
 }
 

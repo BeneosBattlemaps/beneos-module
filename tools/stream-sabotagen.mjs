@@ -205,6 +205,14 @@
  * Servertext; "withheld", kein reason und ein unbekannter Wert fuehren wie
  * bisher zum neuen Anmelden. An der Basis gibt es ihn nicht.
  *
+ * Seit stre-T-124 Teil M dazu `zeichen`
+ * (`scripts/stream/stream-zeichen.test.mjs`): mit Sitzungszeichen steht der
+ * Schluessel in keiner Adresse, die Browser oder Netz sehen; ohne Antwort von
+ * /zeichen bleibt der Schluessel ohne Absturz; eine Abweisung holt einmal mit
+ * Schluessel; das Schreibnetz haelt jedes Zeichen von der Platte; Spieler
+ * holen ein eigenes Zeichen; fremde Flags bleiben in Schluesselform; erneuert
+ * wird ab der halben Restlaufzeit. An der Basis gibt es ihn nicht.
+ *
  * Alles laeuft in Wegwerfkopien unter dem Temp-Verzeichnis. Kein Netz.
  *
  * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>]
@@ -217,7 +225,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS } from "./lib/kindlauf.mjs";
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 
 // Jede Ausgabe dieses Laeufers geht durch die Maske (stre-T-126). Proben- und
@@ -238,16 +246,9 @@ try {
 } catch {
   // Ohne Repositorium meldet der Satz selbst NICHT MESSBAR.
 }
-// Er faehrt den Haken zehnmal, hoechstens zwei zugleich, mit Stubs statt der
-// Streampruefsaetze. Gemessen allein 204 s, neben einem zweiten Lauf 459 s,
-// unter vier parallelen Kopien mehr (mit 600 s liefen drei Sabotagen in die
-// Grenze). Im
-// Grundlauf gilt die Satzgrenze immer (er liest --zeitgrenze nicht), in den
-// Sabotagelaeufen geht eine ausdrueckliche --zeitgrenze vor.
-// vorpush pusht je Fall wirklich und lag nach dem Kalt-Review von stre-T-028
-// knapp ueber der Vorgabegrenze; unter Last mehr.
-const GRENZE_SATZ = { doppelwache: 1500000, vorpush: 600000 };
-const grenzeFuer = (satz, sonst) => (arg("--zeitgrenze") == null && GRENZE_SATZ[satz]) || sonst;
+// The limit of every run of a set comes from `grundGrenze` (base run) and
+// `laufGrenze` (sabotage run) in `tools/lib/kindlauf.mjs`, together with the
+// table of slow sets and why each one is slow (MO-099).
 
 // Ein Satz liegt unter scripts/stream, ausser er steht in dieser Tabelle.
 const SATZ_AUSSERHALB = {
@@ -309,6 +310,7 @@ const LEINWAND = "scripts/stream/stream-leinwand.mjs";
 const ONLINE = "scripts/stream/stream-online.mjs";
 const EINSTIEG = "scripts/stream/beneos-stream.mjs";
 const KLANG = "scripts/stream/stream-klang.mjs";
+const ZEICHEN = "scripts/stream/stream-zeichen.mjs";
 const HTML = "scripts/stream/stream-html.mjs";
 const CANVAS = "scripts/stream/stream-canvas.mjs";
 const FENSTER = "scripts/cloud-v2/cloud-window-v2.mjs";
@@ -316,6 +318,7 @@ const KAUF = "scripts/cloud-v2/cloud-kaufknopf.mjs";
 const VORLAGE = "templates/cloud-v2/parts/results-pane.hbs";
 const FREMD = "scripts/stream/stream-fremdflaggen.mjs";
 const FLAGG = "scripts/stream/stream-flaggen.mjs";
+const REGIST = "scripts/stream/stream-register.mjs";
 const KREATUR = "scripts/creature-installer/creature-installer.mjs";
 const EXPORT = "scripts/stream/stream-export.mjs";
 // stre-T-142 B2: maskiere und wandle zogen aus stream-export hierher um.
@@ -768,7 +771,7 @@ const SABOTAGEN = [
   { satz: "beute", ziel: ["ohne Liste: nicht geprueft statt gibt es nicht"], luecke: true, ersetze: [[KARTEN, "  if (!liste) return offen\n", "  if (!liste) return { zustand: false, src: null, breite: null, hoehe: null }\n"]] },
   { satz: "beute", ziel: ["Rueckseite: gibt es nicht","die Liste sagt nein, also kommt null","der oertliche Pfad springt NICHT ein","item-sheet-extender: die Liste kennt hinten nichts, also keine Rueckseite","item-companion: die Liste kennt hinten nichts, also keine Rueckseite"], ersetze: [[KARTEN, "  if (eintrag === null) return { zustand: false, src: null, breite: null, hoehe: null }", "  if (eintrag === null) return offen"]] },
   { satz: "beute", ziel: ["ein Eintrag ohne Pfad: nicht geprueft","ein Eintrag als blosse Zeichenkette: nicht geprueft"], luecke: true, ersetze: [[KARTEN, "  if (!eintrag || typeof eintrag !== \"object\" || typeof eintrag.pfad !== \"string\"\n      || !eintrag.pfad) {", "  if (!eintrag) {"]] },
-  { satz: "beute", ziel: ["freier Listenname: die Vorderseite traegt den Namen aus der Liste","freier Listenname: die Rueckseite traegt den Namen aus der Liste"], ersetze: [[KARTEN, "    src: assetUrl(wer.release, \"\", eintrag.pfad),", "    src: assetUrl(wer.release, \"\", `${wer.kennung}-${ziel}.webp`),"]] },
+  { satz: "beute", ziel: ["freier Listenname: die Vorderseite traegt den Namen aus der Liste","freier Listenname: die Rueckseite traegt den Namen aus der Liste"], ersetze: [[KARTEN, "    src: zeichenAdresse(assetUrl(wer.release, \"\", eintrag.pfad)),", "    src: zeichenAdresse(assetUrl(wer.release, \"\", `${wer.kennung}-${ziel}.webp`)),"]] },
   { satz: "beute", ziel: ["Vorderseite: Breite","und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    breite: Number.isFinite(eintrag.breite) ? eintrag.breite : null,", "    breite: Number.isFinite(eintrag.breite) ? eintrag.hoehe : null,"]] },
   { satz: "beute", ziel: ["Vorderseite: Hoehe","Symbol: quadratisch gelistet","und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    hoehe: Number.isFinite(eintrag.hoehe) ? eintrag.hoehe : null,", "    hoehe: null,"]] },
   { satz: "beute", ziel: ["ein oertlicher gespeicherter Pfad laesst den Vorrang wie er war","eine unbekannte Rolle faellt in den dritten Ausgang"], ersetze: [[KARTEN, "    src: oertlich || gespeichert || null,", "    src: gespeichert || oertlich || null,"]] },
@@ -834,7 +837,7 @@ const SABOTAGEN = [
   { satz: "beute", ziel: ["eine fremde Rolle ist keine Seite"], ersetze: [[KARTEN, "/^(.+)-(front|back|icon)\\.webp$/i", "/^(.+)-([a-z]+)\\.webp$/i"]] },
   { satz: "beute", ziel: ["eine fremde Rolle ist keine Seite","ein nackter Name ohne Rolle ist nichts"], ersetze: [[KARTEN, "/^(.+)-(front|back|icon)\\.webp$/i", "/^(.+?)(?:-(front|back|icon))?\\.webp$/i"], [KARTEN, "    rolle: treffer[2].toLowerCase(),", "    rolle: (treffer[2] || \"front\").toLowerCase(),"]] },
   { satz: "beute", ziel: ["ein Abruf","drei Aufrufe, weiter ein Abruf","zehn gleichzeitige Aufrufe, ein zusaetzlicher Abruf","und danach wird neu geholt","dafuer wurde die Liste geholt","und es wurde NICHTS geholt"], ersetze: [[KARTEN, "      const antwort = await fetch(assetUrl(schluessel, \"\", \"_karten.json\"))", "      await fetch(assetUrl(schluessel, \"\", \"_karten.json\"))\n      const antwort = await fetch(assetUrl(schluessel, \"\", \"_karten.json\"))"]] },
-  { satz: "beute", ziel: ["und ihre Adresse traegt die Rueckseite","item-sheet-extender: hinten die Toradresse aus der Liste","item-companion: hinten die Toradresse aus der Liste","freier Listenname: die Rueckseite traegt den Namen aus der Liste","ohne Vorderseite am Tor: hinten der Platzhalter","ohne Vorderseite am Tor: die Vorderseite wird hochgeladen"], ersetze: [[KARTEN, "    src: assetUrl(wer.release, \"\", eintrag.pfad),", "    src: assetUrl(wer.release, \"\", liste.karten.front.pfad),"]] },
+  { satz: "beute", ziel: ["und ihre Adresse traegt die Rueckseite","item-sheet-extender: hinten die Toradresse aus der Liste","item-companion: hinten die Toradresse aus der Liste","freier Listenname: die Rueckseite traegt den Namen aus der Liste","ohne Vorderseite am Tor: hinten der Platzhalter","ohne Vorderseite am Tor: die Vorderseite wird hochgeladen"], ersetze: [[KARTEN, "    src: zeichenAdresse(assetUrl(wer.release, \"\", eintrag.pfad)),", "    src: zeichenAdresse(assetUrl(wer.release, \"\", liste.karten.front.pfad)),"]] },
   { satz: "beute", ziel: ["die Vorderseite gibt es weiter","die Vorderseite derselben Liste kommt weiter","item-sheet-extender: die Vorderseite kommt weiter","item-companion: die Vorderseite kommt weiter","ohne Rueckseite am Tor: vorne der Platzhalter","ohne Rueckseite am Tor: die Rueckseite wird hochgeladen"], ersetze: [[KARTEN, "  if (eintrag === null) return", "  if (eintrag === null || liste.karten.back === null) return"]] },
   { satz: "beute", ziel: ["eine Liste gemerkt","viele Releases: gemerkt bleiben hoechstens KARTE_MAX"], ersetze: [[KARTEN, "  return { listen: listen.size, je }", "  return { listen: listen.size * 2, je }"]] },
   { satz: "beute", ziel: ["eine Toradresse schlaegt den oertlichen Pfad","und die Masse kommen aus der Liste","item-sheet-extender: vorne die Toradresse aus der Liste","item-sheet-extender: hinten die Toradresse aus der Liste","item-sheet-extender: die Vorderseite kommt weiter","item-companion: vorne die Toradresse aus der Liste","item-companion: hinten die Toradresse aus der Liste","item-companion: die Vorderseite kommt weiter"], ersetze: [[KARTEN, "  if (befund.zustand === true) {\n    return { src: befund.src,", "  if (befund.zustand === true && !oertlich) {\n    return { src: befund.src,"]] },
@@ -1160,7 +1163,7 @@ const SABOTAGEN = [
   { satz: "leinwand", ziel: ["Altwelt: haengt am Tor"], ersetze: [[ONLINE, "  const remote = (src) => typeof src === \"string\" && leinwandAdresse(src).includes(host)", "  const remote = (src) => typeof src === \"string\" && src.startsWith(\"beneos://\")", 2, 2]] },
   { satz: "leinwand", ziel: ["oertlich: leere Liste"], ersetze: [[ONLINE, "  const remote = (src) => typeof src === \"string\" && leinwandAdresse(src).includes(host)", "  const remote = (src) => typeof src === \"string\" && src.length > 0", 2, 1]] },
   { satz: "leinwand", ziel: ["oertlich: haengt nicht am Tor"], ersetze: [[ONLINE, "  const remote = (src) => typeof src === \"string\" && leinwandAdresse(src).includes(host)", "  const remote = (src) => typeof src === \"string\" && src.length > 0", 2, 2]] },
-  { satz: "leinwand", ziel: ["schluesselfrei auf der Platte: dieselbe Liste, mit dem Schluessel von heute"], ersetze: [[ONLINE, "  const nimm = (s) => { if (remote(s)) raus.push(leinwandAdresse(s)) }", "  const nimm = (s) => { if (remote(s)) raus.push(s) }"]] },
+  { satz: "leinwand", ziel: ["schluesselfrei auf der Platte: dieselbe Liste, mit dem Schluessel von heute"], ersetze: [[ONLINE, "  const nimm = (s) => { if (remote(s)) raus.push(schluesselAdresse(leinwandAdresse(s))) }", "  const nimm = (s) => { if (remote(s)) raus.push(schluesselAdresse(s)) }"]] },
   { satz: "leinwand", ziel: ["online: nichts gesperrt"], ersetze: [[ONLINE, "  if (!streamEnabled() || !isOffline()) return false\n  const tor = hostVomTor()", "  if (!streamEnabled()) return false\n  const tor = hostVomTor()"]] },
   { satz: "leinwand", ziel: ["offline: schluesselfreie Form gesperrt"], ersetze: [[ONLINE, "  return String(leinwandAdresse(src) || \"\").includes(tor)", "  return String(src || \"\").includes(tor)"]] },
   { satz: "leinwand", ziel: ["offline: Toradresse gesperrt, wie heute"], ersetze: [[ONLINE, "  return String(leinwandAdresse(src) || \"\").includes(tor)", "  return String(src || \"\").startsWith(\"beneos://\")"]] },
@@ -1168,10 +1171,10 @@ const SABOTAGEN = [
   // ------------------------------------------------------------------ einbau
   // Betreiberentscheid 16.11.2026 ("Weiter laden"): Leinwand, Schreibnetz und
   // Konsolenmaske vor dem Modus-Riegel, der fetch-Ersatz dahinter.
-  { satz: "einbau", ziel: ["Modus aus mit Schluessel: die Konsole ist maskiert"], ersetze: [[EINSTIEG, "  installKonsolenMaske()\n  installStreamLeinwand()\n", "  installStreamLeinwand()\n"], [EINSTIEG, "  installStreamBilder()\n  if (streamMode()) {\n", "  installStreamBilder()\n  if (streamMode()) {\n    installKonsolenMaske()\n"]] },
-  { satz: "einbau", ziel: ["Modus aus mit Schluessel: prepareBaseData ist gewickelt","Modus aus mit Schluessel: das Schreibnetz haengt","Modus aus mit Schluessel: das Neuvorbereiten haengt","Modus aus mit Schluessel: vorbereitet steht die Toradresse"], ersetze: [[EINSTIEG, "  installKonsolenMaske()\n  installStreamLeinwand()\n", "  installKonsolenMaske()\n"], [EINSTIEG, "  installStreamBilder()\n  if (streamMode()) {\n", "  installStreamBilder()\n  if (streamMode()) {\n    installStreamLeinwand()\n"]] },
+  { satz: "einbau", ziel: ["Modus aus mit Schluessel: die Konsole ist maskiert"], ersetze: [[EINSTIEG, "  installKonsolenMaske()\n  // stre-T-124 Teil M", "  // stre-T-124 Teil M"], [EINSTIEG, "  installStreamBilder()\n  if (streamMode()) {\n", "  installStreamBilder()\n  if (streamMode()) {\n    installKonsolenMaske()\n"]] },
+  { satz: "einbau", ziel: ["Modus aus mit Schluessel: prepareBaseData ist gewickelt","Modus aus mit Schluessel: das Schreibnetz haengt","Modus aus mit Schluessel: das Neuvorbereiten haengt","Modus aus mit Schluessel: vorbereitet steht die Toradresse"], ersetze: [[EINSTIEG, "  installZeichen()\n  installStreamLeinwand()\n", "  installZeichen()\n"], [EINSTIEG, "  installStreamBilder()\n  if (streamMode()) {\n", "  installStreamBilder()\n  if (streamMode()) {\n    installStreamLeinwand()\n"]] },
   { satz: "einbau", ziel: ["Modus aus: der fetch-Ersatz ist NICHT eingebaut"], ersetze: [[FETCH, "    if (installed || !streamMode()) return\n", "    if (installed) return\n"], [EINSTIEG, "  installStreamBilder()\n  if (streamMode()) {\n", "  installStreamBilder()\n  installStreamFetch()\n  if (streamMode()) {\n"]] },
-  { satz: "einbau", ziel: ["init laeuft in der Attrappe durch"], ersetze: [[EINSTIEG, "  installKonsolenMaske()\n  installStreamLeinwand()\n", "  installKonsolenMaske()\n  installStreamLeinwand()\n  throw new Error(\"Sabotage im init\")\n"]] },
+  { satz: "einbau", ziel: ["init laeuft in der Attrappe durch"], ersetze: [[EINSTIEG, "  installZeichen()\n  installStreamLeinwand()\n", "  installZeichen()\n  installStreamLeinwand()\n  throw new Error(\"Sabotage im init\")\n"]] },
   { satz: "einbau", ziel: ["Modus aus mit Schluessel: _source bleibt schluesselfrei"], ersetze: [[LEINWAND, "      try { leinwandFelder(art, this, felder) } catch (_) {", "      try { leinwandFelder(art, this, felder); leinwandFelder(art, this._source, felder) } catch (_) {"]] },
   { satz: "einbau", ziel: ["Modus aus mit Schluessel: die Konsolenzeile bleibt erhalten"], ersetze: [[FETCH, "(a) => (typeof a === \"string\" ? ohneSchluesselImText(a) : a)", "(a) => (typeof a === \"string\" ? \"\" : a)"]] },
   // stre-T-119: Klangneubau nach einem Schluesselwechsel.
@@ -1195,9 +1198,9 @@ const SABOTAGEN = [
   { satz: "klang", ziel: ["Basiswechsel: das neue Objekt traegt die neue Basis"], ersetze: [[KLANG, "new Set([SETTING.key, SETTING.base].map(", "new Set([SETTING.key].map("]] },
   { satz: "klang", ziel: ["Zweiwert 2: nach dem Stopp ein neues Objekt mit B","Zweiwert 2: nach dem Ende ersetzt, aber kein Neustart"], ersetze: [[KLANG, "      ereignisse: [\"stop\", \"end\"],", "      ereignisse: [],"]] },
   { satz: "klang", ziel: ["Zweiwert 2: nach dem Stopp kein Neustart","Zweiwert 2: nach dem Ende ersetzt, aber kein Neustart"], ersetze: [[KLANG, "      ersetze: () => { ps.sound = ps._createSound() },", "      ersetze: () => { ps.sound = ps._createSound(); ps.sound.load({ autoplay: true }) },"]] },
-  { satz: "klang", ziel: ["Zweiwert 2: Stopp mit aktueller Adresse, dasselbe Objekt","Szenenklang: Stopp mit aktueller Adresse, dasselbe Objekt, nichts erzeugt"], ersetze: [[KLANG, "    if (objekt.src === leinwandAdresse(quelle)) return\n", ""]] },
+  { satz: "klang", ziel: ["Zweiwert 2: Stopp mit aktueller Adresse, dasselbe Objekt","Szenenklang: Stopp mit aktueller Adresse, dasselbe Objekt, nichts erzeugt"], ersetze: [[KLANG, "    if (objekt.src === medienAdresse(quelle)) return\n", ""]] },
   // Kalt-Review 17.11.2026: Adresse erst beim Stopp vergleichen (A, B, A) und einen Takt spaeter entscheiden.
-  { satz: "klang", ziel: ["Zweiwert 2: A, B, A und Stopp, dasselbe Objekt"], ersetze: [[KLANG, "  const entscheide = () => {\n    if (!zustaendig() || objekt.playing) return\n    if (objekt.src === leinwandAdresse(quelle)) return", "  const frueh = leinwandAdresse(quelle)\n  const entscheide = () => {\n    if (!zustaendig() || objekt.playing) return\n    if (objekt.src === frueh) return"]] },
+  { satz: "klang", ziel: ["Zweiwert 2: A, B, A und Stopp, dasselbe Objekt"], ersetze: [[KLANG, "  const entscheide = () => {\n    if (!zustaendig() || objekt.playing) return\n    if (objekt.src === medienAdresse(quelle)) return", "  const frueh = medienAdresse(quelle)\n  const entscheide = () => {\n    if (!zustaendig() || objekt.playing) return\n    if (objekt.src === frueh) return"]] },
   { satz: "klang", ziel: ["Szenenklang Loeschen: gestoppt und im selben Takt zerstoert, nichts erzeugt"], ersetze: [[KLANG, "  const nachholen = () => { setTimeout(entscheide, 0) }", "  const nachholen = entscheide"]] },
   // stre-T-123: Szenenklaenge (AmbientSound) nach einem Schluesselwechsel.
   { satz: "klang", ziel: ["stream-klang.mjs liefert szenenklangNachziehen"], ersetze: [[KLANG, "export async function szenenklangNachziehen(pl) {", "async function szenenklangNachziehen(pl) {"]] },
@@ -1342,7 +1345,7 @@ const SABOTAGEN = [
   // stre-T-116, Kalt-Review-Behebung: Fragment, kopierte Bilder, Bildseite bei Modus aus, Heilung.
   { satz: "bilder", ziel: ["Fragment ohne data-beneos-src: das Bild wird getauscht","Fragment ohne data-beneos-src: abgerufen wird die Toradresse von heute","fremdes src neben data-beneos-src bleibt"], ersetze: [[BILDER, "    const formA = formAAdresse(src, daten)", "    const formA = daten"]] },
   { satz: "bilder", ziel: ["Form (a) wird eine Blob-Adresse","Form (a): abgerufen wird die Toradresse von heute","Form (a): ein zweiter Render haelt das Bild und holt nichts","Modus aus mit Schluessel: Form (a) wird getauscht","Chat: nicht eingefuegt, Nachricht lebt: das Bild wird gesetzt","Abruf scheitert: die Anzeige laedt die Toradresse direkt","Fragment ohne data-beneos-src: das Bild wird getauscht","Fragment ohne data-beneos-src: abgerufen wird die Toradresse von heute","kopiertes Bild ohne src: getauscht","kopiertes Bild mit fremdem blob: getauscht"], ersetze: [[BILDER, "    const formA = formAAdresse(src, daten)", "    const formA = null"]] },
-  { satz: "bilder", ziel: ["Form (a): ein zweiter Render haelt das Bild und holt nichts"], ersetze: [[BILDER, "      if (adresse) { schonGesetzt.add(adresse); continue }", "      if (adresse) { continue }"]] },
+  { satz: "bilder", ziel: ["Form (a): ein zweiter Render haelt das Bild und holt nichts"], ersetze: [[BILDER, "      if (adresse) { if (lebt(el)) schonGesetzt.add(adresse); continue }", "      if (adresse) { continue }"]] },
   { satz: "bilder", ziel: ["kopiertes Bild mit fremdem blob: getauscht"], ersetze: [[BILDER, "      if (!daten) continue\n", "      continue\n"]] },
   { satz: "bilder", ziel: ["kopiertes Bild ohne src: getauscht"], ersetze: [[BILDER, "    if (!formA && (typeof src !== \"string\" || !src)) continue", "    if (typeof src !== \"string\" || !src) continue"]] },
   { satz: "bilder", ziel: ["Modus aus mit Schluessel: die Platzhalterform wird getauscht","Modus aus: eine Bildseite mit beneos:// wird getauscht","Modus aus: scheitert der Abruf einer Bildseite, laedt die Toradresse direkt"], ersetze: [[BILDER, "    if (nurFormA && !formA && !istPlatzhalter(src)) continue", "    if (nurFormA && !formA) continue"]] },
@@ -1590,8 +1593,8 @@ const SABOTAGEN = [
   { satz: "fremdflaggen", ziel: ["ohne Schluessel: nichts geschrieben"], ersetze: [[FREMD, "  if (!streamKey()) { bericht.grund = \"ohne schluessel\"; return bericht }\n", ""], [SETTINGS, "  if (!istPlatzhalter(src) || !streamKey()) return src\n", "  if (!istPlatzhalter(src)) return src\n"]] },
   { satz: "fremdflaggen", ziel: ["Spieler: nichts geschrieben", "Spieler: Grund genannt"], ersetze: [[FREMD, "  if (!globalThis.game?.user?.isGM) { bericht.grund = \"kein gm\"; return bericht }\n", ""]] },
   // stre-T-208: frueher Strukturprobe in fremdflaggen, jetzt an der Folge der Abschlusszeilen im Weltstart.
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags"], ersetze: [[EINSTIEG, "    await fremdflaggenZurueck()\n", ""]] },
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags"], ersetze: [[EINSTIEG, "    await altseitenUmstellen()\n", "    await flaggenUmstellen()\n    await altseitenUmstellen()\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register"], ersetze: [[EINSTIEG, "    await fremdflaggenZurueck()\n", ""]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register"], ersetze: [[EINSTIEG, "    await altseitenUmstellen()\n", "    await flaggenUmstellen()\n    await altseitenUmstellen()\n"]] },
   // Kalt-Befund am eigenen Lauf (hakenfehler rot): der Riegel wartet 1500 ms, darum erst ohne ihn zaehlen.
   { satz: "fremdflaggen", ziel: ["nichts umzustellen: die Marke wird ohne Riegel gesetzt", "nichts umzustellen: Grund genannt", "W4: nur Fehler: der Riegel wird nicht genommen"], ersetze: [[FREMD, "    if (vorab.adressen === 0) {\n", "    if (false) {\n"]] },
   { satz: "fremdflaggen", ziel: ["Szene: der ganze oberste Wert des fremden Flags wird geschrieben", "der Bericht zaehlt zwei Adressen"], ersetze: [[FREMD, "    if (vorab.adressen === 0) {\n", "    if (vorab.fehler === 0) {\n"]] },
@@ -1705,7 +1708,40 @@ const SABOTAGEN = [
   { satz: "flaggen", ziel: ["E Vorabfehler: Marke ungesetzt, Riegel nicht genommen, Fehler gezaehlt"], ersetze: [[FLAGG, "      if (vorab.fehler === 0) await markeSetzen(bericht)\n", "      await markeSetzen(bericht)\n"]] },
   { satz: "heilung", ziel: ["Endkontrolle /l/: das Tag bleibt lokal, gezaehlt"], ersetze: [[SETTINGS, "(?:${Object.values(STREAM_RAUM_BUCHSTABE).join(\"|\")})", "[acs]"]] },
   // stre-T-208: frueher Strukturprobe in flaggen.
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags"], ersetze: [[EINSTIEG, "    await flaggenUmstellen()\n", "    void 0\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register"], ersetze: [[EINSTIEG, "    await flaggenUmstellen()\n", "    void 0\n"]] },
+  // stre-T-687: das Kreaturenregister schluesselfrei (stream-register.mjs).
+  { satz: "register", ziel: ["Z1: Speicher und Einstellung sind gleich","Z4: der zweite Lauf schreibt nichts","Z6: die uebrigen Felder werden geschrieben"], ersetze: [[REGIST, "        const lebend = registerLebend()\n", "        const lebend = structuredClone(registerLebend())\n"]] },
+  { satz: "register", ziel: ["Z1: das Speicherobjekt ist dasselbe, nicht ersetzt","Z11: der waehrend des Schreibens angelegte Eintrag bleibt im Speicher","Z11: der Speicher ist dasselbe Objekt"], ersetze: [[REGIST, "        const lebend = registerLebend()\n", "        const lebend = structuredClone(registerLebend())\n"], [REGIST, "          bericht.felder = gesetzt\n", "          bericht.felder = gesetzt\n          if (bu()) bu().beneosTokens = lebend\n"]] },
+  { satz: "register", ziel: ["Z3: ohne Schluessel kein Schreiben"], ersetze: [[REGIST, "  if (!streamKey()) { bericht.grund = \"ohne schluessel\"; return bericht }\n", ""]] },
+  { satz: "register", ziel: ["Z3: ohne Spielleitung kein Schreiben"], ersetze: [[REGIST, "  if (!globalThis.game?.user?.isGM) { bericht.grund = \"kein gm\"; return bericht }\n", ""]] },
+  { satz: "register", ziel: ["Z6: der zwischendurch gesetzte Wert bleibt","Z6: die uebrigen Felder werden geschrieben"], ersetze: [[REGIST, "if (eintrag && eintrag[t.feld] === t.alt)", "if (eintrag)"]] },
+  { satz: "register", ziel: ["Z2: der Bericht zaehlt null Felder","Z5: Reste werden gezaehlt, die Felder trotzdem geschrieben","Z6: der zwischendurch gesetzte Wert bleibt","Z6: die uebrigen Felder werden geschrieben","Z11: der waehrend des Schreibens angelegte Eintrag bleibt im Speicher","Z10: der naechste Start findet das Zurueckgeschriebene und heilt es","ohne Speicher: die Einstellung wird schluesselfrei","Riegel besetzt: nichts geschrieben, Grund riegel","Z7 Fehler: gezaehlt, ohne Felder","kaputtes Register: nichts geschrieben"], ersetze: [[REGIST, "  if (!streamKey()) { bericht.grund = \"ohne schluessel\"; return bericht }\n", "  if (!streamKey()) { bericht.grund = \"ohne schluessel\"; return bericht }\n  if (globalThis.registerErledigt && !trocken) { bericht.grund = \"erledigt\"; return bericht }\n"], [REGIST, "          bericht.felder = gesetzt\n", "          bericht.felder = gesetzt\n          globalThis.registerErledigt = true\n"]] },
+  { satz: "register", ziel: ["Z5: avatar bleibt stehen, auch als Toradresse","Z5: Reste werden gezaehlt, die Felder trotzdem geschrieben"], ersetze: [[REGIST, "const FELDER = [\"token\", \"topDown\"]", "const FELDER = [\"token\", \"topDown\", \"avatar\"]"]] },
+  { satz: "register", ziel: ["Z5: Reste werden gezaehlt, die Felder trotzdem geschrieben"], ersetze: [[REGIST, "    rest += schluesselStellen(JSON.stringify(nachher))\n", "    rest += 0\n"]] },
+  { satz: "register", ziel: ["Riegel besetzt: nichts geschrieben, Grund riegel"], ersetze: [[REGIST, "      if (!marke) { bericht.grund = \"riegel\"; return bericht }\n", ""]] },
+  { satz: "register", ziel: ["Z7 Fehler: keine Zeile nennt einen Schluessel"], ersetze: [[REGIST, "        console.warn(\"Beneos Stream | Register nicht geschrieben\")\n", "        console.warn(\"Beneos Stream | Register nicht geschrieben\", String(_e))\n"]] },
+  { satz: "register", ziel: ["Z1: der Riegel ist danach wieder frei","Z10: der naechste Start findet das Zurueckgeschriebene und heilt es","Z7 Fehler: der Riegel ist wieder frei"], ersetze: [[REGIST, "        await nachzugRiegelLoesen(marke)\n", "\n"]] },
+  { satz: "register", ziel: ["trocken: zaehlt und schreibt nichts"], ersetze: [[REGIST, "    if (trocken) {\n", "    if (false) {\n"]] },
+  { satz: "register", ziel: ["ohne Speicher: die Einstellung wird schluesselfrei"], ersetze: [[REGIST, "  if (roh && typeof roh === \"object\") return roh\n", "  if (roh && typeof roh === \"object\") return roh\n  return null\n"]] },
+  { satz: "register", ziel: ["kaputtes Register: nichts geschrieben"], ersetze: [[REGIST, "  } catch (_e) {\n    return null\n  }", "  } catch (_e) {\n    return {}\n  }"]] },
+  { satz: "register", ziel: ["Z7: die Zaehlzeile steht da"], ersetze: [[REGIST, "  console.log(`Beneos Stream | Register${trocken ? \" (trocken)\" : \"\"}: ${bericht.felder} Felder `", "  void (`${bericht.felder} Felder `"]] },
+  { satz: "register", ziel: ["die Funktion ist exportiert"], ersetze: [[REGIST, "export async function registerUmstellen(", "async function registerUmstellen("]] },
+  { satz: "register", ziel: ["Z1: token mit altem Schluessel wird schluesselfrei","Z1: topDown wird schluesselfrei","Z1: token mit heutigem Schluessel wird schluesselfrei","Z1: die Einstellung traegt keinen Schluessel mehr","Z1: genau ein Schreibzugriff auf das Register","Z1: der Bericht zaehlt drei Felder","Z8: die Leseseite macht daraus die Toradresse mit dem Schluessel von heute","Z5: Reste werden gezaehlt, die Felder trotzdem geschrieben","trocken: zaehlt und schreibt nichts","Z6: der zwischendurch gesetzte Wert bleibt","Z6: die uebrigen Felder werden geschrieben","Z11: der waehrend des Schreibens angelegte Eintrag bleibt im Speicher","Z10: der naechste Start findet das Zurueckgeschriebene und heilt es","ohne Speicher: die Einstellung wird schluesselfrei","Riegel besetzt: nichts geschrieben, Grund riegel","Z7 Fehler: gezaehlt, ohne Felder"], ersetze: [[REGIST, "      const neu = schluesselfreiAdresse(alt)\n", "      const neu = alt\n"]] },
+  { satz: "register", ziel: ["Z1: token mit altem Schluessel wird schluesselfrei","Z1: topDown wird schluesselfrei","Z1: token mit heutigem Schluessel wird schluesselfrei","Z1: der Bericht zaehlt drei Felder","Z1: lokale und freie Eintraege bleiben","Z8: die Leseseite macht daraus die Toradresse mit dem Schluessel von heute","Z2: ohne Toradresse kein Schreibzugriff","Z2: die Einstellung bleibt zeichengleich","Z2: der Speicher bleibt gleich","Z2: der Bericht zaehlt null Felder","Z5: Reste werden gezaehlt, die Felder trotzdem geschrieben","trocken: zaehlt und schreibt nichts","Z6: die uebrigen Felder werden geschrieben","Z10: der naechste Start findet das Zurueckgeschriebene und heilt es","ohne Speicher: die Einstellung wird schluesselfrei"], ersetze: [[REGIST, "      const neu = schluesselfreiAdresse(alt)\n", "      const neu = schluesselfreiAdresse(alt).replace(\"beneos://c/\", \"beneos://a/\")\n"]] },
+  { satz: "register", ziel: ["Z1: token mit altem Schluessel wird schluesselfrei","Z1: topDown wird schluesselfrei","Z1: token mit heutigem Schluessel wird schluesselfrei","Z1: die Einstellung traegt keinen Schluessel mehr","Z1: Speicher und Einstellung sind gleich","Z1: genau ein Schreibzugriff auf das Register","Z8: die Leseseite macht daraus die Toradresse mit dem Schluessel von heute","Z11: der waehrend des Schreibens angelegte Eintrag bleibt im Speicher","Z10: der naechste Start findet das Zurueckgeschriebene und heilt es","ohne Speicher: die Einstellung wird schluesselfrei","Z7 Fehler: gezaehlt, ohne Felder"], ersetze: [[REGIST, "          await game.settings.set(MODULE_ID, REGISTER, JSON.stringify(lebend))\n", "\n"]] },
+  { satz: "register", ziel: ["Z7: keine Zeile nennt einen Schluessel","Z7 Fehler: keine Zeile nennt einen Schluessel"], ersetze: [[REGIST, "eintrag[t.feld] = t.neu; gesetzt++ }\n", "eintrag[t.feld] = t.neu; gesetzt++; console.log(t.alt) }\n"]] },
+  { satz: "register", ziel: ["Z7: der Bericht nennt keinen Schluessel"], ersetze: [[REGIST, "    bericht.rest = vorab.rest\n", "    bericht.rest = vorab.rest\n    bericht.liste = vorab.treffer\n"]] },
+  { satz: "register", ziel: ["Z1: Speicher und Einstellung sind gleich","Z4: der zweite Lauf schreibt nichts","Z2: ohne Toradresse kein Schreibzugriff","Z2: die Einstellung bleibt zeichengleich"], ersetze: [[REGIST, "    } else if (vorab.treffer.length) {\n", "    } else if (true) {\n"], [REGIST, "        if (gesetzt) {\n", "        if (true) {\n"], [REGIST, "JSON.stringify(lebend))", "JSON.stringify(lebend, null, 1))"]] },
+  { satz: "register", ziel: ["Z7 Fehler: gezaehlt, ohne Felder"], ersetze: [[REGIST, "        bericht.fehler++\n", "\n"]] },
+  { satz: "register", ziel: ["Z4: der zweite Lauf schreibt nichts","Z2: der Bericht zaehlt null Felder","Z7 Fehler: gezaehlt, ohne Felder"], ersetze: [[REGIST, "    bericht.grund = \"gelaufen\"\n", "    bericht.grund = \"gelaufen\"\n    bericht.felder ||= 1\n"]] },
+  { satz: "register", ziel: ["Z12: der Eintrag des zweiten GM bleibt in der Einstellung","Z12: sein token steht schluesselfrei","Z12: sein topDown bleibt wie er war","Z12: der Speicher kennt den Eintrag jetzt auch, als dasselbe Objekt"], ersetze: [[REGIST, "          uebernehmeFremde(lebend)\n", "\n"]] },
+  { satz: "register", ziel: ["Z12: sein token steht schluesselfrei","Z12: die Einstellung traegt keinen Schluessel"], ersetze: [[REGIST, "      if (typeof frei[feld] === \"string\") frei[feld] = schluesselfreiAdresse(frei[feld])\n", "\n"]] },
+  { satz: "register", ziel: ["Z12: der Speicher kennt den Eintrag jetzt auch, als dasselbe Objekt","Z12: Speicher und Einstellung sind gleich"], ersetze: [[REGIST, "          uebernehmeFremde(lebend)\n          await game.settings.set(MODULE_ID, REGISTER, JSON.stringify(lebend))\n", "          const kopie = structuredClone(lebend)\n          uebernehmeFremde(kopie)\n          await game.settings.set(MODULE_ID, REGISTER, JSON.stringify(kopie))\n"]] },
+  { satz: "register", ziel: ["Z12: der Bericht zaehlt nur die eigenen Felder"], ersetze: [[REGIST, "    lebend[id] = frei\n  }\n}\n", "    lebend[id] = frei\n  }\n  return 1\n}\n"], [REGIST, "          uebernehmeFremde(lebend)\n", "          gesetzt += uebernehmeFremde(lebend) ?? 0\n"]] },
+  { satz: "register", ziel: ["Z1: uebrige Felder des Goblin-Eintrags bleiben","Z1: uebrige Felder des Troll-Eintrags bleiben"], ersetze: [[REGIST, "{ eintrag[t.feld] = t.neu; gesetzt++ }", "{ eintrag[t.feld] = t.neu; delete eintrag.actorName; eintrag.avatar = t.neu; gesetzt++ }"]] },
+  { satz: "register", ziel: ["Z1: Speicher und Einstellung sind gleich"], ersetze: [[REGIST, "  return globalThis.BeneosUtility ?? globalThis.game?.beneos?.BeneosUtility\n", "  return globalThis.BeneosUtility\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register"], ersetze: [[EINSTIEG, "    await registerUmstellen()\n", "    void 0\n"]] },
+  { satz: "einbau", ziel: ["Modus aus mit Schluessel: Register-Trockenlauf ueber game.beneos.stream laeuft nur zaehlend"], ersetze: [[EINSTIEG, "    registerUmstellen: (optionen) => registerUmstellen(optionen),\n", "    registerUmstellen: () => registerUmstellen(),\n"]] },
   // ---------------------------------------------------------------- html, fremde Flags (Kalt-Review W1)
   { satz: "html", ziel: ["H16 Update mit Punktpfad: fremdes Flag bleibt"], ersetze: [[HTML, "  for (const k of Object.keys(wert)) {\n    if (fremderFlagpfad(k)) continue\n", "  for (const k of Object.keys(wert)) {\n"]] },
   { satz: "html", ziel: ["H16 Aenderung mit Punktpfad: fremdes Flag bleibt"], ersetze: [[HTML, "    for (const [k, v] of Object.entries(wert)) {\n      if (fremderFlagpfad(k)) continue\n", "    for (const [k, v] of Object.entries(wert)) {\n"]] },
@@ -2941,6 +2977,110 @@ const SABOTAGEN = [
   { satz: "melder", ziel: ["Deckel: die abgewiesene Meldung findet spaeter doch Platz"], ersetze: [[REPORT, "  if (queue.length >= SCHLANGE_MAX) return\n  seen.add(id)\n", "  seen.add(id)\n  if (queue.length >= SCHLANGE_MAX) return\n"]] },
   // Gemeldet auch ohne Verbindung.
   { satz: "melder", ziel: ["offline: kein POST an /report"], ersetze: [[REPORT, "  if (isOffline()) {\n    plane(FENSTER_MS)", "  if (false) {\n    plane(FENSTER_MS)"]] },
+  // stre-T-124 Teil M: das Sitzungszeichen. Jede Grenze, der Rueckweg, das Netz.
+  { satz: "zeichen", ziel: ["Zaehlprobe: der Schluessel steht 0 Mal in Adressen, die Browser und Netz sehen", "Zaehlprobe: das Zeichen steht in jeder dieser Adressen", "Textur-Abruf geht mit Zeichen ans Netz", "Zusage geht mit Zeichen ans Netz", "Denied: token, zweiter Abruf mit Schluessel", "Denied: token, Zeichen verworfen"],
+    ersetze: [[FETCH, "      const leitung = zeichenAdresse(url)\n", "      const leitung = url\n"]] },
+  { satz: "zeichen", ziel: ["Katalog geht mit Zeichen ans Netz", "Modus aus, Zeichen angenommen: ein Abruf mit Zeichen"],
+    ersetze: [[FETCH, "      const leitung = zeichenAdresse(url)\n", "      const leitung = url\n"],
+              [INSTALL, "  const adresse = zeichenAdresse(`", "  const adresse = (`"]] },
+  // Kalt-Review und Nachpruefung 01.12. (beide critical): den Schluessel gibt
+  // es nur fuer einen ganzen https-Wert am Tor, alles andere wird `-`.
+  { satz: "zeichen", ziel: ["fremd: kein Schluessel"],
+    ersetze: [[ZEICHEN, " || !torHost(adresse.hostname)) return null", ") return null"]] },
+  { satz: "zeichen", ziel: ["abfrage: kein Schluessel", "pfad: kein Schluessel", "protokollrelativ: kein Schluessel", "tab: kein Schluessel", "html: kein Schluessel", "json: kein Schluessel", "kodiert: kein Schluessel", "preCreate, eingebettet: kein Schluessel"],
+    ersetze: [[ZEICHEN, "(_, trenner, raum) => `${trenner}${raum}${trenner}-`", "(_, trenner, raum) => `${trenner}${raum}${trenner}${encodeURIComponent(streamKey())}`"]] },
+  { satz: "zeichen", ziel: ["http: kein Schluessel"],
+    ersetze: [[ZEICHEN, "adresse.protocol !== \"https:\" || ", "false || "], [ZEICHEN, "/^(https:\\/\\/[^/?#]+\\/)([^/?#]+)\\/([^/?#]+)(.*)$/s.exec(text)", "/^(https?:\\/\\/[^/?#]+\\/)([^/?#]+)\\/([^/?#]+)(.*)$/s.exec(text)"]] },
+  { satz: "zeichen", ziel: ["fremd: kein z. mehr", "abfrage: kein z. mehr", "pfad: kein z. mehr", "protokollrelativ: kein z. mehr", "tab: kein z. mehr", "html: kein z. mehr", "http: kein z. mehr", "json: kein z. mehr", "kodiert: kein z. mehr"],
+    ersetze: [[ZEICHEN, "  return torwertMitSchluessel(text, streamKey()) ?? maskiert(text)\n", "  return torwertMitSchluessel(text, streamKey()) ?? text\n"]] },
+  // Der alte Fehler der Nachpruefung: ein Muster, das nur ASCII-Hosts kennt,
+  // und keine Maske dahinter. Rot erst mit beidem.
+  { satz: "zeichen", ziel: ["Torhost mit Unterstrich: kein z. mehr"],
+    ersetze: [[ZEICHEN, "  return torwertMitSchluessel(text, streamKey()) ?? maskiert(text)\n", "  return torwertMitSchluessel(text, streamKey()) ?? text\n"],
+              [ZEICHEN, " || !torHost(adresse.hostname)) return null", " || !/^[A-Za-z0-9.-]+$/.test(adresse.hostname) || !torHost(adresse.hostname)) return null"]] },
+  { satz: "zeichen", ziel: ["json: kein z. mehr", "kodiert: kein z. mehr"],
+    ersetze: [[ZEICHEN, "`(\\\\/|\\\\\\\\\\\\/|%2[Ff])(${ZEICHEN_RAEUME.join(\"|\")})\\\\1z", "`(\\\\/)(${ZEICHEN_RAEUME.join(\"|\")})\\\\1z"]] },
+  { satz: "zeichen", ziel: ["eigenes Tor: preUpdate tauscht in die Schluesselform", "eigenes Tor: preCreate tauscht in die Schluesselform"],
+    ersetze: [[ZEICHEN, "  return h === GATE_ZONE || h.endsWith(\".\" + GATE_ZONE)\n", "  return false\n"]] },
+  // ... und die drei Warnungen.
+  { satz: "zeichen", ziel: ["Schluesselwechsel im Abruf: ein zweiter Abruf fuer den neuen Schluessel", "Schluesselwechsel im Abruf: danach ein Zeichen fuer den neuen"],
+    ersetze: [[ZEICHEN, "    if (gefragtFuer && streamKey() && streamKey() !== gefragtFuer) void zeichenHolen()\n", ""]] },
+  { satz: "zeichen", ziel: ["gueltigBis 100 Tage: Erneuerung nach hoechstens 24 h geplant"],
+    ersetze: [[ZEICHEN, "Math.min(Number(inhalt?.gueltigBis) * 1000, uhr.jetzt() + HOECHSTDAUER_MS)", "Number(inhalt?.gueltigBis) * 1000"]] },
+  { satz: "zeichen", ziel: ["Modus aus, Zeichen abgewiesen: der Katalog laedt mit Schluessel", "Modus aus, Zeichen abgewiesen: zweiter Abruf mit Schluessel"],
+    ersetze: [[INSTALL, "  if (istZeichenAdresse(adresse) && zeichenAbgewiesen(response)) {\n", "  if (false) {\n"]] },
+  { satz: "zeichen", ziel: ["vorbereitetes Feld traegt das Zeichen", "Videokachel traegt das Zeichen", "Medientag src traegt das Zeichen"],
+    ersetze: [[ZEICHEN, "  return zeichenAdresse(leinwandAdresse(src))\n", "  return leinwandAdresse(src)\n"]] },
+  { satz: "zeichen", ziel: ["Schild: die abgewiesene Adresse mit Zeichen findet ihre Szene"],
+    ersetze: [[FETCH, "      const url = schluesselAdresse(roh)\n", "      const url = roh\n"]] },
+  { satz: "zeichen", ziel: ["streamAdressenVon fuehrt die Schluesselform", "Schild: die abgewiesene Adresse mit Zeichen findet ihre Szene"],
+    ersetze: [[ONLINE, "raus.push(schluesselAdresse(leinwandAdresse(s)))", "raus.push(leinwandAdresse(s))"]] },
+  { satz: "zeichen", ziel: ["/zeichen per POST"], ersetze: [[ZEICHEN, "        method: \"POST\",\n", "        method: \"GET\",\n"]] },
+  { satz: "zeichen", ziel: ["/zeichen traegt den Schluessel im Rumpf, nicht in der Adresse"],
+    ersetze: [[ZEICHEN, "body: JSON.stringify({ key: schluessel }),", "body: JSON.stringify({ schluessel }),"]] },
+  // F1: baute die Schluesselform das Zeichen ein, erbten fremde Flags es.
+  { satz: "zeichen", ziel: ["leinwandAdresse bleibt in Schluesselform", "fremdflaggenZurueck faltet in Schluesselform", "assetUrl bleibt in Schluesselform"],
+    ersetze: [[SETTINGS, "  const schluessel = encodeURIComponent(streamKey())\n", "  const schluessel = globalThis.__beneosZeichen?.() || encodeURIComponent(streamKey())\n"],
+              [ZEICHEN, "let stand = null // { zeichen, bisMs, fuer }\n", "let stand = null // { zeichen, bisMs, fuer }\nglobalThis.__beneosZeichen = () => aktuellesZeichen()\n"]] },
+  { satz: "zeichen", ziel: ["preUpdateJournalEntry: kein z. mehr", "preUpdateMacro: kein z. mehr", "preUpdateSetting: kein z. mehr", "preUpdateActor: kein z. mehr", "preUpdate: zurueck in Schluesselform"],
+    ersetze: [[ZEICHEN, "      try { if (enthaeltZeichen(aenderung)) tiefTauschen(aenderung) } catch (_) { /* das Schreiben geht vor */ }\n", "      void aenderung\n"]] },
+  { satz: "zeichen", ziel: ["preCreate: kein z. in der Quelle"],
+    ersetze: [[ZEICHEN, "        if (Object.keys(diff).length) doc.updateSource(diff)\n", "        void diff\n"]] },
+  { satz: "zeichen", ziel: ["Denied: token, zweiter Abruf mit Schluessel", "Denied: token, die Antwort ist die des Schluessels", "Denied: token, Zeichen verworfen"],
+    ersetze: [[FETCH, "        if (istZeichenAdresse(leitung) && zeichenAbgewiesen(response)) {\n", "        if (false) {\n"]] },
+  // Der Katalog hat seit dem Kalt-Review 01.12. zwei Rueckwege, im Ersatz und
+  // in listReleases selbst; rot wird er erst ohne beide.
+  { satz: "zeichen", ziel: ["401 token-invalid am Katalog, zweiter Abruf mit Schluessel", "401 token-invalid am Katalog, kein Wurf"],
+    ersetze: [[FETCH, "        if (istZeichenAdresse(leitung) && zeichenAbgewiesen(response)) {\n", "        if (false) {\n"],
+              [INSTALL, "  if (istZeichenAdresse(adresse) && zeichenAbgewiesen(response)) {\n", "  if (false) {\n"]] },
+  { satz: "zeichen", ziel: ["503: kein Wurf", "Netzfehler: kein Wurf", "Zeitueberschreitung: kein Wurf"],
+    ersetze: [[ZEICHEN, "      planen(FEHLSCHLAG_WARTEN_MS)\n      return aktuellesZeichen()\n", "      throw e\n"]] },
+  // F3: holte nur die Spielleitung ein Zeichen, luede der Spieler mit Schluessel.
+  { satz: "zeichen", ziel: ["Spieler fragt /zeichen", "Spieler hat ein Zeichen"],
+    ersetze: [[ZEICHEN, "    if (!schluessel || !basis) return \"\"\n", "    if (!schluessel || !basis || !globalThis.game?.user?.isGM) return \"\"\n"]] },
+  { satz: "zeichen", ziel: ["Restlaufzeit 130 s: Erneuerung nach 65 s geplant", "Restlaufzeit 24 h: Erneuerung nach 12 h geplant"],
+    ersetze: [[ZEICHEN, "      planen((bisMs - uhr.jetzt()) / 2)\n", "      planen(bisMs - uhr.jetzt() - 2 * 60 * 60 * 1000)\n"]] },
+  { satz: "zeichen", ziel: ["weniger als 60 s Rest: kein Zeichen mehr, Schluessel in der Adresse"],
+    ersetze: [[ZEICHEN, "  if (stand.bisMs - uhr.jetzt() <= MINDESTREST_MS) return \"\"\n", ""]] },
+  { satz: "zeichen", ziel: ["der geplante Lauf holt ein neues Zeichen", "ein neues Zeichen meldet sich ueber beneosStreamZeichen", "Restlaufzeit 24 h: Erneuerung nach 12 h geplant"],
+    ersetze: [[ZEICHEN, "  zeitgeber = uhr.setTimeout(() => { zeitgeber = null; return zeichenHolen() }", "  zeitgeber = uhr.setTimeout(() => { zeitgeber = null }"]] },
+  { satz: "zeichen", ziel: ["ein altes Zeichen in einer Medienadresse wird das neue"],
+    ersetze: [[ZEICHEN, "  if (!formen.includes(t.stelle) && !ZEICHEN_FORM.test(t.stelle)) return url\n", "  if (!formen.includes(t.stelle)) return url\n"]] },
+  { satz: "zeichen", ziel: ["Konsolenzeile mit Zeichen ist maskiert"],
+    ersetze: [[REPORT, "/[^/\\\\s\"'<>]+`, \"g\")", "/[A-Za-z0-9_-]{16,64}`, \"g\")"]] },
+  { satz: "zeichen", ziel: ["[Struktur] stream-klang.mjs baut Klaenge ueber medienAdresse"],
+    ersetze: [[KLANG, "  const soll = medienAdresse(quelle)\n", "  const soll = leinwandAdresse(quelle)\n", 2, 1]] },
+  { satz: "zeichen", ziel: ["[Struktur] stream-bilder.mjs zeigt ueber medienAdresse an"],
+    ersetze: [[BILDER, "const tor = medienAdresse(adresse)", "const tor = leinwandAdresse(adresse)"]] },
+  { satz: "zeichen", ziel: ["[Struktur] stream-karten.mjs Kartenbild ueber zeichenAdresse"],
+    ersetze: [[KARTEN, "    src: zeichenAdresse(assetUrl(wer.release, \"\", eintrag.pfad)),", "    src: assetUrl(wer.release, \"\", eintrag.pfad),"]] },
+  // Klappkarten ueber den Abrufweg (stre-T-698, Befund B1 aus stre-T-062).
+  { satz: "klappkarten", ziel: ["Blatt: Vorderseite ist blob:", "Blatt: Rueckseite ist blob:", "Blatt: kein Schluessel in den Karten",
+    "Blatt: drei Bilder gehalten", "Blatt: die Karten wurden am Tor geholt", "Ersatz: beide Karten blob:", "Ersatz: kein Schluessel in den Karten"],
+    ersetze: [[SHEET, "    beneosBildAusVorrat(root, sheet, { nachDemLaufenden: true }).catch(", "    Promise.resolve().catch("]] },
+  { satz: "klappkarten", ziel: ["Begleiter: beide Karten blob:", "Begleiter: kein Schluessel in den Karten", "Begleiter: zwei Bilder gehalten"],
+    ersetze: [[COMP, "    beneosBildAusVorrat(node, this, { nachDemLaufenden: true }).catch(", "    Promise.resolve().catch("]] },
+  { satz: "klappkarten", ziel: ["Begleiter abgebaut: alles losgelassen"],
+    ersetze: [[COMP, "    this.element = null;\n    bilderLoslassen(this);\n", "    this.element = null;\n"]] },
+  { satz: "klappkarten", ziel: ["Reihe: ein Rerender ohne Karte laesst sie los"],
+    ersetze: [[BILDER, "  const lauf = nachDemLaufenden && davor\n", "  const lauf = false && davor\n"]] },
+  // Nachzug Kalt-Review ce49f39: W1 (Halter nach dem Schliessen), W2 (nur der
+  // Nachtausch in Reihe), W3 (Set-Bonus-Reiter tauscht nach dem await).
+  { satz: "klappkarten", ziel: ["Nach close: beide zu, nichts gehalten"],
+    ersetze: [[BILDER, "  if (fenster?.rendered === false) {\n    allesLoslassen(fenster)\n    return leer\n  }\n", ""]] },
+  { satz: "klappkarten", ziel: ["Begleiter abgebaut: nichts gehalten"],
+    ersetze: [[BILDER, "  const lebt = (el) => el.isConnected || lebendeNachricht(fenster)\n", "  const lebt = () => true\n"]] },
+  { satz: "klappkarten", ziel: ["Seitenwechsel: neue Seite getauscht, waehrend die alte noch laedt"],
+    ersetze: [[BILDER, "  const lauf = nachDemLaufenden && davor\n", "  const lauf = davor\n"]] },
+  { satz: "klappkarten", ziel: ["Reiter: das Symbol ist blob:"],
+    ersetze: [[BONUSTAB, "    beneosBildAusVorrat(root, sheet, { nachDemLaufenden: true }).catch(", "    Promise.resolve().catch("]] },
+  { satz: "klappkarten", ziel: ["Reihe: loslassen raeumt den Halter"],
+    ersetze: [[BILDER, "  return allesLoslassen(halter)\n", "  return 0\n"]] },
+  // Umstellung (stre-T-064) durch das Schreibnetz: schreibt die Umstellung die
+  // Toradresse statt der schluesselfreien Form, darf das Netz den Schluessel
+  // nicht durchlassen, ohne dass die Probe es merkt.
+  { satz: "zeichen", ziel: ["Umstellung: Ziel ist beneos://", "Umstellung nach dem Netz: kein Schluessel"],
+    ersetze: [[SETTINGS, "export function schluesselfreiAdresse(url) {\n  if (!streamKey()) return url\n", "export function schluesselfreiAdresse(url) {\n  return url\n"]] },
 ];
 
 /*
@@ -2956,6 +3096,56 @@ const EIGENPROBEN = {
     "Vorbedingung: wieder online":
       "Vorbedingung des Falles (stre-T-781): sie misst die Probe von stream-online.mjs, nicht den Melder. Bewacht ist \"offline, dann online: die Meldung geht ohne Folgemeldung raus\".",
   },
+  klappkarten: {
+    "Blatt: zwei Karten eingefuegt":
+      "Vorbedingung des Abschnitts: das Einfuegen gehoert dem Blatt und ist in stream-beute.test bewacht (der Rufer erreicht die Vorlage).",
+    "Blatt: das Beschreibungsbild bleibt blob:":
+      "Gegenwert: das Beschreibungsbild tauscht schon der Flaechenhaken, das bewacht stream-bilder.test; hier steht nur, dass der zweite Durchlauf es nicht kaputt macht.",
+    "Blatt zu: alles losgelassen":
+      "Der Schliesshaken laesst los, bewacht in stream-bilder.test (der close-Haken gibt beide frei).",
+    "Reihe: die Karte ist blob:":
+      "Vorbedingung der Reihe-Probe: ein Tausch ohne Reihe setzt die Karte ebenso; bewacht ist der Stand danach.",
+    "Begleiter: zwei Karten":
+      "Vorbedingung des Abschnitts: die Vorlage des Begleiters ist in stream-beute.test bewacht.",
+    "Nach close: S2 haelt das geteilte Bild noch":
+      "Gegenwert der W1-Probe: zeigt, dass das Bild wirklich geteilt ist; die Freigabe je Halter bewacht stream-bilder.test (der close-Haken gibt beide frei).",
+    "Seitenwechsel: zu, nichts gehalten":
+      "Aufraeumen nach der W2-Probe ueber den Schliesshaken, bewacht in stream-bilder.test (der close-Haken gibt beide frei).",
+    "Reiter: kein Schluessel im Symbol":
+      "Gegenwert: auch ungetauscht traegt das Symbol nur die schluesselfreie Form (Form a); bewacht ist der Tausch selbst ueber die Sabotage am Reiter.",
+    "Reiter zu: alles losgelassen":
+      "Der Schliesshaken closeActorSheetV2 laesst los, bewacht in stream-bilder.test (closeActorSheetV2, Zeile um 250).",
+  },
+  zeichen: {
+    "ohne Wechsel: genau ein Abruf":
+      "Gegenwert der Schluesselwechsel-Probe (Kalt-Review 01.12.): eine Sabotage, die nach jedem Abruf neu holt, liefe ohne Ende; die Wechsel-Seite ist per Sabotage bewacht.",
+    "Umstellung: ein Feld geplant":
+      "Vorbedingung von 3d: ohne geplantes Feld prueft der Abschnitt nichts. Der Plan gehoert stre-T-064 und ist dort bewacht (stream-umstellung.test).",
+    "Umstellung nach dem Netz: kein z.":
+      "Das Schreibnetz setzt nie ein Zeichen ein, es nimmt nur welche heraus; eine beneos://-Adresse traegt keins. Eine Sabotage, die hier ein Zeichen einsetzt, muesste ein Verhalten erfinden, das kein Codeweg hat.",
+    "Umstellung nach dem Netz: Aenderung unveraendert":
+      "Das Netz fasst nur Werte mit der Zeichenform an (VERDACHT); jede Sabotage, die Werte ohne Zeichen aendert, muesste ein neues Verhalten erfinden. Die Gegenseite (ein Zeichen wird getauscht) bewachen Abschnitt 3 und 3b.",
+    "[Struktur] stream-zeichen.mjs ist ladbar":
+      "Vorbedingung des Satzes: ohne die Datei laeuft keine Probe. Der Laeufer kann keine Datei entfernen; bewacht ist jede Probe dahinter.",
+    "503: Schluessel im vorbereiteten Feld":
+      "Gegenwert der Zwei-Werte-Probe (stre-T-124 Teil M): ohne Zeichen gibt es nichts zu tauschen, eine Sabotage koennte hier nur ein erfundenes Zeichen einsetzen. Der Zeichenwert ist in Abschnitt 1 bewacht, der Ablauf in Abschnitt 7.",
+    "503: Schluessel im Netzabruf":
+      "Gegenwert wie oben; bewacht ist der Tausch im Ersatz ueber die Zaehlprobe in Abschnitt 1.",
+    "503: kein z. irgendwo":
+      "Gegenwert wie oben; ohne gueltiges Zeichen setzt keine Stelle eines ein, das bewacht Abschnitt 7 (weniger als 60 s Rest).",
+    "Netzfehler: Schluessel im vorbereiteten Feld":
+      "Gegenwert der Zwei-Werte-Probe (stre-T-124 Teil M): ohne Zeichen gibt es nichts zu tauschen, eine Sabotage koennte hier nur ein erfundenes Zeichen einsetzen. Der Zeichenwert ist in Abschnitt 1 bewacht, der Ablauf in Abschnitt 7.",
+    "Netzfehler: Schluessel im Netzabruf":
+      "Gegenwert wie oben; bewacht ist der Tausch im Ersatz ueber die Zaehlprobe in Abschnitt 1.",
+    "Netzfehler: kein z. irgendwo":
+      "Gegenwert wie oben; ohne gueltiges Zeichen setzt keine Stelle eines ein, das bewacht Abschnitt 7 (weniger als 60 s Rest).",
+    "Zeitueberschreitung: Schluessel im vorbereiteten Feld":
+      "Gegenwert der Zwei-Werte-Probe (stre-T-124 Teil M): ohne Zeichen gibt es nichts zu tauschen, eine Sabotage koennte hier nur ein erfundenes Zeichen einsetzen. Der Zeichenwert ist in Abschnitt 1 bewacht, der Ablauf in Abschnitt 7.",
+    "Zeitueberschreitung: Schluessel im Netzabruf":
+      "Gegenwert wie oben; bewacht ist der Tausch im Ersatz ueber die Zaehlprobe in Abschnitt 1.",
+    "Zeitueberschreitung: kein z. irgendwo":
+      "Gegenwert wie oben; ohne gueltiges Zeichen setzt keine Stelle eines ein, das bewacht Abschnitt 7 (weniger als 60 s Rest).",
+  },
   "anmeldecode": {
     "alle Sprachdateien gelesen (mindestens 13)":
       "Vorbedingung des Abschnitts Sprachen (tick-T-050): ohne gelesene Dateien waere \"jede Sprache traegt CodeSendFailed\" leer und gruen. Der Laeufer kann keine Datei entfernen; bewacht sind die beiden Proben daneben.",
@@ -2967,6 +3157,22 @@ const EIGENPROBEN = {
   "einbau": {
     "Modus an: init laeuft in der Attrappe durch":
       "Vorbedingung der Einbauprobe (stre-T-208): ohne sie koennte ein Wurf im init mit Modus an die Meldestelle verfehlen und den Befund verdecken. Bewacht ist \"Modus an: die Meldestelle ist eingebaut und haelt die Meldung im Szenenaufbau zurueck\".",
+  },
+  "register": {
+    "die Toradresse traegt den Schluessel":
+      "Vorbedingung des Datenbilds (stre-T-687): ohne Schluessel in der Toradresse waeren die Z-Proben leer gruen. Sie prueft assetUrl, nicht stream-register.mjs; bewacht sind die Z1-Proben.",
+    "die alte Toradresse traegt den alten Schluessel":
+      "Vorbedingung des Datenbilds (stre-T-687): die Altadresse mit getauschtem Schluessel entsteht im Pruefsatz selbst. Bewacht ist \"Z1: token mit altem Schluessel wird schluesselfrei\".",
+    "die schluesselfreie Form beginnt mit beneos://":
+      "Vorbedingung des Datenbilds (stre-T-687): prueft platzhalterAdresse aus stream-settings.mjs, die der Lauf nicht baut. Bewacht ist Z8.",
+    "Z1: topDown null bleibt null":
+      "Gegenwert (stre-T-687): schluesselfreiAdresse laesst jede Nicht-Zeichenkette stehen, und der Lauf ueberspringt sie vorher; keine Sabotage in stream-register.mjs kann null in eine Zeichenkette verwandeln, ohne Z1 schon rot zu machen.",
+    "Z3: ohne Schluessel bleibt der Speicher":
+      "Gegenwert (stre-T-687): ohne Schluessel laesst schluesselfreiAdresse jede Adresse stehen, auch wenn der Riegel im Lauf faellt. Bewacht ist \"Z3: ohne Schluessel kein Schreiben\" am Grund.",
+    "Z5: ein fremder Host bleibt stehen":
+      "Gegenwert (stre-T-687): die Hostpruefung liegt in schluesselfreiAdresse (stream-settings.mjs), nicht in diesem Lauf. Bewacht ist die Restzahl daneben.",
+    "Riegel besetzt: die fremde Riegelmarke bleibt":
+      "Gegenwert (stre-T-687): die Riegelmarke schreibt nachzugRiegelNehmen in stream-settings.mjs. Bewacht ist \"Riegel besetzt: nichts geschrieben, Grund riegel\".",
   },
   "vertrag-manifest": {
     "/4: schema":
@@ -3199,12 +3405,14 @@ const kinder = new Set();
  * nicht pruefbar, nie als bewacht.
  */
 //
-// `--zeitgrenze <ms>` gilt fuer die Sabotagelaeufe und fuer `--alle-saetze`,
-// der Grundlauf behaelt 120 s. Sie ist die Probe dafuer, dass eine Toetung
-// als nicht pruefbar endet: mit `--zeitgrenze 1` waere sonst schon der
-// Grundlauf getoetet, und der Weg mit S-Nummer liefe nie. `--alle-saetze`
-// hat keinen Grundlauf; ohne die Grenze war sein Weg bei einer Toetung
-// nicht erreichbar und rc 2 dort nur gelesen (stre-T-126 Nachtrag).
+// `--zeitgrenze <ms>` applies to the sabotage runs (`laufGrenze`) and to
+// `--alle-saetze`. The base run never reads it and keeps the limit of its set
+// (`grundGrenze`, 120 s unless the set is in the table in kindlauf.mjs). It is
+// the probe that a kill ends as not checkable: with `--zeitgrenze 1` the base
+// run would otherwise be killed already, and the path with an S number would
+// never run. `--alle-saetze` has no base run; without the limit its path on a
+// kill was unreachable and rc 2 there only read (stre-T-126 addendum). Every
+// message about a run names the limit that run had (MO-099).
 const zeitgrenze = Number(arg("--zeitgrenze") ?? ZEITGRENZE_MS);
 // execFile setzt bei 0 keinen Zeitgeber und wirft bei NaN oder Bruch erst im
 // ersten Sabotagelauf. Beides wuerde die Probe still entwerten.
@@ -3283,7 +3491,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "flaggen", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "melder"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "flaggen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
@@ -3384,7 +3592,7 @@ lauf: try {
   // 1. Ohne Sabotage gruen, und die Probenliste je Satz.
   const proben = {};
   for (const satz of SAETZE) {
-    const r = await fahre(kopienNeu[0], SATZDATEI(satz), GRENZE_SATZ[satz] ?? ZEITGRENZE_MS);
+    const r = await fahre(kopienNeu[0], SATZDATEI(satz), grundGrenze(satz));
     proben[satz] = r.gruen;
     // Zwei Proben mit einem Namen sind fuer die Deckung eine: wird nur eine rot,
     // gaelten beide als bewacht (Kaltdurchsicht 15.11.2026, maske).
@@ -3397,14 +3605,14 @@ lauf: try {
       // Rueckgabe 2 ohne Toetung: der Satz sagt selbst, warum (NICHT GEMESSEN
       // auf stdout, etwa ein fehlender Nachbarklon); das gehoert in die Zeile.
       const selbst = r.rc === 2 && !r.getoetet ? r.ausgabe.slice(-1)[0] : "";
-      const warum = art === "rot" ? `${r.rot.size} rot` : `${art}: ${erklaere(r)}${selbst ? `; ${selbst}` : ""}`;
+      const warum = art === "rot" ? `${r.rot.size} rot` : `${art}: ${erklaere(r, grundGrenze(satz))}${selbst ? `; ${selbst}` : ""}`;
       console.log(`NICHT PRUEFBAR: ${satz} ist schon ohne Sabotage nicht gruen (${warum}).`);
       nichtPruefbar += 1;
     }
     if (mitAlt && mitBasis(satz)) {
-      const a = await fahre(kopienAlt[0], SATZDATEI(satz));
+      const a = await fahre(kopienAlt[0], SATZDATEI(satz), grundGrenze(satz));
       if (a.rc !== 0 || a.getoetet) {
-        console.log(`NICHT PRUEFBAR: der alte Satz ${satz} ist schon ohne Sabotage nicht gruen (${einordnen(a)}: ${erklaere(a)}).`);
+        console.log(`NICHT PRUEFBAR: der alte Satz ${satz} ist schon ohne Sabotage nicht gruen (${einordnen(a)}: ${erklaere(a, grundGrenze(satz))}).`);
         nichtPruefbar += 1;
       }
     }
@@ -3424,7 +3632,7 @@ lauf: try {
       const e = ersetze(lies, s.ersetze, liegtImBaum);
       if (e.fehler) { ergebnisse.push({ s, fehler: e.fehler }); continue; }
       for (const [datei, text] of e.neu) writeFileSync(join(kopienNeu[i], datei), text);
-      const r = await fahre(kopienNeu[i], SATZDATEI(s.satz), grenzeFuer(s.satz, zeitgrenze));
+      const r = await fahre(kopienNeu[i], SATZDATEI(s.satz), laufGrenze(s.satz, arg("--zeitgrenze")));
       for (const datei of e.neu.keys()) {
         if (existsSync(join(WURZEL, datei))) writeFileSync(join(kopienNeu[i], datei), lies(datei));
         else rmSync(join(kopienNeu[i], datei), { force: true });
@@ -3437,7 +3645,7 @@ lauf: try {
         if (ea.fehler) a = { fehlerAlt: ea.fehler };
         else {
           for (const [datei, text] of ea.neu) writeFileSync(join(kopienAlt[i], datei), text);
-          a = await fahre(kopienAlt[i], SATZDATEI(s.satz), zeitgrenze);
+          a = await fahre(kopienAlt[i], SATZDATEI(s.satz), laufGrenze(s.satz, arg("--zeitgrenze")));
           for (const datei of ea.neu.keys()) {
             if (existsSync(join(WURZEL, datei))) writeFileSync(join(kopienAlt[i], datei), liesAlt(datei));
             else rmSync(join(kopienAlt[i], datei), { force: true });
@@ -3470,7 +3678,7 @@ lauf: try {
     if (r.getoetet) {
       nichtPruefbar += 1;
       for (const n of s.ziel) getoetetZiele[s.satz].add(n);
-      console.log(`  NICHT PRUEFBAR ${kopf}: ${erklaere(r, zeitgrenze)}`);
+      console.log(`  NICHT PRUEFBAR ${kopf}: ${erklaere(r, laufGrenze(s.satz, arg("--zeitgrenze")))}`);
       continue;
     }
     // Ein Ziel muss eine Probe des ungestoerten Satzes sein. Traegt ein
@@ -3487,7 +3695,7 @@ lauf: try {
     // Seit stre-T-126 mit dem, was der Prozess auf stderr gesagt hat.
     if (einordnen(r) === "absturz") {
       befund += 1;
-      console.log(`  BEFUND ${kopf}: ohne rote Probe abgebrochen, ${erklaere(r, zeitgrenze)}`);
+      console.log(`  BEFUND ${kopf}: ohne rote Probe abgebrochen, ${erklaere(r, laufGrenze(s.satz, arg("--zeitgrenze")))}`);
     }
     for (const n of s.ziel) if (r.rot.has(n) && proben[s.satz].has(n)) bewacht[s.satz].add(n);
     const verfehlt = s.ziel.filter((z) => !r.rot.has(z));
@@ -3502,7 +3710,7 @@ lauf: try {
     } else if (a && a.getoetet) {
       luecken[s.satz] += 1;
       nichtPruefbar += 1;
-      console.log(`  NICHT PRUEFBAR ${kopf}: im alten Stand ${erklaere(a, zeitgrenze)}`);
+      console.log(`  NICHT PRUEFBAR ${kopf}: im alten Stand ${erklaere(a, laufGrenze(s.satz, arg("--zeitgrenze")))}`);
     } else if (a) {
       luecken[s.satz] += 1;
       if (a.rc === 0) altGruen[s.satz] += 1;

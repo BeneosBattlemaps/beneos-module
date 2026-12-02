@@ -73,6 +73,7 @@ import {
   assetUrl, BEUTE_PRAEFIX, istBeute, streamKey, zerlegeAdresse,
 } from "./stream-settings.mjs"
 import { einmal, frisch, merken, ohneAbfrage } from "./stream-merker.mjs"
+import { zeichenAdresse } from "./stream-zeichen.mjs"
 
 /**
  * Wie lange eine Antwort gilt.
@@ -212,7 +213,8 @@ export async function karte(pfad, rolle) {
   // Zweck dieser Datei.
   return {
     zustand: true,
-    src: assetUrl(wer.release, "", eintrag.pfad),
+    // Nur fuer die Anzeige im Blatt, also mit Sitzungszeichen (stre-T-124).
+    src: zeichenAdresse(assetUrl(wer.release, "", eintrag.pfad)),
     breite: Number.isFinite(eintrag.breite) ? eintrag.breite : null,
     hoehe: Number.isFinite(eintrag.hoehe) ? eintrag.hoehe : null,
   }

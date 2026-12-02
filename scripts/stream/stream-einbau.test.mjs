@@ -92,7 +92,18 @@ gleich("Modus aus mit Schluessel: die Konsole ist maskiert", zeile.includes(SCHL
 gleich("Modus aus mit Schluessel: die Konsolenzeile bleibt erhalten", zeile.startsWith(`Loaded ${GATE}/a/`), true)
 gleich("Modus aus mit Schluessel: prepareBaseData ist gewickelt",
   Object.hasOwn(Kachel.prototype, Symbol.for("beneos.stream.leinwand")), true)
-gleich("Modus aus mit Schluessel: das Schreibnetz haengt", haken.namen().includes("preUpdateTile"), true)
+/*
+ * Auch hier die Wirkung, nicht der Hakenname (stre-T-124 Teil M): seit
+ * `installZeichen` haengt ein zweiter Behandler an `preUpdateTile`, und die
+ * Namensprobe blieb gruen, als die Leinwand nicht eingebaut war (S696).
+ * Gefragt wird, ob eine Toradresse im eigenen Feld schluesselfrei wird.
+ */
+{
+  const aenderung = { texture: { src: `${GATE}/a/${SCHLUESSEL}/beneos_bm_0113/4k/karte.webp` } }
+  await haken.rufe("preUpdateTile", {}, aenderung, {}, "nutzer")
+  gleich("Modus aus mit Schluessel: das Schreibnetz haengt",
+    aenderung.texture.src.startsWith("beneos://") && !aenderung.texture.src.includes(SCHLUESSEL), true)
+}
 /*
  * DIE WIRKUNG, NICHT DER HAKENNAME (stre-T-119). Bis dahin stand hier
  * `haken.namen().includes("updateSetting")`. Seit `installStreamKlang` haengt
@@ -226,7 +237,7 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
   const laufzeilen = []
   console.log = (...a) => {
     const t = a.map(String).join(" ")
-    if (/^Beneos Stream \| (Altseiten|Fremde Flags|Eigene Flags)/.test(t)) laufzeilen.push(t)
+    if (/^Beneos Stream \| (Altseiten|Fremde Flags|Eigene Flags|Register)/.test(t)) laufzeilen.push(t)
   }
   for (let mal = 0; mal < 2; mal++) {
     // Seit stre-T-113 ruft der Haken `weltstartStream()` und wartet nicht
@@ -242,7 +253,13 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
   const vorTrocken = geschrieben.length
   let trocken = null
   try { trocken = await globalThis.game.beneos?.stream?.altseitenUmstellen?.({ trocken: true }) } catch (_) { /* gezaehlt wird die Wirkung */ }
+  // stre-T-687: der Registerlauf ist ebenso von Hand erreichbar, nur zaehlend.
+  // Diese Attrappe hat kein Register; geprueft wird, dass die Option ankommt.
+  let registerTrocken = null
+  try { registerTrocken = await globalThis.game.beneos?.stream?.registerUmstellen?.({ trocken: true }) } catch (_) { /* gezaehlt wird die Wirkung */ }
   console.log = leise
+  gleich("Modus aus mit Schluessel: Register-Trockenlauf ueber game.beneos.stream laeuft nur zaehlend",
+    `${registerTrocken?.trocken}|${registerTrocken?.grund}`, "true|kein register")
   gleich("Modus aus mit Schluessel: Trockenlauf ueber game.beneos.stream zaehlt und schreibt nichts",
     `${trocken?.dokumente}|${trocken?.trocken}|${geschrieben.length - vorTrocken}`, "1|true|0")
   globalThis.game.journal = vorher.journal
@@ -250,15 +267,15 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
   gleich("Modus aus mit Schluessel: ready stellt Altseiten auf Form (a) um, einmal",
     `${geschrieben.length}|${!JSON.stringify(geschrieben).includes(SCHLUESSEL)}`, "1|true")
   /*
-   * DIE FESTE FOLGE DER SCHLUESSELLAEUFE (stre-T-128, stre-T-122 E). Bis
+   * DIE FESTE FOLGE DER SCHLUESSELLAEUFE (stre-T-128, stre-T-122 E, stre-T-687). Bis
    * stre-T-208 lasen die Saetze fremdflaggen und flaggen sie am Rumpf von
    * `schluesselLaeufe`; hier zaehlt die Folge der Abschlusszeilen des echten
    * Weltstarts. Der Trockenlauf oben schreibt eine weitere Altseiten-Zeile;
    * gezaehlt werden deshalb nur die Zeilen ohne "(trocken)".
    */
   const folge = laufzeilen.filter((z) => !z.includes("(trocken)")).map((z) => z.replace("Beneos Stream | ", "").split(":")[0])
-  gleich("ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags",
-    folge.join(" > "), "Altseiten > Fremde Flags > Eigene Flags")
+  gleich("ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register",
+    folge.join(" > "), "Altseiten > Fremde Flags > Eigene Flags > Register")
 }
 
 /*
