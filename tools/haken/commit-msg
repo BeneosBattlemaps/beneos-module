@@ -24,7 +24,7 @@
 # verloren und stuende in keinem Repo; deshalb setzt die Huelle sie nur fuer
 # diesen Aufruf ueber GIT_CONFIG_COUNT. Ist dort schon etwas gesetzt, wird
 # hochgezaehlt und nichts ueberschrieben.
-G10_WERKZEUG="J:/Beneos_programming/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
+G10_WERKZEUG="C:/Beneos/Beneos_programming/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
 if [ -f "$G10_WERKZEUG" ] && command -v node >/dev/null 2>&1; then
   G10_N=${GIT_CONFIG_COUNT:-0}
   if ! env GIT_CONFIG_COUNT=$((G10_N + 1)) \
