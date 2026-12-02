@@ -13,6 +13,7 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { beneosReleaseAlias } from "./beneos-release-aliases.mjs"
+import { naechsteLuecken } from "./transfer-drossel.mjs"
 
 const SETTING_KEY = "battlemap-installs"
 
@@ -184,6 +185,29 @@ export class BeneosInstallState {
       if (beneosReleaseAlias(entry.releaseDir) === ziel) out.push(entry)
     }
     return out
+  }
+
+  /**
+   * Meinen zwei Releasenamen dasselbe Release? Der Vergleich fuer jede Stelle,
+   * die einen Namen aus dem Vermerk dieser Welt gegen einen Namen aus dem
+   * Katalog haelt (MO-039).
+   *
+   * Beide Seiten laufen durch den Alias, aus demselben Grund wie in
+   * `findByReleaseDir`: der Katalog kennt nach der Umbenennung nur `bm_9108`,
+   * der Vermerk einer Welt, die vorher installiert hat, weiter `bm_0057b`. Der
+   * Vorsatz `beneos_` faellt vorher weg, weil aeltere Vermerke ihn tragen.
+   *
+   * Leer ist nie gleich. "Nicht bekannt" auf beiden Seiten darf kein Treffer
+   * sein, sonst gehoerte eine Szene ohne Vermerk zu jedem Release ohne Namen.
+   *
+   * @param {string} a
+   * @param {string} b
+   * @returns {boolean}
+   */
+  static gleichesRelease(a, b) {
+    const norm = (s) => beneosReleaseAlias(String(s || "").trim().replace(/^beneos_/i, ""))
+    const na = norm(a), nb = norm(b)
+    return !!na && na === nb
   }
 
   /**
@@ -635,7 +659,7 @@ export class BeneosInstallState {
    *               files that are not there are skipped anyway.
    */
   static async recordInstall({ releaseDir, variant, assetId, sceneIds, sourceSignature, sceneCount, mode,
-                               karten, targets, displayName, docs }) {
+                               karten, targets, displayName, docs, luecken }) {
     if (!releaseDir) return
     const all = this.getAll()
     const key = variant ? `${releaseDir}_${variant}` : releaseDir
@@ -655,6 +679,18 @@ export class BeneosInstallState {
       const s = String(id || "")
       if (s) vereinigt.add(s)
     }
+    // Ziele, die am Ende eines Laufs fehlten, damit der naechste sie nachholt
+    // (TICK-17). Vereinigt wie die sceneIds und gegen den Vermerk beim Schreiben,
+    // nicht gegen den Stand vom Laufbeginn. Zwei Laeufe, deren Schreiben sich
+    // selbst ueberschneidet, schuetzt das so wenig wie bei den sceneIds. Gibt
+    // ein Aufrufer `luecken` nicht mit, bleibt der alte Stand stehen.
+    const vorher = [
+      ...(Array.isArray(all[key]?.missingTargets) ? all[key].missingTargets : []),
+      ...(alterKey !== key && Array.isArray(all[alterKey]?.missingTargets) ? all[alterKey].missingTargets : []),
+    ]
+    const missingTargets = luecken
+      ? naechsteLuecken(vorher, luecken.erledigt, luecken.fehlgeschlagen, luecken.releaseZiele ?? null)
+      : naechsteLuecken(vorher, null, [])
     if (alterKey !== key) delete all[alterKey]
     all[key] = {
       releaseDir,
@@ -668,6 +704,7 @@ export class BeneosInstallState {
       installedAt:     new Date().toISOString(),
       sourceSignature: String(sourceSignature || ""),
       mode:            mode === "stream" || mode === "download" ? mode : "",
+      missingTargets,
     }
     // Die Leser unterscheiden "kenne ich nicht" von "ist leer", und nur das
     // Erste darf ins Netz ausweichen. Genau deshalb entscheidet bei `targets`
@@ -705,6 +742,35 @@ export class BeneosInstallState {
     } catch (e) {
       console.warn("BeneosInstallState | recordInstall failed", e)
     }
+  }
+
+  /**
+   * Nimmt Szenenkennungen aus jedem Vermerk dieses Release, in allen Varianten
+   * und unter altem Namen (Alias). Fuer Szenen, die ein Lauf als nicht unsere
+   * abgewiesen hat (fremde Kundenszene oder eigene ohne Merker mit anderem
+   * Namen) und die bis 14.4.13 trotzdem in den Vermerk kamen (MO-095). Eine
+   * Zeile ohne Szenen faellt weg: von diesem Release liegt dann nichts in der
+   * Welt, wie bei einem Lauf, der alles abweist. Schreibt nur bei Aenderung.
+   *
+   * @param {string}        releaseDir der Katalogschluessel des Laufs
+   * @param {Array<string>} ids        die abgewiesenen Kennungen
+   */
+  static async fremdeSzenenVergessen(releaseDir, ids) {
+    const weg = new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))
+    if (!releaseDir || !weg.size) return
+    const all = this.getAll()
+    let geaendert = false
+    for (const [key, entry] of Object.entries(all)) {
+      if (!entry || typeof entry !== "object" || !this.gleichesRelease(entry.releaseDir, releaseDir)) continue
+      const alt = Array.isArray(entry.sceneIds) ? entry.sceneIds.map(String) : []
+      const neu = alt.filter(id => !weg.has(id))
+      if (neu.length === alt.length) continue
+      if (neu.length) { entry.sceneIds = neu; entry.sceneCount = neu.length }
+      else delete all[key]
+      geaendert = true
+    }
+    if (!geaendert) return
+    await game.settings.set(BeneosUtility.moduleID(), SETTING_KEY, all)
   }
 
   /**
@@ -921,6 +987,62 @@ export class BeneosPreInstallDialog {
       return r || { choice: "stop", applyAll: false }
     } catch (_e) {
       return { choice: "stop", applyAll: false }
+    }
+  }
+
+  /**
+   * MO-095, Rueckfrage zu Szenen, die eine Paketkennung tragen, aber nicht als
+   * unsere belegt sind (Betreiberentscheid 01.12.2026). EINE Frage fuer alle,
+   * mit den Namen. Nein ist die Vorgabe, Schliessen zaehlt als Nein, und ohne
+   * DialogV2 wird nichts ueberschrieben oder geloescht.
+   *
+   * @param {Array<{name:string, packName?:string}>} szenen
+   * @param {"overwrite"|"delete"} art Update/Neubau oder Deinstallation
+   * @returns {Promise<boolean>} true nur bei ausdruecklichem Ja
+   */
+  static async confirmForeignScenes({ szenen, art = "overwrite" } = {}) {
+    const liste = Array.isArray(szenen) ? szenen : []
+    if (!liste.length) return false
+    const DialogV2 = foundry?.applications?.api?.DialogV2
+    if (!DialogV2?.confirm) return false
+    const L = (key, fallback) => {
+      try { const s = game.i18n.localize(key); if (s && s !== key) return s } catch (_) {}
+      return fallback
+    }
+    const esc = (s) => foundry.utils.escapeHTML(String(s || ""))
+    const names = liste.map(s => (s.packName && s.packName !== s.name)
+      ? `${esc(s.name)} (${esc(s.packName)})` : esc(s.name)).join(", ")
+    const loeschen = art === "delete"
+    const bodyKey = loeschen ? "BENEOS.Cloud.Collision.BodyDelete" : "BENEOS.Cloud.Collision.BodyOverwrite"
+    const bodyFallback = loeschen
+      ? "These scenes share their ID with scenes in this release but may be your own: {names}. Delete them too?"
+      : "These scenes in your world share their ID with scenes in this release but may be your own: {names}. Overwrite them with the Beneos version?"
+    let body = null
+    // Zwei woertliche Aufrufe statt `format(bodyKey, ...)`: so erkennt
+    // tools/stream-sprachen-bench den Aufrufer und prueft den Platzhalter
+    // {names} in allen Sprachen (MO-096).
+    try {
+      body = loeschen
+        ? game.i18n.format("BENEOS.Cloud.Collision.BodyDelete", { names })
+        : game.i18n.format("BENEOS.Cloud.Collision.BodyOverwrite", { names })
+    } catch (_) { /* Rueckfall unten */ }
+    if (!body || body === bodyKey) body = bodyFallback.replace("{names}", names)
+    try {
+      const ja = await DialogV2.confirm({
+        window:  { title: L("BENEOS.Cloud.Collision.Title", "Scenes with the same ID") },
+        // Dieselbe Scoping-Klasse wie die Regeln des Deinstall-Dialogs, siehe
+        // css/beneos-cloud.css: der gefaehrliche Knopf ist rot, Nein ist Vorgabe.
+        classes: ["bc-collision-confirm"],
+        content: `<p style="line-height:1.5">${body}</p>`,
+        yes:     { label: loeschen ? L("BENEOS.Cloud.Collision.YesDelete", "Delete") : L("BENEOS.Cloud.Collision.YesOverwrite", "Overwrite"),
+                   default: false, class: "bc-danger-button" },
+        no:      { label: loeschen ? L("BENEOS.Cloud.Collision.NoDelete", "Keep") : L("BENEOS.Cloud.Collision.NoOverwrite", "Keep mine"),
+                   default: true },
+        rejectClose: false,
+      })
+      return ja === true
+    } catch (_) {
+      return false
     }
   }
 

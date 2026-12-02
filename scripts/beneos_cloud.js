@@ -30,6 +30,8 @@ import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
 import { anmeldungVerloren } from "./cloud-v2/anmeldung-verloren.mjs"
 import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
 import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } from "./stream/kreatur-ziele.mjs"
+// Nicht pack.importDocument: Monk's Enhanced Journal 14.02 bricht es auf V14, siehe die Datei.
+import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
 
 // FilePicker.upload(..., { notify: false }) used to swallow failures
 // (disk full, permissions, server reject) — the await would resolve,
@@ -3021,7 +3023,7 @@ export class BeneosCloud {
           itemSegments
         )
         // And then create it again
-        let imported = await itemPack.importDocument(item, itemCompendiumLeaf?.id ? { folder: itemCompendiumLeaf.id } : undefined);
+        let imported = await insKompendiumImportieren(itemPack, item, itemCompendiumLeaf?.id ? { folder: itemCompendiumLeaf.id } : undefined);
         // Fix #C3: only mark as installed when import actually succeeded, otherwise
         // the UI showed an "installed" badge for items that never made it to the compendium.
         if (imported?.id) {
@@ -3209,7 +3211,7 @@ export class BeneosCloud {
           spellSegments
         )
         // And then create it again
-        let imported = await spellPack.importDocument(spell, spellCompendiumLeaf?.id ? { folder: spellCompendiumLeaf.id } : undefined);
+        let imported = await insKompendiumImportieren(spellPack, spell, spellCompendiumLeaf?.id ? { folder: spellCompendiumLeaf.id } : undefined);
         // Fix #C3: only mark as installed when import actually succeeded.
         if (imported?.id) {
           properName = imported.name
@@ -4471,8 +4473,9 @@ export class BeneosCloud {
           journalData.name = actorData.name + " " + (i + 1)
           let journal = new JournalEntry(journalData);
           if (journal) {
-            // Search for existing journal entry
-            let existingJournal = journalRecords.find(j => j.name == journal.name && j.img == journal.img)
+            // Search for existing journal entry. By name only: a JournalEntry has
+            // no img field (v13, v14), so comparing it matched undefined to undefined.
+            let existingJournal = journalRecords.find(j => j.name == journal.name)
             if (existingJournal) {
               BeneosUtility.debugMessage("Deleting existing journal", existingJournal._id)
               try {
@@ -4481,7 +4484,7 @@ export class BeneosCloud {
                 console.warn("[Beneos Cloud] Error deleting existing journal", err)
               }
             }
-            newJournal = await journalPack.importDocument(journal);
+            newJournal = await insKompendiumImportieren(journalPack, journal);
             await newJournal.setFlag("world", "beneos", { tokenkey: tokenKey, fullId: fullId, idx: i, installDate: tNow, contentSignature: tokenData?.contentSignature ?? "" })
           }
         } else {
@@ -4605,7 +4608,7 @@ export class BeneosCloud {
               beneosSegments
             )
             // And then create it again
-            let imported = await actorPack.importDocument(actor, compendiumLeaf?.id ? { folder: compendiumLeaf.id } : undefined);
+            let imported = await insKompendiumImportieren(actorPack, actor, compendiumLeaf?.id ? { folder: compendiumLeaf.id } : undefined);
             // Fix #C3: only mark as installed when import actually succeeded; previous
             // code accessed `imported.name` unconditionally, which crashed silently for
             // failed imports and could leave half-written settings.

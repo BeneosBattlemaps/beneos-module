@@ -16,6 +16,8 @@
 
 import { scanSceneSilent, headCheck, isBeneosPath, mapWithConcurrency, routeAdresse } from "./beneos-asset-watcher.js";
 import { BeneosUtility } from "./beneos_utility.js";
+import { sceneLevels } from "./beneos-scene-levels.mjs";
+import { htmlMediaSrcs } from "./beneos-html-media.mjs";
 
 export class BeneosScenePackerManager {
     constructor() {
@@ -66,48 +68,6 @@ export class BeneosScenePackerManager {
         this.sessionId = 'anonymous';
         console.debug('BeneosScenePackerManager | No Foundry ID - anonymous browse mode');
         return true;
-    }
-
-    /**
-     * Liste tous les packages ScenePacker disponibles
-     * @returns {Promise<Array>} Liste des packages
-     */
-    async listPackages() {
-        if (!this.sessionId) {
-            throw new Error('No Foundry ID available. Please connect to Beneos Cloud first.');
-        }
-
-        try {
-            console.log('BeneosScenePackerManager | Fetching packages with Foundry ID:', this.sessionId);
-            
-            const response = await fetch(this.apiEndpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                },
-                body: new URLSearchParams({
-                    's': this.sessionId,
-                    'a': 'list_packages'
-                })
-            });
-
-            console.log('BeneosScenePackerManager | Response status:', response.status);
-            console.log('BeneosScenePackerManager | Response ok:', response.ok);
-            
-            const data = await response.json();
-            console.log('BeneosScenePackerManager | Response data:', data);
-            
-            if (data.status !== 'ok') {
-                throw new Error(data.message || 'Failed to list packages');
-            }
-
-            console.log('BeneosScenePackerManager | Found packages:', data.packages.length);
-            return data.packages;
-            
-        } catch (error) {
-            console.error('BeneosScenePackerManager | Error listing packages:', error);
-            throw error;
-        }
     }
 
     /**
@@ -263,65 +223,6 @@ export class BeneosScenePackerManager {
             console.error('BeneosScenePackerManager | Error importing package:', error);
             ui.notifications.error(`Failed to import package: ${error.message}`);
             throw error;
-        }
-    }
-
-    /**
-     * Affiche un dialogue pour sélectionner et importer un package
-     */
-    async showPackageSelector() {
-        try {
-            // Récupérer la liste des packages
-            const packages = await this.listPackages();
-            
-            if (packages.length === 0) {
-                ui.notifications.info('No ScenePacker packages available');
-                return;
-            }
-
-            // Construire le HTML pour le dialogue
-            const packagesHtml = packages.map(pkg => `
-                <div class="package-item" data-package-id="${pkg.id}">
-                    <h3>${pkg.name}</h3>
-                    ${pkg.cover_image ? `<img src="${this.serverUrl}/scenepacker-files.php?package=${pkg.id}&file=${pkg.cover_image}&s=${this.sessionId}" alt="${pkg.name}" style="max-width: 200px;">` : ''}
-                    <p><strong>Author:</strong> ${pkg.author}</p>
-                    <p><strong>Version:</strong> ${pkg.version}</p>
-                    <p><strong>System:</strong> ${pkg.system}</p>
-                    ${pkg.description ? `<p>${pkg.description}</p>` : ''}
-                    <button class="import-package" data-package-id="${pkg.id}">Import</button>
-                </div>
-            `).join('<hr>');
-
-            // Afficher le dialogue
-            new Dialog({
-                title: 'Beneos ScenePacker - Import Package',
-                content: `
-                    <div style="max-height: 600px; overflow-y: auto;">
-                        ${packagesHtml}
-                    </div>
-                `,
-                buttons: {
-                    close: {
-                        label: 'Close',
-                        callback: () => {}
-                    }
-                },
-                render: (html) => {
-                    // Attacher les événements aux boutons d'import
-                    html.find('.import-package').on('click', async (event) => {
-                        const packageId = event.currentTarget.dataset.packageId;
-                        try {
-                            await this.importPackage(packageId);
-                        } catch (error) {
-                            console.error('Error importing package:', error);
-                        }
-                    });
-                }
-            }).render(true);
-            
-        } catch (error) {
-            console.error('BeneosScenePackerManager | Error showing package selector:', error);
-            ui.notifications.error('Failed to load packages');
         }
     }
 }
@@ -524,11 +425,21 @@ function diffEntitySnapshots(before, after) {
 // stored in the document AFTER ScenePacker's path-rewrite. That's what
 // Foundry will actually try to load when the canvas opens, so it's the
 // authoritative target of the verification.
-function* iterateScenePaths(scene) {
-  if (scene.background?.src) yield scene.background.src;
-  const fg = typeof scene.foreground === "string" ? scene.foreground : scene.foreground?.src;
-  if (fg) yield fg;
-  if (scene.firstLevel?.background?.src) yield scene.firstLevel.background.src;
+// Exported for scripts/v14-szenen-weiche.test.mjs.
+export function* iterateScenePaths(scene) {
+  // V14 keeps background and foreground on every Level and deprecates the
+  // Scene getters; V13 has no levels. Same branch as the asset watcher.
+  const levels = sceneLevels(scene);
+  if (levels.length) {
+    for (const level of levels) {
+      if (level.background?.src) yield level.background.src;
+      if (level.foreground?.src) yield level.foreground.src;
+    }
+  } else {
+    if (scene.background?.src) yield scene.background.src;
+    const fg = typeof scene.foreground === "string" ? scene.foreground : scene.foreground?.src;
+    if (fg) yield fg;
+  }
   for (const t of scene.tiles ?? [])  if (t.texture?.src) yield t.texture.src;
   for (const t of scene.tokens ?? []) if (t.texture?.src) yield t.texture.src;
   for (const n of scene.notes ?? [])  { if (n.texture?.src) yield n.texture.src; if (n.icon) yield n.icon; }
@@ -553,23 +464,19 @@ function* iterateActorPaths(actor) {
   }
 }
 function* iterateJournalPaths(journal) {
-  if (journal.img) yield journal.img;
   for (const page of journal.pages ?? []) {
     if (page.src) yield page.src;
-    const html = page.text?.content;
-    if (typeof html === "string" && html.length > 0) {
-      // Pull <img>/<video>/<source>/<audio> src attributes out of journal
-      // HTML — these are commonly handouts and embedded videos.
-      const re = /<(?:img|video|source|audio)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
-      let m;
-      while ((m = re.exec(html)) !== null) yield m[1];
-    }
+    // Media in the page text, commonly handouts and embedded videos.
+    yield* htmlMediaSrcs(page.text?.content);
   }
 }
 function* iteratePlaylistPaths(playlist) {
   for (const s of playlist.sounds ?? []) if (s.path) yield s.path;
 }
-function* iterateTablePaths(table) {
+// The table picture counts too, as in the asset watcher and the path repair.
+// Exported for scripts/v14-szenen-weiche.test.mjs.
+export function* iterateTablePaths(table) {
+  if (table.img) yield table.img;
   for (const r of table.results ?? []) if (r.img) yield r.img;
 }
 

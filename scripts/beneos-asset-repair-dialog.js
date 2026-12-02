@@ -32,6 +32,7 @@ import {
   findReferenceSources,
   _parseBrokenPath as _parseBrokenPathInternal
 } from "./beneos-asset-path-repair.js";
+import { stripMarkdownMediaBySrc } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const FLAG_DISMISSED = "dismissedMissingAssets";
@@ -39,6 +40,13 @@ const BENEOS_DISCORD_URL = "https://discord.gg/R2yBH557Wk";
 const DEFAULT_ITEM_ICON = "icons/svg/item-bag.svg";
 const DEFAULT_TOKEN_ICON = "icons/svg/mystery-man.svg";
 const DEFAULT_EFFECT_ICON = "icons/svg/aura.svg";
+// Core defaults: Note.DEFAULT_ICON and CONFIG.RollTable.resultIcon.
+const DEFAULT_NOTE_ICON = "icons/svg/book.svg";
+const DEFAULT_RESULT_ICON = "icons/svg/d20-black.svg";
+// Core default for a RollTable's own picture: RollTable.DEFAULT_ICON (v13, v14).
+const DEFAULT_TABLE_ICON = "icons/svg/d20-grey.svg";
+// Fallback for CONST.JOURNAL_ENTRY_PAGE_FORMATS.MARKDOWN (2 in v13 and v14).
+const MARKDOWN_FORMAT = 2;
 const PROGRESS_BAR_ID = "beneos-repair-progress";
 
 const _l = (key, fallback) => {
@@ -51,6 +59,42 @@ const _kindLabel = (kind) =>
 
 const _entityTypeLabel = (type) =>
   _l(`BENEOS.AssetWatcher.Dialog.EntityType.${type}`, type);
+
+// A scene field the watcher keyed to a Level: "levels.<levelId>.<path>", or
+// the older "firstLevel.<path>" (levelId null). Anything else is a Scene field.
+const _parseLevelField = (field) => {
+  if (typeof field !== "string") return null;
+  const byId = /^levels\.([^.]+)\.(.+)$/.exec(field);
+  if (byId) return { levelId: byId[1], path: byId[2] };
+  if (field.startsWith("firstLevel.")) return { levelId: null, path: field.slice("firstLevel.".length) };
+  return null;
+};
+
+// Scene name with the Level appended, for scenes with more than one Level.
+// The Level name is user content, so no translation key is involved.
+const _withLevelName = (sceneName, levelName) =>
+  levelName ? `${sceneName} (${levelName})` : sceneName;
+
+// The core can drop a write without throwing: a preUpdate or preDelete hook
+// that returns false, a path outside the schema, an update that changes
+// nothing. So success is read off the document after the write, never taken
+// from the call returning. The core has applied an accepted update to the
+// document before the await resolves.
+const _valueAt = (doc, path) =>
+  String(path ?? "").split(".").reduce((o, k) => (o == null ? undefined : o[k]), doc);
+
+const _isEmpty = (v) => v === null || v === undefined || v === "";
+
+// deleteEmbeddedDocuments resolves to the deleted documents, Document#delete
+// to the deleted document. A vetoed delete resolves to none of them.
+const _wasDeleted = (result, id) =>
+  Array.isArray(result) ? result.some(d => (d?.id ?? d?._id) === id) : Boolean(result);
+
+// The write did not land: say so and keep the row, the file is still in use.
+const _notApplied = (fileName) => {
+  ui.notifications?.warn(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionNotApplied", { fileName }));
+  return false;
+};
 
 const _scopeLabel = (scope) =>
   scope === "scene"
@@ -325,7 +369,7 @@ export class BeneosRepairDialog {
       <details>
         <summary>${escapeHtml(game.i18n.format("BENEOS.AssetWatcher.Repair.PreviewUnresolvedSummary", { count: unresolved.length }))}</summary>
         <ul class="beneos-aw-pathlist">
-          ${unresolved.map(u => `<li><code>${escapeHtml(u.brokenPrefix)}</code> — ${escapeHtml(_unresolvedReasonLabel(u.reason))} (${u.count})</li>`).join("")}
+          ${unresolved.map(u => `<li><code>${escapeHtml(u.brokenPrefix)}</code>: ${escapeHtml(_unresolvedReasonLabel(u.reason))} (${u.count})</li>`).join("")}
         </ul>
       </details>
     ` : "";
@@ -739,7 +783,7 @@ export class BeneosRepairDialog {
         })
       : game.i18n.format("BENEOS.AssetWatcher.Repair.SourceLine", {
           type: _entityTypeLabel(ref.entityType),
-          name: ref.entityName || "-"
+          name: _withLevelName(ref.entityName || "-", ref.levelName)
         });
     const kindLine = _kindLabel(ref.kind);
 
@@ -753,7 +797,11 @@ export class BeneosRepairDialog {
       fileName: ref.fileName ?? "",
       ownerType: ref.ownerType ?? "",
       ownerId: ref.ownerId ?? "",
-      ownerName: ref.ownerName ?? ""
+      ownerName: ref.ownerName ?? "",
+      rootType: ref.rootType ?? "",
+      rootId: ref.rootId ?? "",
+      rootName: ref.rootName ?? "",
+      levelName: ref.levelName ?? ""
     };
     // HTML data-* attributes are lowercased by the parser; the dataset
     // API maps dash-case to camelCase. Without this conversion,
@@ -780,8 +828,11 @@ export class BeneosRepairDialog {
   }
 
   // For each ref kind, pick the three appropriate actions. The middle
-  // action ("Remove asset") varies most: embedded docs get deleted, Scene
-  // fields get cleared, Item/Effect icons get reset to a default.
+  // action removes only the reference: Tiles and sounds are the file itself
+  // and get deleted, Scene and page fields get cleared, a file inside page
+  // text is cut out of the text, and documents that stay useful without
+  // their picture (items, effects, tokens, map notes, roll tables and their
+  // results) get a default icon.
   static _actionsForRef(ref) {
     const delIgnore = () => [
       { id: "delete-entity", icon: "fa-trash-alt", label: this._deleteEntityLabel(ref) },
@@ -793,11 +844,22 @@ export class BeneosRepairDialog {
       { id: "reset-icon",    icon: "fa-undo",      label: _l("BENEOS.AssetWatcher.Repair.Action.ResetIcon") },
       { id: "ignore",        icon: "fa-eye-slash", label: _l("BENEOS.AssetWatcher.Repair.Action.Ignore") }
     ];
+    const delResetIgnore = () => [
+      { id: "delete-entity", icon: "fa-trash-alt", label: this._deleteEntityLabel(ref) },
+      { id: "reset-icon",    icon: "fa-undo",      label: _l("BENEOS.AssetWatcher.Repair.Action.ResetIcon") },
+      { id: "ignore",        icon: "fa-eye-slash", label: _l("BENEOS.AssetWatcher.Repair.Action.Ignore") }
+    ];
     switch (ref.kind) {
       case "item-img":
       case "effect-icon":
       case "item-effect-icon":
         return itemEffect();
+      case "token":
+      case "note-texture":
+      case "note-icon":
+      case "table-result":
+      case "table-img":
+        return delResetIgnore();
       default:
         return delIgnore();
     }
@@ -880,10 +942,16 @@ export class BeneosRepairDialog {
   }
 
   static async _confirm(messageKey, vars, icon = "fa-question") {
+    // game.i18n.format inserts values raw, and the result is HTML. Every value
+    // here is plain text (names, file names, labels), and names come from
+    // world content, so all of them are escaped before insertion.
+    const safeVars = Object.fromEntries(
+      Object.entries(vars ?? {}).map(([k, v]) => [k, escapeHtml(v)])
+    );
     return new Promise(resolve => {
       const dlg = new Dialog({
         title: _l("BENEOS.AssetWatcher.Repair.ConfirmTitle"),
-        content: `<p><i class="fas ${icon}"></i> ${game.i18n.format(messageKey, vars ?? {})}</p>`,
+        content: `<p><i class="fas ${icon}"></i> ${game.i18n.format(messageKey, safeVars)}</p>`,
         buttons: {
           yes: {
             icon: '<i class="fas fa-check"></i>',
@@ -905,13 +973,32 @@ export class BeneosRepairDialog {
 
   static _ownerOrSelf(data) {
     // For embedded refs (Tile/Token/Item/Effect/etc.), "delete the
-    // containing entity" means delete the owner (Scene or Actor); for
-    // top-level refs (Scene.background, Actor.img), delete the entity
-    // itself.
+    // containing entity" means delete the world document that holds them
+    // (Scene or Actor); for top-level refs (Scene.background, Actor.img),
+    // delete the entity itself. An item effect has the Item as owner, so the
+    // Actor comes from rootId, or for a ref without it from the actor scan.
+    if (data.rootId && data.rootType) {
+      return { type: data.rootType, id: data.rootId, name: data.rootName };
+    }
+    if (data.ownerType === "Item") {
+      const actor = this._actorHolding(data.ownerId, data.entityId);
+      return { type: "Actor", id: actor?.id ?? "", name: actor?.name ?? "" };
+    }
     if (data.ownerId && data.ownerType) {
       return { type: data.ownerType, id: data.ownerId, name: data.ownerName };
     }
     return { type: data.entityType, id: data.entityId, name: data.entityName };
+  }
+
+  // The one Actor that holds this Item and Effect. Duplicated actors keep the
+  // ids of their embedded documents, so more than one match is no answer:
+  // acting on a guess could delete or change the wrong actor.
+  static _actorHolding(itemId, effectId) {
+    const hits = [];
+    for (const actor of game.actors ?? []) {
+      if (actor.items?.get(itemId)?.effects?.get(effectId)) hits.push(actor);
+    }
+    return hits.length === 1 ? hits[0] : null;
   }
 
   static _resolveDoc(type, id) {
@@ -936,18 +1023,56 @@ export class BeneosRepairDialog {
     const confirmKey = `BENEOS.AssetWatcher.Repair.ConfirmDelete${target.type === "JournalEntry" ? "Journal" : target.type}`;
     const ok = await this._confirm(confirmKey, { name: target.name }, "fa-trash-alt");
     if (!ok) return false;
-    await doc.delete();
+    if (!_wasDeleted(await doc.delete(), doc.id)) return _notApplied(data.fileName);
     ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneDelete", { name: target.name }));
     return true;
   }
 
+  // Removes every img, video, audio and source element whose src is exactly
+  // `src` from an HTML fragment. The watcher reads the raw attribute, so a
+  // path with "&amp;" matches in both its raw and its decoded form. A video or
+  // audio element left without any source goes with it. A template element
+  // parses inertly: no script runs and no media starts loading.
+  static _stripMediaBySrc(html, src) {
+    const decode = document.createElement("textarea");
+    decode.innerHTML = src;
+    const wanted = new Set([src, decode.value]);
+    const tpl = document.createElement("template");
+    tpl.innerHTML = String(html ?? "");
+    let removed = 0;
+    for (const el of [...tpl.content.querySelectorAll("img[src], video[src], audio[src], source[src]")]) {
+      if (!wanted.has(el.getAttribute("src"))) continue;
+      const media = el.tagName === "SOURCE" ? el.parentElement : null;
+      el.remove();
+      removed++;
+      if (media && /^(VIDEO|AUDIO)$/.test(media.tagName)
+          && !media.hasAttribute("src") && !media.querySelector("source")) {
+        media.remove();
+      }
+    }
+    return { html: tpl.innerHTML, removed };
+  }
+
+  // The same for the Markdown source of a page. The shared Markdown reader
+  // (MO-080) decides what loads, so this removes exactly what the path repair
+  // rewrites: inline and reference images and embedded media tags. The
+  // watcher reads the path from the rendered HTML, where "&" is "&amp;".
+  static _stripMarkdownBySrc(markdown, src) {
+    const r = stripMarkdownMediaBySrc(String(markdown ?? ""), new Set([src, src.replace(/&amp;/g, "&")]));
+    return { markdown: r.markdown, removed: r.removed };
+  }
+
   static async _actionRemoveAsset(data) {
-    // For embedded docs on a Scene (Tile, Token, Note, AmbientSound), the
-    // "asset" is the doc itself — delete the embedded document. For
-    // Scene-level fields (background/foreground/firstLevelBg), clear the
-    // path string. For Journal pages, delete the page.
+    // Tokens, map notes, roll tables and table results stay useful without
+    // their picture, so they get a default icon; a dialog rendered before that
+    // change still sends "remove-asset" for them. Tiles and ambient sounds are the file
+    // itself, so the embedded document goes. Scene-level fields are cleared.
+    // On a journal page only the file goes, never the page.
+    if (["Token", "Note", "RollTable", "TableResult"].includes(data.entityType)) {
+      return this._actionResetIcon(data);
+    }
     const sceneId = data.ownerType === "Scene" ? data.ownerId : (data.entityType === "Scene" ? data.entityId : null);
-    if (data.entityType === "Tile" || data.entityType === "Token" || data.entityType === "Note" || data.entityType === "AmbientSound") {
+    if (data.entityType === "Tile" || data.entityType === "AmbientSound") {
       const scene = game.scenes?.get(sceneId);
       if (!scene) {
         ui.notifications?.warn(`Beneos Asset Repair | scene not found: ${sceneId}`);
@@ -960,36 +1085,77 @@ export class BeneosRepairDialog {
         parentType: _entityTypeLabel(data.ownerType || "Scene")
       }, "fa-eraser");
       if (!ok) return false;
-      await scene.deleteEmbeddedDocuments(data.entityType, [data.entityId]);
+      if (!_wasDeleted(await scene.deleteEmbeddedDocuments(data.entityType, [data.entityId]), data.entityId)) {
+        return _notApplied(data.fileName);
+      }
       ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
       return true;
     }
     if (data.entityType === "Scene") {
       const scene = game.scenes?.get(data.entityId);
       if (!scene) return false;
+      // On V14 the watcher stores "levels.<levelId>.<path>"; older dialogs
+      // stored "firstLevel.<path>". Both name a Level field, not a Scene
+      // field, so they are cleared on that Level (its file path fields are
+      // nullable). A Level that no longer exists clears nothing.
+      const levelField = _parseLevelField(data.field);
+      const level = levelField && (levelField.levelId
+        ? scene.levels?.get(levelField.levelId)
+        : scene.firstLevel);
+      if (levelField && !level) {
+        ui.notifications?.warn(`Beneos Asset Repair | scene level not found: ${scene.name}`);
+        return false;
+      }
       const ok = await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmClearField", {
         kind: _kindLabel(data.kind),
-        parentName: scene.name,
+        parentName: _withLevelName(scene.name, data.levelName),
         parentType: _entityTypeLabel("Scene")
       }, "fa-eraser");
       if (!ok) return false;
-      // Clear the specific field stored in data.field
-      const update = { [data.field]: "" };
-      await scene.update(update);
+      if (levelField) {
+        await level.update({ [levelField.path]: null });
+        if (!_isEmpty(_valueAt(level, levelField.path))) return _notApplied(data.fileName);
+      } else {
+        await scene.update({ [data.field]: "" });
+        if (!_isEmpty(_valueAt(scene, data.field))) return _notApplied(data.fileName);
+      }
       ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
       return true;
     }
     if (data.entityType === "JournalEntryPage") {
       const journal = game.journal?.get(data.ownerId);
-      if (!journal) return false;
-      const ok = await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmRemoveAsset", {
-        kind: _kindLabel(data.kind),
+      const page = journal?.pages?.get(data.entityId);
+      if (!page) {
+        ui.notifications?.warn(`Beneos Asset Repair | journal page not found: ${data.ownerId}.${data.entityId}`);
+        return false;
+      }
+      // A file in the page text is cut out of the text; an image page keeps
+      // its caption and loses only its src (a nullable field). Both are
+      // checked again after the prompt: the page may have changed meanwhile.
+      const inText = data.field === "text.content";
+      const strip = () => this._stripMediaBySrc(page.text?.content, data.path);
+      const stillThere = () => (inText ? strip().removed > 0 : page.src === data.path);
+      if (!stillThere()) return _notApplied(data.fileName);
+      const ok = await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmRemoveFromPage", {
         fileName: data.fileName,
-        parentName: data.ownerName || journal.name,
-        parentType: _entityTypeLabel("JournalEntry")
+        pageName: data.entityName || page.name,
+        parentName: data.ownerName || journal.name
       }, "fa-eraser");
       if (!ok) return false;
-      await journal.deleteEmbeddedDocuments("JournalEntryPage", [data.entityId]);
+      if (!stillThere()) return _notApplied(data.fileName);
+      const markdown = globalThis.CONST?.JOURNAL_ENTRY_PAGE_FORMATS?.MARKDOWN ?? MARKDOWN_FORMAT;
+      if (inText && page.text?.format === markdown) {
+        // The server rebuilds text.content from text.markdown on every text
+        // update, so the file has to leave the Markdown source.
+        const md = this._stripMarkdownBySrc(page.text?.markdown, data.path);
+        if (md.removed === 0) return _notApplied(data.fileName);
+        await page.update({ "text.markdown": md.markdown });
+      } else if (inText) {
+        await page.update({ "text.content": strip().html });
+      } else {
+        await page.update({ src: null });
+      }
+      if (stillThere()) return _notApplied(data.fileName);
       ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
       return true;
     }
@@ -1003,21 +1169,9 @@ export class BeneosRepairDialog {
         parentType: _entityTypeLabel("Playlist")
       }, "fa-eraser");
       if (!ok) return false;
-      await playlist.deleteEmbeddedDocuments("PlaylistSound", [data.entityId]);
-      ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
-      return true;
-    }
-    if (data.entityType === "TableResult") {
-      const table = game.tables?.get(data.ownerId);
-      if (!table) return false;
-      const ok = await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmRemoveAsset", {
-        kind: _kindLabel(data.kind),
-        fileName: data.fileName,
-        parentName: data.ownerName || table.name,
-        parentType: _entityTypeLabel("RollTable")
-      }, "fa-eraser");
-      if (!ok) return false;
-      await table.deleteEmbeddedDocuments("TableResult", [data.entityId]);
+      if (!_wasDeleted(await playlist.deleteEmbeddedDocuments("PlaylistSound", [data.entityId]), data.entityId)) {
+        return _notApplied(data.fileName);
+      }
       ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
       return true;
     }
@@ -1035,6 +1189,7 @@ export class BeneosRepairDialog {
       // generic token placeholder. If we later need a distinct fallback
       // for the portrait vs the token, branch here.
       await actor.update({ [data.field]: DEFAULT_TOKEN_ICON });
+      if (_valueAt(actor, data.field) !== DEFAULT_TOKEN_ICON) return _notApplied(data.fileName);
       ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
       return true;
     }
@@ -1043,39 +1198,78 @@ export class BeneosRepairDialog {
   }
 
   static async _actionResetIcon(data) {
-    if (!data.ownerId || !data.entityId) return false;
-    const ok = await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmResetIcon", {
-      name: data.entityName,
-      kind: _kindLabel(data.kind)
-    }, "fa-undo");
+    // A roll table's own picture is the only top-level row here; every other
+    // one sits inside a scene, an actor or a table.
+    if (!data.entityId || (!data.ownerId && data.kind !== "table-img")) return false;
+    // The row can be older than the document: a picture set by hand since the
+    // scan is not the missing file and must not be overwritten.
+    const target = () => this._resetIconTarget(data);
+    const stillMissing = (t) => t.doc && _valueAt(t.doc, t.field) === data.path;
+    if (!stillMissing(target())) return _notApplied(data.fileName);
+    // Tokens, map notes and table results often have no name of their own, so
+    // their prompt names the file and the scene or table instead. A roll
+    // table's own picture names the table.
+    const byFile = ["token", "note-texture", "note-icon", "table-result", "table-img"].includes(data.kind);
+    const ok = byFile
+      ? await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmResetPlaceholder", {
+          fileName: data.fileName,
+          parentName: data.ownerName || data.entityName
+        }, "fa-undo")
+      : await this._confirm("BENEOS.AssetWatcher.Repair.ConfirmResetIcon", {
+          name: data.entityName,
+          kind: _kindLabel(data.kind)
+        }, "fa-undo");
     if (!ok) return false;
-
-    if (data.kind === "item-img") {
-      const actor = game.actors?.get(data.ownerId);
-      const item = actor?.items?.get(data.entityId);
-      if (!item) return false;
-      await item.update({ img: DEFAULT_ITEM_ICON });
-    } else if (data.kind === "effect-icon") {
-      const actor = game.actors?.get(data.ownerId);
-      const eff = actor?.effects?.get(data.entityId);
-      if (!eff) return false;
-      const field = data.field === "img" ? "img" : "icon";
-      await eff.update({ [field]: DEFAULT_EFFECT_ICON });
-    } else if (data.kind === "item-effect-icon") {
-      // ownerType is Item in this case; we need the Actor → Item → Effect chain.
-      // Source data didn't include the Actor — find by scanning game.actors.
-      for (const actor of game.actors ?? []) {
-        const item = actor.items?.get(data.ownerId);
-        if (!item) continue;
-        const eff = item.effects?.get(data.entityId);
-        if (!eff) continue;
-        const field = data.field === "img" ? "img" : "icon";
-        await eff.update({ [field]: DEFAULT_EFFECT_ICON });
-        break;
-      }
-    }
+    const { doc, field, icon } = target();
+    if (!stillMissing({ doc, field })) return _notApplied(data.fileName);
+    await doc.update({ [field]: icon });
+    if (_valueAt(doc, field) !== icon) return _notApplied(data.fileName);
     ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneRemove", { fileName: data.fileName }));
     return true;
+  }
+
+  // The document, field and default icon a Reset Icon row points at.
+  static _resetIconTarget(data) {
+    let doc = null;
+    let field = null;
+    let icon = null;
+    if (data.kind === "item-img") {
+      doc = game.actors?.get(data.ownerId)?.items?.get(data.entityId);
+      field = "img";
+      icon = DEFAULT_ITEM_ICON;
+    } else if (data.kind === "effect-icon") {
+      doc = game.actors?.get(data.ownerId)?.effects?.get(data.entityId);
+      field = data.field === "img" ? "img" : "icon";
+      icon = DEFAULT_EFFECT_ICON;
+    } else if (data.kind === "item-effect-icon") {
+      // ownerType is Item here; the Actor comes from rootId, or for a ref
+      // without it from the unique match in game.actors.
+      const actor = data.rootId
+        ? game.actors?.get(data.rootId)
+        : this._actorHolding(data.ownerId, data.entityId);
+      doc = actor?.items?.get(data.ownerId)?.effects?.get(data.entityId) ?? null;
+      field = data.field === "img" ? "img" : "icon";
+      icon = DEFAULT_EFFECT_ICON;
+    } else if (data.kind === "token") {
+      doc = game.scenes?.get(data.ownerId)?.tokens?.get(data.entityId) ?? null;
+      field = "texture.src";
+      icon = DEFAULT_TOKEN_ICON;
+    } else if (data.kind === "note-texture" || data.kind === "note-icon") {
+      // Since v12 a Note has no icon field, only texture.src; "note-icon"
+      // comes from legacy data and is reset on the field the core keeps.
+      doc = game.scenes?.get(data.ownerId)?.notes?.get(data.entityId) ?? null;
+      field = "texture.src";
+      icon = DEFAULT_NOTE_ICON;
+    } else if (data.kind === "table-result") {
+      doc = game.tables?.get(data.ownerId)?.results?.get(data.entityId) ?? null;
+      field = "img";
+      icon = CONFIG.RollTable?.resultIcon ?? DEFAULT_RESULT_ICON;
+    } else if (data.kind === "table-img") {
+      doc = game.tables?.get(data.entityId) ?? null;
+      field = "img";
+      icon = CONFIG.RollTable?.documentClass?.DEFAULT_ICON ?? DEFAULT_TABLE_ICON;
+    }
+    return { doc: doc ?? null, field, icon };
   }
 
   static async _actionIgnore(data) {
@@ -1089,17 +1283,17 @@ export class BeneosRepairDialog {
     // For non-scene refs we have no per-entity dismiss yet — silently accept
     // and rely on the user being aware.
     const sceneId = (target.type === "Scene") ? target.id : null;
-    if (sceneId) {
+    const scene = sceneId ? game.scenes?.get(sceneId) : null;
+    if (scene) {
       try {
-        const scene = game.scenes?.get(sceneId);
-        if (scene) {
-          const existing = scene.getFlag(MODULE_ID, FLAG_DISMISSED) ?? [];
-          const merged = Array.from(new Set([...existing, data.path]));
-          await scene.setFlag(MODULE_ID, FLAG_DISMISSED, merged);
-        }
+        const existing = scene.getFlag(MODULE_ID, FLAG_DISMISSED) ?? [];
+        const merged = Array.from(new Set([...existing, data.path]));
+        await scene.setFlag(MODULE_ID, FLAG_DISMISSED, merged);
       } catch (e) {
         console.warn("Beneos Asset Repair | could not persist ignore flag:", e);
       }
+      // Without the flag the next scan lists the file again, so the row stays.
+      if (!(scene.getFlag(MODULE_ID, FLAG_DISMISSED) ?? []).includes(data.path)) return _notApplied(data.fileName);
     }
     ui.notifications?.info(game.i18n.format("BENEOS.AssetWatcher.Repair.ActionDoneIgnore", { fileName: data.fileName }));
     return true;
@@ -1110,7 +1304,7 @@ export class BeneosRepairDialog {
   /* ------------------------------------------------------------ */
   static _buildTroubleshootingReport({ scope, mappings, directReplacements = [], unresolved, stats, result, stillMissingRefs }) {
     const lines = [
-      "=== Beneos Asset Repair — Troubleshooting Report ===",
+      "=== Beneos Asset Repair, Troubleshooting Report ===",
       `Generated: ${new Date().toISOString()}`,
       "",
       "Environment:",
