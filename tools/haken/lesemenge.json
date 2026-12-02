@@ -1067,6 +1067,13 @@
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
+  "scripts/stream/stream-report.test.mjs": {
+   "lesemenge": [
+    "scripts/stream/stream-online.mjs",
+    "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-settings.mjs"
+   ]
+  },
   "scripts/stream/stream-riegel.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-settings.mjs"
@@ -1622,6 +1629,7 @@
     "scripts/stream/stream-posen.test.mjs",
     "scripts/stream/stream-pruefsumme.test.mjs",
     "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-report.test.mjs",
     "scripts/stream/stream-riegel.test.mjs",
     "scripts/stream/stream-rueckfall.test.mjs",
     "scripts/stream/stream-scene-ui.mjs",
@@ -2158,6 +2166,7 @@
     "scripts/stream/stream-posen.test.mjs",
     "scripts/stream/stream-pruefsumme.test.mjs",
     "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-report.test.mjs",
     "scripts/stream/stream-riegel.test.mjs",
     "scripts/stream/stream-rueckfall.test.mjs",
     "scripts/stream/stream-scene-ui.mjs",
@@ -2641,6 +2650,7 @@
     "scripts/stream/stream-posen.test.mjs",
     "scripts/stream/stream-pruefsumme.test.mjs",
     "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-report.test.mjs",
     "scripts/stream/stream-riegel.test.mjs",
     "scripts/stream/stream-rueckfall.test.mjs",
     "scripts/stream/stream-scene-ui.mjs",
@@ -3252,6 +3262,7 @@
     "scripts/stream/stream-posen.test.mjs",
     "scripts/stream/stream-pruefsumme.test.mjs",
     "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-report.test.mjs",
     "scripts/stream/stream-riegel.test.mjs",
     "scripts/stream/stream-rueckfall.test.mjs",
     "scripts/stream/stream-scene-ui.mjs",
@@ -3680,6 +3691,7 @@
     "scripts/stream/stream-posen.test.mjs",
     "scripts/stream/stream-pruefsumme.test.mjs",
     "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-report.test.mjs",
     "scripts/stream/stream-riegel.test.mjs",
     "scripts/stream/stream-rueckfall.test.mjs",
     "scripts/stream/stream-scene-ui.mjs",

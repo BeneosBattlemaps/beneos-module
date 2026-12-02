@@ -264,6 +264,9 @@ const SATZ_AUSSERHALB = {
   betreffkennung: "tools/haken/commit-msg.test.mjs",
   wachen: "tools/haken/wachen.test.mjs",
   lesemenge: "tools/haken/lesemenge.test.mjs",
+  // Unter scripts/stream, aber unter anderem Namen: der Satz heisst nach dem
+  // Melder, die Datei nach dem Modul `stream-report.mjs` (stre-T-781).
+  melder: "scripts/stream/stream-report.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -2885,6 +2888,59 @@ const SABOTAGEN = [
   // /s/: ohne Traegerpruefung baut das Modul eine Adresse mit Kreaturrelease.
   { satz: "vertrag-adresse", ziel: ["/s/ Kreaturrelease als Traeger: keine Adresse"],
     ersetze: [[SETTINGS, "    if (!istTraeger(traeger)) return null\n    return [\"s\"", "    if (!traeger) return null\n    return [\"s\""]] },
+  // stre-T-781: der Melder. Takt, Deckel, Antwort und Entladen.
+  // Ein Zeitgeber je Meldung, wie bis stre-T-781.
+  { satz: "melder", ziel: ["Schwall: zwischen zwei POSTs liegen mindestens 3 s"], ersetze: [[REPORT, "  plane(Math.max(FENSTER_MS + Math.random() * VERSATZ_MS, fensterRest()))", "  setTimeout(flush, FENSTER_MS)"]] },
+  // Eine Schlange, die zu klein ist, verliert im Schwall.
+  { satz: "melder", ziel: ["Schwall: alle 40 Meldungen kommen an", "60: alle 60 kommen an"], ersetze: [[REPORT, "const SCHLANGE_MAX = 200", "const SCHLANGE_MAX = 10"]] },
+  // Ein fester Aufschlag statt des Zufalls.
+  { satz: "melder", ziel: ["Zufall 0: der erste POST nach 3 s"], ersetze: [[REPORT, "FENSTER_MS + Math.random() * VERSATZ_MS", "FENSTER_MS + (Math.random() + 0.1) * VERSATZ_MS"]] },
+  // Kein Zufall.
+  { satz: "melder", ziel: ["Zufall 0,5: der erste POST 500 ms spaeter"], ersetze: [[REPORT, "FENSTER_MS + Math.random() * VERSATZ_MS", "FENSTER_MS + 0 * VERSATZ_MS"]] },
+  // Kein Stapeldeckel.
+  { satz: "melder", ziel: ["60: kein Stapel ueber 50 Eintraegen", "60: je Minute hoechstens 50 Eintraege"], ersetze: [[REPORT, "  const stapel = queue.slice(0, Math.min(STAPEL_MAX, rest))", "  const stapel = queue.slice(0)"]] },
+  // Kein Minutenbudget.
+  { satz: "melder", ziel: ["60: je Minute hoechstens 50 Eintraege"], ersetze: [[REPORT, "  return MINUTE_MAX - budgetGesendet", "  return MINUTE_MAX"]] },
+  // Der Stapel verlaesst die Schlange vor der Antwort, wie bis stre-T-781.
+  { satz: "melder", ziel: ["503: die Eintraege kommen im naechsten POST wieder", "60: alle 60 kommen an"], ersetze: [[REPORT, "  const stapel = queue.slice(0, Math.min(STAPEL_MAX, rest))", "  const stapel = queue.splice(0, Math.min(STAPEL_MAX, rest))"]] },
+  // Linearer statt verdoppelnder Abstand.
+  { satz: "melder", ziel: ["503: der zweite Versuch kommt 6 s nach dem ersten", "immer 503: die Wiederholungen nach 6, 12 und 24 s"], ersetze: [[REPORT, "    planeNeu(FENSTER_MS * 2 ** versuche + Math.random() * VERSATZ_MS)", "    planeNeu(FENSTER_MS * versuche + Math.random() * VERSATZ_MS)"]] },
+  // Kein Zufall auf die Wiederholung.
+  { satz: "melder", ziel: ["503 mit Zufall 0,5: der zweite Versuch kommt 6,5 s nach dem ersten"], ersetze: [[REPORT, "    planeNeu(FENSTER_MS * 2 ** versuche + Math.random() * VERSATZ_MS)", "    planeNeu(FENSTER_MS * 2 ** versuche)"]] },
+  // Ein Erfolg nimmt den Stapel nicht aus der Schlange: er geht wieder.
+  { satz: "melder", ziel: ["503 einmal: danach kein weiterer POST"], ersetze: [[REPORT, "    queue.splice(0, stapel.length)\n    versuche = 0\n    // Waehrend des await", "    versuche = 0\n    // Waehrend des await"]] },
+  // Keine Versuchsgrenze.
+  { satz: "melder", ziel: ["immer 503: ein Erstversuch und drei Wiederholungen"], ersetze: [[REPORT, "const VERSUCHE_MAX = 3", "const VERSUCHE_MAX = Infinity"]] },
+  // Still verwerfen.
+  { satz: "melder", ziel: ["immer 503: genau eine Warnung"], ersetze: [[REPORT, "    console.warn(`Beneos Stream | ${stapel.length} failure", "    console.debug(`Beneos Stream | ${stapel.length} failure"]] },
+  // Die Warnung nennt die Adresse.
+  { satz: "melder", ziel: ["immer 503: die Warnung nennt weder Adresse noch Schluessel"], ersetze: [[REPORT, "and were dropped`)", "and were dropped: ${stapel[0].url}`)"]] },
+  // Verworfen, aber in der Schlange gelassen.
+  { satz: "melder", ziel: ["immer 503: eine spaetere Meldung geht wieder normal raus"], ersetze: [[REPORT, "    queue.splice(0, stapel.length)\n    versuche = 0\n    // Ohne Adresse", "    versuche = 0\n    // Ohne Adresse"]] },
+  // Ein Wurf wird verworfen statt wiederholt.
+  { satz: "melder", ziel: ["Wurf: die Meldung kommt im zweiten POST"], ersetze: [[REPORT, "const wiederholbar = (status) => status === 503 || status === 0", "const wiederholbar = (status) => status === 503"]] },
+  // Jede Abweisung wird wiederholt.
+  { satz: "melder", ziel: ["400: genau ein POST"], ersetze: [[REPORT, "const wiederholbar = (status) => status === 503 || status === 0", "const wiederholbar = (status) => status >= 400 || status === 0"]] },
+  // Das Ende eines POST plant nicht nach: die Meldung strandet.
+  { satz: "melder", ziel: ["laufender POST: die zweite Meldung geht ohne weitere Meldung raus", "60: alle 60 kommen an"], ersetze: [[REPORT, "  if (queue.length) plane(fensterRest())\n}", "}"]] },
+  // Kein Hoerer beim Entladen.
+  { satz: "melder", ziel: ["pagehide: sofort genau ein POST", "pagehide: mit keepalive", "pagehide: alle drei Eintraege"], ersetze: [[REPORT, "globalThis.addEventListener(\"pagehide\", beimEntladen)", "globalThis.addEventListener(\"pagehid\", beimEntladen)"]] },
+  // Ohne keepalive geht der letzte POST beim Entladen verloren.
+  { satz: "melder", ziel: ["pagehide: mit keepalive"], ersetze: [[REPORT, "      keepalive: true,", "      keepalive: false,"]] },
+  // Der Entlade-POST laesst seine Eintraege in der Schlange.
+  { satz: "melder", ziel: ["pagehide: der naechste POST traegt nur die neue Meldung"], ersetze: [[REPORT, "  queue.splice(ab, stapel.length)\n", ""]] },
+  // Der Entlade-POST schickt auch, was gerade unterwegs ist.
+  { satz: "melder", ziel: ["pagehide waehrend eines POST: nur die Meldung, die nicht unterwegs ist"], ersetze: [[REPORT, "  const ab = flushing ? unterwegs : 0", "  const ab = 0"]] },
+  // Keine Entdopplung.
+  { satz: "melder", ziel: ["dieselbe Adresse mit demselben Grund zaehlt einmal, ein anderer Grund extra"], ersetze: [[REPORT, "  if (seen.has(id)) return", "  if (false) return"]] },
+  // Ohne Verbindung plant der Takt nicht weiter: die Meldung strandet.
+  { satz: "melder", ziel: ["offline, dann online: die Meldung geht ohne Folgemeldung raus"], ersetze: [[REPORT, "  if (isOffline()) {\n    plane(FENSTER_MS)\n", "  if (isOffline()) {\n"]] },
+  // Kein Deckel auf der Schlange.
+  { satz: "melder", ziel: ["Deckel: 200 Meldungen gezaehlt, die 201. nicht"], ersetze: [[REPORT, "const SCHLANGE_MAX = 200", "const SCHLANGE_MAX = Infinity"]] },
+  // Die abgewiesene Meldung landet trotzdem in seen und kommt nie wieder.
+  { satz: "melder", ziel: ["Deckel: die abgewiesene Meldung findet spaeter doch Platz"], ersetze: [[REPORT, "  if (queue.length >= SCHLANGE_MAX) return\n  seen.add(id)\n", "  seen.add(id)\n  if (queue.length >= SCHLANGE_MAX) return\n"]] },
+  // Gemeldet auch ohne Verbindung.
+  { satz: "melder", ziel: ["offline: kein POST an /report"], ersetze: [[REPORT, "  if (isOffline()) {\n    plane(FENSTER_MS)", "  if (false) {\n    plane(FENSTER_MS)"]] },
 ];
 
 /*
@@ -2892,6 +2948,14 @@ const SABOTAGEN = [
  */
 const VM_VORLAGE = "Aussage ueber die Vorlage des Erzeugers, nicht ueber das Modul: keine Sabotage am Modul kann sie rot machen. Bewacht beim Erzeuger, /4 in beneos-cloud-server tests/test-vertrag-manifest.php, /2 in beneos-stream-beta test_vertrag_manifest2.py; aendert ein Erzeuger seine Form, wird sie hier rot, sobald die Vorlage auf dem Integrationszweig liegt.";
 const EIGENPROBEN = {
+  "melder": {
+    "Vorbedingung: der erste POST laeuft":
+      "Vorbedingung des Falles (stre-T-781): sie stellt fest, dass die Attrappe den ersten POST offen haelt. Bewacht ist \"laufender POST: die zweite Meldung geht ohne weitere Meldung raus\".",
+    "Vorbedingung: offline":
+      "Vorbedingung des Falles (stre-T-781): sie misst stream-online.mjs, nicht den Melder. Bewacht ist \"offline: kein POST an /report\".",
+    "Vorbedingung: wieder online":
+      "Vorbedingung des Falles (stre-T-781): sie misst die Probe von stream-online.mjs, nicht den Melder. Bewacht ist \"offline, dann online: die Meldung geht ohne Folgemeldung raus\".",
+  },
   "anmeldecode": {
     "alle Sprachdateien gelesen (mindestens 13)":
       "Vorbedingung des Abschnitts Sprachen (tick-T-050): ohne gelesene Dateien waere \"jede Sprache traegt CodeSendFailed\" leer und gruen. Der Laeufer kann keine Datei entfernen; bewacht sind die beiden Proben daneben.",
@@ -3219,7 +3283,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "flaggen", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "flaggen", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "melder"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
