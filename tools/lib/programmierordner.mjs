@@ -1,9 +1,9 @@
 /**
  * DER PROGRAMMIERORDNER: wo die Nachbarklone dieses Repositoriums liegen (MO-101).
  *
- * Die Klone der Beneos-Bestaende liegen als Geschwister in einem Ordner, heute
- * `C:/Beneos/Beneos_programming`. Bis zum Umzug im Dezember 2026 lag er auf J:,
- * und sechs Stellen trugen den Pfad fest eingetragen. Nach dem Umzug zeigten sie
+ * Die Klone der Beneos-Bestaende liegen als Geschwister in einem Ordner. Bis zum
+ * Umzug im Dezember 2026 lag er auf einem anderen Laufwerk, und sechs Stellen
+ * trugen seinen Pfad fest eingetragen. Nach dem Umzug zeigten sie
  * ins Leere: die Vertragssaetze meldeten NICHT GEMESSEN, und die G10-Sperre im
  * commit-msg-Haken fiel still aus. Deshalb steht die Regel hier einmal.
  *
