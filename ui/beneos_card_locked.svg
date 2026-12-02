@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 207" width="144" height="207" role="img" aria-hidden="true">
+  <!-- Placeholder for an item card that exists but cannot be loaded right now
+       (stream key missing, offline, or access denied). Text-like bars, blurred
+       so nothing is readable. Colours from the Beneos Bone palette. -->
+  <defs>
+    <filter id="bcl-blur" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="1.6"/>
+    </filter>
+  </defs>
+  <rect x="0.5" y="0.5" width="143" height="206" rx="2" fill="#231f18" stroke="#463b2c"/>
+  <rect x="8" y="8" width="128" height="191" rx="2" fill="none" stroke="#2d261d"/>
+  <g filter="url(#bcl-blur)" fill="#807461" fill-opacity="0.55">
+    <rect x="30" y="18" width="84" height="7" rx="2"/>
+    <rect x="44" y="29" width="56" height="4" rx="2"/>
+    <rect x="22" y="44" width="100" height="56" rx="2" fill-opacity="0.25"/>
+    <rect x="18" y="112" width="108" height="3.5" rx="2"/>
+    <rect x="18" y="120" width="96" height="3.5" rx="2"/>
+    <rect x="18" y="128" width="104" height="3.5" rx="2"/>
+    <rect x="18" y="136" width="70" height="3.5" rx="2"/>
+    <rect x="18" y="149" width="100" height="3.5" rx="2"/>
+    <rect x="18" y="157" width="108" height="3.5" rx="2"/>
+    <rect x="18" y="165" width="84" height="3.5" rx="2"/>
+    <rect x="18" y="173" width="58" height="3.5" rx="2"/>
+    <rect x="52" y="186" width="40" height="5" rx="2"/>
+  </g>
+  <g transform="translate(72 72)" fill="none" stroke="#807461" stroke-width="2.2">
+    <path d="M-7 -2 V-8 A7 7 0 0 1 7 -8 V-2"/>
+    <rect x="-10" y="-2" width="20" height="15" rx="2" fill="#1c1813"/>
+    <circle cx="0" cy="5" r="1.8" fill="#807461" stroke="none"/>
+  </g>
+</svg>

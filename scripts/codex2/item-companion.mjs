@@ -233,6 +233,9 @@ export class ItemCompanion {
       weight,
       frontCard,
       backCard,
+      // Bild fuer einen Ladefehler, siehe `karteFuerBlatt` (stre-T-785).
+      frontPlatzhalter: vorne.platzhalter,
+      backPlatzhalter: hinten.platzhalter,
       flipped: this.flipped,
       hasBack: !!backCard,
       showLegacy: this.showLegacy,

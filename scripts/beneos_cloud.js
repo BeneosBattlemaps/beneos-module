@@ -33,6 +33,7 @@ import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
 import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } from "./stream/kreatur-ziele.mjs"
 // Nicht pack.importDocument: Monk's Enhanced Journal 14.02 bricht es auf V14, siehe die Datei.
 import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
+import { beuteErwartung } from "./stream/beute-pruefung.mjs"
 
 // FilePicker.upload(..., { notify: false }) used to swallow failures
 // (disk full, permissions, server reject) — the await would resolve,
@@ -461,7 +462,7 @@ function _beneosAdressForm(adresse) {
 // Reparaturlauf lud sie hoch, also genau der Ausgang, den der Streambetrieb
 // verhindern soll. Die Vorgabe bleibt der Lesesatz, damit die
 // Wartungsaufrufer weiter live lesen.
-async function _beneosValidateInstalledAsset(kind, key, source = 1, { streamt = _beneosKreaturStreamt() } = {}) {
+async function _beneosValidateInstalledAsset(kind, key, source = 1, { streamt = _beneosKreaturStreamt(), amTor = [] } = {}) {
   if (!key) return { aspectsExpected: 0, aspectsMissing: [] }
   if (_beneosUsingTheForge()) return { aspectsExpected: 0, aspectsMissing: [] }
   const expected = []
@@ -567,12 +568,9 @@ async function _beneosValidateInstalledAsset(kind, key, source = 1, { streamt = 
       }
     }
   } else if (kind === "item" || kind === "spell") {
-    const folder = `beneos_assets/cloud/${kind === "item" ? "items" : "spells"}/${key}`
-    const bag = (source && typeof source === "object" && !Array.isArray(source)) ? source : null
-    for (const aspect of ["icon", "front", "back"]) {
-      const data = bag?.[aspect]
-      expected.push({ folder, file: data?.filename || `${key}-${aspect}.webp`, label: aspect, data })
-    }
+    // Kartenseiten am Tor stehen nicht auf der Platte und gehen damit auch
+    // nicht in den Reparaturlauf (stre-T-785, Kopf von beute-pruefung.mjs).
+    expected.push(...beuteErwartung(kind, key, source, { amTor }))
   } else {
     return { aspectsExpected: 0, aspectsMissing: [] }
   }
@@ -3067,7 +3065,9 @@ export class BeneosCloud {
           console.error("BeneosModule: Item import failed for", itemKey)
         }
       }
-      const _bnHealthItem = await _beneosValidateInstalledAsset("item", itemKey, itemData?.itemImage)
+      const _bnHealthItem = await _beneosValidateInstalledAsset("item", itemKey, itemData?.itemImage, {
+        amTor: [frontStreamt && "front", backStreamt && "back"].filter(Boolean)
+      })
       await _beneosRepairMissingAspects("item", itemKey, _bnHealthItem)
       if (_bnHealthItem.aspectsMissing.length > 0) {
         this.importErrors.push({ kind: "item", key: itemKey, missing: _bnHealthItem.aspectsMissing })
