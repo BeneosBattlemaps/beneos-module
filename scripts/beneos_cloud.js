@@ -3,6 +3,7 @@ import { BeneosInfoBox } from "./beneos_info_box.js"
 // No import cycle: beneos_analytics pulls in beneos_utility and
 // cloud-v2/beneos-install-state, and neither reaches back here.
 import { BeneosAnalytics } from "./beneos_analytics.js"
+import { pactFelder, pactSchritt } from "./pact-wahl.mjs"
 import { anmeldenMitKennung, mitFaehig } from "./cloud-login-kennung.mjs"
 import { anfrageAbruf, anfrageStufe, ausgangNachPruefung, htmlSicher, pruefAbruf, pruefenMitRueckfrage } from "./cloud-login-code.mjs"
 import { anmeldeAnfrage, foundryManagerAnfrage } from "./cloud-v2/anmelde-anfrage.mjs"
@@ -2226,26 +2227,34 @@ export class BeneosCloud {
       try {
         const itemData = worldItem.toObject()
 
-        // Warlock Pact-Magic: leveled spells dropped on a Warlock get a
-        // chance to be marked as Pact-cast so dnd5e routes them through
-        // the pact-slot pool instead of normal spell slots. Cantrips skip
-        // the prompt (level 0 spells never consume slots either way).
-        if (kind === "spell"
+        // Warlock Pact-Magic: a leveled spell dropped on a Warlock is cast
+        // either via Pact Magic or via regular spell slots. Cantrips skip
+        // this (level 0 spells never consume slots either way). Only a
+        // Warlock with another class that has regular slots has a choice;
+        // a pure Warlock gets Pact Magic without a question (stre-T-779).
+        const lage = (kind === "spell"
             && itemData.type === "spell"
-            && (itemData.system?.level ?? 0) > 0
-            && BeneosUtility.isWarlockActor(actor)) {
-          // This runs inside an install job of the compendium chain, so
-          // whoever waits behind it is told that a dialog is open. The
-          // wrapper sits here and not in askPactMagicChoice, because the
-          // preCreateItem hook calls that function outside any chain job,
-          // where answering the dialog would not let anything continue
-          // (stre-T-486).
-          const choice = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({
-            spellItem: worldItem,
-            actor,
-            batchToken: drop.batchToken
-          }));
-          if (choice === "pact") BeneosUtility.applyPactMagicToSpellData(itemData);
+            && (itemData.system?.level ?? 0) > 0)
+          ? BeneosUtility.pactLageFuer(actor) : null
+        const schritt = lage ? pactSchritt(lage, itemData.system) : "keine"
+        if (schritt !== "keine") {
+          let wahl = "pact"
+          if (schritt === "frage") {
+            // This runs inside an install job of the compendium chain, so
+            // whoever waits behind it is told that a dialog is open. The
+            // wrapper sits here and not in askPactMagicChoice, because the
+            // preCreateItem hook calls that function outside any chain job,
+            // where answering the dialog would not let anything continue
+            // (stre-T-486).
+            wahl = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({
+              spellItem: worldItem,
+              actor,
+              batchToken: drop.batchToken
+            }));
+          }
+          // The fields carry sourceItem, so dnd5e keeps the answer instead
+          // of assigning the spell to a class by itself (stre-T-779).
+          BeneosUtility.applyPactMagicToSpellData(itemData, pactFelder(wahl, lage));
         }
 
         // The Pact-Magic question was answered above. Without this flag the
