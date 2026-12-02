@@ -2679,6 +2679,7 @@
   "BENEOS.Stream.Umstellung.ReasonName": "nome de arquivo incomum",
   "BENEOS.Stream.Umstellung.ReasonMissing": "indisponível no gateway",
   "BENEOS.Stream.Umstellung.ReasonDenied": "acesso negado ou arquivo danificado",
+  "BENEOS.Stream.Umstellung.ReasonManifest": "não foi possível carregar os dados do mapa do portal, tente novamente mais tarde",
   "BENEOS.Stream.Umstellung.NothingDownload": "Sua conta fornece conteúdo totalmente baixado, então não há nada para mudar para streaming.",
   "BENEOS.Stream.Umstellung.NothingInactive": "O streaming não está ativo neste mundo, então não há nada para mudar.",
   "BENEOS.Stream.Umstellung.Start": "Mudar para streaming",

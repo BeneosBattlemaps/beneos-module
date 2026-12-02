@@ -2679,6 +2679,7 @@
   "BENEOS.Stream.Umstellung.ReasonName": "nietypowa nazwa pliku",
   "BENEOS.Stream.Umstellung.ReasonMissing": "niedostępne na bramie",
   "BENEOS.Stream.Umstellung.ReasonDenied": "odmowa dostępu lub uszkodzony plik",
+  "BENEOS.Stream.Umstellung.ReasonManifest": "nie udało się wczytać danych mapy z bramy, spróbuj ponownie później",
   "BENEOS.Stream.Umstellung.NothingDownload": "Twoje konto dostarcza w pełni pobrane treści, więc nie ma nic do przełączenia na streaming.",
   "BENEOS.Stream.Umstellung.NothingInactive": "Streaming nie jest aktywny w tym świecie, więc nie ma nic do przełączenia.",
   "BENEOS.Stream.Umstellung.Start": "Przełącz na streaming",

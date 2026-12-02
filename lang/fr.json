@@ -2679,6 +2679,7 @@
   "BENEOS.Stream.Umstellung.ReasonName": "nom de fichier inhabituel",
   "BENEOS.Stream.Umstellung.ReasonMissing": "indisponible sur la passerelle",
   "BENEOS.Stream.Umstellung.ReasonDenied": "accès refusé ou fichier endommagé",
+  "BENEOS.Stream.Umstellung.ReasonManifest": "les données de la carte n'ont pas pu être chargées depuis le portail, réessayez plus tard",
   "BENEOS.Stream.Umstellung.NothingDownload": "Votre compte fournit du contenu entièrement téléchargé, il n'y a donc rien à basculer vers le streaming.",
   "BENEOS.Stream.Umstellung.NothingInactive": "Le streaming n'est pas actif dans ce monde, il n'y a donc rien à basculer.",
   "BENEOS.Stream.Umstellung.Start": "Passer en streaming",

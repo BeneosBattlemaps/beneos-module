@@ -194,9 +194,28 @@ function kartenWelt(manifeste, { docs = { byPath: { "data/Scene.json": ["s1"] },
   gleich("nur das saubere Release wird Einheit", r.einheiten.map((e) => e.id), ["karte:beneos_bm_0042_4k"])
   gleich("shared bleibt lokal", r.lokal.shared, 1)
   gleich("Video bleibt lokal, auch .m4v und mit Abfrage", r.lokal.video, 2)
-  gleich("Manifest kaputt gezaehlt", r.lokal.manifest, 1)
+  // Ein Wurf ohne Kennung (wie ein Netzfehler aus fetch) sagt nicht, dass das
+  // Release am Tor fehlt; er zaehlt als kaputt, nicht als "nicht am Tor" (stre-T-788).
+  gleich("Manifest ohne Kennung zaehlt als kaputt", [r.lokal.manifestKaputt, r.lokal.manifest], [1, 0])
   gleich("Paket unbekannt gezaehlt", r.lokal.unbekannt, 1)
   gleich("schon gestreamtes Release nicht angefasst", r.lokal.schonStream, 1)
+}
+{
+  // stre-T-788: Die Art des Manifest-Fehlers entscheidet den Grund im Fenster.
+  // AC-10 Punkt 7: drei Ravenloft-Karten, deren Manifest das Tor ABWIES, standen
+  // unter "not available on the gate".
+  const mitGrund = (grund) => Object.assign(new Error(grund), { grund })
+  const { d } = kartenWelt({
+    beneos_bm_fehlt: { manifest: mitGrund("fehlt") },
+    beneos_bm_abgewiesen: { manifest: mitGrund("abgewiesen") },
+    beneos_bm_kaputt: { manifest: mitGrund("kaputt") },
+    beneos_bm_netz: { manifest: new TypeError("Failed to fetch") },
+  })
+  const r = await planeKarten(d)
+  gleich("T-788: nur 404 zaehlt als nicht am Tor", r.lokal.manifest, 1)
+  gleich("T-788: Abweisung eigen gezaehlt", r.lokal.abgewiesen, 1)
+  gleich("T-788: kaputt und Netzfehler als kaputt", r.lokal.manifestKaputt, 2)
+  gleich("T-788: keine Einheit", r.einheiten.length, 0)
 }
 {
   const { d } = kartenWelt({ beneos_bm_0042: { manifest: GRUND } }, { docs: null })
