@@ -90,11 +90,26 @@ const K = "0042_longsword_of_dawn"
 const echterAbruf = globalThis.fetch
 const lauf = { hochgeladen: [], platte: new Set(), warn: [], verliere: new Set(), karten: null }
 
+/**
+ * Das Kompendium, wie `insKompendiumImportieren()` (MO-096) es liest. Ab 14.4.14
+ * geht der Installer nicht mehr ueber `pack.importDocument`, sondern fragt
+ * `foundry.documents.collections.CompendiumCollection`. Ohne diese Attrappe
+ * wirft der Import einen TypeError, und Pruefung und Reparatur laufen nie.
+ * Der V14-Weg reicht an das `importDocument` des Packs durch, also bleibt
+ * der Lauf auf beiden Staenden derselbe.
+ */
+function stelleKompendium() {
+  class Basis { importDocument(doc, o) { return this.importDocument(doc, o) } }
+  class Kompendium extends Basis { _prepareImportDocument() {} }
+  foundry.documents = { ...(foundry.documents ?? {}), collections: { CompendiumCollection: Kompendium } }
+}
+
 function stelleLauf({ streamt, amTorFehlt = [], verliere = [] }) {
   installiereFoundry({ einstellungen: { [SETTING.key]: "pruefschluessel", [SETTING.base]: GATE_DEFAULT_BASE, [SETTING.mode]: streamt } })
   game.system = { id: "dnd5e" }
   game.beneos = { databaseHolder: {} }
   game.packs = new Map([["world.beneos_module_items", { getIndex: async () => [], configure: async () => {}, importDocument: async () => ({}) }]])
+  stelleKompendium()
   foundry.applications.apps = { FilePicker: { implementation: {
     createDirectory: async () => {},
     upload: async (_q, ordner, datei) => {

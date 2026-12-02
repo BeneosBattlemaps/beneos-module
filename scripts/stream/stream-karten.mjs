@@ -271,27 +271,39 @@ export async function karte(pfad, rolle) {
  */
 export async function karteFuerBlatt(gespeichert, oertlich, rolle) {
   const befund = await karte(gespeichert, rolle)
+  // DIE GESPERRTE KARTE (stre-T-785). Ein im Stream-Modus installierter
+  // Gegenstand traegt seine Klappkarten nur am Tor. Ohne Schluessel, Netz oder
+  // Abo laedt dann weder das Torbild noch die oertliche Datei. Das Template
+  // schaltet bei einem Ladefehler auf dieses Bild, statt die Kachel zu
+  // entfernen. Nur bei einer Toradresse: dort hat der Installer gesehen, dass
+  // es die Seite gibt. Ein oertlicher Pfad sagt das nicht (`OP-PRJ-139`).
+  const platzhalter = beuteAusPfad(gespeichert)?.ueberTor ? KARTE_GESPERRT : null
 
   if (befund.zustand === true) {
-    return { src: befund.src, breite: befund.breite, hoehe: befund.hoehe }
+    return { src: befund.src, breite: befund.breite, hoehe: befund.hoehe, platzhalter }
   }
   if (befund.zustand === false) {
     // DIE LISTE SAGT NEIN, und das ist eine Antwort und keine fehlende. Hier
     // `null`, damit die Kachel wegfaellt; eine gebildete Adresse waere am Tor
     // ein durchsichtiges GIF ohne Fehlermeldung.
-    return { src: null, breite: null, hoehe: null }
+    return { src: null, breite: null, hoehe: null, platzhalter: null }
   }
 
   // NICHT GEPRUEFT. Die alte Reihenfolge, Zeichen fuer Zeichen: zuerst der
   // oertliche Pfad aus der Kennung, dann der gespeicherte Wert. Sie heilt
   // SRD-Eintraege, deren gespeicherte Pfade ins Leere zeigen, und genau dafuer
-  // ist sie 2026 entstanden.
+  // ist sie 2026 entstanden. Eine Installation von vor stre-T-785 findet dort
+  // ihre oertliche Kopie; fehlt sie, greift der Platzhalter.
   return {
     src: oertlich || gespeichert || null,
     breite: null,
     hoehe: null,
+    platzhalter,
   }
 }
+
+/** Das Bild einer Klappkarte, die es gibt, die aber gerade nicht ladbar ist. */
+export const KARTE_GESPERRT = "modules/beneos-module/ui/beneos_card_locked.svg"
 
 /**
  * Darf die Oberflaeche diese Seite anbieten? Bewusst streng.

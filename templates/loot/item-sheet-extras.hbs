@@ -38,13 +38,13 @@
       <div class="beneos-loot-cards-grid">
         {{#if frontCard}}
           <figure>
-            <img src="{{frontCard}}" alt="{{localize 'BENEOS.Loot.Card.Front'}}" onerror="this.closest('figure')?.remove()" />
+            <img src="{{frontCard}}" alt="{{localize 'BENEOS.Loot.Card.Front'}}" data-platzhalter="{{frontPlatzhalter}}" onerror="if (this.dataset.platzhalter && !this.dataset.gesperrt) { this.dataset.gesperrt = '1'; this.classList.add('beneos-karte-gesperrt'); this.src = this.dataset.platzhalter } else { this.closest('figure')?.remove() }" />
             <figcaption>{{localize "BENEOS.Loot.Card.Front"}}</figcaption>
           </figure>
         {{/if}}
         {{#if backCard}}
           <figure>
-            <img src="{{backCard}}" alt="{{localize 'BENEOS.Loot.Card.Back'}}" onerror="this.closest('figure')?.remove()" />
+            <img src="{{backCard}}" alt="{{localize 'BENEOS.Loot.Card.Back'}}" data-platzhalter="{{backPlatzhalter}}" onerror="if (this.dataset.platzhalter && !this.dataset.gesperrt) { this.dataset.gesperrt = '1'; this.classList.add('beneos-karte-gesperrt'); this.src = this.dataset.platzhalter } else { this.closest('figure')?.remove() }" />
             <figcaption>{{localize "BENEOS.Loot.Card.Back"}}</figcaption>
           </figure>
         {{/if}}
