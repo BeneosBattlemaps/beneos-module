@@ -64,8 +64,9 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, dirname } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { pruefstand } from "../../tools/lib/foundry-attrappe.mjs"
+import { nachbar } from "../../tools/lib/programmierordner.mjs"
 import { SETTING, assetUrl, GETEILT_RAUM } from "./stream-settings.mjs"
 
 // Aus einem Haken heraus erbt jeder Kindprozess GIT_DIR, GIT_INDEX_FILE und
@@ -74,8 +75,10 @@ import { SETTING, assetUrl, GETEILT_RAUM } from "./stream-settings.mjs"
 // gemessen). Deshalb laeuft jedes `git show` ohne die GIT_*-Umgebung.
 const OHNE_GIT = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")))
 
+// Der Klon liegt neben diesem im Programmierordner (MO-101, Regel in
+// tools/lib/programmierordner.mjs); ohne Ordner ist der Satz nicht gemessen.
 const WORKER = {
-  klon: "C:/Beneos/Beneos_programming/beneos-stream-worker",
+  klon: nachbar(dirname(fileURLToPath(import.meta.url)), "beneos-stream-worker"),
   ref: process.env.VERTRAG_WORKER_REF || "origin/master",
 }
 const git = (...args) => execFileSync("git", ["-C", WORKER.klon, ...args],
@@ -88,6 +91,10 @@ try {
   srcDateien = git("ls-tree", "-r", "--name-only", WORKER.ref, "--", "src").split("\n").filter((d) => d.endsWith(".js"))
 } catch (e) {
   srcDateien = []
+}
+if (!WORKER.klon) {
+  console.log("NICHT GEMESSEN: kein Programmierordner, der Klon beneos-stream-worker ist nicht auffindbar (BENEOS_PROGRAMMING setzen)")
+  process.exit(2)
 }
 if (srcDateien.length === 0) {
   console.log(`NICHT GEMESSEN: ${WORKER.klon} ${WORKER.ref}:src ohne .js-Dateien oder nicht lesbar`)

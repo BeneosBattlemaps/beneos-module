@@ -49,7 +49,10 @@
  * erfunden.
  */
 import { execFileSync } from "node:child_process"
+import { dirname } from "node:path"
+import { fileURLToPath } from "node:url"
 import { pruefstand, installiereFoundry, netz } from "../../tools/lib/foundry-attrappe.mjs"
+import { nachbar } from "../../tools/lib/programmierordner.mjs"
 
 // Aus einem Haken heraus erbt jeder Kindprozess GIT_DIR, GIT_INDEX_FILE und
 // Verwandte des Aufrufers; `git -C <nachbar>` laese dann DIESES Repositorium
@@ -57,20 +60,27 @@ import { pruefstand, installiereFoundry, netz } from "../../tools/lib/foundry-at
 // gemessen). Deshalb laeuft jedes `git show` ohne die GIT_*-Umgebung.
 const OHNE_GIT = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")))
 
+// Die Klone liegen neben diesem im Programmierordner (MO-101, Regel in
+// tools/lib/programmierordner.mjs); ohne Ordner ist der Satz nicht gemessen.
+const HIER = dirname(fileURLToPath(import.meta.url))
 const NACHBARN = {
   cloud: {
-    klon: "C:/Beneos/Beneos_programming/beneos-cloud-server",
+    klon: nachbar(HIER, "beneos-cloud-server"),
     ref: process.env.VERTRAG_CLOUD_REF || "origin/design/onboarding-2026-07",
     datei: "tests/vertrag/stream-manifest-4.json",
   },
   beta: {
-    klon: "C:/Beneos/Beneos_programming/beneos-stream-beta",
+    klon: nachbar(HIER, "beneos-stream-beta"),
     ref: process.env.VERTRAG_BETA_REF || "origin/master",
     datei: "vertrag/stream-manifest-2.json",
   },
 }
 
 function hole({ klon, ref, datei }) {
+  if (!klon) {
+    console.log(`NICHT GEMESSEN: kein Programmierordner, der Nachbar fuer ${datei} ist nicht auffindbar (BENEOS_PROGRAMMING setzen)`)
+    process.exit(2)
+  }
   let text
   try {
     text = execFileSync("git", ["-C", klon, "show", `${ref}:${datei}`],

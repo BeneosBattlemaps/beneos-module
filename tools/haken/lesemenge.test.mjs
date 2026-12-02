@@ -29,10 +29,12 @@
  *     benannte Import (Kalt-Review MO-086: 8 statt 135 Pfade bei stream-geteilt).
  *   G10. Der commit-msg-Haken lehnt einen Merge in stream-beta ab, der eine
  *     neue Testdatei ohne `G10: <pfad> <URTEIL>` bringt, und laesst ihn mit
- *     der Zeile durch.
+ *     der Zeile durch. Fehlt das Werkzeug, sperrt er den Merge laut, ein
+ *     gewoehnlicher Commit geht durch (MO-101); das prueft der Satz immer.
  *
  * Austritte: 0 gruen, 1 rot, 2 nicht gemessen (das G10-Werkzeug aus dem Hub
- * liegt nicht auf diesem Rechner; der Haken laeuft dort ohne diese Sperre).
+ * liegt nicht auf diesem Rechner; die Sperre mit Werkzeug ist dort nicht
+ * pruefbar, die Sperre ohne Werkzeug schon).
  */
 
 import { execFileSync, spawnSync } from "node:child_process"
@@ -41,9 +43,15 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
+import { programmierordner } from "../lib/programmierordner.mjs"
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
-const G10_WERKZEUG = "C:/Beneos/Beneos_programming/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
+// Der Hub liegt neben diesem Klon im Programmierordner (MO-101, Regel in
+// tools/lib/programmierordner.mjs); bis zum Umzug stand hier ein J:-Pfad.
+const PROGRAMMIERORDNER = programmierordner(WURZEL)
+const G10_WERKZEUG = PROGRAMMIERORDNER
+  ? `${PROGRAMMIERORDNER}/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs`
+  : null
 const t = pruefstand("lesemenge.test: der Haken waehlt nach gemessener Lesemenge (MO-086, G11)")
 
 /** Umgebung ohne Git-Variablen eines aeusseren Hakens (GIT_INDEX_FILE zeigte sonst ins echte Repo). */
@@ -318,10 +326,10 @@ t.abschnitt("Deckung und git-Formen")
 
 // -------------------------------------------------------------------- G10 --
 t.abschnitt("G10 am Merge durch den commit-msg-Haken")
-const g10da = existsSync(G10_WERKZEUG)
-if (!g10da) {
-  console.log(`  NICHT GEMESSEN  ${G10_WERKZEUG} fehlt auf diesem Rechner; der Haken laeuft hier ohne G10-Sperre`)
-} else {
+const g10da = Boolean(G10_WERKZEUG) && existsSync(G10_WERKZEUG)
+// Der Haken im Wegwerf-Repo saehe ohne Vorgabe neben dem Temp-Ordner nach dem
+// Hub; er bekommt den Programmierordner dieses Repositoriums mit.
+const g10MergeRepo = () => {
   const r = wegwerf("g10")
   git(r, "init", "-q", "-b", "stream-beta")
   schreib(r, "tools/haken/commit-msg", ausIndex("tools/haken/commit-msg"))
@@ -336,11 +344,45 @@ if (!g10da) {
   schreib(r, "liesmich.txt", "basis 2\n")
   git(r, "commit", "-q", "--no-verify", "-am", "weiter")
   git(r, "merge", "-q", "--no-ff", "--no-commit", "paket")
-  const nachricht = (text) => {
-    schreib(r, "nachricht.txt", text)
-    const h = spawnSync("sh", ["tools/haken/commit-msg", "nachricht.txt"], { cwd: r, env, encoding: "utf8" })
+  const nachricht = (text, ordnerVorgabe = PROGRAMMIERORDNER, cwd = r) => {
+    schreib(cwd, "nachricht.txt", text)
+    const h = spawnSync("sh", ["tools/haken/commit-msg", "nachricht.txt"],
+      { cwd, env: { ...env, BENEOS_PROGRAMMING: ordnerVorgabe ?? "" }, encoding: "utf8" })
     return { rc: h.status, aus: `${h.stdout}${h.stderr}` }
   }
+  return { r, nachricht }
+}
+
+// Fehlt das Werkzeug, sperrt der Haken den Merge laut (MO-101). Bis dahin liess
+// er still durch, und nach dem Umzug J: nach C: fiel die Sperre so unbemerkt
+// aus. Dieser Teil braucht den Hub nicht und laeuft auf jedem Rechner.
+{
+  const { r, nachricht } = g10MergeRepo()
+  const nirgends = path.join(wegwerf("kein-ordner"), "fehlt")
+  const gesperrt = nachricht("merge: paket\n\nG10: tools/neu.test.mjs BEHALTEN\n", nirgends)
+  t.gleich("Werkzeug fehlt, Merge in stream-beta: gesperrt", gesperrt.rc, 1)
+  t.gleich("Werkzeug fehlt: die Meldung nennt den gesuchten Pfad",
+    gesperrt.aus.includes(`${nirgends}/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs`), true)
+  t.gleich("Werkzeug fehlt: die Meldung nennt BENEOS_PROGRAMMING", gesperrt.aus.includes("BENEOS_PROGRAMMING"), true)
+  git(r, "merge", "--abort")
+  t.gleich("Gegenwert: Werkzeug fehlt, gewoehnlicher Commit: geht durch", nachricht("weiter\n", nirgends).rc, 0)
+  // Ein Merge in einen Paketzweig (etwa der Rueckmerge von stream-beta) prueft
+  // das Werkzeug nicht; ohne Werkzeug darf ihn der Haken also nicht sperren.
+  git(r, "checkout", "-q", "-b", "neben")
+  git(r, "merge", "-q", "--no-ff", "--no-commit", "paket")
+  t.gleich("Gegenwert: Werkzeug fehlt, Merge in einen Paketzweig: geht durch", nachricht("merge: paket\n", nirgends).rc, 0)
+  git(r, "merge", "--abort")
+  // Im verknuepften Arbeitsbaum liegt MERGE_HEAD unter .git/worktrees/<name>/.
+  const baum = path.join(wegwerf("g10-baum"), "wt")
+  git(r, "worktree", "add", "-q", baum, "stream-beta")
+  git(baum, "merge", "-q", "--no-ff", "--no-commit", "paket")
+  t.gleich("Werkzeug fehlt, Merge in stream-beta im verknuepften Arbeitsbaum: gesperrt", nachricht("merge: paket\n", nirgends, baum).rc, 1)
+}
+
+if (!g10da) {
+  console.log(`  NICHT GEMESSEN  ${G10_WERKZEUG ?? "der Hub (kein Programmierordner)"} fehlt auf diesem Rechner; die Sperre mit Werkzeug ist hier nicht pruefbar`)
+} else {
+  const { nachricht } = g10MergeRepo()
   const ohneZeile = nachricht("merge: paket\n")
   t.gleich("Merge mit neuer Testdatei ohne G10-Zeile: abgelehnt", ohneZeile.rc, 1)
   t.gleich("Merge ohne G10-Zeile: die Meldung nennt die Datei", ohneZeile.aus.includes("tools/neu.test.mjs"), true)

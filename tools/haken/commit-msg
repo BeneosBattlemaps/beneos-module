@@ -14,25 +14,58 @@
 # G10 AM MERGE (MO-086, G11, beneos-guardian). Vor dem Kennungsriegel und vor
 # seinem fruehen Ausstieg, denn die Sperre gilt auf jedem Integrationszweig.
 # `g10-merge-zeile.mjs` lehnt einen Merge ab, der eine neue Testdatei ohne die
-# Zeile `G10: <pfad> <URTEIL>` in der Nachricht bringt. Es liegt im Hub; fehlt
-# es (fremder Rechner, CI), laeuft der Haken ohne diese Sperre weiter, so wie
-# es das Werkzeug fuer seinen Einbau vorgibt.
+# Zeile `G10: <pfad> <URTEIL>` in der Nachricht bringt. Es liegt im Hub.
+#
+# WO DER HUB LIEGT (MO-101). Neben diesem Klon im Programmierordner, Regel in
+# tools/lib/programmierordner.mjs: BENEOS_PROGRAMMING, sonst der Elternordner
+# des Haupt-Klons (zweimal dirname auf das gemeinsame Git-Verzeichnis, das
+# trifft auch jeden verknuepften Arbeitsbaum). Bis zum Umzug J: nach C: stand
+# hier ein fester J:-Pfad; danach fand der Haken das Werkzeug nicht mehr und
+# liess jeden Merge still durch.
+#
+# FEHLT DAS WERKZEUG (oder node), sperrt der Haken einen Merge in einen
+# Integrationszweig und sagt, wo er gesucht hat. Ausserhalb eines solchen
+# Merges laesst das Werkzeug selbst jeden Commit durch; dort sperrt auch der
+# Haken nicht, sonst stuende jeder gewoehnliche Commit auf einem Rechner ohne
+# Hub. Die Einbauvorgabe im Kopf des Werkzeugs (fehlt es, frei lassen) gilt
+# hier bewusst nicht mehr: still durchlassen war genau der Ausfall.
 #
 # Die Integrationszweige liest das Werkzeug aus `git config beneos.g10-zweig`,
 # und ohne Eintrag gelten nur main, master und v2-Restart. Hier ist stream-beta
 # der Integrationszweig. Eine Einstellung im Klon ginge mit dem naechsten Klon
 # verloren und stuende in keinem Repo; deshalb setzt die Huelle sie nur fuer
 # diesen Aufruf ueber GIT_CONFIG_COUNT. Ist dort schon etwas gesetzt, wird
-# hochgezaehlt und nichts ueberschrieben.
-G10_WERKZEUG="C:/Beneos/Beneos_programming/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
-if [ -f "$G10_WERKZEUG" ] && command -v node >/dev/null 2>&1; then
+# hochgezaehlt und nichts ueberschrieben. G10_ZWEIGE ist dieselbe Liste fuer
+# die Sperre bei fehlendem Werkzeug.
+G10_ZWEIGE="stream-beta,main"
+G10_ORDNER=${BENEOS_PROGRAMMING:-}
+if [ -z "$G10_ORDNER" ]; then
+  G10_GEMEINSAM=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  [ -n "$G10_GEMEINSAM" ] && G10_ORDNER=$(dirname "$(dirname "$G10_GEMEINSAM")")
+fi
+G10_WERKZEUG="${G10_ORDNER:-<kein Programmierordner>}/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
+if [ -n "$G10_ORDNER" ] && [ -f "$G10_WERKZEUG" ] && command -v node >/dev/null 2>&1; then
   G10_N=${GIT_CONFIG_COUNT:-0}
   if ! env GIT_CONFIG_COUNT=$((G10_N + 1)) \
          "GIT_CONFIG_KEY_$G10_N=beneos.g10-zweig" \
-         "GIT_CONFIG_VALUE_$G10_N=stream-beta,main" \
+         "GIT_CONFIG_VALUE_$G10_N=$G10_ZWEIGE" \
          node "$G10_WERKZEUG" "$1"; then
     exit 1
   fi
+elif G10_MERGE=$(git rev-parse --git-path MERGE_HEAD) && [ -f "$G10_MERGE" ]; then
+  # Eigene Schreibweise statt der Merge-Erkennung des Kennungsriegels unten:
+  # deren Zeile ist woertlich Anker dreier Sabotagen (betreffkennung).
+  G10_ZWEIG=$(git symbolic-ref --short -q HEAD)
+  case ",$G10_ZWEIGE," in
+    *",$G10_ZWEIG,"*)
+      echo "commit-msg: G10-Sperre nicht pruefbar, der Merge in $G10_ZWEIG bleibt gesperrt (MO-101)." >&2
+      echo "  gesucht: $G10_WERKZEUG" >&2
+      echo "  node:    $(command -v node || echo fehlt)" >&2
+      echo "  Der Hub liegt im Programmierordner, Vorgabe der Elternordner des Haupt-Klons;" >&2
+      echo "  ein anderer Ort wird mit BENEOS_PROGRAMMING=<ordner> gesetzt." >&2
+      exit 1
+      ;;
+  esac
 fi
 
 MARKE='BeneosBattlemaps/beneos-module/stream-beta/module.json'
