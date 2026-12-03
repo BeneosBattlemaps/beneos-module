@@ -1169,7 +1169,7 @@ function istBild(url) {
 }
 
 function istSvg(url) {
-  return /\.svg$/i.test(String(url).split("?")[0])
+  return /\.svg(\?|$)/i.test(String(url))
 }
 
 /**
@@ -1249,8 +1249,13 @@ let ersatzFehlerGemeldet = false
  *
  * `ursache` ist `offline` oder `denied`, und sie bestimmt beides: das Bild und
  * die Kopfzeile, an der der Vorrat die Antwort abweist.
+ *
+ * `init` entscheidet bei einer .svg ueber das Format: PIXI liest sie als Text
+ * und braucht ein SVG, die Oberflaeche (stream-bilder.mjs) laesst nur Bildarten
+ * ohne image/svg+xml durch und bekommt deshalb das WebP-Ersatzbild; ein img
+ * erkennt das Format am Inhalt.
  */
-async function ersatzAntwort(url, ursache) {
+async function ersatzAntwort(url, ursache, init = undefined) {
   const kopf = {
     "Content-Type": "image/webp",
     "x-beneos-ersatz": ursache,
@@ -1258,7 +1263,7 @@ async function ersatzAntwort(url, ursache) {
   }
   // stre-T-760: dieselben Kopfzeilen der Ursache, damit `toStore` auch diese
   // Antwort abweist; nur Rumpf und Inhaltstyp folgen der Endung.
-  if (istSvg(url)) {
+  if (istSvg(url) && !fuerOberflaeche(init)) {
     return new Response(ERSATZ_SVG, { status: 200, headers: { ...kopf, "Content-Type": "image/svg+xml" } })
   }
   try {
@@ -1288,7 +1293,7 @@ function fuerOberflaeche(init) {
   return init?.beneosOberflaeche === true
 }
 
-async function offlineAntwort(url) {
+async function offlineAntwort(url, init = undefined) {
   meldeOffline(url)
   // Die Konsolenzeile darueber bleibt `debug`. In Worten sagt es seit
   // stre-T-166 die Meldestelle, einmal je Sitzung und jedem Client.
@@ -1330,7 +1335,7 @@ async function offlineAntwort(url) {
   // Die Trennung ist nicht Geschmack: PIXI waehlt seinen Ladeweg nach der
   // Endung der Adresse. Ein WebP als Antwort auf `.webm` ginge in den
   // Videoweg und scheiterte dort.
-  if (istBild(url)) return await ersatzAntwort(url, "offline")
+  if (istBild(url)) return await ersatzAntwort(url, "offline", init)
 
   return new Response(PIXEL, {
     status: 200,
@@ -2186,7 +2191,7 @@ async function alleImSpeicherBei(urls, an) {
       // wird. Ein Abruf der Oberflaeche liegt nicht in PIXI und bleibt aussen
       // vor (siehe stream-ersatz-speicher.mjs).
       if (!measuring && isOffline() && istBild(url) && !fuerOberflaeche(init)) merkeErsatz(url)
-      if (!measuring && isOffline()) return offlineAntwort(url)
+      if (!measuring && isOffline()) return offlineAntwort(url, init)
 
       // Laeuft gerade der Abruf des Sitzungszeichens (Weltstart, Erneuerung),
       // wartet die Anfrage darauf, damit schon die erste Szene ohne Schluessel
@@ -2404,7 +2409,7 @@ async function alleImSpeicherBei(urls, an) {
           meldeAusfall("netz", url)
           // stre-T-222: siehe stream-ersatz-speicher.mjs.
           if (!fuerOberflaeche(init)) merkeErsatz(url)
-          return await ersatzAntwort(url, "offline")
+          return await ersatzAntwort(url, "offline", init)
         }
         throw err
       }
@@ -2477,7 +2482,7 @@ async function alleImSpeicherBei(urls, an) {
           // aber bei fuenfzig abgewiesenen Tokens sind es fuenfzig offene
           // Stroeme, die auf den Aufraeumer warten.
           try { void response.body?.cancel() } catch (_) { /* egal */ }
-          return await ersatzAntwort(url, "denied")
+          return await ersatzAntwort(url, "denied", init)
         }
       } else {
         count("ok")

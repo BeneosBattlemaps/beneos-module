@@ -345,13 +345,17 @@ abschnitt("stre-T-760: eine .svg bekommt ein SVG als Ersatz, nie ein WebP und ni
 // PIXI waehlt den Lader nach der Endung der Adresse. Fuer .svg liest loadSVG
 // den Rumpf als Text; ein GIF oder WebP darin ergibt "Invalid Asset".
 const text = (r) => new TextDecoder().decode(r?.bytes ?? new Uint8Array())
+// Gueltig nach der Regel von PIXI 7 (SVGResource): geschlossen, Breite und
+// Hoehe groesser null. Ein Praefix "<svg" allein liesse ein offenes Tag durch,
+// an dem das Ladeversprechen von PIXI nie aufloest (Kalt-Review T-760).
+const gueltigesSvg = (r) => /^<svg\b[^>]*\swidth="[1-9]\d*"[^>]*\sheight="[1-9]\d*"[^>]*\/>$/.test(text(r))
 const svgAb = await hole("map_assets/icons/icon_handout.svg", "abgewiesen")
-gleich("T-760 Abweisung .svg: der Rumpf ist ein SVG", text(svgAb).startsWith("<svg"), true)
+gleich("T-760 Abweisung .svg: der Rumpf ist ein gueltiges SVG nach der Regel von PIXI", gueltigesSvg(svgAb), true)
 gleich("T-760 Abweisung .svg: Inhaltstyp image/svg+xml", svgAb.typ, "image/svg+xml")
 gleich("T-760 Abweisung .svg: Kopfzeilen der Ursache", `${svgAb.ersatz}|${svgAb.denied}|${svgAb.offline}`, "denied|1|null")
 const svgNetz = await hole("map_assets/icons/icon_move.svg", "netzfehler")
-gleich("T-760 Netzfehler .svg: nichts geworfen, der Rumpf ist ein SVG",
-  `${svgNetz.geworfen}|${text(svgNetz).startsWith("<svg")}`, "null|true")
+gleich("T-760 Netzfehler .svg: nichts geworfen, der Rumpf ist ein gueltiges SVG",
+  `${svgNetz.geworfen}|${gueltigesSvg(svgNetz)}`, "null|true")
 gleich("T-760 Netzfehler .svg: Kopfzeilen der Ursache", `${svgNetz.ersatz}|${svgNetz.offline}|${svgNetz.denied}`, "offline|1|null")
 // Zwei-Werte-Probe: dieselbe Abweisung auf .webp bleibt beim WebP-Ersatzbild.
 const webpAb = await hole(FORMEN.token, "abgewiesen")
@@ -361,6 +365,11 @@ gleich("T-760 Abweisung .webp: weiter das WebP-Ersatzbild",
 const svgGut = await hole("map_assets/icons/icon_leave.svg", "gut")
 gleich("T-760 berechtigt .svg: das SVG des Tores unveraendert, kein Ersatz",
   `${text(svgGut) === TORSVG}|${svgGut.ersatz}`, "true|null")
+// Die Oberflaeche (stream-bilder.mjs) laesst image/svg+xml nicht durch; sie
+// bekommt fuer eine .svg das WebP-Ersatzbild, das ein img am Inhalt erkennt.
+const svgOberflaeche = await hole("map_assets/icons/icon_region_map.svg", "abgewiesen", { beneosOberflaeche: true })
+gleich("T-760 Oberflaeche .svg abgewiesen: das WebP-Ersatzbild, weil stream-bilder kein SVG durchlaesst",
+  `${svgOberflaeche.typ}|${svgOberflaeche.ersatz}`, "image/webp|denied")
 
 // Nie im Vorrat. Nur hier mit Speicher, wie in stream-zusage.test.mjs.
 {
@@ -372,19 +381,23 @@ gleich("T-760 berechtigt .svg: das SVG des Tores unveraendert, kein Ersatz",
     async keys() { return [...ablage.keys()].map((s) => new Request(s)) },
   }
   const vorherCaches = globalThis.caches
+  const vorherVorrat = game.settings.get("beneos-module", "beneos-stream-local-cache")
   globalThis.caches = { async open() { return store }, async delete() { ablage.clear(); return true } }
-  await game.settings.set("beneos-module", "beneos-stream-local-cache", true)
-  const warte = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)) }
-  await hole("map_assets/icons/icon_overview.svg", "abgewiesen")
-  await hole("map_assets/icons/icon_help.svg", "netzfehler")
-  await hole("map_assets/icons/icon_scenery.svg", "gut")
-  await warte()
-  const liegt = (name) => [...ablage.keys()].some((k) => k.split("?")[0].endsWith(name))
-  gleich("T-760 nie im Vorrat: abgewiesene und vom Netzfehler ersetzte .svg liegen nicht darin",
-    `${liegt("icon_overview.svg")}|${liegt("icon_help.svg")}`, "false|false")
-  gleich("T-760 Gegenprobe Vorrat: eine berechtigte .svg liegt darin", liegt("icon_scenery.svg"), true)
-  await game.settings.set("beneos-module", "beneos-stream-local-cache", false)
-  globalThis.caches = vorherCaches
+  try {
+    await game.settings.set("beneos-module", "beneos-stream-local-cache", true)
+    const warte = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)) }
+    await hole("map_assets/icons/icon_overview.svg", "abgewiesen")
+    await hole("map_assets/icons/icon_help.svg", "netzfehler")
+    await hole("map_assets/icons/icon_scenery.svg", "gut")
+    await warte()
+    const liegt = (name) => [...ablage.keys()].some((k) => k.split("?")[0].endsWith(name))
+    gleich("T-760 nie im Vorrat: abgewiesene und vom Netzfehler ersetzte .svg liegen nicht darin",
+      `${liegt("icon_overview.svg")}|${liegt("icon_help.svg")}`, "false|false")
+    gleich("T-760 Gegenprobe Vorrat: eine berechtigte .svg liegt darin", liegt("icon_scenery.svg"), true)
+  } finally {
+    await game.settings.set("beneos-module", "beneos-stream-local-cache", vorherVorrat)
+    globalThis.caches = vorherCaches
+  }
 }
 
 // ===========================================================================
@@ -407,8 +420,11 @@ gleich("offline: ein Video bekommt kein Ersatzbild", offlineVideo.ersatz, null)
 gleich("offline: ein Video bekommt den Bildpunkt", offlineVideo.typ, "image/gif")
 gleich("offline: ein Video wird nicht gemerkt (stre-T-222)", gemerkt("karte.webm"), false)
 const offlineSvg = await hole("map_assets/icons/icon_worldmap.svg", "gut")
+const offlineSvgOberflaeche = await hole("map_assets/icons/icon_handout.svg", "gut", { beneosOberflaeche: true })
+gleich("T-760 Oberflaeche .svg offline: das WebP-Ersatzbild",
+  `${offlineSvgOberflaeche.typ}|${offlineSvgOberflaeche.ersatz}`, "image/webp|offline")
 gleich("T-760 offline .svg: SVG-Ersatz ohne Frage ans Tor, zum Verwerfen gemerkt",
-  `${text(offlineSvg).startsWith("<svg")}|${offlineSvg.offline}|${offlineSvg.amTor.length}|${gemerkt("map_assets/icons/icon_worldmap.svg")}`, "true|1|0|true")
+  `${gueltigesSvg(offlineSvg)}|${offlineSvg.offline}|${offlineSvg.amTor.length}|${gemerkt("map_assets/icons/icon_worldmap.svg")}`, "true|1|0|true")
 const offlineSteuer = await hole("manifest.json", "gut")
 gleich("offline: eine Steuerdatei bekommt HTTP 503 statt eines Bildes", offlineSteuer.status, 503)
 
@@ -485,5 +501,5 @@ console.log("\nNicht geprueft, ausdruecklich benannt:")
 console.log("- Ob das Ersatzbild im laufenden Foundry erscheint (Reihe 8 der Abnahme).")
 console.log("- Ob die Bilder gut aussehen. Geprueft sind Kopf, Masse, Alpha, Groesse.")
 console.log("- Ob der Erzeuger laeuft. Er braucht Pillow; die Ergebnisse liegen committet.")
-console.log("- Ein Ersatz aus dem Vorrat (Cache Storage). Der Satz faehrt ohne Vorrat.")
+console.log("- Ein Ersatz, der aus dem Vorrat geliefert wird. Nur der T-760-Abschnitt faehrt mit Vorrat und prueft, dass kein Ersatz hineingeht.")
 ende()
