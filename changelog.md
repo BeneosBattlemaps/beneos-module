@@ -9,33 +9,19 @@ All notable changes to this module will be documented in this file.
 Everything from the customer line up to 14.4.14 is now in the beta.
 
 **New**
-- New: Game Settings has a new entry, Beneos: Switch World to Streaming. It
-  switches locally installed Beneos creatures and maps in an existing world to
-  streaming. No file is deleted, and the switch can be reverted from the same
-  window.
+- New: The Game Settings entry Beneos: Switch World to Streaming moves the Beneos creatures and maps installed in an existing world to streaming without deleting any file, and you can switch back in the same window.
 
 **Changed**
-- Changed: Once the matching Beneos Cloud update is live, signing in with an
-  email code always sends the code first. If there is no Beneos account for
-  your address yet, you are asked whether to create one after you enter the
-  code, and the same code is used.
-- Changed: The code dialog shows the address the code was sent to right away,
-  with a Change email button, so a typo is easy to spot.
+- Changed: Once the matching Beneos Cloud update is live, signing in with an email code always sends the code first and offers to create a Beneos account with that same code if you have none yet.
+- Changed: The code dialog shows the address the code was sent to, with a Change email button, so you can spot a typo right away.
 - Changed: The unused password sign-in has been removed.
-- Changed: A Warlock without another spellcasting class no longer gets the
-  Pact Magic question, and Beneos spells go straight to the pact slots.
+- Changed: A Warlock without another spellcasting class no longer gets the Pact Magic question, and Beneos spells go straight to the pact slots.
 
 **Fixed**
-- Fixed: Answering No to the Pact Magic question on a Warlock with another
-  spellcasting class now keeps the spell on your regular spell slots.
-- Fixed: When Beneos Cloud withholds the stream key because this world's
-  Foundry ID is no longer linked to your account, the module now asks you
-  to sign in again.
-- Fixed: Worlds that installed streamed creatures before mid November no
-  longer keep your stream key in their creature list, so it stays out of
-  world exports.
-- Fixed: When the code could not be sent, the message now says so and asks
-  you to try again, instead of asking you to check your credentials.
+- Fixed: Answering No to the Pact Magic question on a Warlock with another spellcasting class now keeps the spell on your regular spell slots.
+- Fixed: When Beneos Cloud withholds the stream key because this world's Foundry ID is no longer linked to your account, the module now asks you to sign in again.
+- Fixed: Worlds that installed streamed creatures before mid November no longer keep your stream key in their creature list, so it stays out of world exports.
+- Fixed: When the code could not be sent, the message now says so and asks you to try again instead of asking you to check your credentials.
 
 ### 14.4.14 # unreleased
 
