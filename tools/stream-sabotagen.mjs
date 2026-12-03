@@ -2558,6 +2558,14 @@ const SABOTAGEN = [
   { satz: "lesemenge", ziel: ["git show HEAD ohne Pfad macht unbestimmt"], ersetze: [[LESEMENGE, "        if (sub !== \"rev-parse\" && mitPfad.length === 0 && beweglich.length) gruende.add(", "        if (false) gruende.add("]] }, // L39
   { satz: "lesemenge", ziel: ["Gegenwert: git show <fester Stand> bleibt bestimmt"], ersetze: [[LESEMENGE, "!a.includes(\":\") && !HEX.test(a))", "!a.includes(\":\"))"]] }, // L40
   { satz: "lesemenge", ziel: ["Kern ohne waehle: die Meldung nennt ihn"], ersetze: [[WACHE_STRE, "Kern ohne waehle, die Saetze dieser Wachendatei laufen nicht", "Kern alt, die Saetze dieser Wachendatei laufen nicht"]] }, // L41
+  // stre-T-803: Gegenseiten der Zeitgrenze von --schreiben (Grenze genannt,
+  // gruener Satz mit Karte, kein Satz bei 0 und 1.5). Marken ab L46, weil
+  // 286463f3 auf einem Nachbarzweig L42 bis L45 vergibt.
+  { satz: "lesemenge", ziel: ["ohne Angabe: der 6-s-Satz ist gruen und die Karte steht"], ersetze: [[LESEMENGE, "laufGrenze(\"lesemenge\", i < 0 ? null : ", "laufGrenze(\"lesemenge\", i < 0 ? \"2000\" : "]] }, // L46 Vorgabe ohne Schalter zu knapp
+  { satz: "lesemenge", ziel: ["--zeitgrenze 2000: die Grenze ist 2000 ms", "--zeitgrenze 30000: die Grenze ist 30000 ms"], ersetze: [[LESEMENGE, "melde(`lesemenge: Grenze je Satz ${zeit} ms`)", "melde(\"lesemenge: Grenze je Satz 600000 ms\")"]] }, // L47 Meldung nennt die Vorgabe statt der Grenze
+  { satz: "lesemenge", ziel: ["--zeitgrenze 30000: der 6-s-Satz ist gruen und die Karte steht"], ersetze: [[LESEMENGE, "    const lauf = messen(wurzel, satz, { zeit })", "    const lauf = messen(wurzel, satz, { zeit: Math.min(zeit, 5000) })"]] }, // L48 Grenze still gekappt
+  { satz: "lesemenge", ziel: ["--zeitgrenze 1.5: kein Satz gemessen, keine Karte"], ersetze: [[LESEMENGE, "i < 0 ? null : (argv[i + 1] ?? \"\"))", "i < 0 ? null : (argv[i + 1] === undefined ? \"\" : String(Math.round(Number(argv[i + 1])))))"]] }, // L49 Bruch gerundet statt abgewiesen
+  { satz: "lesemenge", ziel: ["--zeitgrenze 0: kein Satz gemessen, keine Karte"], ersetze: [[LESEMENGE, "i < 0 ? null : (argv[i + 1] ?? \"\"))", "i < 0 ? null : (argv[i + 1] === \"0\" ? \"1\" : (argv[i + 1] ?? \"\")))"]] }, // L50 Null auf 1 gehoben statt abgewiesen
   // ---------------------------------------------------------------- hinweis
   // stre-T-165/T-166: Meldestelle, Kartenschild, Anschlussstellen und Sprachen.
   { satz: "hinweis", ziel: ["zweite Abweisung derselben Sitzung: keine weitere","zweimal offline: keine weitere"], ersetze: [[HINWEIS, "  if (gemeldet.has(grund)) return false\n", "\n"]] },
