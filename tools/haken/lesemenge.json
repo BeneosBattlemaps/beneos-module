@@ -2792,6 +2792,7 @@
     "tools/pruefe-beta-zip.test.mjs",
     "tools/pruefe-katalog-offline.mjs",
     "tools/regression-planen.ps1",
+    "tools/regression-planen.test.mjs",
     "tools/regression.mjs",
     "tools/scene-merge-token-bench",
     "tools/scene-merge-token-bench/",
@@ -3889,6 +3890,7 @@
     "tools/pruefe-beta-zip.test.mjs",
     "tools/pruefe-katalog-offline.mjs",
     "tools/regression-planen.ps1",
+    "tools/regression-planen.test.mjs",
     "tools/regression.mjs",
     "tools/scene-merge-token-bench",
     "tools/scene-merge-token-bench/",
@@ -4013,6 +4015,12 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs"
+   ]
+  },
+  "tools/regression-planen.test.mjs": {
+   "lesemenge": [
+    "tools/lib/foundry-attrappe.mjs",
+    "tools/regression-planen.ps1"
    ]
   },
   "tools/scene-merge-token-bench/unit.mjs": {
@@ -4451,6 +4459,7 @@
     "tools/pruefe-beta-zip.mjs",
     "tools/pruefe-beta-zip.test.mjs",
     "tools/pruefe-katalog-offline.mjs",
+    "tools/regression-planen.test.mjs",
     "tools/regression.mjs",
     "tools/scene-merge-token-bench/",
     "tools/scene-merge-token-bench/unit.mjs",

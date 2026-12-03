@@ -29,6 +29,14 @@
   ein Handlauf schreibt `<git-dir>/beneos-regression.json`. Die Ausgabe des Laufs steht in
   `<git-common-dir>/beneos-nachtlauf.log`.
 
+  Nach dem Checkout startet -Laufen die frisch ausgecheckte Fassung dieses
+  Skripts genau einmal neu, mit -Nachgezogen (MO-094). Sonst liefe die
+  Fassung weiter, die vor dem Checkout geladen war, und eine Aenderung an
+  diesem Skript wirkte erst in der naechsten Nacht. Der zweite Lauf holt
+  und checkt nichts aus und startet deshalb nicht noch einmal neu; sein
+  Exitcode ist der Exitcode der Aufgabe, sein Protokoll steht in derselben
+  Datei.
+
 .EXAMPLE
   pwsh -NoProfile -File tools/regression-planen.ps1 -Eintragen
 #>
@@ -39,6 +47,8 @@ param(
   [Parameter(ParameterSetName = 'ein', Mandatory)][switch]$Eintragen,
   [Parameter(ParameterSetName = 'aus', Mandatory)][switch]$Austragen,
   [Parameter(ParameterSetName = 'lauf', Mandatory)][switch]$Laufen,
+  # Kennzeichen des Neustarts nach dem Checkout (MO-094); nur das Skript selbst setzt es.
+  [Parameter(ParameterSetName = 'lauf')][switch]$Nachgezogen,
   [Parameter(ParameterSetName = 'ein')][string]$Uhrzeit = '03:30'
 )
 $ErrorActionPreference = 'Stop'
@@ -122,17 +132,30 @@ if ($Eintragen) {
 
 # ------------------------------------------------------------------ -Laufen
 $beginn = Get-Date
-"== $($beginn.ToString('s')) Nachtlauf" | Out-File -FilePath $Protokoll -Append -Encoding utf8
+$art = if ($Nachgezogen) { 'Nachtlauf (nachgezogen)' } else { 'Nachtlauf' }
+"== $($beginn.ToString('s')) $art" | Out-File -FilePath $Protokoll -Append -Encoding utf8
 try {
-  Git-Text $Haupt @('fetch', '-q', 'origin', 'stream-beta') | Out-Null
-  if (-not (Test-Path (Join-Path $Baum '.git'))) {
-    Git-Text $Haupt @('worktree', 'add', '-q', '--detach', $Baum, $Zweig) | Out-Null
+  if (-not $Nachgezogen) {
+    Git-Text $Haupt @('fetch', '-q', 'origin', 'stream-beta') | Out-Null
+    if (-not (Test-Path (Join-Path $Baum '.git'))) {
+      Git-Text $Haupt @('worktree', 'add', '-q', '--detach', $Baum, $Zweig) | Out-Null
+    }
+    $schmutz = Git-Text $Baum @('status', '--porcelain')
+    if ($schmutz) {
+      throw "Der Nachtbaum $Baum ist nicht sauber; nichts wird verworfen.`n$schmutz"
+    }
+    Git-Text $Baum @('checkout', '-q', '--detach', $Zweig) | Out-Null
+    # >>> neustart
+    # Ab hier laeuft die frisch ausgecheckte Fassung (MO-094). Sie startet mit
+    # -Nachgezogen, holt und checkt deshalb nichts aus und startet nicht noch
+    # einmal neu. Ihr Exitcode wird der Exitcode der Aufgabe; Kopf- und
+    # Endzeile schreibt sie selbst ins Protokoll.
+    $fassung = Git-Text $Baum @('rev-parse', '--short=12', 'HEAD')
+    "Neustart mit der Fassung $fassung" | Out-File -FilePath $Protokoll -Append -Encoding utf8
+    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $Baum 'tools/regression-planen.ps1') -Laufen -Nachgezogen
+    exit $LASTEXITCODE
+    # <<< neustart
   }
-  $schmutz = Git-Text $Baum @('status', '--porcelain')
-  if ($schmutz) {
-    throw "Der Nachtbaum $Baum ist nicht sauber; nichts wird verworfen.`n$schmutz"
-  }
-  Git-Text $Baum @('checkout', '-q', '--detach', $Zweig) | Out-Null
   # >>> sh-pfad
   # Die Aufgabe erbt den PATH aus Machine und User, darin steht nur Git\cmd.
   # Die Haken-Saetze starten aber `sh` (MO-090: in der Nacht zum 01.12.2026
