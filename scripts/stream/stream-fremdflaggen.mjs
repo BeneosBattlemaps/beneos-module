@@ -54,7 +54,7 @@
  * Pruefsatz: `stream-fremdflaggen.test.mjs`.
  */
 import { MODULE_ID, SETTING, streamKey, schluesselfreiAdresse, schluesselStellen, istFremdLeser,
-         nachzugRiegelNehmen, nachzugRiegelLoesen, RUECKLAUF_ZWECK } from "./stream-settings.mjs"
+         nachzugRiegelNehmen, nachzugRiegelLoesen, RUECKLAUF_ZWECK, weltSammlungen } from "./stream-settings.mjs"
 
 /** Wie tief der Lauf in eingebettete Sammlungen steigt, wie `heileKinder`. */
 const TIEFE_KINDER = 4
@@ -182,12 +182,6 @@ async function dokumentLauf(doc, bericht, trocken) {
     bericht.fehler++
     console.warn(`Beneos Stream | Fremde Flags: ${wer(doc)} nicht geschrieben`)
   }
-}
-
-/** Die neun Weltsammlungen, die der Lauf liest. */
-function weltSammlungen() {
-  const g = globalThis.game
-  return [g.journal, g.actors, g.items, g.tables, g.cards, g.messages, g.scenes, g.playlists, g.macros]
 }
 
 async function durchlaufen(bericht, trocken) {

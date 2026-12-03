@@ -92,6 +92,8 @@ class Szene extends Dokument {}
 // Eine Art, die weder Leinwandfelder noch eingebettete Listen hat.
 class Region extends Dokument {}
 class Tagebuch extends Dokument {}
+class Kartenstapel extends Dokument {}
+class Nachricht extends Dokument {}
 
 globalThis.CONFIG.Tile = { documentClass: Kachel }
 globalThis.CONFIG.Note = { documentClass: Notiz }
@@ -101,6 +103,8 @@ globalThis.CONFIG.ActiveEffect = { documentClass: Effekt }
 globalThis.CONFIG.Scene = { documentClass: Szene }
 globalThis.CONFIG.Region = { documentClass: Region }
 globalThis.CONFIG.JournalEntry = { documentClass: Tagebuch }
+globalThis.CONFIG.Cards = { documentClass: Kartenstapel }
+globalThis.CONFIG.ChatMessage = { documentClass: Nachricht }
 
 installStreamLeinwand()
 installStreamExport()
@@ -264,6 +268,54 @@ t.abschnitt("F-10: der Installer schreibt unter den gepruefen Lesern schluesself
   const tief = { flags: { [MAT]: { teil: { flags: { [ANDERES]: { klang: KLANG } } } } } }
   applyStreamAddresses(tief, ziele)
   t.gleich("F-10 unter monks-active-tiles bleibt es schluesselfrei, auch tiefer", tief.flags[MAT].teil.flags[ANDERES].klang, FREI(KLANG))
+}
+
+t.abschnitt("stre-T-802: der Schluesselwechsel bereitet auch Tagebuch, Karten und Nachrichten neu vor")
+/*
+ * WARUM. Die Huelle um `prepareBaseData` sitzt an jeder Dokumentklasse aus
+ * `CONFIG`, also auch an JournalEntry, Cards und ChatMessage. Nach einer
+ * Rotation trugen deren vorbereitete Flags den alten Schluessel bis zum
+ * Neuladen: `neuVorbereiten` setzte nur sieben Sammlungen zurueck, der
+ * Startlauf liest neun. Jetzt kommen beide aus `weltSammlungen`.
+ */
+{
+  const welt = { journal: game.journal, cards: game.cards, messages: game.messages }
+  const neueWelt = () => {
+    game.journal = [new Tagebuch("JournalEntry", { _id: "tagebuch0000802", flags: matFlags(FREI(KLANG)) })]
+    game.cards = [new Kartenstapel("Cards", { _id: "karten000000802", flags: matFlags(FREI(KLANG)) })]
+    game.messages = [new Nachricht("ChatMessage", { _id: "nachricht000802", flags: matFlags(FREI(KLANG)) })]
+    return [game.journal[0], game.cards[0], game.messages[0]]
+  }
+  const wechsel = async (key) => { await haken.rufe("updateSetting", { key }) }
+  const stand = (docs, k) => docs.map((d) => zaehle(audio(d), k)).join(" ")
+
+  // Zwei Werte: der eigene Schluessel wechselt, eine fremde Einstellung wechselt.
+  let docs = neueWelt()
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  t.gleich("T-802 nach dem Wechsel: Tagebuch, Karten und Nachricht tragen den neuen Schluessel", stand(docs, NEU), "1 1 1")
+  t.gleich("T-802 nach dem Wechsel: der alte steht nicht mehr darin", stand(docs, SCHLUESSEL), "0 0 0")
+  schluessel = SCHLUESSEL
+  docs = neueWelt()
+  schluessel = NEU
+  await wechsel("core.fremdeEinstellung")
+  t.gleich("T-802 eine fremde Einstellung: nichts neu vorbereitet, der alte Schluessel bleibt", stand(docs, SCHLUESSEL), "1 1 1")
+
+  // Kein Legacy-Bruch: ohne Schluessel steht danach wieder `beneos://`.
+  schluessel = ""
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  t.gleich("T-802 ohne Schluessel: vorbereitet wieder beneos://", docs.map((d) => audio(d) === FREI(KLANG)).join(" "), "true true true")
+
+  // Kein Legacy-Bruch: im Download-Betrieb bereitet der Wechsel genauso vor.
+  schluessel = SCHLUESSEL
+  einstellungen[SETTING.mode] = false
+  docs = neueWelt()
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  einstellungen[SETTING.mode] = true
+  t.gleich("T-802 Download-Betrieb: der Wechsel bereitet genauso neu vor", stand(docs, NEU), "1 1 1")
+  schluessel = SCHLUESSEL
+  Object.assign(game, welt)
 }
 
 t.ende()

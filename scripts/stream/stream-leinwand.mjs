@@ -32,7 +32,7 @@
  * `VERBOTEN` in `stream-bilder.mjs` (OP-PRJ-177) bleibt unberuehrt.
  */
 
-import { schluesselfreiAdresse, leinwandAdresse, streamKey, MODULE_ID, SETTING, FREMD_LESER } from "./stream-settings.mjs"
+import { schluesselfreiAdresse, leinwandAdresse, streamKey, MODULE_ID, SETTING, FREMD_LESER, weltSammlungen } from "./stream-settings.mjs"
 import { medienAdresse } from "./stream-zeichen.mjs"
 
 /**
@@ -448,12 +448,17 @@ export function installStreamLeinwand() {
    * Die Basis gehoert dazu: `schluesselfreiAdresse` laesst einen fremden Host
    * stehen, und ein vorbereitetes Feld mit der alten Basis kaeme an einer
    * Schreibstelle samt Schluessel auf die Platte. Die Haken nur einmal.
+   *
+   * Die Sammlungen kommen aus `weltSammlungen`, derselben Liste wie im
+   * Startlauf (stre-T-802): die Huelle der fremden Leser sitzt an jeder
+   * Dokumentklasse, auch an Tagebuch, Karten und Nachrichten. Dazu die Nutzer
+   * mit ihren Leinwandfeldern.
    */
   if (hakenGesetzt) return
   hakenGesetzt = true
   const neuVorbereiten = (setting) => {
     if (!EINSTELLUNGEN.has(setting?.key)) return
-    for (const sammlung of [game.scenes, game.actors, game.playlists, game.items, game.tables, game.macros, game.users]) {
+    for (const sammlung of [...weltSammlungen(), game.users]) {
       for (const d of sammlung ?? []) {
         try { d.reset() } catch (_) { /* ein Dokument darf die anderen nicht aufhalten */ }
       }
