@@ -21,8 +21,7 @@ Everything from the customer line up to 14.4.14 is now in the beta.
   code, and the same code is used.
 - Changed: The code dialog shows the address the code was sent to right away,
   with a Change email button, so a typo is easy to spot.
-- Changed: Item card frames now match the new card format, so new item cards
-  fill them exactly.
+- Changed: The unused password sign-in has been removed.
 - Changed: A Warlock without another spellcasting class no longer gets the
   Pact Magic question, and Beneos spells go straight to the pact slots.
 
@@ -32,48 +31,11 @@ Everything from the customer line up to 14.4.14 is now in the beta.
 - Fixed: When Beneos Cloud withholds the stream key because this world's
   Foundry ID is no longer linked to your account, the module now asks you
   to sign in again.
-- Fixed: Signing in to Beneos Cloud no longer puts your email address and
-  sign-in code into the web address of the request, so they no longer end
-  up in server logs. The unused password sign-in has been removed.
-- Fixed: Beneos Cloud requests now carry your world ID inside the request
-  instead of the web address, which keeps it out of server logs.
 - Fixed: Worlds that installed streamed creatures before mid November no
   longer keep your stream key in their creature list, so it stays out of
   world exports.
 - Fixed: When the code could not be sent, the message now says so and asks
   you to try again, instead of asking you to check your credentials.
-- Fixed: In a narrow Beneos Cloud window the filter column no longer cuts
-  off the result cards. Below about 420 px the library switches to one
-  column, and the filters fold behind a "Filters" button above the results
-  that also shows how many filters are active.
-- Fixed: In the Beneos Cloud library the loot mechanics buttons now have a
-  clearly visible edge, and the search field and the source checkboxes show
-  a gold focus ring, so you can always see where keyboard input goes.
-- Fixed: In a narrow Beneos Cloud window the "Filters" button now stays in
-  place while you scroll through the open filters.
-- Fixed: In the Beneos Cloud library the filter dropdowns now show a gold
-  focus ring when you reach them with the keyboard.
-- Fixed: In the Beneos Cloud library the Origin filter no longer lists
-  Technoarcane and Giantforged twice, each option now finds all of its
-  items, and newly installed loot of one origin lands in one compendium
-  folder. Choosing Arcane no longer also shows Technoarcane items, and the
-  item details now show the origin emblem from the Item Codex in its origin
-  colour for every origin, including Beastforged, Infernal and Mutation
-  items, which showed no icon before. The emblem comes with the module, so
-  it also appears offline.
-- Fixed: When Beneos Cloud no longer recognises a world's sign-in, the GM
-  now gets a one-time notice to sign in again, also in worlds without a
-  linked Patreon account. Before, such worlds were signed out without any
-  explanation, and worlds with a linked Patreon account but no active
-  membership were told about Patreon access they never had.
-- Fixed: When a world's Foundry ID gets linked to a different Beneos
-  account, for example in a copied world, the GM now gets a one-time notice.
-  The world then uses that other account. To switch back, use Disconnect and
-  sign in again.
-- Fixed: When you sign in to Beneos Cloud with a correct code but the world
-  cannot be connected to your account, the module now says so and asks you
-  to request a new code. Before, it reported the code as invalid or expired,
-  although that code was already used up.
 
 ### 14.4.14 # unreleased
 
@@ -154,17 +116,6 @@ Everything from the customer line up to 14.4.14 is now in the beta.
 - Fixed: The Awoken origin rules no longer misspell "becomes".
 - Fixed: Pathfinder 2e spells now keep their range in the spell sheet and in chat cards while Beneos is active (thanks to Smeepo, #339).
 - Fixed: The Close button of the update notice is now readable in every game system, not only on hover.
-
-### 14.5.0-beta.13 # 2026-11-25
-
-**Fixed**
-- Fixed: Removing a creature or cleaning up orphaned entries now tells you
-  when it has to wait for another change to the Beneos compendiums, or for
-  an open dialog that needs your answer.
-- Fixed: Clicking Remove twice on the same creature no longer reports that
-  removing failed; it tells you a removal is already open or in progress.
-- Fixed: Dropping a Beneos Cloud spell onto a Warlock asks the Pact Magic
-  question once instead of twice.
 
 ### 14.5.0-beta.12 # 2026-11-25
 
