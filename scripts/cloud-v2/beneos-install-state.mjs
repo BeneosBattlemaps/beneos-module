@@ -634,7 +634,7 @@ export class BeneosInstallState {
    *               "download", because the full list is the safe superset:
    *               files that are not there are skipped anyway.
    */
-  static async recordInstall({ releaseDir, variant, assetId, sceneIds, sourceSignature, sceneCount, mode,
+  static async recordInstall({ releaseDir, variant, assetId, sceneIds, sourceSignature, packStand, sceneCount, mode,
                                karten, targets, displayName, docs }) {
     if (!releaseDir) return
     const all = this.getAll()
@@ -696,6 +696,10 @@ export class BeneosInstallState {
     // leiten ihn ueber `anzeigename()` aus `releaseDir` ab; das ist schlechter
     // als der echte, aber besser als eine Kachel ohne Beschriftung.
     if (displayName) all[key].displayName = String(displayName)
+    // Der Stand der installierten Variante aus der packInfo (MO-103). Daran
+    // entscheidet der naechste Lauf, ob die Quelldateien neu geladen werden;
+    // ein Vermerk ohne ihn laedt einmal neu. Siehe `install-frische.mjs`.
+    if (packStand) all[key].packStand = String(packStand)
     // Die Dokumentkennungen des Pakets. Ohne sie kann das Entfernen ohne Netz
     // Dateien freigeben, aber keine Szene, kein Journal und keinen Ordner aus
     // der Welt nehmen; genau das waere die halb entfernte Installation.

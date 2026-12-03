@@ -165,6 +165,11 @@
     "scripts/cloud-v2/install-badge.mjs"
    ]
   },
+  "scripts/cloud-v2/install-frische.test.mjs": {
+   "lesemenge": [
+    "scripts/cloud-v2/install-frische.mjs"
+   ]
+  },
   "scripts/cloud-v2/item-tooltip.test.mjs": {
    "lesemenge": [
     "scripts/cloud-v2/item-tooltip.mjs"
@@ -744,6 +749,7 @@
     "scripts/cloud-v2/home/update-check.mjs",
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
     "scripts/cloud-v2/item-tooltip.mjs",
     "scripts/cloud-v2/konto-wechsel.mjs",
     "scripts/cloud-v2/loot-generator.mjs",
@@ -1429,6 +1435,7 @@
     "scripts/cloud-v2/beneos-release-aliases.mjs",
     "scripts/cloud-v2/beneos-v14-scene-migration.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
     "scripts/cloud-v2/konto-wechsel.mjs",
     "scripts/cloud-v2/origin-schluessel.mjs",
     "scripts/cloud-v2/otp-fehler.mjs",
@@ -1638,6 +1645,8 @@
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
     "scripts/cloud-v2/install-badge.test.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
+    "scripts/cloud-v2/install-frische.test.mjs",
     "scripts/cloud-v2/item-tooltip.mjs",
     "scripts/cloud-v2/item-tooltip.test.mjs",
     "scripts/cloud-v2/kennung-anfrage.test.mjs",
@@ -2189,6 +2198,8 @@
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
     "scripts/cloud-v2/install-badge.test.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
+    "scripts/cloud-v2/install-frische.test.mjs",
     "scripts/cloud-v2/item-tooltip.mjs",
     "scripts/cloud-v2/item-tooltip.test.mjs",
     "scripts/cloud-v2/kennung-anfrage.test.mjs",
@@ -2461,6 +2472,7 @@
     "scripts/cloud-v2/home/update-check.mjs",
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
     "scripts/cloud-v2/item-tooltip.mjs",
     "scripts/cloud-v2/konto-wechsel.mjs",
     "scripts/cloud-v2/loot-generator.mjs",
@@ -2669,6 +2681,8 @@
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
     "scripts/cloud-v2/install-badge.test.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
+    "scripts/cloud-v2/install-frische.test.mjs",
     "scripts/cloud-v2/item-tooltip.mjs",
     "scripts/cloud-v2/item-tooltip.test.mjs",
     "scripts/cloud-v2/kennung-anfrage.test.mjs",
@@ -3296,6 +3310,8 @@
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
     "scripts/cloud-v2/install-badge.test.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
+    "scripts/cloud-v2/install-frische.test.mjs",
     "scripts/cloud-v2/item-tooltip.mjs",
     "scripts/cloud-v2/item-tooltip.test.mjs",
     "scripts/cloud-v2/kennung-anfrage.test.mjs",
@@ -3719,6 +3735,8 @@
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
     "scripts/cloud-v2/install-badge.test.mjs",
+    "scripts/cloud-v2/install-frische.mjs",
+    "scripts/cloud-v2/install-frische.test.mjs",
     "scripts/cloud-v2/item-tooltip.mjs",
     "scripts/cloud-v2/item-tooltip.test.mjs",
     "scripts/cloud-v2/kennung-anfrage.test.mjs",
