@@ -150,10 +150,16 @@ try {
     # -Nachgezogen, holt und checkt deshalb nichts aus und startet nicht noch
     # einmal neu. Ihr Exitcode wird der Exitcode der Aufgabe; Kopf- und
     # Endzeile schreibt sie selbst ins Protokoll.
+    # Kommt sie gar nicht erst in Gang (Parameter unbekannt, Parse-Fehler),
+    # schreibt sie nichts, und ihre Meldung steht nur auf der Konsole, die die
+    # Aufgabenplanung verwirft. Deshalb haengt dieser Lauf ihre Ausgabe nach
+    # ihrem Ende ans Protokoll; beide schreiben also nie zugleich.
     $fassung = Git-Text $Baum @('rev-parse', '--short=12', 'HEAD')
     "Neustart mit der Fassung $fassung" | Out-File -FilePath $Protokoll -Append -Encoding utf8
-    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $Baum 'tools/regression-planen.ps1') -Laufen -Nachgezogen
-    exit $LASTEXITCODE
+    $ausgabe = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $Baum 'tools/regression-planen.ps1') -Laufen -Nachgezogen 2>&1
+    $rcNeustart = $LASTEXITCODE
+    if ($ausgabe) { ($ausgabe | Out-String).Trim() | Out-File -FilePath $Protokoll -Append -Encoding utf8 }
+    exit $rcNeustart
     # <<< neustart
   }
   # >>> sh-pfad
