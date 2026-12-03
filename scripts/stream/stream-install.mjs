@@ -39,7 +39,7 @@
  * appears in no manifest, so it cannot be rewritten by accident.
  */
 
-import { MODULE_ID, assetUrl, downloadMode, pinStillsEnabled, schluesselfreiAdresse, streamBase, streamEnabled, streamKey } from "./stream-settings.mjs"
+import { MODULE_ID, assetUrl, downloadMode, istFremdLeser, pinStillsEnabled, schluesselfreiAdresse, streamBase, streamEnabled, streamKey } from "./stream-settings.mjs"
 // Die Gegenrichtung gibt es nicht: stream-fetch kennt weder diese Datei noch
 // `assetUrl`, deshalb kann kein Ladekreis entstehen.
 import { merkePruefsummen } from "./stream-fetch.mjs"
@@ -90,6 +90,16 @@ export function releaseFromPackage(packageId) {
 }
 
 /**
+ * Ein Fehler des Manifests mit seiner Art (stre-T-788): `fehlt` (404/410, das
+ * Release liegt nicht am Tor), `abgewiesen` (das Tor verweigert den Zugriff) oder
+ * `kaputt` (alles andere). Das Umstellfenster nennt danach dem Kunden den Grund;
+ * vorher stand jede Art unter "not available on the gate". Der Text bleibt.
+ */
+function manifestFehler(text, grund) {
+  return Object.assign(new Error(text), { grund })
+}
+
+/**
  * The file list of one release variant, as written by the preparation tool.
  * Every entry carries its role: `edge` stays an address, `local` is downloaded,
  * `doc` is a document collection.
@@ -104,17 +114,18 @@ export async function loadStreamManifest(release, variant) {
   const url = `${assetUrl(release, variant, "stream-manifest.json")}?t=${Date.now()}`
   const response = await fetch(url, { cache: "no-store" })
   if (!response.ok) {
-    throw new Error(`stream manifest unavailable (${response.status}) for ${release}/${variant}`)
+    throw manifestFehler(`stream manifest unavailable (${response.status}) for ${release}/${variant}`,
+      response.status === 404 || response.status === 410 ? "fehlt" : "kaputt")
   }
   // Weist das Tor ab, liefert es den Platzhalter mit 200 und dieser
   // Kopfzeile. Ohne die Abfrage kaeme ein roher Parserfehler beim Kunden an
   // (stre-T-115, im Rueckfall ist jede Zeile installierbar).
   if (response.headers?.get?.("x-beneos-denied") === "1") {
-    throw new Error(game.i18n.localize("BENEOS.Stream.ManifestDenied"))
+    throw manifestFehler(game.i18n.localize("BENEOS.Stream.ManifestDenied"), "abgewiesen")
   }
   const manifest = await response.json()
   if (!Array.isArray(manifest?.entries)) {
-    throw new Error(`stream manifest malformed for ${release}/${variant}`)
+    throw manifestFehler(`stream manifest malformed for ${release}/${variant}`, "kaputt")
   }
 
   // Adressen und Pruefsummen an den Abrufweg melden.
@@ -415,10 +426,16 @@ export function gateAdresseFuer(wert, streamTargets) {
  * etwa monks-active-tiles sein `audiofile`. Es spielt die Zeichenkette, wie
  * sie im Flag steht, und kann mit `beneos://` nichts anfangen; den Schluessel
  * setzt nur dieses Modul zur Anzeige ein. Dort steht deshalb die Toradresse,
- * im HTML ohne Form (a). Die Sperre `FELDER_NIE` gilt dort weiter. Probe im
- * Pruefsatz `stream-fremdflaggen.test.mjs`.
+ * im HTML ohne Form (a). Die Sperre `FELDER_NIE` gilt dort weiter.
  *
- * @param {boolean} fremd liegt der Wert unter dem Flag eines fremden Moduls
+ * AUSSER BEI DEN GEPRUEFTEN FREMDEN LESERN (stre-T-686, `FREMD_LESER`). Sie
+ * lesen die vorbereiteten Flags, und dort setzt `stream-leinwand.mjs` den
+ * Schluessel ein. Ein ganzer Wert unter ihrem Namensraum geht deshalb
+ * schluesselfrei ins Dokument; ihr HTML bleibt wie bei jedem fremden Modul.
+ * Proben im Pruefsatz `stream-fremdleser.test.mjs`.
+ *
+ * @param {string|boolean} fremd der fremde Namensraum, unter dem der Wert
+ *   liegt (der aeusserste zaehlt), sonst false
  */
 export function applyStreamAddresses(value, streamTargets, feld = null, fremd = false) {
   if (!streamTargets || !streamTargets.size) return value
@@ -470,7 +487,7 @@ export function applyStreamAddresses(value, streamTargets, feld = null, fremd = 
      * in Oberflaechen `blobFuer` in `stream-bilder.mjs`.
      */
     const target = gateAdresseFuer(value, streamTargets)
-    if (target) return fremd ? target : schluesselfreiAdresse(target)
+    if (target) return fremd && !istFremdLeser(fremd) ? target : schluesselfreiAdresse(target)
 
     // Der Vorfilter haelt die Regex von den zehntausenden gewoehnlichen
     // Feldwerten fern, die nie HTML sind.
@@ -510,9 +527,10 @@ export function applyStreamAddresses(value, streamTargets, feld = null, fremd = 
   if (value && typeof value === "object") {
     for (const k of Object.keys(value)) {
       if (k === "flags" && value[k] && typeof value[k] === "object" && !Array.isArray(value[k])) {
-        // Je Namensraum entscheiden: einmal fremd, immer fremd darunter.
+        // Je Namensraum entscheiden: einmal fremd, immer fremd darunter, und
+        // es zaehlt der aeusserste fremde Namensraum.
         for (const ns of Object.keys(value[k])) {
-          value[k][ns] = applyStreamAddresses(value[k][ns], streamTargets, ns, fremd || ns !== MODULE_ID)
+          value[k][ns] = applyStreamAddresses(value[k][ns], streamTargets, ns, fremd || (ns !== MODULE_ID ? ns : false))
         }
         continue
       }

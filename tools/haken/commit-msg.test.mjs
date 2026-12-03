@@ -82,6 +82,17 @@ const UMGEBUNG = {
 }
 delete UMGEBUNG.BENEOS_COMMIT_NOTWEG
 delete UMGEBUNG.BENEOS_IST_MERGE
+// Der Haken sperrt einen Merge in stream-beta, wenn er das G10-Werkzeug des Hubs
+// nicht findet (MO-101), und im tmpdir saehe er neben dem Wegwerfdepot nach.
+// Dieser Satz prueft den Kennungsriegel, nicht G10: eine Attrappe, die jeden
+// Merge durchlaesst, macht ihn vom Rechner unabhaengig. G10 prueft lesemenge.test.
+{
+  const ordner = wegwerf("kennung-ordner-")
+  const werkzeug = join(ordner, "beneos-claude-hub", "plugins", "beneos-guardian", "tools")
+  mkdirSync(werkzeug, { recursive: true })
+  writeFileSync(join(werkzeug, "g10-merge-zeile.mjs"), "process.exit(0)\n")
+  UMGEBUNG.BENEOS_PROGRAMMING = ordner
+}
 
 function git(dir, args, env = {}) {
   const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true, env: { ...UMGEBUNG, ...env } })

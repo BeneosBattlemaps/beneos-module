@@ -147,6 +147,28 @@ try {
   // --alle-saetze faehrt jeden Satz ohne Sabotage; getoetet endet das mit rc 2.
   const l4 = await laeufer("--alle-saetze", "--zeitgrenze", "1")
   p.gleich("Laeufer: --alle-saetze mit Toetung endet mit rc 2", l4.rc, 2)
+  // stre-T-799: --grundgrenze setzt nur den Grundlauf. Mit 1 ms wird er
+  // getoetet und nennt diese Grenze; ohne die Option lief er oben (l1) mit
+  // 120000 ms durch bis zu den Sabotagen. Ein ungueltiger Wert ist ein
+  // Aufruffehler (64), bevor ein Satz laeuft.
+  const g1 = await laeufer("--satz", "heilung", "--grundgrenze", "1")
+  p.gleich("Laeufer: --grundgrenze 1 toetet den Grundlauf, rc 2", g1.rc, 2)
+  p.gleich("Laeufer: --grundgrenze 1 nennt im Grundlauf die Grenze 1 ms",
+    /NICHT PRUEFBAR: heilung ist schon ohne Sabotage nicht gruen \(zeitgrenze: Zeitgrenze 1 ms/.test(g1.out), true)
+  p.gleich("Laeufer: ohne --grundgrenze erreicht der Lauf die Sabotagen", /NICHT PRUEFBAR S\d+ heilung/.test(l1.out), true)
+  const g2 = await laeufer("--satz", "heilung", "--grundgrenze", "abc")
+  p.gleich("Laeufer: --grundgrenze abc endet mit 64 und Meldung",
+    g2.rc === 64 && g2.out.includes("--grundgrenze needs whole milliseconds"), true)
+  p.gleich("Laeufer: --grundgrenze abc faehrt keinen Satz", g2.out.includes("ohne Sabotage"), false)
+  const g3 = await laeufer("--satz", "heilung", "--grundgrenze")
+  p.gleich("Laeufer: --grundgrenze ohne Wert endet mit 64", g3.rc, 64)
+  // Gegenwert: eine weite Grundgrenze laesst den Grundlauf durch, die
+  // Sabotagelaeufe behalten --zeitgrenze und sterben an 1 ms.
+  const g4 = await laeufer("--satz", "heilung", "--grundgrenze", "300000", "--zeitgrenze", "1")
+  p.gleich("Laeufer: --grundgrenze 300000 mit --zeitgrenze 1 laesst den Grundlauf durch",
+    g4.out.includes("ohne Sabotage nicht gruen"), false)
+  p.gleich("Laeufer: --grundgrenze 300000 mit --zeitgrenze 1 toetet die Sabotagen an 1 ms",
+    /NICHT PRUEFBAR S\d+ heilung: Zeitgrenze 1 ms/.test(g4.out), true)
 
   // stre-T-015: die Benches melden mit anderen Praefixen und brauchen
   // Argumente. Die Vorgabe bleibt der Stand davor.
@@ -192,6 +214,7 @@ try {
   p.gleich("base run: heilung keeps 120000", grund("heilung"), 120000)
   p.gleich("base run: doppelwache keeps 1500000", grund("doppelwache"), 1500000)
   p.gleich("base run: vorpush keeps 600000", grund("vorpush"), 600000)
+  p.gleich("base run: lesemenge gets 600000 (MO-101)", grund("lesemenge"), 600000)
   p.gleich("base run: a prototype name is no set and gets 120000", grund("constructor"), 120000)
   p.gleich("sabotage run without --zeitgrenze: heilung keeps 120000", lauf("heilung", null), 120000)
   p.gleich("sabotage run: an explicit --zeitgrenze 1 wins for heilung", lauf("heilung", "1"), 1)
@@ -199,6 +222,14 @@ try {
   const wirft = (roh) => { try { lauf("heilung", roh); return false } catch (e) { return e instanceof RangeError } }
   p.gleich("sabotage run: --zeitgrenze 0, empty, a fraction or text throws",
     ["0", "", "1.5", "abc"].map(wirft).join(","), "true,true,true,true")
+  // stre-T-799: --grundgrenze sets the base run limit, with the same rules as
+  // --zeitgrenze for the value. Without it the table above stays in force.
+  p.gleich("base run with --grundgrenze 5000: heilung gets 5000", grund("heilung", "5000"), 5000)
+  p.gleich("base run with --grundgrenze 1800000: lesemenge gets 1800000", grund("lesemenge", "1800000"), 1800000)
+  p.gleich("base run with --grundgrenze null: heilung keeps 120000", grund("heilung", null), 120000)
+  const grundWirft = (roh) => { try { grund("heilung", roh); return "" } catch (e) { return e instanceof RangeError ? e.message : "kein RangeError" } }
+  p.gleich("base run: --grundgrenze 0, empty, a fraction or text throws",
+    ["0", "", "1.5", "abc"].map((r) => grundWirft(r).startsWith("--grundgrenze needs whole milliseconds")).join(","), "true,true,true,true")
   p.gleich("erklaere names the limit grundGrenze gives doppelwache",
     String(baustein?.erklaere?.({ getoetet: true, ms: 5, signal: null, stderr: [] }, grund("doppelwache")) ?? "")
       .includes("Zeitgrenze 1500000 ms"), true)
@@ -211,7 +242,7 @@ try {
   const ende = quelle.indexOf("// ------------------------------------------------------------- Lauf")
   const rumpf = start >= 0 && ende > start ? quelle.slice(0, start) + quelle.slice(ende) : ""
   const zeilen = rumpf.split("\n")
-  const GRUND = "grundGrenze(satz)"
+  const GRUND = "grundGrenze(satz, grundRoh)"
   const LAUF = 'laufGrenze(s.satz, arg("--zeitgrenze"))'
   const laeufe = zeilen.filter((z) => z.includes("fahre(") && z.includes("SATZDATEI("))
   p.gleich("runner: four runs of a set file", laeufe.length, 4)
@@ -222,7 +253,7 @@ try {
   // Counted per kind: in the sabotage loop no `satz` is bound, so a base
   // limit there would throw instead of reporting.
   const meldungen = [...rumpf.matchAll(/erklaere\(/g)].length
-  const grundMeldungen = [...rumpf.matchAll(/erklaere\([ra], grundGrenze\(satz\)\)/g)].length
+  const grundMeldungen = [...rumpf.matchAll(/erklaere\([ra], grundGrenze\(satz, grundRoh\)\)/g)].length
   const laufMeldungen = [...rumpf.matchAll(/erklaere\([ra], laufGrenze\(s\.satz, arg\("--zeitgrenze"\)\)\)/g)].length
   p.gleich("runner: five messages explain a run", meldungen, 5)
   p.gleich("runner: two base run messages name grundGrenze", grundMeldungen, 2)

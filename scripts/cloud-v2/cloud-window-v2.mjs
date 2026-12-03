@@ -6062,7 +6062,8 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
   }
 
   static _onOpenSettings(_event, _target) {
-    const existing = Object.values(foundry.applications.instances ?? {})
+    // A Map: Object.values of it is always empty (MO-104).
+    const existing = Array.from(foundry.applications.instances?.values?.() ?? [])
       .find(a => a instanceof BeneosCloudSettingsV2)
     if (existing) {
       existing.bringToFront?.()

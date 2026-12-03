@@ -1,75 +1,87 @@
 /**
- * stream-fremdflaggen.mjs - der einmalige Ruecklauf der fremden Flags auf die
- * Toradresse (stre-T-128).
+ * stream-fremdflaggen.mjs - der Startlauf, der den Streamschluessel aus den
+ * Flags der geprueften fremden Leser nimmt (stre-T-686, ersetzt den Ruecklauf
+ * aus stre-T-128).
  *
- * WARUM. Zwischen stre-T-102 und stre-T-128 schrieb der Installer auch unter
- * `flags.<fremdes Modul>` die schluesselfreie Form `beneos://`. Ein fremdes
- * Modul, etwa monks-active-tiles mit seinem `audiofile`, spielt die
- * Zeichenkette so, wie sie dort steht, und `beneos://` kann kein Browser laden.
- * Die Regel beim Einbau steht seit stre-T-128 in `applyStreamAddresses`
- * (`stream-install.mjs`); dieser Lauf zieht Welten nach, die in der Zeit davor
- * eingebaut wurden.
+ * WARUM. Seit stre-T-128 stand unter `flags.monks-active-tiles` und
+ * `flags.pin-cushion` die Toradresse mit dem Streamschluessel, in der
+ * Dokumentablage (`data/scenes`, `data/actors`) und in jeder Ordnerkopie der
+ * Welt. Seit stre-T-686 steht dort `beneos://`, und erst das Vorbereiten des
+ * Dokuments setzt den Schluessel von heute ein (`stream-leinwand.mjs`,
+ * `installFremdLeser`). Dieser Lauf zieht Welten nach, die vorher eingebaut
+ * wurden.
  *
- * WAS ER TUT. Je Dokument der Weltsammlungen und je eingebettetem Dokument
- * eine Ebene tief: unter jedem Flag, dessen Namensraum nicht dieses Modul ist,
- * wird jeder GANZE Wert `beneos://...` zur Toradresse mit dem Schluessel von
- * heute (`leinwandAdresse`). Geschrieben wird der ganze oberste Wert
- * `flags.<x>`, damit Listen wie die Aktionen von monks-active-tiles als Ganzes
- * ersetzt werden und nicht nach Index verschmelzen.
+ * WAS ER TUT. Je Dokument der Weltsammlungen und je eingebettetem Dokument bis
+ * Tiefe 4 (Effekt unter Gegenstand unter Akteur, wie `heileKinder` in
+ * `stream-export.mjs`): unter jedem Namensraum aus `FREMD_LESER` wird jeder
+ * GANZE Wert, der eine Toradresse des eigenen Tors ist, schluesselfrei
+ * (`schluesselfreiAdresse`), mit welchem Schluessel auch immer. Geschrieben wird
+ * der ganze oberste Wert `flags.<ns>`, damit Listen wie die Aktionen von
+ * monks-active-tiles als Ganzes ersetzt werden und nicht nach Index
+ * verschmelzen.
  *
- * WAS ER NICHT TUT. `beneos://` mitten in einem Text (HTML) bleibt stehen und
- * wird als Rest gezaehlt: dort entscheidet nicht eine Zeichenkette, und ein
- * Umbau des Textes gehoert nicht in einen stillen Startlauf. Kompendien und
- * eingebettete Dokumente zweiter Tiefe fasst er nicht an.
+ * WAS ER NUR ZAEHLT, als Rest und ohne Werte:
+ *   - eine Toradresse mitten im Text (HTML) und eine unter einem fremden Host;
+ *   - ein `flags` innerhalb einer Liste, das kein Punktpfad erreicht;
+ *   - jeder andere fremde Namensraum: der behaelt die Toradresse (stre-T-128);
+ *   - die Kachelvorlagen von monks-active-tiles in dessen Welteinstellung
+ *     `tile-templates`: in die Einstellung eines fremden Moduls schreibt dieser
+ *     Lauf nicht (Plan T-686, F6). Beim Platzieren faltet das Schreibnetz;
+ *   - Kompendien, NUR im Trockenlauf: sie zu laden kostet Zeit, und der
+ *     Weltstart wartet auf diesen Lauf.
  *
- * EINMAL JE WELT. Die Marke `SETTING.fremdflaggenZurueck` wird nur nach einem
- * Lauf ohne Fehlschlag gesetzt, sonst versucht der naechste Start den Rest.
- * Gegen zwei gleichzeitige Spielleitungen laeuft er unter dem Weltriegel des
- * Adressnachzugs; findet er ihn besetzt, laeuft er beim naechsten Start. Den
- * Riegel nimmt er nur, wenn ein Zaehllauf vorab etwas umzustellen fand: der
- * Riegel wartet bis zu 1500 ms, und der Weltstart wartet auf diesen Lauf.
+ * KEINE WELTMARKE (Plan-Review T-686, Rueckstufen). Eine aeltere Fassung auf
+ * derselben Welt, nach einem Rueckstufen oder auf einer gespiegelten Instanz,
+ * schreibt die Toradresse zurueck. Eine Marke "erledigt" liesse das fuer immer
+ * stehen. Der Zaehllauf laeuft darum bei jedem GM-Start mit Schluessel; er
+ * braucht kein Netz, und den Weltriegel nimmt er nur bei Fund, wie
+ * `registerUmstellen` (stre-T-687). Die alte Marke `fremdflaggenZurueck` setzt
+ * er auf `true`: so startet eine aeltere Fassung ihren Ruecklauf auf dieser
+ * Welt nicht mehr.
  *
- * Die Zaehlzeile nennt nur Zahlen, keine Adresse und keinen Schluessel.
+ * Die Zaehlzeile nennt nur Zahlen, keine Adresse und keinen Schluessel; ein
+ * Fehler wird mit Art und Kennung gemeldet, nie mit seinem Text.
  * Pruefsatz: `stream-fremdflaggen.test.mjs`.
  */
-import { MODULE_ID, SETTING, streamKey, istPlatzhalter, leinwandAdresse,
+import { MODULE_ID, SETTING, streamKey, schluesselfreiAdresse, schluesselStellen, istFremdLeser,
          nachzugRiegelNehmen, nachzugRiegelLoesen, RUECKLAUF_ZWECK } from "./stream-settings.mjs"
 
-/** Faltet einen Wert: jeder ganze `beneos://`-Wert wird Toradresse. */
-function falteZurueck(wert, zahl) {
+/** Wie tief der Lauf in eingebettete Sammlungen steigt, wie `heileKinder`. */
+const TIEFE_KINDER = 4
+
+/** Die Welteinstellung, in der monks-active-tiles seine Kachelvorlagen haelt. */
+const VORLAGEN = ["monks-active-tiles", "tile-templates"]
+
+/**
+ * Faltet einen Wert: jeder ganze Wert mit einer Toradresse des eigenen Tors
+ * wird schluesselfrei. Was danach noch eine Schluesselstelle traegt, zaehlt als
+ * Rest.
+ */
+function falte(wert, zahl, tiefe = 0) {
   if (typeof wert === "string") {
-    if (istPlatzhalter(wert)) {
-      const tor = leinwandAdresse(wert)
-      if (tor !== wert) { zahl.adressen++; return tor }
-      zahl.rest++
-      return wert
-    }
-    if (wert.toLowerCase().includes("beneos://")) zahl.rest++
+    const neu = schluesselfreiAdresse(wert)
+    if (neu !== wert) { zahl.adressen++; return neu }
+    zahl.rest += schluesselStellen(wert)
     return wert
   }
-  if (Array.isArray(wert)) return wert.map((w) => falteZurueck(w, zahl))
-  if (wert && typeof wert === "object") {
-    const kopie = {}
-    for (const [k, v] of Object.entries(wert)) kopie[k] = falteZurueck(v, zahl)
-    return kopie
-  }
-  return wert
+  if (tiefe > 40 || !wert || typeof wert !== "object") return wert
+  if (Array.isArray(wert)) return wert.map((w) => falte(w, zahl, tiefe + 1))
+  const kopie = {}
+  for (const [k, v] of Object.entries(wert)) kopie[k] = falte(v, zahl, tiefe + 1)
+  return kopie
 }
 
 const istObjekt = (w) => !!w && typeof w === "object" && !Array.isArray(w)
 
 /**
- * Die Aenderung fuer die fremden Flags eines Quellobjekts, oder null.
+ * Die Aenderung fuer die Flags der geprueften fremden Leser eines
+ * Quellobjekts, oder null.
  *
  * Flags liegen nicht nur oben am Dokument: das Prototyp-Token eines Akteurs
- * traegt eigene (Kalt-Review W2). Darum wird das ganze Quellobjekt nach
- * `flags` abgesucht, und geschrieben wird je Fund ein Punktpfad wie
- * `prototypeToken.flags.<ns>`. `ohne` nimmt die eingebetteten Sammlungen aus,
- * die als eigene Dokumente geschrieben werden.
- *
- * Ein `flags` innerhalb einer Liste laesst sich nicht ueber einen Punktpfad
- * schreiben. Was dort an `beneos://` unter einem fremden Flag steht, zaehlt
- * als Rest und bleibt.
+ * traegt eigene. Darum wird das ganze Quellobjekt nach `flags` abgesucht, und
+ * geschrieben wird je Fund ein Punktpfad wie `prototypeToken.flags.<ns>`.
+ * `ohne` nimmt die eingebetteten Sammlungen aus, die als eigene Dokumente
+ * geschrieben werden.
  */
 export function flaggenAenderung(quelle, bericht, ohne = new Set()) {
   let aenderung = null
@@ -82,8 +94,9 @@ export function flaggenAenderung(quelle, bericht, ohne = new Set()) {
       if (k === "flags" && istObjekt(v)) {
         for (const [ns, inhalt] of Object.entries(v)) {
           if (ns === MODULE_ID) continue
+          if (!istFremdLeser(ns)) { bericht.rest += schluesselStellen(JSON.stringify(inhalt ?? null)); continue }
           const zahl = { adressen: 0, rest: 0 }
-          const neu = falteZurueck(inhalt, zahl)
+          const neu = falte(inhalt, zahl)
           bericht.rest += zahl.rest
           if (!zahl.adressen) continue
           if (inListe) { bericht.rest += zahl.adressen; continue }
@@ -100,100 +113,151 @@ export function flaggenAenderung(quelle, bericht, ohne = new Set()) {
   return aenderung
 }
 
-function markeGesetzt() {
-  try { return game.settings.get(MODULE_ID, SETTING.fremdflaggenZurueck) === true }
-  catch (_e) { return false }
+const sammlungen = (doc) => doc?.constructor?.metadata?.embedded ?? {}
+const ohneKinder = (doc) => new Set(Object.values(sammlungen(doc)))
+const wer = (doc) => `${doc?.documentName ?? "Dokument"} ${doc?.id ?? "?"}`
+
+/** Die Kinder je Sammlung in einem Schreibvorgang, danach deren Kinder. */
+async function kinderLauf(doc, bericht, trocken, tiefe) {
+  if (tiefe >= TIEFE_KINDER) return
+  for (const klasse of Object.keys(sammlungen(doc))) {
+    const sammlung = doc.getEmbeddedCollection?.(klasse)
+    if (typeof sammlung?.[Symbol.iterator] !== "function") continue
+    const kinder = [...sammlung]
+    const teile = []
+    for (const kind of kinder) {
+      const a = flaggenAenderung(kind.toObject(), bericht, ohneKinder(kind))
+      if (!a) continue
+      if (!kind?.id) {
+        bericht.fehler++
+        console.warn(`Beneos Stream | Fremde Flags: ${wer(doc)}, ${klasse} ohne Kennung nicht geschrieben`)
+        continue
+      }
+      teile.push({ ...a, _id: kind.id })
+    }
+    bericht.dokumente += teile.length
+    if (teile.length && !trocken) await doc.updateEmbeddedDocuments(klasse, teile)
+    for (const kind of kinder) await kinderLauf(kind, bericht, trocken, tiefe + 1)
+  }
 }
 
-/** Setzt die Marke; ein Fehlschlag zaehlt als Fehler, der naechste Start versucht es wieder. */
-async function markeSetzen(bericht) {
-  try { await game.settings.set(MODULE_ID, SETTING.fremdflaggenZurueck, true) }
-  catch (_e) { bericht.fehler++ }
+/** Ein Dokument mit seinen Kindern. Je Dokument gefangen, ohne Fehlertext. */
+async function dokumentLauf(doc, bericht, trocken) {
+  try {
+    const eigen = flaggenAenderung(doc.toObject(), bericht, ohneKinder(doc))
+    if (eigen) {
+      bericht.dokumente++
+      if (!trocken) await doc.update(eigen)
+    }
+    await kinderLauf(doc, bericht, trocken, 0)
+  } catch (_e) {
+    // Gemeldet werden Art und Kennung, nie der Fehlertext: der kann eine
+    // Adresse tragen.
+    bericht.fehler++
+    console.warn(`Beneos Stream | Fremde Flags: ${wer(doc)} nicht geschrieben`)
+  }
 }
 
 async function durchlaufen(bericht, trocken) {
   const g = globalThis.game
-  const sammlungen = [g.journal, g.actors, g.items, g.tables, g.cards, g.messages,
-    g.scenes, g.playlists, g.macros]
-  for (const sammlung of sammlungen) {
-    for (const doc of sammlung ?? []) {
-      // Gemeldet werden Art und Kennung, nie der Fehlertext: der kann eine
-      // Adresse tragen (Kalt-Review W3).
-      const wer = `${doc?.documentName ?? "Dokument"} ${doc?.id ?? "?"}`
-      try {
-        const quelle = doc.toObject()
-        const eingebettet = doc.constructor?.metadata?.embedded ?? {}
-        const eigen = flaggenAenderung(quelle, bericht, new Set(Object.values(eingebettet)))
-        const kinder = []
-        for (const [klasse, feld] of Object.entries(eingebettet)) {
-          const teile = []
-          for (const kind of Array.isArray(quelle[feld]) ? quelle[feld] : []) {
-            const a = flaggenAenderung(kind, bericht)
-            if (!a) continue
-            if (!kind?._id) {
-              bericht.fehler++
-              console.warn(`Beneos Stream | Fremde Flags: ${wer}, ${klasse} ohne Kennung nicht geschrieben`)
-              continue
-            }
-            teile.push({ ...a, _id: kind._id })
-          }
-          if (teile.length) kinder.push([klasse, teile])
-        }
-        if (!eigen && !kinder.length) continue
-        bericht.dokumente++
-        if (trocken) continue
-        if (eigen) await doc.update(eigen)
-        for (const [klasse, teile] of kinder) await doc.updateEmbeddedDocuments(klasse, teile)
-      } catch (_e) {
-        bericht.fehler++
-        console.warn(`Beneos Stream | Fremde Flags: ${wer} nicht geschrieben`)
-      }
-    }
+  const welt = [g.journal, g.actors, g.items, g.tables, g.cards, g.messages, g.scenes, g.playlists, g.macros]
+  for (const sammlung of welt) {
+    for (const doc of sammlung ?? []) await dokumentLauf(doc, bericht, trocken)
+  }
+}
+
+/** Die Schluesselstellen in den Kachelvorlagen von monks-active-tiles. */
+function vorlagenRest() {
+  try {
+    const wert = globalThis.game.settings.get(...VORLAGEN)
+    return schluesselStellen(typeof wert === "string" ? wert : JSON.stringify(wert ?? null))
+  } catch (_e) {
+    return 0
   }
 }
 
 /**
- * Der Ruecklauf. Nur fuer die Spielleitung, nur mit Schluessel, einmal je Welt.
+ * Die Schluesselstellen unter den Flags in Kompendien. Nur im Trockenlauf.
+ * Ein Kompendium, das sich nicht lesen laesst, zaehlt als Fehler, damit der
+ * Bericht nicht null Stellen meldet, wo er nichts gelesen hat.
+ */
+async function kompendienRest(bericht) {
+  for (const pack of globalThis.game?.packs ?? []) {
+    try {
+      for (const doc of await pack.getDocuments()) {
+        const zahl = { dokumente: 0, adressen: 0, rest: 0, fehler: 0 }
+        flaggenAenderung(doc.toObject(), zahl)
+        bericht.rest += zahl.adressen + zahl.rest
+      }
+    } catch (_e) {
+      // Ein Kompendium darf die anderen nicht aufhalten. Ohne Fehlertext, er
+      // kann eine Toradresse tragen.
+      bericht.fehler++
+      console.warn(`Beneos Stream | Fremde Flags: Kompendium ${pack?.collection ?? "?"} nicht gelesen`)
+    }
+  }
+}
+
+/** Setzt die alte Marke aus stre-T-128, damit eine aeltere Fassung nicht zuruecklaeuft. */
+async function alteMarkeSetzen(bericht) {
+  try {
+    if (game.settings.get(MODULE_ID, SETTING.fremdflaggenZurueck) === true) return
+    await game.settings.set(MODULE_ID, SETTING.fremdflaggenZurueck, true)
+  } catch (_e) {
+    bericht.fehler++
+  }
+}
+
+/**
+ * Der Lauf. Nur fuer die Spielleitung, nur mit Schluessel, bei jedem Start.
  *
- * @param {{trocken?: boolean}} optionen trocken: nur zaehlen, nichts schreiben
+ * @param {{trocken?: boolean}} optionen trocken: nur zaehlen, nichts schreiben,
+ *   dazu die Kompendien zaehlen
  * @returns {Promise<{dokumente:number, adressen:number, rest:number, fehler:number,
  *   trocken:boolean, grund:string}>}
  */
-export async function fremdflaggenZurueck({ trocken = false } = {}) {
+export async function fremdflaggenFalten({ trocken = false } = {}) {
   const bericht = { dokumente: 0, adressen: 0, rest: 0, fehler: 0, trocken, grund: "" }
   if (!globalThis.game?.user?.isGM) { bericht.grund = "kein gm"; return bericht }
   if (!streamKey()) { bericht.grund = "ohne schluessel"; return bericht }
-  if (markeGesetzt()) { bericht.grund = "erledigt"; return bericht }
 
   if (trocken) {
     await durchlaufen(bericht, true)
+    await kompendienRest(bericht)
   } else {
+    await alteMarkeSetzen(bericht)
     // Erst ohne Riegel zaehlen. Der Riegel wartet bis zu 1500 ms, und der
-    // Weltstart wartet auf diesen Lauf. In einer Welt ohne fremde Adresse
-    // setzt er darum nur die Marke und nimmt den Riegel gar nicht erst.
-    // Fand er nur Fehler, gibt es ebenso nichts zu schreiben; die Marke bleibt
-    // dann offen, und der naechste Start versucht es wieder (Kalt-Review W4).
+    // Weltstart wartet auf diesen Lauf; ohne Fund wird er gar nicht genommen.
     const vorab = { dokumente: 0, adressen: 0, rest: 0, fehler: 0 }
     await durchlaufen(vorab, true)
     if (vorab.adressen === 0) {
       bericht.rest = vorab.rest
-      bericht.fehler = vorab.fehler
-      if (vorab.fehler === 0) await markeSetzen(bericht)
+      bericht.fehler += vorab.fehler
     } else {
-      // Unter seinem Zweck, damit ein Adressnachzug, der den Riegel besetzt
-      // findet, auf diesen Lauf wartet statt abzusagen (Kalt-Review W5).
+      // Unter dem Zweck des Ruecklaufs, damit ein Adressnachzug, der den
+      // Riegel besetzt findet, auf diesen Lauf wartet statt abzusagen.
       const marke = await nachzugRiegelNehmen(RUECKLAUF_ZWECK)
       if (!marke) { bericht.grund = "riegel"; return bericht }
       try {
         await durchlaufen(bericht, false)
-        if (bericht.fehler === 0) await markeSetzen(bericht)
       } finally {
         await nachzugRiegelLoesen(marke)
       }
     }
   }
+  bericht.rest += vorlagenRest()
   bericht.grund = "gelaufen"
   console.log(`Beneos Stream | Fremde Flags${trocken ? " (trocken)" : ""}: ${bericht.dokumente} Dokumente, `
-    + `${bericht.adressen} Adressen auf das Tor, ${bericht.rest} Stellen belassen, ${bericht.fehler} Fehler`)
+    + `${bericht.adressen} Adressen schluesselfrei, ${bericht.rest} Stellen belassen, ${bericht.fehler} Fehler`)
   return bericht
+}
+
+/**
+ * Der Name aus stre-T-128, fuer Aufrufer der API. Der Ruecklauf auf die
+ * Toradresse laeuft in dieser Fassung nicht mehr: er machte aus `beneos://`
+ * wieder die Toradresse, und beide Laeufe spielten Pingpong. Darum zaehlt
+ * dieser Name nur noch, wie der Trockenlauf.
+ */
+export function fremdflaggenZurueck() {
+  return fremdflaggenFalten({ trocken: true })
 }

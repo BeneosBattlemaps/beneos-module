@@ -296,6 +296,9 @@ export const SABOTAGEN = [
     ersetze: [[BENCHDATEI("paket-grenze"), "/^(?:\\*\\/?(?=\\s|$)|", "/^(?:\\*\\/?\\b|"]] },
   { bench: "paket-grenze", ziel: ["[Muster] * und */ und docs/ gelten als zu weit"],
     ersetze: [[BENCHDATEI("paket-grenze"), "/^(?:\\*\\/?(?=\\s|$)|", "/^(?:\\*(?=\\s|$)|"]] },
+  // MO-102: ohne die Ordnerfrage gilt `docs/v1.0` als einzelne Datei.
+  { bench: "paket-grenze", ziel: ["[Muster] ein Ordner mit Punkt im Namen bleibt weit"],
+    ersetze: [[BENCHDATEI("paket-grenze"), "!(EINE_DATEI.test(z) && !ordner.has(pfadAus(z)))", "!EINE_DATEI.test(z)"]] },
   // Die Absturzwache: ein Wurf in E5, davor schon ein echter Befund in A2.
   // Beide bleiben rot, und die Wurfzeile traegt den Namen der gestarteten
   // Probe; faellt der Name weg, wird "E5 " nicht rot und das hier ein Befund.

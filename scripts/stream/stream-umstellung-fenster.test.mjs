@@ -16,7 +16,7 @@ const { gleich, abschnitt, ende } = pruefstand("stream-umstellung-fenster, Anzei
 const { SETTING } = await import("./stream-settings.mjs")
 installiereFoundry({ einstellungen: {
   [SETTING.key]: "pk_fenster_attrappe", [SETTING.base]: "https://gate.beneos.stream", [SETTING.mode]: true,
-  [SETTING.umstellung]: "", [SETTING.umstellungRiegel]: "",
+  [SETTING.umstellung]: "", [SETTING.umstellungRiegel]: "", [SETTING.installMode]: "stream",
 } })
 // Die Attrappe setzt keine Werte ein; hier sichtbar, damit "0 of 0" auffiele.
 globalThis.game.i18n.format = (k, d) => `${k} ${JSON.stringify(d)}`
@@ -246,6 +246,84 @@ abschnitt("Vorlage: Knoepfe stehen in ihren Bloecken")
   gleich("Vorlage: im laeuft-nicht-Block Start und Rueckweg", aktionen(ruheBlock), "start,revert")
   gleich("Vorlage: ausserhalb der beiden Bloecke keine Aktion",
     aktionen(vorlage.replace(stopBlock, "").replace(ruheBlock, "")), "")
+}
+
+abschnitt("Ohne Lieferung: das Fenster nennt den Grund (stre-T-759)")
+{
+  // Liefert das Konto Downloads oder streamt die Welt nicht, plant das Fenster
+  // nicht. Die drei Nullen waeren dann keine Zaehlung, darum steht dort ein
+  // Satz, warum nichts umgestellt wird.
+  const { readFileSync } = await import("node:fs")
+  const einst = async (werte) => { for (const [k, v] of Object.entries(werte)) await game.settings.set("beneos-module", k, v) }
+  const frisch = () => { const w = new BeneosUmstellungWindow(); w.render = () => {}; return w }
+  const planenVorher = BeneosUmstellungWindow.planen
+  BeneosUmstellungWindow.planen = async () => ({ kreaturen: leer, karten: leer, alle: [] })
+
+  await einst({ [SETTING.installMode]: "download" })
+  const d1 = await frisch()._prepareContext()
+  gleich("D1 download: Hinweis nennt den Download-Betrieb", String(d1.hinweis ?? "").endsWith("NothingDownload"), true)
+  gleich("D1 download: Start bleibt gesperrt", d1.kannStarten, false)
+  gleich("D1 download: keine Lokal-Zeilen", d1.lokal.length, 0)
+
+  await einst({ [SETTING.installMode]: "stream", [SETTING.mode]: false })
+  const d2 = await frisch()._prepareContext()
+  gleich("D2 Streaming aus: Hinweis nennt das fehlende Streaming", String(d2.hinweis ?? "").endsWith("NothingInactive"), true)
+
+  await einst({ [SETTING.mode]: true })
+  gleich("D3 Vorbedingung: Lieferung streamt", lieferungStreamt(), true)
+  const d3 = await frisch()._prepareContext()
+  gleich("D3 Streaming an: kein Hinweis", d3.hinweis, "")
+  BeneosUmstellungWindow.planen = planenVorher
+
+  const vorlage = readFileSync(new URL("../../templates/stream/umstellung.hbs", import.meta.url), "utf8")
+    .replace(/\{\{!--[\s\S]*?--\}\}|\{\{![\s\S]*?\}\}/g, "")
+  const m = vorlage.match(/\{\{#if hinweis\}\}([\s\S]*?)\{\{else\}\}([\s\S]*?)\{\{\/if\}\}/)
+  gleich("D4 Vorlage: Hinweis steht im if-Zweig", !!m && m[1].includes("{{hinweis}}"), true)
+  gleich("D4 Vorlage: die Zahlen stehen nur im else-Zweig",
+    !!m && m[2].includes("beneos-um-zahlen") && !vorlage.replace(m[0], "").includes("beneos-um-zahlen"), true)
+
+  const modul = JSON.parse(readFileSync(new URL("../../module.json", import.meta.url), "utf8"))
+  const en = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"))
+  for (const schluessel of ["BENEOS.Stream.Umstellung.NothingDownload", "BENEOS.Stream.Umstellung.NothingInactive"]) {
+    const fehler = []
+    for (const { lang, path } of modul.languages) {
+      const wert = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8"))[schluessel]
+      if (typeof wert !== "string" || !wert.trim()) fehler.push(`${lang} fehlt`)
+      else if (/[–—]/.test(wert)) fehler.push(`${lang} Gedankenstrich`)
+      else if (lang !== "en" && wert === en[schluessel]) fehler.push(`${lang} unuebersetzt`)
+    }
+    gleich(`D5 Sprachen: ${schluessel} in allen ${modul.languages.length} Dateien`, fehler.join(", "), "")
+  }
+}
+
+abschnitt("Karten ohne ladbares Manifest: der richtige Grund (stre-T-788)")
+{
+  // AC-10 Punkt 7: drei Ravenloft-Karten, deren Manifest das Tor abwies, standen
+  // unter "not available on the gate". Abgewiesen ist "access denied", ein
+  // kaputtes Manifest ein eigener Grund, nur ein fehlendes "nicht am Tor".
+  const { readFileSync } = await import("node:fs")
+  const zeilen = async (kartenLokal) => {
+    const w = new BeneosUmstellungWindow()
+    w.render = () => {}
+    w.stand = { kreaturen: leer, karten: { einheiten: [], lokal: { ...leer.lokal, abgewiesen: 0, manifestKaputt: 0, ...kartenLokal } }, alle: [], stellen: 0 }
+    // als Text, gleich vergleicht mit ===
+    return JSON.stringify(Object.fromEntries((await w._prepareContext()).lokal.map((z) => [z.text.split(".").pop(), z.n])))
+  }
+  gleich("M1 abgewiesen: unter ReasonDenied, nicht ReasonMissing", await zeilen({ abgewiesen: 3 }), '{"ReasonDenied":3}')
+  gleich("M2 kaputt: eigener Grund ReasonManifest", await zeilen({ manifestKaputt: 2 }), '{"ReasonManifest":2}')
+  gleich("M3 fehlt am Tor: weiter ReasonMissing", await zeilen({ manifest: 1 }), '{"ReasonMissing":1}')
+
+  const modul = JSON.parse(readFileSync(new URL("../../module.json", import.meta.url), "utf8"))
+  const en = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"))
+  const schluessel = "BENEOS.Stream.Umstellung.ReasonManifest"
+  const fehler = []
+  for (const { lang, path } of modul.languages) {
+    const wert = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8"))[schluessel]
+    if (typeof wert !== "string" || !wert.trim()) fehler.push(`${lang} fehlt`)
+    else if (/[–—]/.test(wert)) fehler.push(`${lang} Gedankenstrich`)
+    else if (lang !== "en" && wert === en[schluessel]) fehler.push(`${lang} unuebersetzt`)
+  }
+  gleich(`M4 Sprachen: ${schluessel} in allen ${modul.languages.length} Dateien`, fehler.join(", "), "")
 }
 
 ende()

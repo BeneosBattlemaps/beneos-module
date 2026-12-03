@@ -6,11 +6,19 @@
 <div class="beneos-um">
   <p>{{localize "BENEOS.Stream.Umstellung.Intro"}}</p>
 
+  {{!
+    Ohne streamende Lieferung wird nicht gezaehlt; dann steht statt drei
+    Nullen der Grund da (stre-T-759).
+  }}
+  {{#if hinweis}}
+  <p class="beneos-um-hinweis" role="status">{{hinweis}}</p>
+  {{else}}
   <dl class="beneos-um-zahlen">
     <dt>{{localize "BENEOS.Stream.Umstellung.Creatures"}}</dt><dd>{{kreaturen}}</dd>
     <dt>{{localize "BENEOS.Stream.Umstellung.Maps"}}</dt><dd>{{karten}}</dd>
     <dt>{{localize "BENEOS.Stream.Umstellung.Fields"}}</dt><dd>{{stellen}}</dd>
   </dl>
+  {{/if}}
 
   {{#if lokal.length}}
   <section class="beneos-um-lokal">
