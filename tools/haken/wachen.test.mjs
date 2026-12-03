@@ -338,6 +338,38 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
     rg.markenZiel([], "C:/k/.git", "C:/k/.git"), join("C:/k/.git", "beneos-regression.json"))
   p.gleich("ohne --nachtlauf liegt die Marke im git-Ordner des Paketbaums, nicht im gemeinsamen",
     rg.markenZiel([], "C:/k/.git", "C:/k/.git/worktrees/b"), join("C:/k/.git/worktrees/b", "beneos-regression.json"))
+  // MO-092: --nachtlauf gilt nur im Nachtbaum _wt/modu-nachtlauf. Ein Handlauf
+  // mit kopierter Befehlszeile ersetzte sonst die Marke der Pruefzeit-Wache.
+  const abweisung = typeof rg.nachtlaufAbweisung === "function" ? rg.nachtlaufAbweisung : null
+  p.gleich("--nachtlauf in einem Paketbaum wird abgewiesen",
+    Boolean(abweisung?.(["--nachtlauf"], "C:/x/_wt/modu-mo092")), true)
+  p.gleich("Gegenwert: --nachtlauf im Nachtbaum _wt/modu-nachtlauf gilt",
+    abweisung ? abweisung(["--nachtlauf"], "C:/x/_wt/modu-nachtlauf") : "keine Abweisung exportiert", "")
+  p.gleich("Gegenwert: ohne --nachtlauf wird kein Baum abgewiesen",
+    abweisung ? abweisung([], "C:/x/_wt/modu-mo092") : "keine Abweisung exportiert", "")
+  {
+    // Gespawnt wird nur, wenn der eigene Baum abgewiesen wird. Sonst startete
+    // die Probe eine volle Regression und schriebe die Nachtmarke: vor dem Fix
+    // (Abweisung fehlt) wie im Nachtbaum selbst.
+    const wurzel = resolve(HIER, "..", "..")
+    const eigene = abweisung ? abweisung(["--nachtlauf"], wurzel) : ""
+    if (abweisung && !eigene) {
+      p.gleich("--nachtlauf aus diesem Baum: entfaellt im Nachtbaum", wurzel.replace(/\\/g, "/").endsWith("_wt/modu-nachtlauf"), true)
+    } else {
+      // Die Marke schreibt erst das Ende eines vollen Laufs. Endet der Lauf
+      // vor `--liste` mit der Abweisung, hat er sie nicht beruehrt; ein
+      // Vergleich der Datei waere in der Kopie der Sabotagebank (ohne .git)
+      // immer leer wahr und bewachte nichts.
+      // `--liste` vorn: fehlt die Pruefung oder steht sie nicht zuerst, gibt
+      // der Lauf nur die Liste aus (Austritt 0) und startet keine Regression,
+      // die am Ende die Marke schriebe.
+      const r = abweisung
+        ? spawnSync(process.execPath, [join(HIER, "..", "regression.mjs"), "--liste", "--nachtlauf"], { cwd: wurzel, encoding: "utf8", timeout: 60000 })
+        : { status: null, stderr: "" }
+      p.gleich("--nachtlauf aus einem Paketbaum endet mit Austritt 1", r.status, 1)
+      p.gleich("und nennt den Grund", /nur im Nachtbaum/.test(String(r.stderr)), true)
+    }
+  }
 }
 p.gleich("die Regression faehrt jeden Zuruf-Satz der Bank einzeln (doppelwache, vorpush, vertrag, betreffkennung)",
   ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"]

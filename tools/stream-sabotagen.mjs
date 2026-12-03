@@ -2444,6 +2444,10 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["mit --nachtlauf liegt die Marke im gemeinsamen git-Ordner"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return false\n"]] }, // W42 (MO-090)
   { satz: "wachen", ziel: ["Gegenwert: ohne --nachtlauf liegt die Marke im eigenen Baum, auch im Hauptklon unter anderem Namen"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return true\n"]] }, // W43 (MO-090)
   { satz: "wachen", ziel: ["ohne --nachtlauf liegt die Marke im git-Ordner des Paketbaums, nicht im gemeinsamen"], ersetze: [[REGRESSION, "    : path.join(gitDir, \"beneos-regression.json\")\n", "    : path.join(commonDir, \"beneos-regression.json\")\n"]] }, // W44 (MO-090)
+  { satz: "wachen", ziel: ["--nachtlauf in einem Paketbaum wird abgewiesen"], ersetze: [[REGRESSION, "  if (!argv.includes(\"--nachtlauf\")) return \"\"\n", "  return \"\"\n"]] }, // W45 (MO-092)
+  { satz: "wachen", ziel: ["--nachtlauf aus einem Paketbaum endet mit Austritt 1", "und nennt den Grund"], ersetze: [[REGRESSION, "  const abweisung = nachtlaufAbweisung(argv, WURZEL)\n", "  const abweisung = \"\"\n"]] }, // W46 (MO-092)
+  { satz: "wachen", ziel: ["Gegenwert: --nachtlauf im Nachtbaum _wt/modu-nachtlauf gilt"], ersetze: [[REGRESSION, "  if (path.basename(voll) === \"modu-nachtlauf\" && path.basename(path.dirname(voll)) === \"_wt\") return \"\"\n", ""]] }, // W47 (MO-092)
+  { satz: "wachen", ziel: ["Gegenwert: ohne --nachtlauf wird kein Baum abgewiesen"], ersetze: [[REGRESSION, "  if (!argv.includes(\"--nachtlauf\")) return \"\"\n", "  if (argv.includes(\"--liste\")) return \"\"\n"]] }, // W48 (MO-092): weist auch den Handlauf ab, --liste bleibt
   // ------------------------------------------------------------- lesemenge
   // MO-086 (G11): Auswahl nach Lesemenge, Nachmessung, Sperrklinken, Spur, G10.
   { satz: "lesemenge", ziel: ["nur fremde Datei vorgemerkt: x laeuft nicht", "alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht"], ersetze: [[HAKEN, "    lm_hat gemessen \"$w_satz\" && return 1", "    lm_hat gemessen \"$w_satz\" && return 0"]] }, // L1

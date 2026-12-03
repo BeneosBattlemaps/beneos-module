@@ -37,6 +37,8 @@
  *   node tools/regression.mjs                       alles, schreibt die Marke des Baums
  *   node tools/regression.mjs --nachtlauf           alles, schreibt die gemeinsame Marke (nur die Aufgabe)
  *   node tools/regression.mjs --liste [--index]     was sie faehrt, je Zeile `satz<TAB>art`
+ * `--nachtlauf` gilt nur im Nachtbaum `_wt/modu-nachtlauf` der Aufgabe;
+ * aus jedem anderen Baum weist sie ihn mit Austritt 1 ab (MO-092).
  *
  * Austritt: 0 gruen, 1 rot, 2 nicht alles gemessen.
  */
@@ -105,6 +107,21 @@ export function markenZiel(argv, commonDir, gitDir) {
     : path.join(gitDir, "beneos-regression.json")
 }
 
+/**
+ * Darf dieser Lauf `--nachtlauf` tragen (MO-092)? Die Flagge gehoert allein
+ * der geplanten Aufgabe, und die faehrt den Baum `_wt/modu-nachtlauf`
+ * (regression-planen.ps1, `$Baum`). Ein Handlauf mit kopierter Befehlszeile
+ * ersetzte sonst die gemeinsame Marke, und die Pruefzeit-Wache laese ihn als
+ * Nachtlauf. Liefert "" fuer erlaubt, sonst den Satz fuer stderr.
+ */
+export function nachtlaufAbweisung(argv, wurzel) {
+  if (!argv.includes("--nachtlauf")) return ""
+  const voll = path.resolve(wurzel)
+  if (path.basename(voll) === "modu-nachtlauf" && path.basename(path.dirname(voll)) === "_wt") return ""
+  return `regression: --nachtlauf gilt nur im Nachtbaum _wt/modu-nachtlauf, nicht in ${voll}. `
+    + "Fuer einen Handlauf ohne --nachtlauf aufrufen: node tools/regression.mjs"
+}
+
 /** Was von einem Lauf ins Protokoll kommt: bei einer Bank jede Befundzeile, sonst das Ende. */
 export function auszug(art, aus) {
   const zeilen = aus.replace(/\s+$/, "").split("\n")
@@ -113,6 +130,13 @@ export function auszug(art, aus) {
 }
 
 function hauptprogramm(argv) {
+  // Vor jedem Satz und jedem Schreiben: eine abgewiesene Nachtflagge laesst
+  // die Marke unberuehrt (MO-092).
+  const abweisung = nachtlaufAbweisung(argv, WURZEL)
+  if (abweisung) {
+    console.error(abweisung)
+    return 1
+  }
   if (argv[0] === "--liste") {
     for (const { satz, art } of regressionsliste(argv.includes("--index") ? "index" : "platte")) console.log(`${satz}\t${art}`)
     return 0
