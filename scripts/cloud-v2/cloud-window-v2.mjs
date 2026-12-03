@@ -4146,7 +4146,7 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     } else if (assetKey && topdownMissing) {
       // Variant is installed but its -top.webp is missing from disk.
       // Route through the cloud-pending pipeline so the import refetches
-      // the token (server should now ship `top.image64`) and the post-
+      // the token (server should now ship the top image) and the post-
       // import drain places the variant in Top-Down mode.
       drag_data = {
         type: "Actor",

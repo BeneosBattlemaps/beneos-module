@@ -856,6 +856,7 @@
   "BENEOS.Cloud.Notification.ImportErrorToken": "Error en importar el token des de Beneos Cloud.",
   "BENEOS.Cloud.Notification.TopDownMissing": "Beneos: la variant Top-Down no està disponible per a {name}, es recorre a la 2.5D. Reinstal·la aquest token per obtenir-la del núvol.",
   "BENEOS.Cloud.Notification.UploadFailed": "Beneos: la pujada de {filename} ha fallat, el fitxer no s'ha desat al disc. Comprova els permisos i l'espai lliure de la carpeta de dades de Foundry, i reinstal·la.",
+  "BENEOS.Cloud.Notification.DownloadFailed": "Beneos: no s'han pogut baixar {count} imatge(s) de {name} des de Beneos Cloud. Torna'l a instal·lar per completar-lo.",
   "BENEOS.Cloud.Notification.PostInstallIncomplete": "Beneos: instal·lació de {kind} '{key}' incompleta, falten {count}/{total} aspecte(s) al disc ({aspects}). Reinstal·la aquest asset per obtenir les parts que falten.",
   "BENEOS.Cloud.Notification.ServerMissingAspects": "Beneos: el núvol no ha pogut lliurar {count} aspecte(s) per a {kind} '{key}' ({aspects}). La instal·lació local serà incompleta, contacta amb el suport si això persisteix.",
   "BENEOS.Cloud.Notification.BatchPartial": "Beneos: lot finalitzat, {ok}/{total} asset(s) instal·lats correctament, {failed} amb aspectes que falten. Consulta la consola per a més detalls.",

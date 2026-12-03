@@ -856,6 +856,7 @@
   "BENEOS.Cloud.Notification.ImportErrorToken": "Errore durante l'importazione del token da Beneos Cloud.",
   "BENEOS.Cloud.Notification.TopDownMissing": "Beneos: variante Top-Down non disponibile per {name}, ripiego sul 2.5D. Reinstalla questo token per recuperarla dal cloud.",
   "BENEOS.Cloud.Notification.UploadFailed": "Beneos: il caricamento di {filename} è fallito, il file non è arrivato sul disco. Controlla i permessi della cartella dati di Foundry e lo spazio libero, poi reinstalla.",
+  "BENEOS.Cloud.Notification.DownloadFailed": "Beneos: non è stato possibile scaricare {count} immagine/i di {name} da Beneos Cloud. Installalo di nuovo per completarlo.",
   "BENEOS.Cloud.Notification.PostInstallIncomplete": "Beneos: installazione di {kind} '{key}' incompleta, {count}/{total} aspetto/i mancante/i sul disco ({aspects}). Reinstalla questo asset per recuperare le parti mancanti.",
   "BENEOS.Cloud.Notification.ServerMissingAspects": "Beneos: il cloud non ha potuto fornire {count} aspetto/i per {kind} '{key}' ({aspects}). L'installazione locale sarà incompleta, contatta il supporto se il problema persiste.",
   "BENEOS.Cloud.Notification.BatchPartial": "Beneos: batch completato, {ok}/{total} asset installati correttamente, {failed} con aspetti mancanti. Vedi la console per i dettagli.",

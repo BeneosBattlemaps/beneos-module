@@ -17,6 +17,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: The repair dialog can now reset a missing roll table picture, and it checks journal images by the file they actually show instead of listing ones it cannot fix.
 - Fixed: Repairing missing file paths now also fixes pictures and videos in Markdown journal pages, including reference-style images, and a page only counts as repaired when the change took effect.
 - Fixed: After importing a scene pack, the check for missing files now also covers roll table pictures.
+- Fixed: Creature images are now downloaded one by one instead of in one large response, so creatures with many variants are less likely to fail to install.
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.
