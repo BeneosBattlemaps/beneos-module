@@ -69,6 +69,8 @@ let modulFehlt = false
 // fragt `stream-online.mjs` sie ab; antwortet sie nicht, ist die Sitzung offline.
 let torStumm = false
 const TORBYTES = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4])
+const TORSVG = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x"><svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle r="9"/></svg>'
+const TORPIXEL = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), (c) => c.charCodeAt(0))
 
 netz((adresse) => {
   if (adresse.startsWith(MODULPFAD)) {
@@ -81,6 +83,14 @@ netz((adresse) => {
   }
   if (adresse.startsWith(`${TOR}/`)) {
     if (tor === "netzfehler") return { wirf: "Failed to fetch" }
+    // stre-T-760: so antwortet das Tor auf eine .svg, gemessen am 03.12.2026.
+    // Mit Recht kommt das SVG, ohne Recht der GIF-Bildpunkt mit Abweisung.
+    if (adresse.split("?")[0].endsWith(".svg")) {
+      if (tor === "abgewiesen") {
+        return new Response(TORPIXEL, { status: 200, headers: { "Content-Type": "image/gif", "x-beneos-denied": "1" } })
+      }
+      return new Response(TORSVG, { status: 200, headers: { "Content-Type": "image/svg+xml" } })
+    }
     const kopf = { "Content-Type": "image/webp" }
     if (tor === "abgewiesen") kopf["x-beneos-denied"] = "1"
     return new Response(TORBYTES, { status: 200, headers: kopf })
@@ -330,6 +340,54 @@ gleich("Netzfehler auf einem Oberflaechenbild: Ersatz ja, gemerkt nein",
   `${oberflaecheNetz.ersatz}|${gemerkt("u-token.webp")}`, "offline|false")
 
 // ===========================================================================
+abschnitt("stre-T-760: eine .svg bekommt ein SVG als Ersatz, nie ein WebP und nie den Bildpunkt")
+
+// PIXI waehlt den Lader nach der Endung der Adresse. Fuer .svg liest loadSVG
+// den Rumpf als Text; ein GIF oder WebP darin ergibt "Invalid Asset".
+const text = (r) => new TextDecoder().decode(r?.bytes ?? new Uint8Array())
+const svgAb = await hole("map_assets/icons/icon_handout.svg", "abgewiesen")
+gleich("T-760 Abweisung .svg: der Rumpf ist ein SVG", text(svgAb).startsWith("<svg"), true)
+gleich("T-760 Abweisung .svg: Inhaltstyp image/svg+xml", svgAb.typ, "image/svg+xml")
+gleich("T-760 Abweisung .svg: Kopfzeilen der Ursache", `${svgAb.ersatz}|${svgAb.denied}|${svgAb.offline}`, "denied|1|null")
+const svgNetz = await hole("map_assets/icons/icon_move.svg", "netzfehler")
+gleich("T-760 Netzfehler .svg: nichts geworfen, der Rumpf ist ein SVG",
+  `${svgNetz.geworfen}|${text(svgNetz).startsWith("<svg")}`, "null|true")
+gleich("T-760 Netzfehler .svg: Kopfzeilen der Ursache", `${svgNetz.ersatz}|${svgNetz.offline}|${svgNetz.denied}`, "offline|1|null")
+// Zwei-Werte-Probe: dieselbe Abweisung auf .webp bleibt beim WebP-Ersatzbild.
+const webpAb = await hole(FORMEN.token, "abgewiesen")
+gleich("T-760 Abweisung .webp: weiter das WebP-Ersatzbild",
+  `${webpAb.typ}|${gleicheBytes(webpAb.bytes, datei("denied", "token"))}`, "image/webp|true")
+// Kein Bruch fuer den berechtigten Abruf: das SVG des Tores kommt unveraendert.
+const svgGut = await hole("map_assets/icons/icon_leave.svg", "gut")
+gleich("T-760 berechtigt .svg: das SVG des Tores unveraendert, kein Ersatz",
+  `${text(svgGut) === TORSVG}|${svgGut.ersatz}`, "true|null")
+
+// Nie im Vorrat. Nur hier mit Speicher, wie in stream-zusage.test.mjs.
+{
+  const ablage = new Map()
+  const store = {
+    async match(anfrage) { const r = ablage.get(String(anfrage?.url ?? anfrage)); return r ? r.clone() : undefined },
+    async put(anfrage, antwort) { ablage.set(String(anfrage?.url ?? anfrage), antwort.clone()) },
+    async delete(anfrage) { return ablage.delete(String(anfrage?.url ?? anfrage)) },
+    async keys() { return [...ablage.keys()].map((s) => new Request(s)) },
+  }
+  const vorherCaches = globalThis.caches
+  globalThis.caches = { async open() { return store }, async delete() { ablage.clear(); return true } }
+  await game.settings.set("beneos-module", "beneos-stream-local-cache", true)
+  const warte = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)) }
+  await hole("map_assets/icons/icon_overview.svg", "abgewiesen")
+  await hole("map_assets/icons/icon_help.svg", "netzfehler")
+  await hole("map_assets/icons/icon_scenery.svg", "gut")
+  await warte()
+  const liegt = (name) => [...ablage.keys()].some((k) => k.split("?")[0].endsWith(name))
+  gleich("T-760 nie im Vorrat: abgewiesene und vom Netzfehler ersetzte .svg liegen nicht darin",
+    `${liegt("icon_overview.svg")}|${liegt("icon_help.svg")}`, "false|false")
+  gleich("T-760 Gegenprobe Vorrat: eine berechtigte .svg liegt darin", liegt("icon_scenery.svg"), true)
+  await game.settings.set("beneos-module", "beneos-stream-local-cache", false)
+  globalThis.caches = vorherCaches
+}
+
+// ===========================================================================
 abschnitt("Ohne Verbindung kommt das Ersatzbild offline, ohne dass das Tor gefragt wird")
 
 // Drei Fehlschlaege in Folge und ein stummes Tor: die Sitzung ist offline.
@@ -348,6 +406,9 @@ const offlineVideo = await hole("karte.webm", "gut")
 gleich("offline: ein Video bekommt kein Ersatzbild", offlineVideo.ersatz, null)
 gleich("offline: ein Video bekommt den Bildpunkt", offlineVideo.typ, "image/gif")
 gleich("offline: ein Video wird nicht gemerkt (stre-T-222)", gemerkt("karte.webm"), false)
+const offlineSvg = await hole("map_assets/icons/icon_worldmap.svg", "gut")
+gleich("T-760 offline .svg: SVG-Ersatz ohne Frage ans Tor, zum Verwerfen gemerkt",
+  `${text(offlineSvg).startsWith("<svg")}|${offlineSvg.offline}|${offlineSvg.amTor.length}|${gemerkt("map_assets/icons/icon_worldmap.svg")}`, "true|1|0|true")
 const offlineSteuer = await hole("manifest.json", "gut")
 gleich("offline: eine Steuerdatei bekommt HTTP 503 statt eines Bildes", offlineSteuer.status, 503)
 

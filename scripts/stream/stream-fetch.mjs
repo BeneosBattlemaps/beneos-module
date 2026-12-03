@@ -1121,7 +1121,8 @@ function istMedium(url) {
  * NUR BILDER, NICHT VIDEO. Ein Video bekommt weiter den Bildpunkt. PIXI waehlt
  * seinen Ladeweg nach der Endung der ADRESSE und nicht nach dem Inhalt der
  * Antwort, ein WebP landete also im Videoweg. Das waere ein Fehler dort, wo
- * heute nur nichts zu sehen ist.
+ * heute nur nichts zu sehen ist. Aus demselben Grund bekommt eine .svg kein
+ * WebP, sondern ein durchsichtiges SVG (stre-T-760, siehe `istBild`).
  *
  * NICHT IN DEN VORRAT. Ein Platzhalter im Speicher sieht bei der Abnahme
  * richtig aus und macht den Ausfall danach dauerhaft. Die Ersatzantwort traegt
@@ -1152,9 +1153,32 @@ function ersatzForm(url) {
   return "journal"
 }
 
+/**
+ * Bekommt diese Adresse ein Ersatzbild? An dieser einen Regel haengen alle
+ * vier Stellen, an denen ein Ersatz entsteht (Abweisung, Netzfehler, bekannt
+ * offline, Merken fuer stre-T-222).
+ *
+ * SVG GEHOERT DAZU (stre-T-760). Ohne Ersatz kam bei Abweisung der GIF-
+ * Bildpunkt des Tores durch, und offline flog der Fehler weiter. Der
+ * SVG-Lader von PIXI liest den Rumpf als Text und meldete "Invalid Asset",
+ * gemessen 21 Mal fuer die Kartensymbole unter map_assets/icons/. Welches
+ * Format der Ersatz hat, entscheidet `ersatzAntwort` nach der Endung.
+ */
 function istBild(url) {
-  return /\.(webp|png|jpe?g)(\?|$)/i.test(String(url))
+  return /\.(webp|png|jpe?g|svg)(\?|$)/i.test(String(url))
 }
+
+function istSvg(url) {
+  return /\.svg$/i.test(String(url).split("?")[0])
+}
+
+/**
+ * Der Ersatz fuer eine .svg: ein durchsichtiges SVG von einem Bildpunkt.
+ * Ein WebP ginge hier nicht, denn PIXI waehlt den Lader nach der Endung der
+ * Adresse und liest eine .svg als Text. Dieselbe Form wie der Platzhalter in
+ * stream-html.mjs.
+ */
+const ERSATZ_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
 
 /**
  * Der unveraenderte Abruf, festgehalten beim Einbau des Ersatzes.
@@ -1231,6 +1255,11 @@ async function ersatzAntwort(url, ursache) {
     "Content-Type": "image/webp",
     "x-beneos-ersatz": ursache,
     [ursache === "offline" ? "x-beneos-offline" : "x-beneos-denied"]: "1",
+  }
+  // stre-T-760: dieselben Kopfzeilen der Ursache, damit `toStore` auch diese
+  // Antwort abweist; nur Rumpf und Inhaltstyp folgen der Endung.
+  if (istSvg(url)) {
+    return new Response(ERSATZ_SVG, { status: 200, headers: { ...kopf, "Content-Type": "image/svg+xml" } })
   }
   try {
     const bytes = await ersatzBytes(ursache, ersatzForm(url))
