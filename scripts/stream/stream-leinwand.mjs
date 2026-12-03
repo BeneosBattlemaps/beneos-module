@@ -474,17 +474,21 @@ export function installStreamLeinwand() {
     }
     // Den synthetischen Akteur setzt nur `ActorDelta.reset()` zurueck. Ein
     // verknuepfter Token zeigt den Akteur aus `game.actors`, der ist schon neu.
+    // Fehlschlaege werden gezaehlt und einmal gemeldet: ein reset(), das nach
+    // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
+    let fehler = 0
     for (const szene of game.scenes ?? []) {
       for (const t of szene?.tokens ?? []) {
-        try { if (!t.isLinked) t.delta?.reset() } catch (_) { /* naechster Token */ }
+        try { if (!t.isLinked) t.delta?.reset() } catch (_) { fehler++ }
       }
     }
     // `contents` fuehrt nur, was schon geladen ist; der Index ist nicht vorbereitet.
     for (const pack of game.packs ?? []) {
       for (const d of pack?.contents ?? []) {
-        try { d.reset() } catch (_) { /* ein Dokument darf die anderen nicht aufhalten */ }
+        try { d.reset() } catch (_) { fehler++ }
       }
     }
+    if (fehler > 0) console.warn(`Beneos Stream | Neuvorbereiten: ${fehler} Token oder Kompendiumdokumente nicht zurueckgesetzt`)
   }
   Hooks.on("createSetting", neuVorbereiten)
   Hooks.on("updateSetting", neuVorbereiten)

@@ -438,6 +438,30 @@ t.abschnitt("stre-T-808: der Wechsel bereitet auch synthetische Akteure und gela
   const genauEinmal = [...jeToken.values()].filter((n) => n === 1).length
   t.gleich("T-808 Menge: jeder der 2000 unverknuepften Token einmal zurueckgesetzt", `${jeToken.size} ${genauEinmal}`, "2000 2000")
   console.log(`  Messwert T-808: 2000 Delta-Resets in der Attrappe, ${dauer.toFixed(1)} ms`)
+
+  /*
+   * FEHLSCHLAEGE WERDEN GEZAEHLT (Durchsicht orch-modu-1). Ein reset(), das
+   * systematisch wirft, etwa nach einem Foundry-Update, bliebe sonst
+   * unsichtbar. Eine Warnung je Lauf mit der Zahl, keine je Element.
+   */
+  const wirft = { isLinked: false, delta: { reset() { throw new Error("pruefsatz") } } }
+  const warnungen = []
+  const warnVorher = console.warn
+  console.warn = (...a) => { warnungen.push(a.join(" ")) }
+  try {
+    game.scenes = [szeneMit([wirft, wirft, token(false, akteur("heil0000000808"))])]
+    game.packs = [{ contents: [{ reset() { throw new Error("pruefsatz") } }, akteur("heilpack000808")] }]
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    const meine = warnungen.filter((w) => w.includes("Neuvorbereiten"))
+    t.gleich("T-808 Fehlschlaege: genau eine Warnung mit der Zahl 3", `${meine.length} ${/\b3\b/.test(meine[0] ?? "")}`, "1 true")
+    warnungen.length = 0
+    game.scenes = [szeneMit([token(false, akteur("heil0000000809"))])]
+    game.packs = [{ contents: [akteur("heilpack000809")] }]
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-808 Fehlschlaege: ohne Fehlschlag keine Warnung", warnungen.filter((w) => w.includes("Neuvorbereiten")).length, 0)
+  } finally {
+    console.warn = warnVorher
+  }
   Object.assign(game, welt)
 }
 
