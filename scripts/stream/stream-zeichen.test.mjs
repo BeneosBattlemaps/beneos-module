@@ -82,7 +82,7 @@ netz((adresse, optionen) => {
 
 const einst = await import("./stream-settings.mjs")
 const f = await import("./stream-fetch.mjs")
-const { leinwandFelder } = await import("./stream-leinwand.mjs")
+const { leinwandFelder, fremdLeserVorbereiten } = await import("./stream-leinwand.mjs")
 const { videoTilesOf } = await import("./stream-canvas.mjs")
 const { medienAnzeigen } = await import("./stream-bilder.mjs")
 const { listReleases } = await import("./stream-install.mjs")
@@ -178,10 +178,16 @@ abschnitt("2. Fremde Flags und Weltdaten erben kein Zeichen (F1)")
 {
   const tor = einst.leinwandAdresse(KARTE)
   gleich("leinwandAdresse bleibt in Schluesselform", tor.includes(`/a/${SCHLUESSEL}/`) && !tor.includes("z."), true)
+  // Seit stre-T-686 setzt das Vorbereiten den Schluessel in die Flags der
+  // geprueften fremden Leser, nicht mehr der Startlauf.
+  const vorbereitet = { flags: { "monks-active-tiles": { bild: KARTE } }, _source: { flags: { "monks-active-tiles": { bild: KARTE } } } }
+  fremdLeserVorbereiten(vorbereitet)
+  const wert = vorbereitet.flags["monks-active-tiles"].bild
+  gleich("fremde Leser: vorbereitet in Schluesselform", wert.includes(`/a/${SCHLUESSEL}/`) && !wert.includes("z."), true)
+  // Und der Startlauf schreibt sie nie zurueck in die Quelle.
   const bericht = { adressen: 0, rest: 0 }
-  const aenderung = flaggenAenderung({ flags: { "monks-active-tiles": { bild: KARTE } } }, bericht)
-  const wert = JSON.stringify(aenderung)
-  gleich("fremdflaggenZurueck faltet in Schluesselform", wert.includes(`/a/${SCHLUESSEL}/`) && !wert.includes("z."), true)
+  gleich("fremde Leser: der Startlauf schreibt keine Toradresse",
+    JSON.stringify(flaggenAenderung({ flags: { "monks-active-tiles": { bild: wert } } }, bericht)).includes(`/a/${SCHLUESSEL}/`), false)
   gleich("assetUrl bleibt in Schluesselform", einst.assetUrl("beneos_bm_0113", "4k", "x.webp").includes("z."), false)
 }
 

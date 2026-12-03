@@ -39,7 +39,7 @@
  * appears in no manifest, so it cannot be rewritten by accident.
  */
 
-import { MODULE_ID, assetUrl, downloadMode, pinStillsEnabled, schluesselfreiAdresse, streamBase, streamEnabled, streamKey } from "./stream-settings.mjs"
+import { MODULE_ID, assetUrl, downloadMode, istFremdLeser, pinStillsEnabled, schluesselfreiAdresse, streamBase, streamEnabled, streamKey } from "./stream-settings.mjs"
 // Die Gegenrichtung gibt es nicht: stream-fetch kennt weder diese Datei noch
 // `assetUrl`, deshalb kann kein Ladekreis entstehen.
 import { merkePruefsummen } from "./stream-fetch.mjs"
@@ -415,10 +415,16 @@ export function gateAdresseFuer(wert, streamTargets) {
  * etwa monks-active-tiles sein `audiofile`. Es spielt die Zeichenkette, wie
  * sie im Flag steht, und kann mit `beneos://` nichts anfangen; den Schluessel
  * setzt nur dieses Modul zur Anzeige ein. Dort steht deshalb die Toradresse,
- * im HTML ohne Form (a). Die Sperre `FELDER_NIE` gilt dort weiter. Probe im
- * Pruefsatz `stream-fremdflaggen.test.mjs`.
+ * im HTML ohne Form (a). Die Sperre `FELDER_NIE` gilt dort weiter.
  *
- * @param {boolean} fremd liegt der Wert unter dem Flag eines fremden Moduls
+ * AUSSER BEI DEN GEPRUEFTEN FREMDEN LESERN (stre-T-686, `FREMD_LESER`). Sie
+ * lesen die vorbereiteten Flags, und dort setzt `stream-leinwand.mjs` den
+ * Schluessel ein. Ein ganzer Wert unter ihrem Namensraum geht deshalb
+ * schluesselfrei ins Dokument; ihr HTML bleibt wie bei jedem fremden Modul.
+ * Proben im Pruefsatz `stream-fremdleser.test.mjs`.
+ *
+ * @param {string|boolean} fremd der fremde Namensraum, unter dem der Wert
+ *   liegt (der aeusserste zaehlt), sonst false
  */
 export function applyStreamAddresses(value, streamTargets, feld = null, fremd = false) {
   if (!streamTargets || !streamTargets.size) return value
@@ -470,7 +476,7 @@ export function applyStreamAddresses(value, streamTargets, feld = null, fremd = 
      * in Oberflaechen `blobFuer` in `stream-bilder.mjs`.
      */
     const target = gateAdresseFuer(value, streamTargets)
-    if (target) return fremd ? target : schluesselfreiAdresse(target)
+    if (target) return fremd && !istFremdLeser(fremd) ? target : schluesselfreiAdresse(target)
 
     // Der Vorfilter haelt die Regex von den zehntausenden gewoehnlichen
     // Feldwerten fern, die nie HTML sind.
@@ -510,9 +516,10 @@ export function applyStreamAddresses(value, streamTargets, feld = null, fremd = 
   if (value && typeof value === "object") {
     for (const k of Object.keys(value)) {
       if (k === "flags" && value[k] && typeof value[k] === "object" && !Array.isArray(value[k])) {
-        // Je Namensraum entscheiden: einmal fremd, immer fremd darunter.
+        // Je Namensraum entscheiden: einmal fremd, immer fremd darunter, und
+        // es zaehlt der aeusserste fremde Namensraum.
         for (const ns of Object.keys(value[k])) {
-          value[k][ns] = applyStreamAddresses(value[k][ns], streamTargets, ns, fremd || ns !== MODULE_ID)
+          value[k][ns] = applyStreamAddresses(value[k][ns], streamTargets, ns, fremd || (ns !== MODULE_ID ? ns : false))
         }
         continue
       }

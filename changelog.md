@@ -23,6 +23,9 @@ All notable changes to this module will be documented in this file.
   fill them exactly.
 
 **Fixed**
+- Fixed: Sound and image files that Monk's Active Tiles and Pin Cushion play
+  from Beneos streaming are now saved in your scenes, tiles and notes without
+  your stream key.
 - Fixed: When Beneos Cloud withholds the stream key because this world's
   Foundry ID is no longer linked to your account, the module now asks you
   to sign in again.

@@ -686,6 +686,24 @@
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
+  "scripts/stream/stream-fremdleser.test.mjs": {
+   "lesemenge": [
+    "scripts/cloud-v2/cloud-kaufknopf.mjs",
+    "scripts/stream/stream-ersatz-speicher.mjs",
+    "scripts/stream/stream-export.mjs",
+    "scripts/stream/stream-fetch.mjs",
+    "scripts/stream/stream-hinweis.mjs",
+    "scripts/stream/stream-html.mjs",
+    "scripts/stream/stream-install.mjs",
+    "scripts/stream/stream-leinwand.mjs",
+    "scripts/stream/stream-online.mjs",
+    "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "tools/lib/foundry-attrappe.mjs"
+   ]
+  },
   "scripts/stream/stream-geteilt.test.mjs": {
    "lesemenge": [
     "scripts/",
@@ -1738,6 +1756,7 @@
     "scripts/stream/stream-flaggen.test.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
     "scripts/stream/stream-fremdflaggen.test.mjs",
+    "scripts/stream/stream-fremdleser.test.mjs",
     "scripts/stream/stream-geteilt.test.mjs",
     "scripts/stream/stream-hakenfehler.test.mjs",
     "scripts/stream/stream-heilung.test.mjs",
@@ -2280,6 +2299,7 @@
     "scripts/stream/stream-flaggen.test.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
     "scripts/stream/stream-fremdflaggen.test.mjs",
+    "scripts/stream/stream-fremdleser.test.mjs",
     "scripts/stream/stream-geteilt.test.mjs",
     "scripts/stream/stream-hakenfehler.test.mjs",
     "scripts/stream/stream-heilung.test.mjs",
@@ -2772,6 +2792,7 @@
     "scripts/stream/stream-flaggen.test.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
     "scripts/stream/stream-fremdflaggen.test.mjs",
+    "scripts/stream/stream-fremdleser.test.mjs",
     "scripts/stream/stream-geteilt.test.mjs",
     "scripts/stream/stream-hakenfehler.test.mjs",
     "scripts/stream/stream-heilung.test.mjs",
@@ -3390,6 +3411,7 @@
     "scripts/stream/stream-flaggen.test.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
     "scripts/stream/stream-fremdflaggen.test.mjs",
+    "scripts/stream/stream-fremdleser.test.mjs",
     "scripts/stream/stream-geteilt.test.mjs",
     "scripts/stream/stream-hakenfehler.test.mjs",
     "scripts/stream/stream-heilung.test.mjs",
@@ -3824,6 +3846,7 @@
     "scripts/stream/stream-flaggen.test.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
     "scripts/stream/stream-fremdflaggen.test.mjs",
+    "scripts/stream/stream-fremdleser.test.mjs",
     "scripts/stream/stream-geteilt.test.mjs",
     "scripts/stream/stream-hakenfehler.test.mjs",
     "scripts/stream/stream-heilung.test.mjs",

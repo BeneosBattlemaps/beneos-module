@@ -30,7 +30,8 @@ const GATE = "https://gate.beneos.stream"
 const { SETTING } = await import("./stream-settings.mjs")
 // Der letzte Abschnitt faehrt diesen Satz als Kindprozess mit Modus an.
 const KIND_MODUS_AN = process.env.EINBAU_KIND === "an"
-installiereFoundry({ einstellungen: { [SETTING.key]: SCHLUESSEL, [SETTING.base]: GATE, [SETTING.mode]: KIND_MODUS_AN } })
+installiereFoundry({ einstellungen: { [SETTING.key]: SCHLUESSEL, [SETTING.base]: GATE, [SETTING.mode]: KIND_MODUS_AN,
+  [SETTING.fremdflaggenZurueck]: false } })
 // Mit Modus an haengt der Einstieg Fensterhaken ein, die die Attrappe nicht stellt.
 if (KIND_MODUS_AN) globalThis.addEventListener ??= () => {}
 
@@ -229,9 +230,20 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
     // und nur der Einmal-Riegel haelt ihn auf.
     async updateEmbeddedDocuments(_k, teile) { geschrieben.push(...teile) },
   }
-  const vorher = { journal: globalThis.game.journal, user: globalThis.game.user }
+  const vorher = { journal: globalThis.game.journal, user: globalThis.game.user, macros: globalThis.game.macros }
   globalThis.game.journal = [journal]
   globalThis.game.user = { isGM: true }
+  /*
+   * F-18 (stre-T-686): Schritt 3 wirft, und der Fehlertext traegt eine
+   * Toradresse mit Schluessel. Geworfen wird erst, wenn die alte Marke steht;
+   * die setzt nur der echte Lauf, nicht der Trockenlauf. So bleibt die Folge
+   * unten rot, wenn Schritt 3 nur noch zaehlte.
+   */
+  globalThis.game.macros = { *[Symbol.iterator]() {
+    if (globalThis.game.settings.get("beneos-module", SETTING.fremdflaggenZurueck) === true) {
+      throw new Error(`kaputt ${GATE}/a/${SCHLUESSEL}/beneos_bm_0113/4k/x.ogg`)
+    }
+  } }
   const leise = console.log
   // Die Laeufe schreiben je eine Abschlusszeile; ihre Folge ist die Folge der Laeufe.
   const laufzeilen = []
@@ -264,6 +276,7 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
     `${trocken?.dokumente}|${trocken?.trocken}|${geschrieben.length - vorTrocken}`, "1|true|0")
   globalThis.game.journal = vorher.journal
   globalThis.game.user = vorher.user
+  globalThis.game.macros = vorher.macros
   gleich("Modus aus mit Schluessel: ready stellt Altseiten auf Form (a) um, einmal",
     `${geschrieben.length}|${!JSON.stringify(geschrieben).includes(SCHLUESSEL)}`, "1|true")
   /*
@@ -273,9 +286,13 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
    * Weltstarts. Der Trockenlauf oben schreibt eine weitere Altseiten-Zeile;
    * gezaehlt werden deshalb nur die Zeilen ohne "(trocken)".
    */
-  const folge = laufzeilen.filter((z) => !z.includes("(trocken)")).map((z) => z.replace("Beneos Stream | ", "").split(":")[0])
+  // Ein uebersprungener Schritt (Zeile ohne Text, F-18) steht an seiner Stelle.
+  const folge = laufzeilen.filter((z) => !z.includes("(trocken)"))
+    .map((z) => z.replace("Beneos Stream | ", "").split(":")[0].replace(/ uebersprungen$/, ""))
   gleich("ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register",
     folge.join(" > "), "Altseiten > Fremde Flags > Eigene Flags > Register")
+  gleich("F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext",
+    JSON.stringify(laufzeilen.filter((z) => z.startsWith("Beneos Stream | Fremde Flags"))), JSON.stringify(["Beneos Stream | Fremde Flags uebersprungen"]))
 }
 
 /*

@@ -32,7 +32,7 @@
  * `VERBOTEN` in `stream-bilder.mjs` (OP-PRJ-177) bleibt unberuehrt.
  */
 
-import { schluesselfreiAdresse, streamKey, MODULE_ID, SETTING } from "./stream-settings.mjs"
+import { schluesselfreiAdresse, leinwandAdresse, streamKey, MODULE_ID, SETTING, FREMD_LESER } from "./stream-settings.mjs"
 import { medienAdresse } from "./stream-zeichen.mjs"
 
 /**
@@ -210,8 +210,10 @@ export function schreibFelder(aenderung, felder) {
  *   `positions[].texture.src`. Die Positionen gehen beim Platzieren durch das
  *   Token-Netz, die Scheibe waehlt ueber `ersteLokaleAdresse`.
  *
- * Fremde Flags stehen bewusst nicht darin: ein fremdes Modul spielt die
- * Zeichenkette, wie sie dort steht, und braucht die Toradresse (stre-T-128).
+ * Fremde Flags stehen nicht darin. Die geprueften fremden Leser
+ * (`FREMD_LESER`, stre-T-686) faltet `schreibFlaggen` als ganzen Namensraum;
+ * jedes andere fremde Modul spielt die Zeichenkette, wie sie dort steht, und
+ * behaelt die Toradresse (stre-T-128).
  */
 export const FLAGGEN_FELDER = Object.freeze({
   "Tile": Object.freeze(["stream"]),
@@ -248,8 +250,9 @@ function falteAlles(behaelter, k, tiefe) {
 }
 
 /**
- * Faltet in einem Aenderungsobjekt die eigenen Flaggenfelder der Art, in jeder
- * Form, die Foundry annimmt: verschachtelt, flach
+ * Faltet in einem Aenderungsobjekt die eigenen Flaggenfelder der Art und die
+ * ganzen Namensraeume der geprueften fremden Leser (stre-T-686, bei jeder
+ * Art), in jeder Form, die Foundry annimmt: verschachtelt, flach
  * (`"flags.beneos-module.stream.video"`) und halb flach. Ein `==` vor einem
  * Segment (ersetzen) zaehlt wie das Segment; ein `-=` (loeschen) traegt keinen
  * Wert und bleibt stehen. Rein, ohne Foundry.
@@ -257,8 +260,10 @@ function falteAlles(behaelter, k, tiefe) {
  * @returns {number} wie viele Zeichenketten umgeschrieben wurden
  */
 export function schreibFlaggen(aenderung, art) {
-  const ziele = (FLAGGEN_FELDER[art] ?? []).map((k) => ["flags", MODULE_ID, k])
-  if (!ziele.length) return 0
+  const ziele = [
+    ...(FLAGGEN_FELDER[art] ?? []).map((k) => ["flags", MODULE_ID, k]),
+    ...FREMD_LESER.map((ns) => ["flags", ns]),
+  ]
   let zahl = 0
   const besuche = (obj, pfad, tiefe) => {
     if (tiefe > TIEFE || !obj || typeof obj !== "object" || Array.isArray(obj)) return
@@ -280,20 +285,98 @@ export function schreibFlaggen(aenderung, art) {
 
 /**
  * Die gefalteten Flaggenwerte eines Quellobjekts, als flache Aenderung
- * `{"flags.beneos-module.<k>": kopie}`; nur was sich aendert. Gearbeitet wird
- * in einer Kopie, die Quelle bleibt unberuehrt. Rein, ohne Foundry.
+ * `{"flags.beneos-module.<k>": kopie}`, dazu je geprueftem fremdem Leser
+ * `{"flags.<ns>": kopie}`; nur was sich aendert. Gearbeitet wird in einer
+ * Kopie, die Quelle bleibt unberuehrt. Rein, ohne Foundry.
  */
 export function falteWerte(art, daten) {
   const neu = {}
-  for (const k of FLAGGEN_FELDER[art] ?? []) {
+  const falte = (pfad, wert) => {
     try {
-      const wert = daten?.flags?.[MODULE_ID]?.[k]
-      if (wert == null) continue
+      if (wert == null) return
       const huelle = { wert: JSON.parse(JSON.stringify(wert)) }
-      if (falteAlles(huelle, "wert", 0) > 0) neu[`flags.${MODULE_ID}.${k}`] = huelle.wert
+      if (falteAlles(huelle, "wert", 0) > 0) neu[pfad] = huelle.wert
     } catch (_) { /* naechstes Flaggenfeld */ }
   }
+  for (const k of FLAGGEN_FELDER[art] ?? []) falte(`flags.${MODULE_ID}.${k}`, daten?.flags?.[MODULE_ID]?.[k])
+  for (const ns of FREMD_LESER) falte(`flags.${ns}`, daten?.flags?.[ns])
   return neu
+}
+
+/**
+ * Setzt in den VORBEREITETEN Flags der geprueften fremden Leser die Toradresse
+ * mit dem Schluessel von heute ein (stre-T-686). Nur ganze Werte: was
+ * `leinwandAdresse(schluesselfreiAdresse(wert))` aendert, also die
+ * schluesselfreie Form und eine Toradresse mit einem frueheren Schluessel.
+ * Lokale Pfade, ein fremder Host und HTML bleiben.
+ *
+ * Ohne Sitzungszeichen (`leinwandAdresse`, nicht `medienAdresse`): das fremde
+ * Modul gibt die Zeichenkette an die Audioschicht, und ein Zeichen, das nach
+ * 12 Stunden wechselt, liesse eine laengst vorbereitete Kachel stumm.
+ *
+ * TEILEN SICH VORBEREITUNG UND QUELLE DASSELBE OBJEKT, BLEIBT ALLES STEHEN.
+ * Foundry baut `doc.flags` als tiefe Kopie von `_source.flags`. Eine Klasse,
+ * die das anders haelt, bekaeme sonst den Schluessel auf die Platte; dann
+ * lieber `beneos://` und ein stummes Modul.
+ *
+ * @returns {number} wie viele Werte umgeschrieben wurden
+ */
+export function fremdLeserVorbereiten(doc) {
+  let zahl = 0
+  const setzeEin = (behaelter, k, tiefe) => {
+    if (tiefe > TIEFE) return
+    const wert = behaelter[k]
+    if (typeof wert === "string") {
+      const neu = leinwandAdresse(schluesselfreiAdresse(wert))
+      if (neu !== wert) { behaelter[k] = neu; zahl++ }
+      return
+    }
+    if (!wert || typeof wert !== "object") return
+    for (const kind of Object.keys(wert)) setzeEin(wert, kind, tiefe + 1)
+  }
+  for (const ns of FREMD_LESER) {
+    // Je Namensraum gefangen: einer, der wirft, darf den anderen nicht mitnehmen.
+    try {
+      const flaggen = doc?.flags
+      if (!flaggen || typeof flaggen !== "object" || !Object.hasOwn(flaggen, ns)) continue
+      if (flaggen[ns] === doc?._source?.flags?.[ns]) continue
+      setzeEin(flaggen, ns, 0)
+    } catch (_) { /* naechster Namensraum */ }
+  }
+  return zahl
+}
+
+/** Die Dokumentarten aus `CONFIG`, die eine Dokumentklasse fuehren. */
+function artenMitKlasse() {
+  const arten = []
+  for (const art of Object.keys(globalThis.CONFIG ?? {})) {
+    try { if (typeof globalThis.CONFIG[art]?.documentClass === "function") arten.push(art) } catch (_) { /* naechste Art */ }
+  }
+  return arten
+}
+
+/** Markiert einen Prototyp, damit ein zweiter Einbau nicht doppelt wickelt. */
+const FREMD_MARKE = Symbol.for("beneos.stream.fremdleser")
+
+/**
+ * Wickelt `prepareBaseData` JEDER Dokumentklasse aus `CONFIG` fuer die
+ * geprueften fremden Leser (stre-T-686). Jede, weil ein fremdes Modul Flags an
+ * jede Art haengen kann; `LEINWAND_FELDER` kennt nur die Arten mit eigenen
+ * Adressfeldern. Eine eigene Marke, damit die Huelle auch an einer Klasse
+ * sitzt, die `installStreamLeinwand` schon gewickelt hat.
+ */
+export function installFremdLeser() {
+  for (const art of artenMitKlasse()) {
+    const proto = globalThis.CONFIG[art].documentClass.prototype
+    if (!proto || Object.hasOwn(proto, FREMD_MARKE)) continue
+    const vorher = proto.prepareBaseData
+    Object.defineProperty(proto, FREMD_MARKE, { value: true })
+    proto.prepareBaseData = function beneosFremdLeser(...args) {
+      const r = vorher?.apply(this, args)
+      try { fremdLeserVorbereiten(this) } catch (_) { /* das Vorbereiten geht vor */ }
+      return r
+    }
+  }
 }
 
 /**
@@ -355,6 +438,7 @@ export function installStreamLeinwand() {
       return r
     }
   }
+  installFremdLeser()
 
   /*
    * DER SCHLUESSEL KANN SPAETER KOMMEN ODER WECHSELN, und die Basis auch. Eine
@@ -420,7 +504,8 @@ export function installStreamLeinwand() {
     let zahl = 0
     try { zahl += schreibFelder(daten, felderJe[art] ?? []) } catch (_) { /* das Speichern geht vor */ }
     try { zahl += eingebettet(art, daten, tiefe) } catch (_) { /* das Speichern geht vor */ }
-    // Die eigenen Flags (stre-T-122 B); fremde bleiben, siehe FLAGGEN_FELDER.
+    // Die eigenen Flags (stre-T-122 B) und die der geprueften fremden Leser
+    // (stre-T-686); andere fremde bleiben, siehe FLAGGEN_FELDER.
     try { zahl += schreibFlaggen(daten, art) } catch (_) { /* das Speichern geht vor */ }
     return zahl
   }
@@ -489,7 +574,9 @@ export function installStreamLeinwand() {
     }
     return neu
   }
-  for (const art of new Set([...Object.keys(SCHREIB_FELDER), ...Object.keys(EINGEBETTET)])) {
+  // Dazu jede Art aus CONFIG: die Flags der geprueften fremden Leser koennen an
+  // jedem Dokument haengen (stre-T-686).
+  for (const art of new Set([...Object.keys(SCHREIB_FELDER), ...Object.keys(EINGEBETTET), ...artenMitKlasse()])) {
     /*
      * Ohne Schluessel gibt es keine schluesselfreie Form zu schreiben:
      * `schluesselfreiAdresse` liesse jede Adresse stehen. Der fruehe Ausstieg

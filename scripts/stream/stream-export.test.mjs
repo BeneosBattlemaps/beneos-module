@@ -65,7 +65,10 @@ const KLANG = "beneos_assets/cloud/maps/pruef/pruef-klang.ogg"
 const BILD = "beneos_assets/cloud/maps/pruef/pruef-bild.webp"
 const TOR = (p) => assetUrl(REL, VAR, p)
 const FREI = (p) => platzhalterAdresse(REL, VAR, p)
-const MONKS = "monks-active-tiles"
+// Ein fremdes Modul ausserhalb von `FREMD_LESER`: dort heilt der Import. Die
+// geprueften fremden Leser falten seit stre-T-686, Proben im Abschnitt
+// "stre-T-686" unten.
+const MONKS = "monks-sound-enhancements"
 
 /* ------------------------------------------------------------- Attrappen */
 
@@ -418,6 +421,17 @@ t.abschnitt("Heilen beim Hereinkommen")
   t.gleich("fremdes HTML nach dem Rundlauf: wie vorher", a["flags.fremd-modul"]?.html, html)
 }
 {
+  // stre-T-686 Kalt-Review W1: auch unter einem geprueften fremden Leser
+  // heilt HTML mitten im Text wie vorher, nur ganze Werte werden gefaltet.
+  const html = `<p><img src="${TOR(BILD)}"> und ${TOR(KLANG)} Ende.</p>`
+  const welt = { _id: "kachel000000016", flags: { "monks-active-tiles": { html, klang: TOR(KLANG) } } }
+  const export_ = exp(new Kachel("Tile", welt), { keepId: true })
+  const w = await ruf("createTile", new Kachel("Tile", export_), {}, "nutzer")
+  const a = w.find(([, art]) => art === "update")?.[2] ?? {}
+  t.gleich("fremder Leser: HTML nach dem Rundlauf wie vorher", a["flags.monks-active-tiles"]?.html, html)
+  t.gleich("fremder Leser: der ganze Wert daneben bleibt beneos://", a["flags.monks-active-tiles"]?.klang, FREI(KLANG))
+}
+{
   // Enkel: Effekt unter Gegenstand unter Akteur.
   const akteur = new Akteur("Actor", {
     _id: "akteur000000002",
@@ -564,6 +578,49 @@ t.abschnitt("stre-T-142 C: Chatlog-Export")
   schluesselAn = false
   t.gleich("Chat ohne eigenen Schluessel: bytegleich", ausgabe(), mitTor)
   schluesselAn = true
+}
+
+t.abschnitt("stre-T-686: unter den geprueften fremden Lesern wird gefaltet, nicht geheilt")
+{
+  const MAT = "monks-active-tiles"
+  // F-14: ein Import mit beneos:// unter monks-active-tiles bleibt so; daneben
+  // heilt der Namensraum ausserhalb der Liste wie bisher (Gegenwert).
+  const k = new Kachel("Tile", { _id: "kachel000000686", flags: { [MAT]: { klang: FREI(KLANG) }, [MONKS]: { klang: FREI(KLANG) } } })
+  const w = await ruf("createTile", k, {}, "nutzer")
+  const a = w.find(([, art]) => art === "update")?.[2] ?? {}
+  t.gleich("F-14 monks-active-tiles mit beneos:// wird nicht geheilt", `flags.${MAT}` in a, false)
+  t.gleich("F-14 der andere fremde Namensraum heilt wie bisher", a[`flags.${MONKS}`]?.klang, TOR(KLANG))
+}
+{
+  // F-14b: importFromJSON schreibt mit noHook, das Schreibnetz sieht es nicht.
+  // Eine Toradresse mit fremdem und eine mit eigenem Schluessel unter
+  // monks-active-tiles werden schluesselfrei, auch an der eingebetteten Kachel.
+  const MAT = "monks-active-tiles"
+  const ANDERER = "pk_anderes_konto_pruef_686"
+  const MIT = (k, p) => TOR(p).split(SCHLUESSEL).join(k)
+  const quelle = {
+    _id: "szene0000000686",
+    flags: { [MAT]: { fremd: MIT(ANDERER, KLANG), eigen: TOR(KLANG), lokal: "sounds/x.ogg" } },
+    tiles: [{ _id: "kachel000000687", flags: { [MAT]: { actions: [{ data: { audiofile: TOR(KLANG) } }] } } }],
+  }
+  const s = new Szene("Scene", quelle)
+  const w = await ruf("updateScene", s, kopie(quelle), { noHook: true }, "nutzer")
+  const eigen = w.find(([, art]) => art === "update")?.[2] ?? {}
+  const kinder = w.find(([, art]) => art === "Tile")?.[2] ?? []
+  t.gleich("F-14b fremder Schluessel: gespeichert beneos://", eigen[`flags.${MAT}`]?.fremd, FREI(KLANG))
+  t.gleich("F-14b eigener Schluessel: gespeichert beneos://", eigen[`flags.${MAT}`]?.eigen, FREI(KLANG))
+  t.gleich("F-14b der lokale Pfad daneben bleibt", eigen[`flags.${MAT}`]?.lokal, "sounds/x.ogg")
+  t.gleich("F-14b die eingebettete Kachel faltet mit", kinder[0]?.[`flags.${MAT}`]?.actions?.[0]?.data?.audiofile, FREI(KLANG))
+  t.gleich("F-14b kein Schluessel in dem, was geschrieben wird", zaehle(w) + JSON.stringify(w).split(ANDERER).length - 1, 0)
+  // Das update des Faltens feuert update<Art> wieder; es traegt nichts mehr.
+  const gefaltet = new Szene("Scene", { _id: "szene0000000686", flags: { [MAT]: eigen[`flags.${MAT}`] } })
+  const zweit = await ruf("updateScene", gefaltet, { [`flags.${MAT}`]: eigen[`flags.${MAT}`] }, {}, "nutzer")
+  t.gleich("F-14b das zweite update schreibt nichts (kein Pingpong)", zweit.length, 0)
+  // Nur der eigene Schluessel: nichts zu heilen, und doch wird gefaltet.
+  const nurEigen = new Szene("Scene", { _id: "szene0000000688", flags: { [MAT]: { klang: TOR(KLANG) } } })
+  const w3 = await ruf("updateScene", nurEigen, { [`flags.${MAT}`]: { klang: TOR(KLANG) } }, { noHook: true }, "nutzer")
+  t.gleich("F-14b nur eigener Schluessel: auch dann gefaltet",
+    (w3.find(([, art]) => art === "update")?.[2] ?? {})[`flags.${MAT}`]?.klang, FREI(KLANG))
 }
 
 t.abschnitt("Einbau")

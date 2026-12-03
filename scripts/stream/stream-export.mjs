@@ -45,10 +45,9 @@
  * DAS HEILEN. Ein Import legt die Daten mit `beneos://` unter fremden Flags an.
  * Die Spielleitung, die ihn ausgeloest hat, schreibt dort die Toradresse mit
  * ihrem Schluessel zurueck, als ganzen Wert und mitten im Text, denn der
- * Export wandelt beides (Kalt-Review W2). Die Faltung des Startlaufs in
- * `stream-fremdflaggen.mjs` faltet nur ganze Werte und bleibt, wie sie ist;
- * der Pfadlauf hier folgt ihrer Regel (eigene Flags nie, Flags in Listen
- * nicht). Gehoert wird auf `create<Art>` und
+ * Export wandelt beides (Kalt-Review W2). Der Pfadlauf hier folgt der Regel
+ * des Startlaufs in `stream-fremdflaggen.mjs` (eigene Flags nie, Flags in
+ * Listen nicht). Gehoert wird auf `create<Art>` und
  * `update<Art>`: diese Haken ruft Foundry auch bei `noHook`
  * (client-backend.mjs:146 und :299), und genau so schreiben `importFromJSON`
  * (client-document.mjs:1066) und der Abenteuerimport (adventure.mjs:166-169).
@@ -64,10 +63,20 @@
  * in einer anderen Adresse steckt (Anfrage, Pfad), ginge an deren Host, und
  * dort landet nie der eigene Schluessel (`stehtFrei`).
  *
+ * UNTER DEN GEPRUEFTEN FREMDEN LESERN WIRD GEFALTET, NICHT GEHEILT
+ * (stre-T-686, `FREMD_LESER`). Sie lesen die vorbereiteten Flags, und dort
+ * setzt `stream-leinwand.mjs` den Schluessel ein. Auf der Platte gehoert
+ * darunter `beneos://`. Jeder ganze Wert, der eine Toradresse des eigenen Tors
+ * traegt, mit welchem Schluessel auch immer, wird hier schluesselfrei
+ * geschrieben. Gebraucht wird das fuer Schreiber mit `noHook`, an denen das
+ * Schreibnetz vorbeilaeuft; der Vorfilter spricht deshalb auch auf jede
+ * Schluesselstelle an. Das `update` des Faltens findet nichts mehr, also kein
+ * Pingpong. Andere fremde Namensraeume heilen wie oben.
+ *
  * Gemeldet wird nie eine Adresse und nie ein Schluessel.
  * Pruefsatz: `stream-export.test.mjs`, Sabotagen im Satz `export`.
  */
-import { MODULE_ID, streamKey, schluesselfreiAdresse, leinwandAdresse } from "./stream-settings.mjs"
+import { MODULE_ID, streamKey, schluesselfreiAdresse, leinwandAdresse, istFremdLeser, istPlatzhalter, schluesselStellen } from "./stream-settings.mjs"
 import { htmlTiefSchluesselfrei } from "./stream-html.mjs"
 import { TOR_IM_TEXT, SCHLUESSELSTUECK, wandle, istMaskiert } from "./stream-tormaske.mjs"
 
@@ -255,9 +264,30 @@ function heileWert(wert, zahl, tiefe) {
 }
 
 /**
+ * Faltet jeden ganzen Wert, der eine Toradresse des eigenen Tors ist, in die
+ * schluesselfreie Form (stre-T-686). Fuer die geprueften fremden Leser.
+ * Text mit Adressen mitten darin (HTML) heilt wie bei jedem fremden Modul,
+ * denn diese Leser bekommen dort keine vorbereitete Adresse.
+ */
+function falteWert(wert, zahl, tiefe) {
+  if (typeof wert === "string") {
+    const neu = schluesselfreiAdresse(wert)
+    if (neu !== wert) { zahl.n++; return neu }
+    if (istPlatzhalter(wert)) return wert
+    return heileWert(wert, zahl, tiefe)
+  }
+  if (tiefe > 40 || !wert || typeof wert !== "object") return wert
+  if (Array.isArray(wert)) return wert.map((w) => falteWert(w, zahl, tiefe + 1))
+  const kopie = {}
+  for (const [k, v] of Object.entries(wert)) kopie[k] = falteWert(v, zahl, tiefe + 1)
+  return kopie
+}
+
+/**
  * Die Aenderung fuer die fremden Flags eines Quellobjekts, oder null: je
  * Fundstelle der ganze oberste Wert `<pfad>flags.<ns>`, auch tiefer im Objekt
- * (Prototyp-Token). `ohne` nimmt die eingebetteten Sammlungen aus.
+ * (Prototyp-Token). `ohne` nimmt die eingebetteten Sammlungen aus. Unter den
+ * geprueften fremden Lesern gefaltet, unter allen anderen geheilt.
  */
 function fremdAenderung(quelle, ohne) {
   let aenderung = null
@@ -269,7 +299,7 @@ function fremdAenderung(quelle, ohne) {
       for (const [ns, inhalt] of Object.entries(v)) {
         if (ns === MODULE_ID) continue
         const zahl = { n: 0 }
-        const neu = heileWert(inhalt, zahl, 0)
+        const neu = istFremdLeser(ns) ? falteWert(inhalt, zahl, 0) : heileWert(inhalt, zahl, 0)
         if (!zahl.n) continue
         aenderung ??= {}
         aenderung[`${pfad}flags.${ns}`] = neu
@@ -325,13 +355,18 @@ async function heileSicher(doc) {
   }
 }
 
-/** Vorfilter fuer `update<Art>`: traegt die Aenderung etwas, das heilen wuerde? */
+/** Vorfilter fuer `update<Art>`: traegt die Aenderung etwas, das heilen oder falten wuerde? */
 // Dieselbe Regel wie beim Heilen, auf den Werten selbst und nicht auf ihrer
-// JSON-Form: dort verschoeben Escapes die Grenzen (Nachpruefung T-135).
+// JSON-Form: dort verschoeben Escapes die Grenzen (Nachpruefung T-135). Dazu
+// jede Schluesselstelle (stre-T-686): eine Toradresse mit dem eigenen
+// Schluessel heilt nicht, unter einem geprueften fremden Leser wird sie aber
+// gefaltet. Zaehlen genuegt hier, denn der Lauf entscheidet am Wert selbst.
 const traegtPlatzhalter = (wert) => {
   const zahl = { n: 0 }
-  try { heileWert(wert, zahl, 0) } catch (_e) { return false }
-  return zahl.n > 0
+  try {
+    heileWert(wert, zahl, 0)
+    return zahl.n > 0 || schluesselStellen(JSON.stringify(wert)) > 0
+  } catch (_e) { return false }
 }
 
 /**

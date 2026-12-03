@@ -1,7 +1,9 @@
 /**
  * stream-fremdflaggen.test.mjs
  *
- * Pruefsatz zu stre-T-128: FREMDE FLAGS BEHALTEN DIE TORADRESSE.
+ * Pruefsatz zu stre-T-128 und stre-T-686: FREMDE FLAGS BEIM EINBAU UND DER
+ * STARTLAUF, DER DEN SCHLUESSEL AUS DEN FLAGS DER GEPRUEFTEN FREMDEN LESER
+ * NIMMT.
  *
  *   node scripts/stream/stream-fremdflaggen.test.mjs
  *
@@ -9,22 +11,23 @@
  * Jede Probe ist im Sabotagelaeufer bewacht (`tools/stream-sabotagen.mjs`,
  * Satz `fremdflaggen`).
  *
- * WARUM. Seit stre-T-102 schreibt der Installer in jedes Feld, das eine
- * gestreamte Datei traegt, die schluesselfreie Form `beneos://`. Unser Modul
- * setzt den Schluessel zur Anzeige wieder ein (`stream-leinwand.mjs`,
- * `stream-bilder.mjs`). Ein fremdes Modul tut das nicht: monks-active-tiles
- * spielt sein `audiofile` mit genau der Zeichenkette, die im Flag steht, und
- * `beneos://` kann kein Browser laden. Unter `flags.<fremd>` gehoert deshalb
- * die Toradresse hin, wie vor stre-T-102.
+ * WARUM. Ein fremdes Modul setzt keinen Schluessel ein: es spielt die
+ * Zeichenkette, die in seinem Flag steht. Seit stre-T-128 stand dort deshalb
+ * die Toradresse mit dem Schluessel, auf der Platte und in jeder Weltkopie.
+ * Seit stre-T-686 gilt fuer die geprueften fremden Leser (`FREMD_LESER`:
+ * monks-active-tiles, pin-cushion): auf der Platte `beneos://`, die
+ * Toradresse erst im vorbereiteten Flag (Proben dazu in
+ * `stream-fremdleser.test.mjs`). Jeder andere fremde Namensraum behaelt die
+ * Toradresse wie bisher.
  *
  * ZWEI TEILE, und beide haben hier ihre Faelle:
  *   - die Regel beim Einbau, `applyStreamAddresses` in `stream-install.mjs`;
- *   - der einmalige Ruecklauf fuer Welten, die zwischen stre-T-102 und
- *     stre-T-128 eingebaut wurden, `fremdflaggenZurueck` in
- *     `stream-fremdflaggen.mjs`.
+ *   - der Startlauf `fremdflaggenFalten` in `stream-fremdflaggen.mjs`, bei
+ *     jedem GM-Start mit Schluessel, ohne Weltmarke.
  *
- * Die Haelfte der Faelle sind Gegenfaelle: das eigene Flag, das `img`-Feld
- * und gewoehnliche Felder muessen bleiben, wie sie vorher waren.
+ * Die Haelfte der Faelle sind Gegenfaelle: das eigene Flag, das `img`-Feld,
+ * HTML, ein fremder Namensraum ausserhalb der Liste und gewoehnliche Felder
+ * muessen bleiben, wie sie vorher waren.
  */
 import { installiereFoundry, pruefstand } from "../../tools/lib/foundry-attrappe.mjs"
 
@@ -40,32 +43,32 @@ const einstellungen = {
   [SETTING.base]: GATE,
   [SETTING.mode]: true,
   [SETTING.nachzugRiegel]: "",
+  [SETTING.fremdflaggenZurueck]: false,
+  // Die Kachelvorlagen von monks-active-tiles; die Attrappe liest den Namen
+  // ohne Modul.
+  "tile-templates": "[]",
 }
-// Die Marke des Ruecklaufs nur eintragen, wenn das Modul sie kennt. Fehlt sie,
-// wirft die Attrappe wie Foundry, und der Lauf liest den Rueckfallwert.
-if (SETTING.fremdflaggenZurueck) einstellungen[SETTING.fremdflaggenZurueck] = false
 installiereFoundry({ einstellungen })
 
 const { applyStreamAddresses } = await import("./stream-install.mjs")
-let fremdflaggenZurueck = null
-try {
-  ({ fremdflaggenZurueck } = await import("./stream-fremdflaggen.mjs"))
-} catch (_e) {
-  fremdflaggenZurueck = null
-}
+const { fremdflaggenFalten, fremdflaggenZurueck } = await import("./stream-fremdflaggen.mjs")
 
-const t = pruefstand("stre-T-128: fremde Flags behalten die Toradresse")
+const t = pruefstand("stre-T-128 und stre-T-686: fremde Flags beim Einbau und der Startlauf")
 
+const MAT = "monks-active-tiles"
+const ANDERES = "monks-sound-enhancements"
 const REL = "beneos_bm_pruefsatz"
 const VAR = "4k"
 const VIDEO = "beneos_assets/cloud/maps/pruef/pruef-karte.webm"
 const KLANG = "beneos_assets/cloud/maps/pruef/pruef-klang.ogg"
 const BILD = "beneos_assets/cloud/maps/pruef/pruef-bild.webp"
 const ziele = new Map([VIDEO, KLANG, BILD].map((p) => [p, assetUrl(REL, VAR, p)]))
+const TOR = (p) => ziele.get(p)
 const FREI = (p) => platzhalterAdresse(REL, VAR, p)
+const kopie = (x) => JSON.parse(JSON.stringify(x))
 
 t.abschnitt("Gegenproben der Vorbedingung")
-t.gleich("das Ziel in der Liste traegt den Schluessel", ziele.get(KLANG).includes(SCHLUESSEL), true)
+t.gleich("das Ziel in der Liste traegt den Schluessel", TOR(KLANG).includes(SCHLUESSEL), true)
 t.gleich("die schluesselfreie Form beginnt mit beneos://", FREI(KLANG).startsWith("beneos://"), true)
 
 t.abschnitt("applyStreamAddresses(): die Regel beim Einbau")
@@ -74,31 +77,34 @@ t.abschnitt("applyStreamAddresses(): die Regel beim Einbau")
     texture: { src: VIDEO },
     flags: {
       [MODULE_ID]: { stream: { video: VIDEO } },
-      "monks-active-tiles": {
+      [MAT]: {
         actions: [{ command: "playsound", data: { audiofile: KLANG } }],
         img: BILD,
         notiz: `<p><img src="${BILD}"></p>`,
       },
+      [ANDERES]: { klang: KLANG, liste: [KLANG] },
     },
   }
   applyStreamAddresses(kachel, ziele)
+  t.gleich("ein fremdes Flag ausserhalb der Liste: auch in einer Liste die Toradresse", kachel.flags[ANDERES].liste[0], TOR(KLANG))
   t.gleich("eigenes Flag stream.video wird schluesselfrei", kachel.flags[MODULE_ID].stream.video, FREI(VIDEO))
-  t.gleich("fremdes audiofile behaelt die Toradresse", kachel.flags["monks-active-tiles"].actions[0].data.audiofile, ziele.get(KLANG))
+  t.gleich("audiofile unter monks-active-tiles wird schluesselfrei", kachel.flags[MAT].actions[0].data.audiofile, FREI(KLANG))
+  t.gleich("ein fremdes Flag ausserhalb der Liste behaelt die Toradresse", kachel.flags[ANDERES].klang, TOR(KLANG))
   t.gleich("gewoehnliches Feld texture.src wird schluesselfrei", kachel.texture.src, FREI(VIDEO))
-  t.gleich("das img-Feld bleibt auch unter einem fremden Flag oertlich", kachel.flags["monks-active-tiles"].img, BILD)
+  t.gleich("das img-Feld bleibt auch unter einem fremden Flag oertlich", kachel.flags[MAT].img, BILD)
   t.gleich("HTML unter einem fremden Flag bekommt die Toradresse, nicht Form (a)",
-    kachel.flags["monks-active-tiles"].notiz, `<p><img src="${ziele.get(BILD)}"></p>`)
+    kachel.flags[MAT].notiz, `<p><img src="${TOR(BILD)}"></p>`)
 }
 {
   // Eingebettet: die Szene traegt Kacheln, jede mit eigenen Flags. Die Regel
   // haengt am Schluessel `flags`, nicht an der Tiefe.
   const szene = {
-    flags: { "monks-sound-enhancements": { klang: KLANG } },
-    tiles: [{ flags: { "monks-active-tiles": { klang: KLANG }, [MODULE_ID]: { stream: { video: VIDEO } } } }],
+    flags: { [ANDERES]: { klang: KLANG } },
+    tiles: [{ flags: { [ANDERES]: { klang: KLANG }, [MODULE_ID]: { stream: { video: VIDEO } } } }],
   }
   applyStreamAddresses(szene, ziele)
-  t.gleich("fremdes Flag der Szene behaelt die Toradresse", szene.flags["monks-sound-enhancements"].klang, ziele.get(KLANG))
-  t.gleich("fremdes Flag einer eingebetteten Kachel behaelt die Toradresse", szene.tiles[0].flags["monks-active-tiles"].klang, ziele.get(KLANG))
+  t.gleich("fremdes Flag der Szene behaelt die Toradresse", szene.flags[ANDERES].klang, TOR(KLANG))
+  t.gleich("fremdes Flag einer eingebetteten Kachel behaelt die Toradresse", szene.tiles[0].flags[ANDERES].klang, TOR(KLANG))
   t.gleich("eigenes Flag einer eingebetteten Kachel wird schluesselfrei", szene.tiles[0].flags[MODULE_ID].stream.video, FREI(VIDEO))
 }
 {
@@ -112,46 +118,65 @@ t.abschnitt("applyStreamAddresses(): die Regel beim Einbau")
   // Kalt-Review 17.11.2026, W6: zwei Regeln ohne Wache. Unter einem fremden
   // Flag bleibt alles fremd, auch ein tiefer liegendes `flags.beneos-module`;
   // und eine Liste behaelt den Feldnamen, damit `img` gesperrt bleibt.
-  const tief = { flags: { "monks-active-tiles": { teil: { flags: { [MODULE_ID]: { klang: KLANG } } } } }, img: [BILD] }
+  const tief = { flags: { [ANDERES]: { teil: { flags: { [MODULE_ID]: { klang: KLANG } } } } }, img: [BILD] }
   applyStreamAddresses(tief, ziele)
   t.gleich("W6: unter einem fremden Flag bleibt auch ein tieferes eigenes Flag fremd",
-    tief.flags["monks-active-tiles"].teil.flags[MODULE_ID].klang, ziele.get(KLANG))
+    tief.flags[ANDERES].teil.flags[MODULE_ID].klang, TOR(KLANG))
   t.gleich("W6: eine Liste im img-Feld bleibt oertlich", JSON.stringify(tief.img), JSON.stringify([BILD]))
 }
 
-t.abschnitt("fremdflaggenZurueck(): der einmalige Ruecklauf")
-t.gleich("die Funktion ist exportiert", typeof fremdflaggenZurueck, "function")
+t.abschnitt("fremdflaggenFalten(): der Startlauf")
 
-/** Eine Attrappenwelt mit einer Szene und einer Kachel, die geschriebenes aufzeichnet. */
-function welt({ wirft = false } = {}) {
-  const geschrieben = []
-  const quelle = {
-    _id: "szene0000000001",
-    flags: {
-      "monks-sound-enhancements": { klang: FREI(KLANG) },
-      "fremd-html": { text: `<img src="${FREI(BILD)}">` },
-      [MODULE_ID]: { stream: { video: FREI(VIDEO) } },
-    },
-    tiles: [{
-      _id: "kachel000000001",
-      flags: {
-        "monks-active-tiles": { actions: [{ data: { audiofile: FREI(KLANG) } }, { data: { audiofile: "sounds/eigen.ogg" } }] },
-        [MODULE_ID]: { stream: { video: FREI(VIDEO) } },
-      },
-    }],
-  }
-  const doc = {
+/*
+ * Eine Attrappenwelt. Jedes Dokument liefert seine eingebetteten Sammlungen
+ * ueber `getEmbeddedCollection` als eigene Dokumente, wie der Kern; Schreiben
+ * wird aufgezeichnet.
+ */
+const UNTER = { Scene: { Tile: "tiles" }, Actor: { Item: "items" }, Item: { ActiveEffect: "effects" }, Tile: {}, ActiveEffect: {} }
+function dok(art, quelle, protokoll) {
+  const embedded = UNTER[art] ?? {}
+  return {
     id: quelle._id,
-    documentName: "Scene",
-    constructor: { metadata: { embedded: { Tile: "tiles" } } },
-    toObject: () => JSON.parse(JSON.stringify(quelle)),
-    async update(a) { if (wirft) throw new Error("abgelehnt"); geschrieben.push(["update", a]) },
-    async updateEmbeddedDocuments(k, teile) { if (wirft) throw new Error("abgelehnt"); geschrieben.push([k, teile]) },
+    documentName: art,
+    constructor: { metadata: { embedded } },
+    toObject: () => kopie(quelle),
+    async update(a) {
+      if (protokoll.wirft) throw new Error(`abgelehnt ${TOR(KLANG)}`)
+      protokoll.liste.push([art, quelle._id, "update", a])
+    },
+    async updateEmbeddedDocuments(k, teile) {
+      if (protokoll.wirft) throw new Error(`abgelehnt ${TOR(KLANG)}`)
+      protokoll.liste.push([art, quelle._id, k, teile])
+    },
+    getEmbeddedCollection(k) { return (quelle[embedded[k]] ?? []).map((q) => dok(k, q, protokoll)) },
   }
-  globalThis.game.scenes = [doc]
-  for (const n of ["journal", "actors", "items", "tables", "cards", "messages", "playlists", "macros"]) globalThis.game[n] = []
-  return geschrieben
 }
+const SAMMLUNGEN = ["journal", "actors", "items", "tables", "cards", "messages", "scenes", "playlists", "macros"]
+/** Legt die Welt an: je Sammlung eine Liste von [art, quelle]. */
+function welt(inhalt, { wirft = false } = {}) {
+  const protokoll = { liste: [], wirft }
+  for (const n of SAMMLUNGEN) globalThis.game[n] = (inhalt[n] ?? []).map(([art, q]) => dok(art, q, protokoll))
+  return protokoll.liste
+}
+/** Die Szene, wie sie eine Welt aus der Zeit von stre-T-128 traegt. */
+const altSzene = () => ({
+  _id: "szene0000000001",
+  flags: {
+    [ANDERES]: { klang: TOR(KLANG) },
+    [MAT]: { notiz: `<img src="${TOR(BILD)}">` },
+    [MODULE_ID]: { stream: { video: FREI(VIDEO) } },
+  },
+  tiles: [{
+    _id: "kachel000000001",
+    flags: {
+      [MAT]: { actions: [{ data: { audiofile: TOR(KLANG) } }, { data: { audiofile: "sounds/eigen.ogg" } }] },
+      // Das eigene Flag gehoert dem Lauf aus stre-T-122 E: dieser Lauf schreibt
+      // es nicht und zaehlt es auch nicht als Rest.
+      [MODULE_ID]: { stream: { video: TOR(VIDEO) } },
+    },
+  }],
+})
+const altWelt = (optionen) => welt({ scenes: [["Scene", altSzene()]] }, optionen)
 
 /** Konsolenzeilen eines Laufs mitschneiden. */
 async function mitschnitt(fn) {
@@ -161,190 +186,184 @@ async function mitschnitt(fn) {
   console.warn = (...a) => zeilen.push(a.join(" "))
   try { return { wert: await fn(), zeilen } } finally { console.log = alt.log; console.warn = alt.warn }
 }
+const kachelTeil = (liste) => liste.find(([, , k]) => k === "Tile")?.[3]?.[0] ?? {}
 
-if (typeof fremdflaggenZurueck === "function") {
-  {
-    const geschrieben = welt()
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck({ trocken: true }))
-    t.gleich("trocken: nichts geschrieben", geschrieben.length, 0)
-    t.gleich("trocken: zwei Adressen gezaehlt", b.adressen, 2)
-    t.gleich("trocken: eine HTML-Stelle als Rest gezaehlt", b.rest, 1)
-    t.gleich("trocken: die Marke bleibt ungesetzt", einstellungen[SETTING.fremdflaggenZurueck], false)
+{
+  // F-13 trocken: nichts geschrieben, nichts gesetzt.
+  const geschrieben = altWelt()
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten({ trocken: true }))
+  t.gleich("trocken: nichts geschrieben", geschrieben.length, 0)
+  t.gleich("trocken: eine Adresse gezaehlt", b.adressen, 1)
+  t.gleich("trocken: HTML und der Namensraum ausserhalb der Liste als Rest gezaehlt", b.rest, 2)
+  t.gleich("trocken: die alte Marke bleibt, wie sie ist", einstellungen[SETTING.fremdflaggenZurueck], false)
+}
+{
+  // F-11: die Welt mit Toradresse unter monks-active-tiles.
+  const geschrieben = altWelt()
+  let riegelBeimSchreiben = ""
+  const urRufe = globalThis.game.scenes[0].updateEmbeddedDocuments
+  globalThis.game.scenes[0].updateEmbeddedDocuments = async (...a) => {
+    riegelBeimSchreiben = String(einstellungen[SETTING.nachzugRiegel])
+    return urRufe(...a)
   }
-  {
-    const geschrieben = welt()
-    const { wert: b, zeilen } = await mitschnitt(() => fremdflaggenZurueck())
-    const szene = geschrieben.find(([k]) => k === "update")?.[1] ?? {}
-    const kachel = geschrieben.find(([k]) => k === "Tile")?.[1]?.[0] ?? {}
-    t.gleich("Szene: der ganze oberste Wert des fremden Flags wird geschrieben",
-      JSON.stringify(szene[`flags.monks-sound-enhancements`]), JSON.stringify({ klang: ziele.get(KLANG) }))
-    t.gleich("Szene: das eigene Flag wird nicht geschrieben", `flags.${MODULE_ID}` in szene, false)
-    t.gleich("Szene: das HTML-Flag wird nicht geschrieben", "flags.fremd-html" in szene, false)
-    t.gleich("Kachel: audiofile wird Toradresse, das eigene Feld daneben bleibt",
-      JSON.stringify(kachel["flags.monks-active-tiles"]),
-      JSON.stringify({ actions: [{ data: { audiofile: ziele.get(KLANG) } }, { data: { audiofile: "sounds/eigen.ogg" } }] }))
-    t.gleich("Kachel: die Kennung steht im Teil", kachel._id, "kachel000000001")
-    t.gleich("Kachel: das eigene Flag wird nicht geschrieben", `flags.${MODULE_ID}` in kachel, false)
-    t.gleich("ohne Fehlschlag wird die Marke gesetzt", einstellungen[SETTING.fremdflaggenZurueck], true)
-    t.gleich("der Bericht zaehlt zwei Adressen", b.adressen, 2)
-    t.gleich("die Zaehlzeile nennt keinen Schluessel und keine Adresse",
-      zeilen.some((z) => z.includes("pk_") || z.includes(SCHLUESSEL) || z.includes("http") || z.includes("beneos://")), false)
-    t.gleich("die Zaehlzeile steht da", zeilen.some((z) => z.includes("Fremde Flags")), true)
-    t.gleich("der Riegel ist danach wieder frei", einstellungen[SETTING.nachzugRiegel], "")
-  }
-  {
-    // Zweiter Start: die Marke steht, also wird nicht einmal gelesen.
-    const geschrieben = welt()
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("zweiter Start: nichts geschrieben", geschrieben.length, 0)
-    t.gleich("zweiter Start: als erledigt gemeldet", b.grund, "erledigt")
-  }
-  {
-    einstellungen[SETTING.fremdflaggenZurueck] = false
-    const geschrieben = welt({ wirft: true })
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("Fehlschlag: als Fehler gezaehlt", b.fehler > 0, true)
-    t.gleich("Fehlschlag: die Marke bleibt ungesetzt", einstellungen[SETTING.fremdflaggenZurueck], false)
-    void geschrieben
-  }
-  {
-    // Ein Spieler, keine Spielleitung: er darf die Welt nicht schreiben.
-    globalThis.game.user.isGM = false
-    const geschrieben = welt()
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    globalThis.game.user.isGM = true
-    t.gleich("Spieler: nichts geschrieben", geschrieben.length, 0)
-    t.gleich("Spieler: Grund genannt", b.grund, "kein gm")
-  }
-  {
-    // Ein besetzter Riegel: eine andere Sitzung laeuft gerade.
-    einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
-    const geschrieben = welt()
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("Riegel besetzt: nichts geschrieben", geschrieben.length, 0)
-    t.gleich("Riegel besetzt: die Marke bleibt ungesetzt", einstellungen[SETTING.fremdflaggenZurueck], false)
-    t.gleich("Riegel besetzt: Grund genannt", b.grund, "riegel")
-    einstellungen[SETTING.nachzugRiegel] = ""
-  }
-  {
-    // Nichts umzustellen: der Lauf haelt den Weltstart nicht mit dem Riegel
-    // auf, der bis zu 1500 ms wartet. Der besetzte Riegel zeigt, dass er ihn
-    // gar nicht erst nimmt.
-    einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
-    const geschrieben = welt()
-    globalThis.game.scenes[0].toObject = () => ({ _id: "szene0000000001", tiles: [], flags: {
-      "fremd-html": { text: `<img src="${FREI(BILD)}">` }, [MODULE_ID]: { stream: { video: FREI(VIDEO) } } } })
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("nichts umzustellen: nichts geschrieben", geschrieben.length, 0)
-    t.gleich("nichts umzustellen: die HTML-Stelle als Rest gezaehlt", b.rest, 1)
-    t.gleich("nichts umzustellen: die Marke wird ohne Riegel gesetzt", einstellungen[SETTING.fremdflaggenZurueck], true)
-    t.gleich("nichts umzustellen: Grund genannt", b.grund, "gelaufen")
-    einstellungen[SETTING.nachzugRiegel] = ""
-    einstellungen[SETTING.fremdflaggenZurueck] = false
-  }
-  {
-    // Ein Dokument, das sich nicht lesen laesst: ohne Adresse, aber mit
-    // Fehler. Das ist nicht "nichts umzustellen", die Marke bleibt offen.
-    welt()
-    globalThis.game.scenes[0].toObject = () => { throw new Error("unlesbar") }
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("unlesbares Dokument: als Fehler gezaehlt", b.fehler > 0, true)
-    t.gleich("unlesbares Dokument: die Marke bleibt ungesetzt", einstellungen[SETTING.fremdflaggenZurueck], false)
-  }
-  {
-    schluesselAn = false
-    const geschrieben = welt()
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    schluesselAn = true
-    t.gleich("ohne Schluessel: nichts geschrieben", geschrieben.length, 0)
-    t.gleich("ohne Schluessel: die Marke bleibt ungesetzt", einstellungen[SETTING.fremdflaggenZurueck], false)
-    t.gleich("ohne Schluessel: Grund genannt", b.grund, "ohne schluessel")
-  }
+  const { wert: b, zeilen } = await mitschnitt(() => fremdflaggenFalten())
+  const kachel = kachelTeil(geschrieben)
+  t.gleich("Kachel: audiofile wird beneos://, das eigene Feld daneben bleibt",
+    JSON.stringify(kachel[`flags.${MAT}`]),
+    JSON.stringify({ actions: [{ data: { audiofile: FREI(KLANG) } }, { data: { audiofile: "sounds/eigen.ogg" } }] }))
+  t.gleich("Kachel: die Kennung steht im Teil", kachel._id, "kachel000000001")
+  t.gleich("Kachel: das eigene Flag wird nicht geschrieben", `flags.${MODULE_ID}` in kachel, false)
+  t.gleich("Szene: nichts geschrieben, HTML und der andere Namensraum bleiben",
+    geschrieben.some(([, , k]) => k === "update"), false)
+  t.gleich("der Bericht zaehlt eine Adresse", b.adressen, 1)
+  t.gleich("das Geschriebene traegt keinen Schluessel", JSON.stringify(geschrieben).includes(SCHLUESSEL), false)
+  t.gleich("die alte Marke steht danach auf true", einstellungen[SETTING.fremdflaggenZurueck], true)
+  t.gleich("die Zaehlzeile nennt keinen Schluessel und keine Adresse",
+    zeilen.some((z) => z.includes("pk_") || z.includes(SCHLUESSEL) || z.includes("http") || z.includes("beneos://")), false)
+  t.gleich("die Zaehlzeile steht da", zeilen.some((z) => z.startsWith("Beneos Stream | Fremde Flags:")), true)
+  t.gleich("der Riegel ist danach wieder frei", einstellungen[SETTING.nachzugRiegel], "")
+  t.gleich("W5: der Ruecklauf haelt den Riegel unter seinem Zweck", riegelBeimSchreiben.endsWith("|fremdflaggen"), true)
+}
+{
+  // F-11c: ein zweiter Start, nachdem eine aeltere Fassung zurueckgeschrieben
+  // hat. Keine Weltmarke haelt ihn auf.
+  const geschrieben = altWelt()
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("zweiter Start: wieder gefaltet", kachelTeil(geschrieben)[`flags.${MAT}`]?.actions?.[0]?.data?.audiofile, FREI(KLANG))
+  t.gleich("zweiter Start: gelaufen, nicht erledigt", b.grund, "gelaufen")
+}
+{
+  // F-12: eine Welt ohne Toradresse unter den Lesern. Der besetzte Riegel
+  // zeigt, dass er gar nicht erst genommen wird; die alte Marke wird trotzdem
+  // gesetzt.
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
+  const szene = altSzene()
+  szene.tiles[0].flags[MAT].actions[0].data.audiofile = FREI(KLANG)
+  const geschrieben = welt({ scenes: [["Scene", szene]] })
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("nichts umzustellen: nichts geschrieben", geschrieben.length, 0)
+  t.gleich("nichts umzustellen: der Rest wird gezaehlt", b.rest, 2)
+  t.gleich("nichts umzustellen: die alte Marke wird ohne Riegel gesetzt", einstellungen[SETTING.fremdflaggenZurueck], true)
+  t.gleich("nichts umzustellen: Grund genannt", b.grund, "gelaufen")
+  einstellungen[SETTING.nachzugRiegel] = ""
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  const geschrieben = altWelt({ wirft: true })
+  const { wert: b, zeilen } = await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("Fehlschlag: als Fehler gezaehlt", b.fehler > 0, true)
+  t.gleich("W3: der Fehlschlag nennt Art und Kennung", zeilen.some((z) => z.includes("Scene szene0000000001")), true)
+  t.gleich("W3: die Meldung traegt nicht den Fehlertext", zeilen.some((z) => z.includes("abgelehnt") || z.includes(SCHLUESSEL)), false)
+  void geschrieben
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // F-13: ein Spieler, keine Spielleitung.
+  globalThis.game.user.isGM = false
+  const geschrieben = altWelt()
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  globalThis.game.user.isGM = true
+  t.gleich("Spieler: nichts geschrieben", geschrieben.length, 0)
+  t.gleich("Spieler: Grund genannt", b.grund, "kein gm")
+  t.gleich("Spieler: die alte Marke bleibt", einstellungen[SETTING.fremdflaggenZurueck], false)
+}
+{
+  // F-13: ein besetzter Riegel, eine andere Sitzung laeuft gerade.
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
+  const geschrieben = altWelt()
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("Riegel besetzt: nichts geschrieben", geschrieben.length, 0)
+  t.gleich("Riegel besetzt: Grund genannt", b.grund, "riegel")
+  einstellungen[SETTING.nachzugRiegel] = ""
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Ein Dokument, das sich nicht lesen laesst: Fehler, kein Riegel (W4).
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
+  altWelt()
+  globalThis.game.scenes[0].toObject = () => { throw new Error(`unlesbar ${TOR(KLANG)}`) }
+  const { wert: b, zeilen } = await mitschnitt(() => fremdflaggenFalten())
+  einstellungen[SETTING.nachzugRiegel] = ""
+  t.gleich("unlesbares Dokument: als Fehler gezaehlt", b.fehler > 0, true)
+  t.gleich("W4: nur Fehler: der Riegel wird nicht genommen", b.grund, "gelaufen")
+  t.gleich("unlesbares Dokument: kein Fehlertext in der Konsole", zeilen.some((z) => z.includes("unlesbar") || z.includes(SCHLUESSEL)), false)
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // F-13: ohne Schluessel.
+  schluesselAn = false
+  const geschrieben = altWelt()
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  schluesselAn = true
+  t.gleich("ohne Schluessel: nichts geschrieben", geschrieben.length, 0)
+  t.gleich("ohne Schluessel: die alte Marke bleibt", einstellungen[SETTING.fremdflaggenZurueck], false)
+  t.gleich("ohne Schluessel: Grund genannt", b.grund, "ohne schluessel")
+}
+{
+  // Der alte Name zaehlt nur noch, wie der Trockenlauf: er laeuft nie mehr
+  // auf die Toradresse zurueck.
+  const geschrieben = altWelt()
+  const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
+  t.gleich("fremdflaggenZurueck: nichts geschrieben", geschrieben.length, 0)
+  t.gleich("fremdflaggenZurueck: als Trockenlauf", b.trocken, true)
+}
 
-  t.abschnitt("Kalt-Review 17.11.2026: Nachbesserungen W2 bis W6")
-
-  /** Eine Welt aus einem Dokument beliebiger Art. */
-  function weltAus(quelle, { art = "Actor", eingebettet = {}, sammlung = "actors" } = {}) {
-    const geschrieben = []
-    const doc = {
-      id: quelle._id,
-      documentName: art,
-      constructor: { metadata: { embedded: eingebettet } },
-      toObject: () => JSON.parse(JSON.stringify(quelle)),
-      async update(a) { geschrieben.push(["update", a]) },
-      async updateEmbeddedDocuments(k, teile) { geschrieben.push([k, teile]) },
-    }
-    for (const n of ["journal", "actors", "items", "tables", "cards", "messages", "scenes", "playlists", "macros"]) globalThis.game[n] = []
-    globalThis.game[sammlung] = [doc]
-    return geschrieben
+t.abschnitt("F-11b: Tiefe, Prototyp-Token, Kompendium und Kachelvorlagen")
+{
+  // Effekt unter Gegenstand unter Akteur (Tiefe 3), dazu das Prototyp-Token
+  // (W2) und ein Flag in einer Liste, das kein Punktpfad erreicht.
+  const akteur = {
+    _id: "akteur000000001",
+    // Das eigene Flag traegt den Schluessel: es gehoert dem eigenen Lauf, nicht diesem.
+    prototypeToken: { flags: { [MAT]: { klang: TOR(KLANG) }, [MODULE_ID]: { stream: { video: TOR(VIDEO) } } } },
+    system: { liste: [{ flags: { [MAT]: { klang: TOR(KLANG) } } }] },
+    items: [{ _id: "gegenstand00001", flags: {}, effects: [{ _id: "effekt000000001", flags: { [MAT]: { klang: TOR(KLANG) } } }] }],
   }
-  {
-    // W2: Flags liegen nicht nur oben am Dokument. Das Prototyp-Token eines
-    // Akteurs traegt eigene, und dort setzt monks-active-tiles seine Werte.
-    einstellungen[SETTING.fremdflaggenZurueck] = false
-    const geschrieben = weltAus({
-      _id: "akteur000000001",
-      prototypeToken: { flags: { "monks-active-tiles": { klang: FREI(KLANG) }, [MODULE_ID]: { stream: { video: FREI(VIDEO) } } } },
-      system: { liste: [{ flags: { "fremd-liste": { klang: FREI(KLANG) } } }] },
-    })
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    const a = geschrieben.find(([k]) => k === "update")?.[1] ?? {}
-    t.gleich("W2: fremdes Flag im Prototyp-Token wird Toradresse",
-      JSON.stringify(a["prototypeToken.flags.monks-active-tiles"]), JSON.stringify({ klang: ziele.get(KLANG) }))
-    t.gleich("W2: eigenes Flag im Prototyp-Token wird nicht geschrieben", `prototypeToken.flags.${MODULE_ID}` in a, false)
-    t.gleich("W2: ein fremdes Flag in einer Liste wird nicht geschrieben",
-      Object.keys(a).some((k) => k.includes("fremd-liste") || k.startsWith("system")), false)
-    t.gleich("W2: das fremde Flag in der Liste zaehlt als Rest", b.rest, 1)
-    t.gleich("W2: eine Adresse gezaehlt", b.adressen, 1)
-  }
-  {
-    // W3: ein Fehlschlag nennt Art und Kennung, aber nicht den Fehlertext.
-    einstellungen[SETTING.fremdflaggenZurueck] = false
-    welt({ wirft: true })
-    const { zeilen } = await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("W3: der Fehlschlag nennt Art und Kennung", zeilen.some((z) => z.includes("Scene szene0000000001")), true)
-    t.gleich("W3: die Meldung traegt nicht den Fehlertext", zeilen.some((z) => z.includes("abgelehnt")), false)
-  }
-  {
-    // W6 und W3: eine eingebettete Kachel ohne Kennung laesst sich nicht
-    // gezielt schreiben. Sie zaehlt als Fehler und wird mit dem Dokument
-    // gemeldet; die Marke bleibt offen.
-    einstellungen[SETTING.fremdflaggenZurueck] = false
-    const geschrieben = weltAus({ _id: "szene0000000002", tiles: [{ flags: { "monks-active-tiles": { klang: FREI(KLANG) } } }] },
-      { art: "Scene", eingebettet: { Tile: "tiles" }, sammlung: "scenes" })
-    const { wert: b, zeilen } = await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("W6: Kachel ohne Kennung wird nicht geschrieben", geschrieben.length, 0)
-    t.gleich("W6: Kachel ohne Kennung zaehlt als Fehler", b.fehler > 0, true)
-    t.gleich("W6: Kachel ohne Kennung laesst die Marke offen", einstellungen[SETTING.fremdflaggenZurueck], false)
-    t.gleich("W3: die Kachel ohne Kennung wird mit dem Dokument gemeldet",
-      zeilen.some((z) => z.includes("szene0000000002") && z.includes("Tile")), true)
-  }
-  {
-    // W4: nur Fehler, keine Adresse. Dann gibt es nichts zu schreiben, und
-    // der Riegel, der bis zu 1500 ms wartet, wird nicht genommen. Der besetzte
-    // Riegel zeigt es.
-    einstellungen[SETTING.fremdflaggenZurueck] = false
-    einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
-    welt()
-    globalThis.game.scenes[0].toObject = () => { throw new Error("unlesbar") }
-    const { wert: b } = await mitschnitt(() => fremdflaggenZurueck())
-    einstellungen[SETTING.nachzugRiegel] = ""
-    t.gleich("W4: nur Fehler: der Riegel wird nicht genommen", b.grund, "gelaufen")
-    t.gleich("W4: nur Fehler: der Fehler steht im Bericht", b.fehler > 0, true)
-    t.gleich("W4: nur Fehler: die Marke bleibt offen", einstellungen[SETTING.fremdflaggenZurueck], false)
-  }
-  {
-    // W5: der Ruecklauf haelt den Weltriegel unter seinem Zweck, damit ein
-    // Adressnachzug, der ihn besetzt findet, weiss, dass er warten soll.
-    einstellungen[SETTING.fremdflaggenZurueck] = false
-    let gesehen = ""
-    welt()
-    const doc = globalThis.game.scenes[0]
-    const urUpdate = doc.update
-    doc.update = async (a) => { gesehen = String(einstellungen[SETTING.nachzugRiegel]); return urUpdate.call(doc, a) }
-    await mitschnitt(() => fremdflaggenZurueck())
-    t.gleich("W5: der Ruecklauf haelt den Riegel unter seinem Zweck", gesehen.endsWith("|fremdflaggen"), true)
-  }
+  const geschrieben = welt({ actors: [["Actor", akteur]] })
+  einstellungen["tile-templates"] = JSON.stringify([{ flags: { [MAT]: { klang: TOR(KLANG) } } }])
+  globalThis.game.packs = [{ getDocuments: async () => [dok("Tile", { _id: "kachel000000009", flags: { [MAT]: { klang: TOR(KLANG) } } }, { liste: geschrieben })] }]
+  const { wert: trocken } = await mitschnitt(() => fremdflaggenFalten({ trocken: true }))
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  const eigen = geschrieben.find(([art, , k]) => art === "Actor" && k === "update")?.[3] ?? {}
+  const effekt = geschrieben.find(([art, , k]) => art === "Item" && k === "ActiveEffect")?.[3]?.[0] ?? {}
+  t.gleich("W2: fremdes Flag im Prototyp-Token wird beneos://",
+    JSON.stringify(eigen[`prototypeToken.flags.${MAT}`]), JSON.stringify({ klang: FREI(KLANG) }))
+  t.gleich("W2: eigenes Flag im Prototyp-Token wird nicht geschrieben", `prototypeToken.flags.${MODULE_ID}` in eigen, false)
+  t.gleich("W2: ein fremdes Flag in einer Liste wird nicht geschrieben", Object.keys(eigen).some((k) => k.startsWith("system")), false)
+  t.gleich("F-11b Tiefe 3: der Effekt unter dem Gegenstand wird beneos://", effekt[`flags.${MAT}`]?.klang, FREI(KLANG))
+  t.gleich("F-11b Tiefe 3: er traegt seine Kennung", effekt._id, "effekt000000001")
+  t.gleich("F-11b Kompendium und Vorlagen werden nicht geschrieben", geschrieben.filter(([art]) => art === "Tile").length, 0)
+  t.gleich("F-11b trocken schreibt nichts, der Lauf den Akteur genau einmal",
+    geschrieben.filter(([art, , k]) => art === "Actor" && k === "update").length, 1)
+  // Rest im Lauf: das Flag in der Liste und die Vorlage. Im Trockenlauf
+  // dazu das Kompendium.
+  t.gleich("F-11b Lauf: Liste und Vorlage zaehlen als Rest", b.rest, 2)
+  t.gleich("F-11b trocken: dazu das Kompendium", trocken.rest, 3)
+  t.gleich("F-11b zwei Adressen gezaehlt, Prototyp-Token und Effekt", b.adressen, 2)
+  einstellungen["tile-templates"] = "[]"
+  globalThis.game.packs = []
+}
+{
+  // Kalt-Review W3: ein Kompendium, das sich nicht laden laesst, zaehlt als
+  // Fehler, nicht als null Stellen. Die Warnzeile traegt keinen Fehlertext.
+  welt({})
+  globalThis.game.packs = [{ collection: "welt.paket", getDocuments: async () => { throw new Error(`kaputt ${TOR(KLANG)}`) } }]
+  const { wert: b, zeilen } = await mitschnitt(() => fremdflaggenFalten({ trocken: true }))
+  globalThis.game.packs = []
+  t.gleich("Kompendium nicht lesbar: als Fehler gezaehlt", b.fehler, 1)
+  t.gleich("Kompendium nicht lesbar: die Warnung nennt das Kompendium", zeilen.some((z) => z.includes("welt.paket")), true)
+  t.gleich("Kompendium nicht lesbar: kein Fehlertext in der Konsole", zeilen.some((z) => z.includes("kaputt ") || z.includes(SCHLUESSEL)), false)
+}
+{
+  // W6: eine eingebettete Kachel ohne Kennung laesst sich nicht gezielt
+  // schreiben. Sie zaehlt als Fehler und wird mit dem Dokument gemeldet.
+  const geschrieben = welt({ scenes: [["Scene", { _id: "szene0000000002", tiles: [{ flags: { [MAT]: { klang: TOR(KLANG) } } }] }]] })
+  const { wert: b, zeilen } = await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("W6: Kachel ohne Kennung wird nicht geschrieben", geschrieben.length, 0)
+  t.gleich("W6: Kachel ohne Kennung zaehlt als Fehler", b.fehler > 0, true)
+  t.gleich("W3: die Kachel ohne Kennung wird mit dem Dokument gemeldet",
+    zeilen.some((z) => z.includes("szene0000000002") && z.includes("Tile")), true)
 }
 
 t.abschnitt("W5: der Adressnachzug wartet auf den Ruecklauf")
