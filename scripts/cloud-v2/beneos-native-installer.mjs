@@ -30,6 +30,7 @@ import { zuInstallierendeSchluessel } from "../creature-installer/alternativen.m
 import { tokenUpdatesAufteilen } from "./token-delta.mjs"
 import { routeAdresse } from "../beneos-asset-watcher.js"
 import { frischeUrteil, packStand, vermerkStand } from "./install-frische.mjs"
+import { leinwandFreigeben, wirfAusTexturCache, zeigeWieder } from "./install-textur-cache.mjs"
 
 // ---- Transfer config -------------------------------------------------------
 const FETCH_MAX_ATTEMPTS  = 3            // transient retries per asset
@@ -638,6 +639,11 @@ export class BeneosNativeBattlemapInstaller {
     this._result = result
     this._startedAt = Date.now()
     this._importedScenes = []   // Task E: {id,name} of imported scenes
+    // Die Pfade, die dieser Lauf geschrieben hat, und die davon aus dem
+    // Textur-Cache geworfenen (MO-103 Weg 2B, siehe install-textur-cache.mjs).
+    this._ersetztePfade = new Set()
+    this._geworfenePfade = new Set()
+    this._freigegebeneSzene = null
     // Die Dokumentkennungen des Pakets, je Datei des Manifests. Sie wandern in
     // den Installationsvermerk, damit das Entfernen ohne Netz dieselbe Liste
     // hat wie mit Netz. Siehe die Begruendung an der Fuellstelle.
@@ -786,6 +792,9 @@ export class BeneosNativeBattlemapInstaller {
       // Phases: download -> import -> verify/repair (scene-scoped asset set
       // when applicable; #importDocuments reads this._sceneScope to filter).
       await this.#downloadAssets(installAssets)
+      // Vor dem Import und vor den Vorschaubildern: beide laden Texturen, und
+      // aus dem Cache kaeme sonst die alte Fassung (MO-103).
+      await this.#entladeErsetzte()
       await this.#importDocuments(jsons)
       // F1: a battlemap pack always ships scene documents. If the server
       // returned NO Scene.json at all (the entitlement gate keeps the binary
@@ -797,6 +806,7 @@ export class BeneosNativeBattlemapInstaller {
         throw new Error(game.i18n.localize("BENEOS.Cloud.Bmap.PoiInstall.NoAccess"))
       }
       await this.#verifyAndRepair(installAssets)
+      await this.#entladeErsetzte()
       // F5: #importDocuments nulls the author-world scene.thumb path (it would
       // 404 here), so regenerate thumbnails from the now-uploaded backgrounds.
       await this.#regenerateSceneThumbs()
@@ -816,6 +826,7 @@ export class BeneosNativeBattlemapInstaller {
       // presence. Only on a real install (>=1 scene imported).
       this.progress.revealPhase?.("finalize", { status: "active" })
       await this.#recordInstallIfAny()
+      await this.#zeichneNeuNachErsatz()
       this.progress.revealPhase?.("finalize", { status: "done" })
 
       // Third-party upload converters (e.g. Media Optimizer) are transparent to
@@ -865,6 +876,8 @@ export class BeneosNativeBattlemapInstaller {
       }
     } catch (err) {
       console.error("BeneosNativeBattlemapInstaller | failure", err)
+      // Eine fuer den Wurf freigegebene Szene auch nach einem Abbruch wieder zeigen.
+      await this.#zeichneNeuNachErsatz()
       this.progress.markFailed(err?.message || String(err))
       result.fatalError = String(err?.message || err)
       result.fatalCategory = result.fatalCategory || classifyTransferError(err, err?.status ?? null)
@@ -2675,6 +2688,7 @@ export class BeneosNativeBattlemapInstaller {
     const up = await this.#safeUpload(dir, new File([blob], file, { type: blob.type }))
     if (!up.ok) return { ok: false, category: up.category, error: up.error }
     this.#noteUploadRename(a, file, up.path)
+    this._ersetztePfade?.add(this.#installedPath(a))
     return { ok: true }
   }
 
@@ -2701,6 +2715,56 @@ export class BeneosNativeBattlemapInstaller {
       console.warn(`BeneosNativeInstaller | upload converted by another module: ${a.target} -> ${actual}`)
     }
     this._result.totals.convertedUploads = this._uploadRemap.size
+  }
+
+  /**
+   * Die geschriebenen Pfade aus Foundrys Textur-Cache werfen (MO-103 Weg 2B).
+   *
+   * Laeuft nach jeder Schreibphase und leert die Liste dabei, damit der zweite
+   * Aufruf nur die Nachzuegler der Reparatur sieht. Ein uebersprungener Lauf
+   * hat nichts geschrieben und wirft nichts.
+   */
+  async #entladeErsetzte() {
+    if (!this._ersetztePfade?.size) return
+    const pfade = [...this._ersetztePfade]
+    this._ersetztePfade.clear()
+    try {
+      // Zuerst die Leinwand freigeben, wenn sie eine dieser Texturen zeigt:
+      // eine geworfene Textur unter einer gezeichneten Szene bricht Foundrys
+      // naechstes Zeichnen (siehe leinwandFreigeben).
+      const frei = await leinwandFreigeben(pfade, { leinwand: globalThis.canvas, herkunft: document.baseURI })
+      if (frei) this._freigegebeneSzene = frei
+      const geworfen = await wirfAusTexturCache(pfade, { assets: globalThis.PIXI?.Assets, herkunft: document.baseURI })
+      for (const p of geworfen) this._geworfenePfade.add(p)
+      if (geworfen.length) console.debug(`Beneos Installer | ${this.packageId}: ${geworfen.length} ersetzte Textur(en) aus dem Cache geworfen`)
+    } catch (err) {
+      // Ein Cache, der sich nicht leeren laesst, darf die Installation nicht
+      // scheitern lassen. Die Karte zeigt dann bis zum Neuladen die alte Fassung.
+      console.debug(`Beneos Installer | ${this.packageId}: Textur-Cache nicht geleert`, err)
+    }
+  }
+
+  /**
+   * Die Szene wieder zeigen, die `#entladeErsetzte` fuer den Wurf freigegeben hat.
+   *
+   * Nur dann, und einmal: eine Szene ohne ersetzte Textur bleibt unberuehrt,
+   * denn ein Neuzeichnen setzt laufende Videos auf den Anfang. Laeuft auch nach
+   * einem Abbruch, sonst bliebe die Leinwand leer. Ein Video startet danach
+   * ueber `game.video.play`; vor der ersten Nutzergeste haelt Foundry es
+   * zurueck (`game.video.locked`), und ein Kunde hat bis hier mindestens auf
+   * "Install" geklickt.
+   */
+  async #zeichneNeuNachErsatz() {
+    const id = this._freigegebeneSzene
+    if (!id) return
+    this._freigegebeneSzene = null
+    try {
+      if (await zeigeWieder(id, { szenen: globalThis.game?.scenes })) {
+        console.debug(`Beneos Installer | ${this.packageId}: Szene nach Ersatz wieder gezeigt`)
+      }
+    } catch (err) {
+      console.debug(`Beneos Installer | ${this.packageId}: Neuzeichnen nach Ersatz gescheitert`, err)
+    }
   }
 
   /** Where an asset actually lives on the server (converted name when a third-party module renamed it). */

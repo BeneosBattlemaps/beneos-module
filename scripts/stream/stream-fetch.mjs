@@ -32,6 +32,20 @@ const TTL_MS = 72 * 60 * 60 * 1000
 const STAMP_HEADER = "x-beneos-stored"
 
 /**
+ * Die Pruefsumme, unter der ein Eintrag geholt wurde (MO-103, Betreiberentscheid
+ * vom 03.12.2026).
+ *
+ * Der Vorrat fuehrt eine Datei unter ihrer Adresse ohne Abfrageteil, und die
+ * Adresse bleibt bei einem Update gleich. Am 02.12.2026 bekam eine Karte eine
+ * neue WebM, und wer sie im Vorrat hatte, sah weiter die alte: 72 Stunden lang,
+ * eine gehaltene Karte fuer immer. Mit dieser Kopfzeile erkennt `vorratVeraltet`
+ * den Unterschied zum geladenen Manifest. Ein Eintrag ohne sie stammt von einem
+ * Modulstand davor und gilt mit Verbindung ebenfalls als veraltet, sobald das
+ * Manifest eine Pruefsumme kennt.
+ */
+const SHA_HEADER = "x-beneos-sha"
+
+/**
  * Der Dauerstempel: diese Datei haelt der Kunde bewusst offline vor.
  *
  * Er hebt die 72-Stunden-Frist auf, und das ist der ganze Unterschied zwischen
@@ -1472,14 +1486,77 @@ function fresh(hit) {
  * land in the query. Ignoring it means such a change costs nothing, instead of
  * discarding the whole store.
  */
-async function fromStore(store, url, an = GETEILTER_VORRAT_AN) {
+async function fromStore(store, url, an = GETEILTER_VORRAT_AN, veraltet = null) {
   try {
     const hit = await vMatchLesen(store, url, { ignoreSearch: true }, an)
     if (!hit) return null
-    if (fresh(hit)) return hit
-    await vDelete(store, url, { ignoreSearch: true })
+    if (!fresh(hit)) {
+      await vDelete(store, url, { ignoreSearch: true })
+      return null
+    }
+    // Veraltet heisst nicht geloescht. Der Eintrag bleibt liegen, bis ein
+    // Netzabruf ihn ersetzt: scheitert der, ist er das Einzige, was die Karte
+    // zeigen kann. Der Aufrufer bekommt ihn ueber `veraltet` fuer genau diesen
+    // Rueckfall und fuer den Dauerstempel.
+    if (vorratVeraltet(hit, url, an)) {
+      if (veraltet) veraltet.hit = hit
+      return null
+    }
+    return hit
   } catch (_) { /* a broken store must never break the canvas */ }
   return null
+}
+
+/**
+ * Weicht dieser Eintrag vom geladenen Manifest ab? Nur mit Verbindung.
+ *
+ * Drei Antworten auf "nein", jede mit Absicht:
+ *   - ohne Verbindung: das Gehaltene ist dann das Einzige, was es gibt;
+ *   - ohne bekannte Pruefsumme fuer die Adresse (kein Manifest geladen, eine
+ *     `/s/`-Adresse, die ihre Pruefsumme im Pfad traegt): es gibt nichts zu
+ *     vergleichen, und ein Raten liesse den Vorrat leerlaufen;
+ *   - gleiche Pruefsumme.
+ * Ein Eintrag ohne Kopfzeile bei bekannter Pruefsumme ist veraltet: er stammt
+ * von vor MO-103 und wird einmal neu geholt.
+ *
+ * Bei Schalter AN liegt eine geteilte Datei unter `geteilt/<sha>/<name>`, und
+ * dieser Schluessel wird aus der Pruefsumme des Manifests gebildet. Ein Treffer
+ * darunter ist also schon durch den Schluessel aktuell.
+ */
+function vorratVeraltet(hit, url, an = GETEILTER_VORRAT_AN) {
+  if (isOffline()) return false
+  const adresse = ohneAbfrage(url)
+  const erwartet = shaZuAdresse.get(adresse)
+  if (!erwartet) return false
+  const t = zerlegeAdresse(adresse)
+  if (t && geteilterDreiklang(adresse, t, an)) return false
+  return hit.headers.get(SHA_HEADER) !== erwartet
+}
+
+/**
+ * Die Netzadresse mit `v=<sha12>` (MO-103, Teil ii).
+ *
+ * Das Tor liefert Assets mit 24 Stunden Browserfrist aus. Der Vorrat des
+ * Moduls ist damit nicht die einzige Stelle, an der alte Bytes liegen: der
+ * Browser beantwortet denselben Abruf aus seinem eigenen Zwischenspeicher. Das
+ * `v` aendert seinen Schluessel, sobald das Manifest eine andere Pruefsumme
+ * fuehrt. Das Tor baut seine Ursprungsadresse fuer Assets ohne Abfrageteil
+ * (`fromOrigin`), der Kantenspeicher teilt sich dadurch nicht.
+ *
+ * Nur hier, am Netzabruf. Szenendokumente, Vorratsschluessel und Meldungen
+ * behalten die Adresse ohne `v`. Steuerdateien bringen ihre eigene
+ * Abfrage mit und bleiben unberuehrt.
+ */
+function mitStandAbfrage(leitung, url) {
+  if (isControl(url)) return leitung
+  const sha = shaZuAdresse.get(ohneAbfrage(url))
+  if (!sha) return leitung
+  const s = String(leitung)
+  const i = s.indexOf("?")
+  const kopf = i < 0 ? s : s.slice(0, i)
+  const teile = i < 0 ? [] : s.slice(i + 1).split("&").filter((p) => p && !p.startsWith("v="))
+  teile.push(`v=${sha.slice(0, 12)}`)
+  return `${kopf}?${teile.join("&")}`
 }
 
 /* --------------------------------------------------- gleicher Inhalt ------ */
@@ -1678,7 +1755,11 @@ async function ausGleichemInhalt(store, url) {
   for (const andere of kandidaten) {
     if (andere === adresse) continue
     const hit = await fromStore(store, andere)
-    if (hit) return hit
+    // Eine Geschwisteradresse kann seit dem Ablegen ein Update bekommen haben;
+    // das Verzeichnis vergisst ihre alte Pruefsumme nicht. Traegt der Eintrag
+    // eine andere, ist es auch ohne Verbindung nicht derselbe Inhalt (MO-103).
+    const seine = hit?.headers.get(SHA_HEADER)
+    if (hit && (!seine || seine === sha)) return hit
   }
   return null
 }
@@ -1891,10 +1972,20 @@ async function alleImSpeicherBei(urls, an) {
     // waere dann nicht mehr da.
     let daten, bytes
     try {
+      // Die Pruefsumme nur fuer Bytes vom Netz (MO-103). Eine Antwort mit
+      // Stempel kommt aus dem Vorrat, etwa wenn `offlineHalten` einen Treffer
+      // neu stempelt, und behaelt, was sie traegt: wer ihr die Pruefsumme von
+      // heute gaebe, erklaerte alte Bytes fuer aktuell.
+      const vomNetz = !response.headers.get(STAMP_HEADER)
       const gestempelt = await stamped(response.clone(), keep)
       daten = await gestempelt.blob()
       bytes = daten.size
       const kopf = new Headers(gestempelt.headers)
+      if (vomNetz) {
+        const sha = shaZuAdresse.get(ohneAbfrage(url))
+        if (sha) kopf.set(SHA_HEADER, sha)
+        else kopf.delete(SHA_HEADER)
+      }
       const bauen = () => new Response(daten, { status: 200, headers: kopf })
       try { await vPut(store, url, bauen()); return true } catch (_) { /* voll, gleich weiter */ }
       // Etwas Luft ueber den reinen Bedarf, damit nicht jede zweite Datei raeumt.
@@ -2128,12 +2219,16 @@ async function alleImSpeicherBei(urls, an) {
       const measuring = downloadMode()
       const store = (verfahren === "GET" && !measuring && localCacheEnabled() && !isControl(url))
         ? await openStore() : null
+      // Ein veralteter Eintrag (MO-103): wird nicht ausgeliefert, bleibt aber
+      // fuer den Rueckfall bei Netzfehler und fuer den Dauerstempel bekannt.
+      const veraltet = {}
       if (store) {
-        const hit = await fromStore(store, url)
+        const hit = await fromStore(store, url, GETEILTER_VORRAT_AN, veraltet)
         if (hit) {
           count("store-hit")
           return hit.clone()
         }
+        if (veraltet.hit) count("vorrat-veraltet")
         // Nichts unter DIESER Adresse. Liegt derselbe Inhalt unter einer
         // anderen? Siehe `ausGleichemInhalt`: zwei Releases derselben Kampagne
         // teilen sich vor allem ihre Tonspuren, und die Adresse traegt das
@@ -2304,8 +2399,13 @@ async function alleImSpeicherBei(urls, an) {
       // geht, traegt das Zeichen. Auf das erste Zeichen wird weiter oben vor
       // dem Platz gewartet.
       const leitung = zeichenAdresse(url)
-      const mitAdresse = (adresse) => (adresse === roh ? input
-        : (typeof input === "string" || input instanceof URL) ? adresse : new Request(adresse, input))
+      // Dazu `v=<sha12>` gegen den Browserspeicher (MO-103), ebenfalls erst am
+      // Netz und fuer den Rueckweg mit Schluessel genauso.
+      const mitAdresse = (ohneStand) => {
+        const adresse = mitStandAbfrage(ohneStand, url)
+        return adresse === roh ? input
+          : (typeof input === "string" || input instanceof URL) ? adresse : new Request(adresse, input)
+      }
 
       let response
       try {
@@ -2350,6 +2450,14 @@ async function alleImSpeicherBei(urls, an) {
         count("network", url)
         noteResult(false, "network")
         reportFailure({ url, reason: "network", detail: String(err).slice(0, 200) })
+
+        // Ein veralteter Eintrag ist besser als ein Ersatzbild (MO-103). Er
+        // wurde nur verworfen, weil die Leitung Neueres versprach; haelt sie
+        // das nicht, zeigt die Karte, was der Kunde schon hatte.
+        if (veraltet.hit) {
+          count("vorrat-veraltet-rueckfall")
+          return veraltet.hit.clone()
+        }
 
         // DER ERSTE AUSFALL IST DER, DEN NIEMAND SIEHT.
         //
@@ -2491,7 +2599,10 @@ async function alleImSpeicherBei(urls, an) {
       // Strom, und `flush` feuerte erst, wenn PIXI seine Haelfte leergelesen hat.
       const beobachtet = rumpfBeobachten(response, beenden)
       if (response.ok && !response.headers.get("x-beneos-denied") && store) {
-        await toStore(store, url, beobachtet)
+        // Ersetzt der Abruf einen gehaltenen Eintrag, bleibt die Zusage stehen:
+        // die Netzantwort traegt keinen Dauerstempel, und ohne ihn verloere die
+        // gehaltene Karte ihre neue Fassung nach 72 Stunden wieder (MO-103).
+        await toStore(store, url, beobachtet, Boolean(veraltet.hit?.headers.get(KEEP_HEADER)))
       }
       return beobachtet
     } finally {
@@ -2595,6 +2706,9 @@ export async function offlineHalten(urls, onProgress) {
         await vDelete(store, url, { ignoreSearch: true })
         hit = null
       }
+      // Ein veralteter Eintrag wird nicht zugesagt, sondern neu geholt
+      // (MO-103). Er bleibt liegen, bis der Abruf ihn ersetzt.
+      if (hit && vorratVeraltet(hit, url)) hit = null
       if (hit) {
         // Schon da, nur noch nicht zugesagt. Der Rumpf wird dabei nicht neu
         // geholt; `toStore` legt denselben Inhalt mit Stempel wieder ab.
