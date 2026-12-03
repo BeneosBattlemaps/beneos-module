@@ -12,6 +12,8 @@
  *   --liste       jeder Satz, den der Haken fahren kann, mit Art (hart/weich)
  *   --schreiben   misst jeden Satz unter der Spur und schreibt lesemenge.json
  *   --pruefen     misst neu, rot wenn ein Satz mehr liest als eingetragen
+ *                 Beide nehmen `--zeitgrenze <ms>` (stre-T-798); ohne gilt die
+ *                 Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs.
  *   --auswahl     fuer den Haken: welche Saetze dieser Commit startet
  *   --nachmessen <datei>  fuer den Haken: Spuren der gefahrenen Saetze gegen
  *                 die Eintraege; rot, wenn eine Lesemenge gewachsen ist
@@ -30,8 +32,9 @@
  * unbestimmter Satz behaelt seinen alten Ausloeser im Haken; das ist die
  * Ausnahme mit Grund, die G11 erlaubt. Ihre Zahl darf nur sinken.
  *
- * Dieses Werkzeug importiert nichts aus dem Repo: der Haken faehrt es aus
- * einer Indexkopie unter $TMP.
+ * Dieses Werkzeug importiert statisch nichts aus dem Repo: der Haken faehrt
+ * es aus einer Indexkopie unter $TMP. Nur --schreiben und --pruefen laden
+ * tools/lib/kindlauf.mjs fuer die Zeitgrenze; beide faehrt der Haken nicht.
  */
 
 import { spawnSync, execFileSync } from "node:child_process"
@@ -242,8 +245,13 @@ export function beruehrt(menge, vorgemerkt) {
 
 // ---------------------------------------------------------------- Messen
 
-/** Faehrt einen Satz unter der Spur. Liefert Austritt, Ausgabe und Eintraege. */
-export function messen(wurzel, satz, { spur = path.join(HIER, "lesespur.mjs"), zeit = 600000 } = {}) {
+/**
+ * Faehrt einen Satz unter der Spur. Liefert Austritt, Ausgabe und Eintraege.
+ * `zeit` (ms) hat keine Vorgabe: die Grenze steht einmal in kindlauf.mjs
+ * (stre-T-798), und ohne Wert setzte spawnSync gar keine.
+ */
+export function messen(wurzel, satz, { spur = path.join(HIER, "lesespur.mjs"), zeit } = {}) {
+  if (!Number.isInteger(zeit) || zeit < 1) throw new RangeError(`messen needs a limit in whole milliseconds from 1, got "${zeit}"`)
   const ordner = mkdtempSync(path.join(tmpdir(), "lesespur-"))
   const aus = path.join(ordner, "spur.jsonl")
   try {
@@ -355,13 +363,28 @@ function wurzelVon(cwd) {
   return norm(execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
 }
 
-function alleMessen(wurzel, melde) {
+/**
+ * Grenze je Satz fuer --schreiben und --pruefen (stre-T-798). Ohne
+ * `--zeitgrenze` gilt die Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs,
+ * mit dem Schalter dessen Wert in Millisekunden; ein ungueltiger Wert wirft
+ * dort (RangeError), bevor ein Satz laeuft. Geladen wird kindlauf nur hier:
+ * der Haken faehrt dieses Werkzeug fuer --auswahl und --nachmessen aus einer
+ * Indexkopie unter $TMP, in der tools/lib fehlt.
+ */
+async function grenzeAus(argv) {
+  const { laufGrenze } = await import(new URL("../lib/kindlauf.mjs", import.meta.url).href)
+  const i = argv.indexOf("--zeitgrenze")
+  return laufGrenze("lesemenge", i < 0 ? null : (argv[i + 1] ?? ""))
+}
+
+function alleMessen(wurzel, melde, zeit) {
   const verfolgt = new Set(liste(wurzel, "index"))
   const karte = {}
   const fehler = []
+  melde(`lesemenge: Grenze je Satz ${zeit} ms`)
   for (const { satz } of saetze(wurzel, "platte")) {
     const t0 = Date.now()
-    const lauf = messen(wurzel, satz)
+    const lauf = messen(wurzel, satz, { zeit })
     const s = ((Date.now() - t0) / 1000).toFixed(1)
     if (lauf.rc !== 0 && lauf.rc !== 2) {
       fehler.push(`${satz}: Austritt ${lauf.rc}`)
@@ -375,9 +398,18 @@ function alleMessen(wurzel, melde) {
   return { karte, fehler }
 }
 
-function hauptprogramm(argv) {
+async function hauptprogramm(argv) {
   const wurzel = wurzelVon(process.cwd())
   const was = argv[0]
+  let zeit = null
+  if (was === "--schreiben" || was === "--pruefen") {
+    try {
+      zeit = await grenzeAus(argv)
+    } catch (e) {
+      console.error(`lesemenge: ${e.message}`)
+      return 64
+    }
+  }
   if (was === "--liste") {
     for (const s of saetze(wurzel, argv[1] === "--platte" ? "platte" : "index")) console.log(`${s.satz}\t${s.art}`)
     return 0
@@ -392,7 +424,7 @@ function hauptprogramm(argv) {
     return 0
   }
   if (was === "--schreiben") {
-    const { karte, fehler } = alleMessen(wurzel, (z) => console.error(z))
+    const { karte, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit)
     if (fehler.length) {
       console.error(`\nlesemenge: ${fehler.length} Satz/Saetze rot, ${DATEI} bleibt unveraendert. Eine Lesemenge eines roten Satzes ist keine.`)
       return 1
@@ -409,7 +441,7 @@ function hauptprogramm(argv) {
   if (was === "--pruefen") {
     const eingetragen = karteLesen(readFileSync(path.join(wurzel, DATEI), "utf8"))
     if (!eingetragen) { console.log(`ROT ${DATEI} nicht lesbar`); return 1 }
-    const { karte, fehler } = alleMessen(wurzel, (z) => console.error(z))
+    const { karte, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit)
     const befunde = [...fehler]
     for (const [satz, neu] of Object.entries(karte)) befunde.push(...abgleich(satz, eingetragen.saetze?.[satz], neu))
     for (const b of befunde) console.log(`ROT ${b}`)
@@ -433,10 +465,10 @@ function hauptprogramm(argv) {
     for (const b of befunde) console.log(b)
     return befunde.length ? 1 : 0
   }
-  console.error("Aufruf: node tools/haken/lesemenge.mjs --liste|--schreiben|--pruefen|--auswahl|--nachmessen <datei>")
+  console.error("Aufruf: node tools/haken/lesemenge.mjs --liste|--schreiben|--pruefen [--zeitgrenze <ms>]|--auswahl|--nachmessen <datei>")
   return 64
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = hauptprogramm(process.argv.slice(2))
+  process.exitCode = await hauptprogramm(process.argv.slice(2))
 }

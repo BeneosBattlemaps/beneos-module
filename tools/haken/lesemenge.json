@@ -2356,7 +2356,7 @@
    ]
   },
   "tools/haken/commit-msg.test.mjs": {
-   "unbestimmt": "Fremdprozess im Repo: sh; git ohne Unterbefehl im Repo; git symbolic-ref im Repo"
+   "unbestimmt": "Fremdprozess im Repo: sh; git ohne Unterbefehl im Repo"
   },
   "tools/haken/lesemenge.test.mjs": {
    "lesemenge": [
@@ -2366,6 +2366,7 @@
     "tools/haken/pre-commit",
     "tools/haken/wachen/stre.sh",
     "tools/lib/foundry-attrappe.mjs",
+    "tools/lib/kindlauf.mjs",
     "tools/lib/programmierordner.mjs"
    ]
   },
