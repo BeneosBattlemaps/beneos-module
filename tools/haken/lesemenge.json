@@ -2017,7 +2017,8 @@
   "scripts/stream/stream-vertrag-adresse.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-settings.mjs",
-    "tools/lib/foundry-attrappe.mjs"
+    "tools/lib/foundry-attrappe.mjs",
+    "tools/lib/programmierordner.mjs"
    ]
   },
   "scripts/stream/stream-vertrag-manifest.test.mjs": {
@@ -2033,7 +2034,8 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
-    "tools/lib/foundry-attrappe.mjs"
+    "tools/lib/foundry-attrappe.mjs",
+    "tools/lib/programmierordner.mjs"
    ]
   },
   "scripts/stream/stream-vorrat.test.mjs": {
@@ -2728,6 +2730,7 @@
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
     "tools/lib/kindlauf.test.mjs",
+    "tools/lib/programmierordner.mjs",
     "tools/lint-diff.mjs",
     "tools/lpeg",
     "tools/lpeg/",
@@ -3145,7 +3148,8 @@
     "tools/haken/lesespur.mjs",
     "tools/haken/pre-commit",
     "tools/haken/wachen/stre.sh",
-    "tools/lib/foundry-attrappe.mjs"
+    "tools/lib/foundry-attrappe.mjs",
+    "tools/lib/programmierordner.mjs"
    ]
   },
   "tools/haken/vorhaken.test.mjs": {
@@ -3825,6 +3829,7 @@
     "tools/lib/extract-method.mjs",
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
+    "tools/lib/programmierordner.mjs",
     "tools/lint-diff.mjs",
     "tools/lpeg",
     "tools/lpeg/",
@@ -4431,6 +4436,7 @@
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
     "tools/lib/kindlauf.test.mjs",
+    "tools/lib/programmierordner.mjs",
     "tools/lint-diff.mjs",
     "tools/lpeg/",
     "tools/luajson/",

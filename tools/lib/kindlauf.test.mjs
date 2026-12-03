@@ -192,6 +192,7 @@ try {
   p.gleich("base run: heilung keeps 120000", grund("heilung"), 120000)
   p.gleich("base run: doppelwache keeps 1500000", grund("doppelwache"), 1500000)
   p.gleich("base run: vorpush keeps 600000", grund("vorpush"), 600000)
+  p.gleich("base run: lesemenge gets 600000 (MO-101)", grund("lesemenge"), 600000)
   p.gleich("base run: a prototype name is no set and gets 120000", grund("constructor"), 120000)
   p.gleich("sabotage run without --zeitgrenze: heilung keeps 120000", lauf("heilung", null), 120000)
   p.gleich("sabotage run: an explicit --zeitgrenze 1 wins for heilung", lauf("heilung", "1"), 1)

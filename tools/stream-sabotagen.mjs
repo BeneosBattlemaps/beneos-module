@@ -225,6 +225,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { programmierordner } from "./lib/programmierordner.mjs";
 import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 
@@ -245,6 +246,13 @@ try {
   process.env.VORHAKEN_GIT_DIR = execFileSync("git", ["-C", WURZEL, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" }).trim();
 } catch {
   // Ohne Repositorium meldet der Satz selbst NICHT MESSBAR.
+}
+// Aus demselben Grund findet ein Satz in der Kopie den Programmierordner nicht
+// selbst (Hub, Nachbarklone; MO-101). Er wird hier aus dem Repositorium
+// bestimmt und vererbt, ausser er ist schon gesetzt.
+if (!process.env.BENEOS_PROGRAMMING) {
+  const ordner = programmierordner(WURZEL);
+  if (ordner) process.env.BENEOS_PROGRAMMING = ordner;
 }
 // The limit of every run of a set comes from `grundGrenze` (base run) and
 // `laufGrenze` (sabotage run) in `tools/lib/kindlauf.mjs`, together with the
@@ -2455,6 +2463,12 @@ const SABOTAGEN = [
   { satz: "lesemenge", ziel: ["die Spur sieht benannter ESM-Import (a.txt)", "[Struktur] die Spur gleicht die ESM-Exporte ab"], ersetze: [[LESESPUR, "  module.syncBuiltinESMExports()", "  void 0"]] }, // L7
   { satz: "lesemenge", ziel: ["x hat die gemessene Lesemenge daten/a.txt und lokal.txt"], ersetze: [[LESESPUR, "    if (!e.LESESPUR_AUS) e.LESESPUR_AUS = AUS", "    e.LESESPUR_AUS = AUS"]] }, // L8
   { satz: "lesemenge", ziel: ["Merge mit neuer Testdatei ohne G10-Zeile: abgelehnt", "Merge ohne G10-Zeile: die Meldung nennt die Datei"], ersetze: [[COMMITMSG, "         node \"$G10_WERKZEUG\" \"$1\"; then", "         true; then"]] }, // L9
+  { satz: "lesemenge", ziel: ["Werkzeug fehlt, Merge in stream-beta: gesperrt"], ersetze: [[COMMITMSG, "      exit 1\n      ;;\n  esac", "      exit 0\n      ;;\n  esac"]] }, // MO-101: fehlendes Werkzeug laesst wieder still durch
+  { satz: "lesemenge", ziel: ["Gegenwert: Werkzeug fehlt, Merge in einen Paketzweig: geht durch"], ersetze: [[COMMITMSG, "    *\",$G10_ZWEIG,\"*)", "    *)"]] }, // MO-101: Sperre ohne Zweigpruefung
+  { satz: "lesemenge", ziel: ["Werkzeug fehlt, Merge in stream-beta im verknuepften Arbeitsbaum: gesperrt"], ersetze: [[COMMITMSG, "G10_MERGE=$(git rev-parse --git-path MERGE_HEAD)", "G10_MERGE=$(git rev-parse --git-common-dir)/MERGE_HEAD"]] }, // MO-101: MERGE_HEAD aus dem gemeinsamen Git-Verzeichnis
+  { satz: "lesemenge", ziel: ["Werkzeug fehlt: die Meldung nennt den gesuchten Pfad"], ersetze: [[COMMITMSG, "echo \"  gesucht: $G10_WERKZEUG\" >&2", "echo \"  gesucht: (Hub)\" >&2"]] }, // MO-101: Meldung ohne Pfad
+  { satz: "lesemenge", ziel: ["Werkzeug fehlt: die Meldung nennt BENEOS_PROGRAMMING"], ersetze: [[COMMITMSG, "ein anderer Ort wird mit BENEOS_PROGRAMMING=<ordner> gesetzt.", "ein anderer Ort wird anders gesetzt."]] }, // MO-101: Meldung ohne Ausweg
+  { satz: "lesemenge", ziel: ["Gegenwert: Werkzeug fehlt, gewoehnlicher Commit: geht durch"], ersetze: [[COMMITMSG, "elif G10_MERGE=$(git rev-parse --git-path MERGE_HEAD) && [ -f \"$G10_MERGE\" ]; then", "elif true; then"]] }, // MO-101: Sperre auch ohne Merge
   { satz: "lesemenge", ziel: ["--schreiben im Wegwerf-Repo endet mit 0"], ersetze: [[LESEMENGE, "    return 0\n  }\n  if (was === \"--pruefen\") {", "    return 1\n  }\n  if (was === \"--pruefen\") {"]] }, // L10
   { satz: "lesemenge", ziel: ["ein Fremdprozess im Repo macht u unbestimmt", "alter Ausloeser des unbestimmten u vorgemerkt: u laeuft"], ersetze: [[LESEMENGE, "      gruende.add(`git ${sub ?? \"ohne Unterbefehl\"} im Repo`)", "      void 0"]] }, // L11
   { satz: "lesemenge", ziel: ["Datei der Lesemenge vorgemerkt: der Haken ist gruen", "x ohne neue Lesestelle geaendert (liest weiter lokal.txt): der Haken ist gruen"], ersetze: [[LESEMENGE, "    const neuPfade = (neu.lesemenge ?? []).filter((p) => !gedeckt(alt.lesemenge ?? [], p))", "    const neuPfade = (neu.lesemenge ?? []).filter(() => true)"]] }, // L12
@@ -2469,7 +2483,7 @@ const SABOTAGEN = [
   { satz: "lesemenge", ziel: ["die Spur sieht git show :pfad (g.txt)"], ersetze: [[LESEMENGE, "      if (sub === \"show\" || sub === \"cat-file\" || sub === \"rev-parse\") {", "      if (sub === \"cat-file\" || sub === \"rev-parse\") {"]] }, // L21
   { satz: "lesemenge", ziel: ["Gegenprobe: ohne Abgleich fehlt der benannte ESM-Import (a.txt)"], ersetze: [[LESESPUR, "  module.registerHooks({", "  module.syncBuiltinESMExports()\n  module.registerHooks({"]] }, // L22
   { satz: "lesemenge", ziel: ["Merge mit G10-Zeile: geht durch"], ersetze: [[COMMITMSG, "         node \"$G10_WERKZEUG\" \"$1\"; then", "         false; then"]] }, // L23
-  { satz: "lesemenge", ziel: ["Merge mit neuer Testdatei ohne G10-Zeile: abgelehnt"], ersetze: [[COMMITMSG, "         \"GIT_CONFIG_VALUE_$G10_N=stream-beta,main\" \\", "         \"GIT_CONFIG_VALUE_$G10_N=main\" \\"]] }, // L24
+  { satz: "lesemenge", ziel: ["Merge mit neuer Testdatei ohne G10-Zeile: abgelehnt", "Werkzeug fehlt, Merge in stream-beta: gesperrt"], ersetze: [[COMMITMSG, "G10_ZWEIGE=\"stream-beta,main\"", "G10_ZWEIGE=\"main\""]] }, // L24, seit MO-101 auf der gemeinsamen Zweigliste
   { satz: "lesemenge", ziel: ["Kern ohne waehle: der Haken ist rot"], ersetze: [[WACHE_STRE, "  ROT=$((ROT + 1))\nfi\n\nif waehle \"scripts/cloud-login-kennung.test.mjs\"; then", "  :\nfi\n\nif waehle \"scripts/cloud-login-kennung.test.mjs\"; then"]] }, // L25
   { satz: "lesemenge", ziel: ["Kern mit waehle: der Waechter schweigt"], ersetze: [[WACHE_STRE, "if ! command -v waehle >/dev/null 2>&1; then", "if command -v waehle >/dev/null 2>&1; then"]] }, // L26
   { satz: "lesemenge", ziel: ["[Struktur] der Waechter steht in der vorgemerkten stre.sh"], ersetze: [[WACHE_STRE, "# OHNE waehle LAEUFT KEIN SATZ (MO-086, Kalt-Review).", "# Ohne Auswahl (MO-086, Kalt-Review)."]] }, // L27

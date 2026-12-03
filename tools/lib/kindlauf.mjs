@@ -48,11 +48,16 @@ export const ZEITGRENZE_MS = 120000
  *   betreffkennung  makes real commits in throwaway repositories. Its base run
  *                   took more than 120 s under load and ended the whole set as
  *                   not checkable; with 600000 it was green (MO-099).
+ *   lesemenge       builds throwaway repositories and runs the commit-msg hook
+ *                   in them. Measured 119 s while the G10 part was skipped
+ *                   (hub not found after the move from J: to C:), 158 s with
+ *                   the G10 part back and the missing-tool cases (MO-101),
+ *                   both on a machine with slow process start (about 1 s).
  * Without `--zeitgrenze` the sabotage runs of a set keep the same limit, they
  * do the same work as its base run. Read only through `grundGrenze` and
  * `laufGrenze`.
  */
-const GRENZE_SATZ = Object.freeze({ doppelwache: 1500000, vorpush: 600000, betreffkennung: 600000 })
+const GRENZE_SATZ = Object.freeze({ doppelwache: 1500000, vorpush: 600000, betreffkennung: 600000, lesemenge: 600000 })
 
 /**
  * Limit of the base run of a set, the run without sabotage. It ignores
