@@ -370,6 +370,44 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
       p.gleich("und nennt den Grund", /nur im Nachtbaum/.test(String(r.stderr)), true)
     }
   }
+  // MO-093: Ein Handlauf aus PowerShell hat nur Git\cmd im PATH, die
+  // Haken-Saetze starten aber `sh`. Die Regression setzt den sh-Pfad selbst,
+  // wie bisher nur die geplante Aufgabe (regression-planen.ps1).
+  if (process.platform === "win32") {
+    const sh = typeof rg.shPfad === "function" ? rg.shPfad : null
+    // git und sh laufen ausserhalb des Repos und ohne GIT_* (unter dem Haken
+    // steht GIT_DIR): sonst wertet die Lesemenge sie als Fremdprozess, und der
+    // Satz wird unbestimmt.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^path$/i.test(k) && !/^GIT_/.test(k)))
+    const execPfad = execFileSync("git", ["--exec-path"], { cwd: tmpdir(), env: { ...env, Path: process.env.PATH }, encoding: "utf8" }).trim()
+    const gitWurzel = dirname(dirname(dirname(execPfad)))
+    const handPfad = `C:\\Windows\\System32;${join(gitWurzel, "cmd")}`
+    const neu = sh ? sh({ Path: handPfad }, { gitExecPath: () => execPfad }) : null
+    p.gleich("ohne sh im PATH liefert shPfad einen PATH, in dem sh.exe liegt",
+      typeof neu === "string" && neu.split(";").some((e) => e && existsSync(join(e, "sh.exe"))), true)
+    p.gleich("Gegenwert: steht sh schon im PATH, liefert shPfad null",
+      sh ? sh({ Path: `${join(gitWurzel, "usr", "bin")};${handPfad}` }, { gitExecPath: () => execPfad }) : "kein shPfad exportiert", null)
+    // Verhalten: ein Kind mit dem PATH eines Handlaufs findet sh erst mit dem
+    // gelieferten PATH.
+    const kind = [
+      `import { spawnSync } from "node:child_process"`,
+      `const rg = await import(${JSON.stringify(pathToFileURL(join(HIER, "..", "regression.mjs")).href)})`,
+      `const pfad = typeof rg.shPfad === "function" ? rg.shPfad(process.env) : null`,
+      `const r = spawnSync("sh", ["-c", "echo ok"], { env: { ...process.env, Path: pfad ?? process.env.Path }, encoding: "utf8" })`,
+      `console.log(String(r.stdout ?? "").trim() || String(r.error?.code ?? "leer"))`,
+    ].join("\n")
+    const k = spawnSync(process.execPath, ["--input-type=module", "-e", kind], { cwd: tmpdir(), env: { ...env, Path: handPfad }, encoding: "utf8", timeout: 60000 })
+    p.gleich("ein Handlauf mit nur Git\\cmd im PATH startet sh mit dem gelieferten PATH", String(k.stdout).trim(), "ok")
+    // Struktur: hauptprogramm setzt den Pfad nach der Abweisung und vor dem
+    // ersten Satz. Ein Verhaltensbeweis dafuer waere eine volle Regression.
+    const quelle = readFileSync(join(HIER, "..", "regression.mjs"), "utf8")
+    const haupt = quelle.slice(quelle.indexOf("function hauptprogramm("))
+    const setzt = haupt.indexOf("shPfad(process.env)")
+    p.gleich("hauptprogramm setzt den sh-Pfad nach der Abweisung und vor dem ersten Satz",
+      setzt > haupt.indexOf("nachtlaufAbweisung(argv") && setzt < haupt.indexOf("for (const { satz, art } of regressionsliste(\"platte\"))"), true)
+  } else {
+    p.gleich("sh-Pfad (MO-093): entfaellt ausserhalb von Windows", true, true)
+  }
 }
 p.gleich("die Regression faehrt jeden Zuruf-Satz der Bank einzeln (doppelwache, vorpush, vertrag, betreffkennung)",
   ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"]
