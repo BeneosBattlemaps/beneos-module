@@ -111,7 +111,7 @@ fi
 if waehle "tools/regression-planen.test.mjs" tools/regression-planen.ps1 tools/regression-planen.test.mjs
 then
   meld "pre-commit: Nachtlauf-Skript vorgemerkt, regression-planen laeuft mit"
-  fahre "tools/regression-planen.test.mjs" "regression-planen.test.mjs, 10 Proben"
+  fahre "tools/regression-planen.test.mjs" "regression-planen.test.mjs, 13 Proben"
 fi
 
 # Der Satz gegen die Globalen, die Foundry 15 entfernt.
