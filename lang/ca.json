@@ -2695,6 +2695,7 @@
   "BENEOS.Stream.Umstellung.ReasonName": "nom de fitxer inusual",
   "BENEOS.Stream.Umstellung.ReasonMissing": "no disponible a la passarel·la",
   "BENEOS.Stream.Umstellung.ReasonDenied": "accés denegat o fitxer malmès",
+  "BENEOS.Stream.Umstellung.ReasonManifest": "no s'han pogut carregar les dades del mapa des del portal, torna-ho a provar més tard",
   "BENEOS.Stream.Umstellung.NothingDownload": "El teu compte proporciona contingut totalment descarregat, així que no hi ha res a passar a streaming.",
   "BENEOS.Stream.Umstellung.NothingInactive": "L'streaming no està actiu en aquest món, així que no hi ha res a canviar.",
   "BENEOS.Stream.Umstellung.Start": "Passa a streaming",

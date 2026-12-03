@@ -186,7 +186,7 @@ async function dokumenteAusWelt() {
   ]
 }
 
-const LEER = { einheiten: [], lokal: { untauglich: 0, nichtAmTor: 0, schonStream: 0, shared: 0, video: 0, manifest: 0, unbekannt: 0 } }
+const LEER = { einheiten: [], lokal: { untauglich: 0, nichtAmTor: 0, schonStream: 0, shared: 0, video: 0, manifest: 0, abgewiesen: 0, manifestKaputt: 0, unbekannt: 0 } }
 
 /**
  * Warum ohne streamende Lieferung nichts umgestellt wird (stre-T-759). Ohne
@@ -197,14 +197,17 @@ export function grundOhneLieferung() {
   return downloadMode() ? "NothingDownload" : "NothingInactive"
 }
 
+// Ein abgewiesenes Manifest ist "access denied", ein kaputtes ein eigener
+// Grund; "not available on the gate" nur, wenn das Release dort fehlt (stre-T-788).
 function lokalZeilen(kreaturen, karten, gruende = {}) {
   const z = [
     ["ReasonName", kreaturen.lokal.untauglich],
     ["ReasonMissing", kreaturen.lokal.nichtAmTor + karten.lokal.manifest],
     ["ReasonShared", karten.lokal.shared],
     ["ReasonVideo", karten.lokal.video],
+    ["ReasonManifest", karten.lokal.manifestKaputt || 0],
     ["ReasonUnknown", karten.lokal.unbekannt],
-    ["ReasonDenied", (gruende.abgewiesen || 0) + (gruende.stummel || 0) + (gruende.falsch || 0)],
+    ["ReasonDenied", (karten.lokal.abgewiesen || 0) + (gruende.abgewiesen || 0) + (gruende.stummel || 0) + (gruende.falsch || 0)],
   ]
   return z.filter(([, n]) => n > 0).map(([k, n]) => ({ text: T(k), n }))
 }

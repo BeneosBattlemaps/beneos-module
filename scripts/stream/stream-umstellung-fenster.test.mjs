@@ -296,4 +296,34 @@ abschnitt("Ohne Lieferung: das Fenster nennt den Grund (stre-T-759)")
   }
 }
 
+abschnitt("Karten ohne ladbares Manifest: der richtige Grund (stre-T-788)")
+{
+  // AC-10 Punkt 7: drei Ravenloft-Karten, deren Manifest das Tor abwies, standen
+  // unter "not available on the gate". Abgewiesen ist "access denied", ein
+  // kaputtes Manifest ein eigener Grund, nur ein fehlendes "nicht am Tor".
+  const { readFileSync } = await import("node:fs")
+  const zeilen = async (kartenLokal) => {
+    const w = new BeneosUmstellungWindow()
+    w.render = () => {}
+    w.stand = { kreaturen: leer, karten: { einheiten: [], lokal: { ...leer.lokal, abgewiesen: 0, manifestKaputt: 0, ...kartenLokal } }, alle: [], stellen: 0 }
+    // als Text, gleich vergleicht mit ===
+    return JSON.stringify(Object.fromEntries((await w._prepareContext()).lokal.map((z) => [z.text.split(".").pop(), z.n])))
+  }
+  gleich("M1 abgewiesen: unter ReasonDenied, nicht ReasonMissing", await zeilen({ abgewiesen: 3 }), '{"ReasonDenied":3}')
+  gleich("M2 kaputt: eigener Grund ReasonManifest", await zeilen({ manifestKaputt: 2 }), '{"ReasonManifest":2}')
+  gleich("M3 fehlt am Tor: weiter ReasonMissing", await zeilen({ manifest: 1 }), '{"ReasonMissing":1}')
+
+  const modul = JSON.parse(readFileSync(new URL("../../module.json", import.meta.url), "utf8"))
+  const en = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"))
+  const schluessel = "BENEOS.Stream.Umstellung.ReasonManifest"
+  const fehler = []
+  for (const { lang, path } of modul.languages) {
+    const wert = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8"))[schluessel]
+    if (typeof wert !== "string" || !wert.trim()) fehler.push(`${lang} fehlt`)
+    else if (/[–—]/.test(wert)) fehler.push(`${lang} Gedankenstrich`)
+    else if (lang !== "en" && wert === en[schluessel]) fehler.push(`${lang} unuebersetzt`)
+  }
+  gleich(`M4 Sprachen: ${schluessel} in allen ${modul.languages.length} Dateien`, fehler.join(", "), "")
+}
+
 ende()

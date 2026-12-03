@@ -161,7 +161,9 @@ function zieleImPlan(plan) {
  *   dokument(art, id)            "Scene" | "Playlist"
  */
 export async function planeKarten(d) {
-  const lokal = { shared: 0, video: 0, manifest: 0, unbekannt: 0, schonStream: 0 }
+  // manifest: das Release fehlt am Tor; abgewiesen: das Tor verweigert es;
+  // manifestKaputt: alles andere, auch ein Netzfehler ohne Kennung (stre-T-788).
+  const lokal = { shared: 0, video: 0, manifest: 0, abgewiesen: 0, manifestKaputt: 0, unbekannt: 0, schonStream: 0 }
   const einheiten = []
   for (const [vkey, v] of Object.entries(d.vermerke || {})) {
     const modus = String(v?.mode || "")
@@ -174,7 +176,12 @@ export async function planeKarten(d) {
     if (!pkg) { lokal.unbekannt++; continue }
     const { release, variant } = releaseFromPackage(pkg)
     let manifest
-    try { manifest = await d.ladeManifest(release, variant) } catch (_) { lokal.manifest++; continue }
+    try { manifest = await d.ladeManifest(release, variant) } catch (e) {
+      if (e?.grund === "fehlt") lokal.manifest++
+      else if (e?.grund === "abgewiesen") lokal.abgewiesen++
+      else lokal.manifestKaputt++
+      continue
+    }
     if ((manifest?.entries || []).some((e) => e?.role === "shared")) { lokal.shared++; continue }
     const map = d.baueStreamPack(manifest, release, variant).streamTargets
     if ([...map].some(([k, ziel]) => VIDEO_EXT.test(k) || VIDEO_EXT.test(ziel))) { lokal.video++; continue }
