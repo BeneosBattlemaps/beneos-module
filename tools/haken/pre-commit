@@ -202,6 +202,11 @@ fahre "tools/v14-import-bench/unit.mjs"           "v14-import unit.mjs, 53 Saetz
 # scripts/cloud-v2/kennung-anfrage.test.mjs (MO-064) haelt die foundryId aus
 # jeder Adresse an foundry-manager.php und api-analytics.php. Sie liest die
 # fuenf Moduldateien je mit einem eigenen new URL() und laeuft bei jeder davon.
+#
+# tools/bildform-adresse-bench/bench.mjs (MO-106) haelt den Adressweg des
+# Installers: Schalter AN, bildform in allen drei Installationsanfragen, keine
+# Vorpruefung und keine Prototypwahl haengt an image64. Sie nennt
+# beneos_cloud.js woertlich im new URL() und laeuft bei jeder Aenderung daran.
 NACH_GEGENSTAND="scripts/cloud-v2/anmelde-anfrage.test.mjs
 scripts/cloud-v2/anmeldung-verloren.test.mjs
 scripts/cloud-v2/eingabeart.test.mjs
@@ -221,6 +226,7 @@ scripts/cloud-v2/transfer-drossel.test.mjs
 scripts/canvas/map-sharpen-curve.test.mjs
 scripts/analytics-scene-pack.test.mjs
 scripts/tour-schritte.test.mjs
+tools/bildform-adresse-bench/bench.mjs
 tools/pruefe-katalog-offline.mjs
 tools/sprachschluessel.test.mjs"
 
