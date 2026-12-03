@@ -91,9 +91,27 @@ export class BeneosBattlemapInstallProgress extends HandlebarsApplicationMixin(A
     body: { template: "modules/beneos-module/templates/cloud-v2/install-progress.hbs" },
   }
 
-  /** Singleton open. Closes any existing instance and opens a fresh one. */
-  static async open({ label, coverUrl = null, subtitle = "", packageId = "" } = {}) {
-    const existing = Object.values(foundry.applications.instances ?? {})
+  /**
+   * Singleton open. Closes any existing instance and opens a fresh one.
+   *
+   * Two things keep it a singleton (MO-104). `foundry.applications.instances`
+   * is a Map, and `Object.values` of a Map is always empty: the previous
+   * window was never found, stayed open, and the new window with the same id
+   * pushed its element out of the DOM. The next render of the old window then
+   * threw "reading 'offsetWidth'" in `_updatePosition`. And Foundry registers a
+   * window only after its first render, so two opens at the same moment would
+   * not see each other; they therefore run one after the other.
+   */
+  static #opening = Promise.resolve()
+  static open(options = {}) {
+    const run = BeneosBattlemapInstallProgress.#opening
+      .then(() => BeneosBattlemapInstallProgress.#openNow(options))
+    BeneosBattlemapInstallProgress.#opening = run.catch(() => {})
+    return run
+  }
+
+  static async #openNow({ label, coverUrl = null, subtitle = "", packageId = "" } = {}) {
+    const existing = Array.from(foundry.applications.instances?.values?.() ?? [])
       .find(a => a instanceof BeneosBattlemapInstallProgress)
     if (existing) await existing.close({ force: true })
     const win = new BeneosBattlemapInstallProgress({ label, coverUrl, subtitle, packageId })
