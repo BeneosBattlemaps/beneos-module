@@ -2695,6 +2695,8 @@
   "BENEOS.Stream.Umstellung.ReasonName": "nome di file insolito",
   "BENEOS.Stream.Umstellung.ReasonMissing": "non disponibile sul gateway",
   "BENEOS.Stream.Umstellung.ReasonDenied": "accesso negato o file danneggiato",
+  "BENEOS.Stream.Umstellung.NothingDownload": "Il tuo account fornisce contenuti completamente scaricati, quindi non c'è nulla da passare allo streaming.",
+  "BENEOS.Stream.Umstellung.NothingInactive": "Lo streaming non è attivo in questo mondo, quindi non c'è nulla da cambiare.",
   "BENEOS.Stream.Umstellung.Start": "Passa allo streaming",
   "BENEOS.Stream.Umstellung.Stop": "Ferma",
   "BENEOS.Stream.Umstellung.Revert": "Torna ai file locali",

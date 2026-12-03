@@ -2695,6 +2695,8 @@
   "BENEOS.Stream.Umstellung.ReasonName": "일반적이지 않은 파일 이름",
   "BENEOS.Stream.Umstellung.ReasonMissing": "게이트에서 사용할 수 없음",
   "BENEOS.Stream.Umstellung.ReasonDenied": "접근 거부 또는 파일 손상",
+  "BENEOS.Stream.Umstellung.NothingDownload": "계정이 완전히 다운로드된 콘텐츠를 제공하므로 스트리밍으로 전환할 항목이 없습니다.",
+  "BENEOS.Stream.Umstellung.NothingInactive": "이 월드에서는 스트리밍이 활성화되어 있지 않으므로 전환할 항목이 없습니다.",
   "BENEOS.Stream.Umstellung.Start": "스트리밍으로 전환",
   "BENEOS.Stream.Umstellung.Stop": "중지",
   "BENEOS.Stream.Umstellung.Revert": "로컬 파일로 되돌리기",

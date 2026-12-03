@@ -2695,6 +2695,8 @@
   "BENEOS.Stream.Umstellung.ReasonName": "ungewöhnlicher Dateiname",
   "BENEOS.Stream.Umstellung.ReasonMissing": "am Tor nicht verfügbar",
   "BENEOS.Stream.Umstellung.ReasonDenied": "Zugriff verweigert oder Datei beschädigt",
+  "BENEOS.Stream.Umstellung.NothingDownload": "Dein Konto liefert vollständig heruntergeladene Inhalte, daher gibt es nichts auf Streaming umzustellen.",
+  "BENEOS.Stream.Umstellung.NothingInactive": "Streaming ist in dieser Welt nicht aktiv, daher gibt es nichts umzustellen.",
   "BENEOS.Stream.Umstellung.Start": "Auf Streaming umstellen",
   "BENEOS.Stream.Umstellung.Stop": "Anhalten",
   "BENEOS.Stream.Umstellung.Revert": "Zurück auf lokale Dateien",
