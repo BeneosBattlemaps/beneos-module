@@ -856,6 +856,7 @@
   "BENEOS.Cloud.Notification.ImportErrorToken": "Ошибка при импорте токена из Beneos Cloud.",
   "BENEOS.Cloud.Notification.TopDownMissing": "Beneos: вариант сверху вниз недоступен для {name}, переход на 2.5D. Переустановите этот токен, чтобы получить его из облака.",
   "BENEOS.Cloud.Notification.UploadFailed": "Beneos: загрузка {filename} не удалась, файл не попал на диск. Проверьте разрешения и свободное место в папке данных Foundry, затем переустановите.",
+  "BENEOS.Cloud.Notification.DownloadFailed": "Beneos: не удалось загрузить изображения ({count}) для {name} из Beneos Cloud. Установи заново, чтобы завершить установку.",
   "BENEOS.Cloud.Notification.PostInstallIncomplete": "Beneos: установка {kind} «{key}» неполная, {count}/{total} аспектов отсутствуют на диске ({aspects}). Переустановите этот ресурс, чтобы получить недостающие части.",
   "BENEOS.Cloud.Notification.ServerMissingAspects": "Beneos: облако не смогло доставить {count} аспектов для {kind} «{key}» ({aspects}). Локальная установка будет неполной, свяжитесь с поддержкой, если это сохранится.",
   "BENEOS.Cloud.Notification.BatchPartial": "Beneos: пакет завершён, {ok}/{total} ресурсов установлено чистоты, {failed} с отсутствующими аспектами. Подробности см. в консоли.",

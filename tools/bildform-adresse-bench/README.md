@@ -57,6 +57,7 @@ einer kaputten Suche nicht zu unterscheiden.
 | F | die Draufsicht überspringt nicht, ihr Feld folgt dem Upload, jeder Abruf prüft auf null | Quelltext |
 | G | die Gesamtmenge der Schreibstellen, genau gezählt | Quelltext |
 | H | die Wahl des Prototyps hängt am Upload, nicht an `image64` | Quelltext |
+| I | Frist 60 s und Pause 1 s nach 429/503 (**gefahren**), Fehlliste (**gefahren**), Vorholen vor der Variantenschleife, Signatur nur ohne Fehlschlag, Meldung | gemischt |
 
 Beide Helfer werden aus der Datei **geschnitten** und mit nachgebautem `fetch`
 und `File` wirklich gefahren. Ein `import` wäre falsch: die Datei ruft beim
@@ -98,11 +99,23 @@ Gegenprobe (`F4`), dass die `continue`-Suche überhaupt greift.
 
 08.11.2026 auf stream-beta: 32 Sätze gehalten, 21 Sabotagen gefangen.
 
-03.12.2026 auf main (MO-106): **38 Sätze gehalten, 0 Befunde.** Vor dem Umbau
-rot. Die Sabotagen liegen im Aufgabenordner
-`.code-guardian-evidence/2026-12-03--mo106-adressweg/` (`sabotage-mo106.mjs`):
-jede der vier Bedingungen zurück auf den alten Stand, Schalter aus, eine
-Schreibstelle wieder base64, eine Anfrage ohne Feld, alle gefangen.
+03.12.2026 auf main (MO-106): **49 Sätze gehalten, 0 Befunde.** Vor dem Umbau
+rot, Lage I vor der Härtung mit 8 roten Sätzen. Die Sabotagen liegen im
+Aufgabenordner `.code-guardian-evidence/2026-12-03--mo106-adressweg/`
+(`sabotage-mo106.mjs`), 16 von 16 gefangen: jede der vier Bedingungen zurück
+auf den alten Stand, Schalter aus, Schreibstellen wieder base64 oder von Hand,
+Riegel und Prototypfeld, Anfrage ohne Feld, Frist, Pause, Fehlliste, Vorholen,
+Signatur und Meldung.
+
+## Lage I, die Adresse hat eine Frist
+
+Die Adressen gelten 600 s. Beim Update einer Kreatur wartet der Dialog in
+`_propagateTokenUpdateToWorld` ohne Frist innerhalb der Variantenschleife;
+alles, was danach geholt würde, könnte 403 sein. Deshalb holt der Installer
+jede Datei einer Kreatur vor der Schleife. Was nicht ankommt, wird gesammelt
+und einmal je Asset gemeldet (`DownloadFailed`), und die Signatur bleibt leer,
+damit der nächste Lauf das Asset neu holt statt es als aktuell zu
+überspringen.
 
 Ein eigener Fehler ist beim ersten Lauf aufgefallen und steht als Kommentar im
 Stand: der Funktionsschnitt liess das `async` weg, und `new Function` bekam

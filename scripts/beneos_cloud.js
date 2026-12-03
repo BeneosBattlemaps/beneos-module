@@ -153,9 +153,30 @@ function _beneosBildDa(eintrag) {
  *
  * Gibt diese Funktion `null`, ist die Datei nicht schreibbar. Jeder Rufer
  * muss das behandeln; vorher war es ein `continue` auf `image64`.
+ *
+ * FRIST UND PAUSE (MO-106, Kalt-Review). Jeder Abruf hat 60 s; eine Antwort,
+ * die nie kommt, haelt sonst die ganze Installationskette an, und der zweite
+ * Versuch wird nie erreicht. Nach 429 oder 503 wartet der zweite Versuch 1 s,
+ * statt den ueberlasteten Server sofort erneut zu treffen.
+ *
+ * `fehlend` (optional, ein Array) bekommt `wofuer`, wenn der Eintrag eine
+ * Datei traegt und sie nicht ankam. Der Rufer meldet die Liste und speichert
+ * dann keine Signatur, damit der naechste Lauf die Kreatur neu holt. Ein
+ * Eintrag ohne Datei ist eine Katalogluecke und kommt NICHT hinein; die
+ * meldet die Nachpruefung nach der Installation.
  */
-async function _beneosBildDatei(eintrag, wofuer) {
+async function _beneosBildDatei(eintrag, wofuer, fehlend) {
   if (!_beneosBildDa(eintrag)) return null
+  const datei = await _beneosBildHolen(eintrag, wofuer)
+  if (!datei && Array.isArray(fehlend)) fehlend.push(wofuer)
+  return datei
+}
+
+// Der eigentliche Abruf hinter `_beneosBildDatei()`; nur von dort gerufen,
+// nachdem `_beneosBildDa()` den Eintrag fuer vorhanden erklaert hat.
+async function _beneosBildHolen(eintrag, wofuer) {
+  const FRIST_MS = 60000
+  const PAUSE_MS = 1000
 
   const alsDatei = (blob) => {
     if (!blob || blob.size === 0) return null
@@ -165,7 +186,7 @@ async function _beneosBildDatei(eintrag, wofuer) {
   if (typeof eintrag.url === "string" && eintrag.url !== "") {
     for (let versuch = 1; versuch <= 2; versuch++) {
       try {
-        const antwort = await fetch(eintrag.url)
+        const antwort = await fetch(eintrag.url, { signal: AbortSignal.timeout(FRIST_MS) })
         if (!antwort.ok) {
           // KEIN Wiederholversuch bei 403. Das Zeichen ist abgelaufen oder
           // der Anspruch ist weg, und ein zweiter Ruf gibt dieselbe Antwort.
@@ -178,6 +199,9 @@ async function _beneosBildDatei(eintrag, wofuer) {
             console.warn(`[Beneos Cloud] ${wofuer}: Adresse antwortet `
               + `${antwort.status} nach zwei Versuchen`)
             return null
+          }
+          if (antwort.status === 429 || antwort.status === 503) {
+            await new Promise((weiter) => setTimeout(weiter, PAUSE_MS))
           }
           continue
         }
@@ -210,6 +234,18 @@ async function _beneosBildDatei(eintrag, wofuer) {
     return null
   }
 }
+
+// Meldet die Dateien eines Assets, die `_beneosBildDatei()` nicht holen
+// konnte (MO-106). Eine Meldung je Asset, nicht je Datei; die Namen stehen
+// in der Konsole.
+function _beneosFehlendMelden(name, fehlend) {
+  if (!fehlend.length) return
+  console.warn(`[Beneos Cloud] ${name}: ${fehlend.length} Datei(en) nicht geladen`, fehlend)
+  ui.notifications?.warn?.(
+    game.i18n.format("BENEOS.Cloud.Notification.DownloadFailed", { name, count: fehlend.length })
+  )
+}
+
 function _beneosUsingTheForge() {
   return typeof ForgeVTT !== "undefined" && ForgeVTT?.usingTheForge === true
 }
@@ -2408,13 +2444,15 @@ export class BeneosCloud {
             BeneosUtility.debugMessage("Directory already exists")
           }
         }
+        const fehlend = []
         for (const aspect of ["front", "back", "icon"]) {
           const part = images[aspect]
           if (!_beneosBildDa(part)) continue // MO-106, nicht auf Bytes pruefen
-          const file = await _beneosBildDatei(part, `${kind} ${key} ${aspect} (pf2e)`)
+          const file = await _beneosBildDatei(part, `${kind} ${key} ${aspect} (pf2e)`, fehlend)
           if (!file) continue
           await _beneosSafeUpload(finalFolder, file, `${kind} ${key} ${aspect} (pf2e)`)
         }
+        _beneosFehlendMelden(json.name || key, fehlend)
         const description = String(json.system?.description?.value || "").replaceAll(legacyBase, `beneos_assets/cloud/${cloudBase}/`)
         const flags = foundry.utils.deepClone(json.flags || {})
         const lootRender = foundry.utils.getProperty(flags, "beneos-module.loot.render")
@@ -2515,16 +2553,21 @@ export class BeneosCloud {
       }
       BeneosUtility.debugMessage("Item", itemData, itemObjectData)
       // Decode the base64 tokenImg and upload it to the FilePicker
-      let file = await _beneosBildDatei(itemData.itemImage.front, `item ${itemKey} front`);
+      // MO-106: was nicht ankommt, wird gesammelt und gemeldet, und die
+      // Signatur bleibt leer, damit der naechste Lauf das Asset neu holt.
+      const fehlend = []
+      let file = await _beneosBildDatei(itemData.itemImage.front, `item ${itemKey} front`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `item ${itemKey} front`);
 
-      file = await _beneosBildDatei(itemData.itemImage.back, `item ${itemKey} back`);
+      file = await _beneosBildDatei(itemData.itemImage.back, `item ${itemKey} back`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `item ${itemKey} back`);
 
       itemObjectData.system.description.value = itemObjectData.system.description.value.replaceAll("beneos_assets/beneos_items/", "beneos_assets/cloud/items/")
 
-      file = await _beneosBildDatei(itemData.itemImage.icon, `item ${itemKey} icon`);
+      file = await _beneosBildDatei(itemData.itemImage.icon, `item ${itemKey} icon`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `item ${itemKey} icon`);
+      _beneosFehlendMelden(itemObjectData?.name || itemKey, fehlend)
+      const signatur = fehlend.length ? "" : (itemData?.contentSignature ?? "")
       itemObjectData.img = `${finalFolder}/${itemData.itemImage.icon.filename}`
 
       // Loop thru itemObjectData.effects and update the img paths
@@ -2597,7 +2640,7 @@ export class BeneosCloud {
             try { await imported.update({ folder: itemCompendiumLeaf.id }) }
             catch (err) { BeneosUtility.debugMessage("Folder assign failed (compendium item)", err) }
           }
-          await imported.setFlag("world", "beneos", { itemKey, fullId: itemKey, idx: 1, installationDate: tNow, contentSignature: itemData?.contentSignature ?? "" })
+          await imported.setFlag("world", "beneos", { itemKey, fullId: itemKey, idx: 1, installationDate: tNow, contentSignature: signatur })
           BeneosUtility.beneosItems[itemKey] = {
             itemName: imported.name,
             img: imported.img,
@@ -2606,7 +2649,7 @@ export class BeneosCloud {
             itemKey: itemKey,
             fullId: itemKey,
             installDate: tNow,
-            contentSignature: itemData?.contentSignature ?? "",
+            contentSignature: signatur,
             number: 1
           }
           // World-copy import into the matching world-folder, except if in install *ALL* mode.
@@ -2717,16 +2760,21 @@ export class BeneosCloud {
       }
       BeneosUtility.debugMessage("Spell", spellData, spellObjectData)
       // Decode the base64 tokenImg and upload it to the FilePicker
-      let file = await _beneosBildDatei(spellData.spellImage.front, `spell ${spellKey} front`);
+      // MO-106: was nicht ankommt, wird gesammelt und gemeldet, und die
+      // Signatur bleibt leer, damit der naechste Lauf das Asset neu holt.
+      const fehlend = []
+      let file = await _beneosBildDatei(spellData.spellImage.front, `spell ${spellKey} front`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `spell ${spellKey} front`);
 
-      file = await _beneosBildDatei(spellData.spellImage.back, `spell ${spellKey} back`);
+      file = await _beneosBildDatei(spellData.spellImage.back, `spell ${spellKey} back`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `spell ${spellKey} back`);
 
       spellObjectData.system.description.value = spellObjectData.system.description.value.replaceAll("beneos_assets/beneos_spells/", "beneos_assets/cloud/spells/")
 
-      file = await _beneosBildDatei(spellData.spellImage.icon, `spell ${spellKey} icon`);
+      file = await _beneosBildDatei(spellData.spellImage.icon, `spell ${spellKey} icon`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `spell ${spellKey} icon`);
+      _beneosFehlendMelden(spellObjectData?.name || spellKey, fehlend)
+      const signatur = fehlend.length ? "" : (spellData?.contentSignature ?? "")
       spellObjectData.img = `${finalFolder}/${spellData.spellImage.icon.filename}`
 
       // Loop thru spellObjectData.effects and update the img paths
@@ -2784,7 +2832,7 @@ export class BeneosCloud {
             try { await imported.update({ folder: spellCompendiumLeaf.id }) }
             catch (err) { BeneosUtility.debugMessage("Folder assign failed (compendium spell)", err) }
           }
-          await imported.setFlag("world", "beneos", { spellKey, fullId: spellKey, idx: 1, installationDate: tNow, contentSignature: spellData?.contentSignature ?? "" })
+          await imported.setFlag("world", "beneos", { spellKey, fullId: spellKey, idx: 1, installationDate: tNow, contentSignature: signatur })
           BeneosUtility.beneosSpells[spellKey] = {
             itemName: imported.name,
             img: imported.img,
@@ -2793,7 +2841,7 @@ export class BeneosCloud {
             spellKey: spellKey,
             fullId: spellKey,
             installDate: tNow,
-            contentSignature: spellData?.contentSignature ?? "",
+            contentSignature: signatur,
             number: 1
           }
           // World-copy import into the matching world-folder, except if in install *ALL* mode.
@@ -3776,19 +3824,35 @@ export class BeneosCloud {
       // Add journal entry
       let journalData = tokenData.journalJSON
 
+      // MO-106: ALLE Dateien der Kreatur werden VOR der Variantenschleife
+      // geholt. Die Adressen gelten 600 s, und in der Schleife wartet der
+      // Dialog von _propagateTokenUpdateToWorld ohne Frist auf den Nutzer;
+      // alles, was danach geholt wuerde, koennte 403 sein. Was nicht ankommt,
+      // steht in `fehlend`: gemeldet wird es nach der Schleife, und die
+      // Signatur bleibt leer, damit der naechste Lauf die Kreatur neu holt.
+      const fehlend = []
+      const dateien = []
+      for (const [i, v] of tokenData.tokenImages.entries()) {
+        const n = `token ${tokenKey} variant ${i + 1}`
+        dateien.push({
+          token: await _beneosBildDatei(v.token, `${n} token`, fehlend),
+          journal: await _beneosBildDatei(v.journal, `${n} journal`, fehlend),
+          avatar: await _beneosBildDatei(v.avatar, `${n} avatar`, fehlend),
+          top: await _beneosBildDatei(v.top, `${n} top`, fehlend),
+        })
+      }
+      const signatur = fehlend.length ? "" : (tokenData?.contentSignature ?? "")
 
       for (let i = 0; i < tokenData.tokenImages.length; i++) {
         let fullId = tokenKey + "_" + (i + 1)
 
-        // Decode the base64 tokenImg and upload it to the FilePicker
-        // MO-106: der Umschlag aus base64 oder Adresse liegt in `_beneosBildDatei()`.
-        let file = await _beneosBildDatei(tokenData.tokenImages[i].token, `token ${tokenKey} variant ${i + 1} token`);
+        let file = dateien[i].token
         if (file) await _beneosSafeUpload(finalFolder, file, `token ${tokenKey} variant ${i + 1} token`);
 
-        file = await _beneosBildDatei(tokenData.tokenImages[i].journal, `token ${tokenKey} variant ${i + 1} journal`);
+        file = dateien[i].journal
         if (file) await _beneosSafeUpload(finalFolder, file, `token ${tokenKey} variant ${i + 1} journal`);
 
-        file = await _beneosBildDatei(tokenData.tokenImages[i].avatar, `token ${tokenKey} variant ${i + 1} avatar`);
+        file = dateien[i].avatar
         if (file) await _beneosSafeUpload(finalFolder, file, `token ${tokenKey} variant ${i + 1} avatar`);
 
         // `*-top.webp` companion. Top-down used to be optional here: a
@@ -3804,7 +3868,7 @@ export class BeneosCloud {
           // ueberspringen, ein `continue` liesse Journal und Actor der
           // Variante aus. `_beneosUploaded` folgt allein dem Upload; ohne
           // Datei bleibt es false und der Prototyp auf 2.5D.
-          const topFile = await _beneosBildDatei(topData, `token ${tokenKey} variant ${i + 1} top`);
+          const topFile = dateien[i].top
           // Fix M8.3.39: remember whether the top file actually landed on disk.
           // The prototype-token swap below must only point at -top.webp when
           // the upload succeeded; otherwise we leave a dangling reference that
@@ -3839,7 +3903,7 @@ export class BeneosCloud {
               }
             }
             newJournal = await insKompendiumImportieren(journalPack, journal);
-            await newJournal.setFlag("world", "beneos", { tokenkey: tokenKey, fullId: fullId, idx: i, installDate: tNow, contentSignature: tokenData?.contentSignature ?? "" })
+            await newJournal.setFlag("world", "beneos", { tokenkey: tokenKey, fullId: fullId, idx: i, installDate: tNow, contentSignature: signatur })
           }
         } else {
           BeneosUtility.debugMessage("No journal data for token", tokenKey)
@@ -3972,7 +4036,7 @@ export class BeneosCloud {
                 installationDate: Date.now(),
                 isBeneosCreature: true,
                 rendering: cloudRenderingFlag,
-                contentSignature: tokenData?.contentSignature ?? ""
+                contentSignature: signatur
               })
               BeneosUtility.beneosTokens[fullId] = {
                 actorName: imported.name,
@@ -3985,7 +4049,7 @@ export class BeneosCloud {
                 topDown: (topData?.filename) ? `${finalFolder}/${topData.filename}` : null,
                 actorId: imported.id,
                 installDate: tNow,
-                contentSignature: tokenData?.contentSignature ?? "",
+                contentSignature: signatur,
                 journalId: newJournal?.id,
                 folder: finalFolder,
                 tokenKey: tokenKey,
@@ -4038,7 +4102,7 @@ export class BeneosCloud {
                     actorPack,
                     beneosSegments,
                     tokenKey,
-                    contentSignature: tokenData?.contentSignature ?? "",
+                    contentSignature: signatur,
                     cloudRenderingFlag
                   })
                 }
@@ -4057,6 +4121,7 @@ export class BeneosCloud {
           ui.notifications.error(game.i18n.format("BENEOS.Cloud.Notification.TokenInstallError", { key: tokenKey }))
         }
       }
+      _beneosFehlendMelden(actorData?.name || tokenKey, fehlend)
       // Pass the images themselves, not their count: the expectation is then
       // built from what the server actually offered, filenames included.
       const _bnHealthToken = await _beneosValidateInstalledAsset("token", tokenKey, tokenData?.tokenImages || 1)

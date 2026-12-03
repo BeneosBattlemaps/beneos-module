@@ -299,6 +299,9 @@ console.log("\nLage D, _beneosBildDa() gefahren")
 
 const sDa = schneide("_beneosBildDa")
 const sDatei = schneide("_beneosBildDatei")
+// Seit MO-106 liegt der Abruf in `_beneosBildHolen()`; vorher stand er im
+// Rumpf von `_beneosBildDatei()`. Fehlt er, faehrt die Bench den alten Stand.
+const sHolen = schneide("_beneosBildHolen") ?? ""
 
 if (sDa === null || sDatei === null) {
   console.log("\nAbbruch: eine der zwei Funktionen ist nicht schneidbar.")
@@ -322,12 +325,21 @@ const umgebung = {
   fetch: null,
 }
 
+// Nachbau von AbortSignal.timeout und setTimeout (MO-106, Kalt-Review
+// Befund 3): die Bench merkt sich jede Frist und jede Pause, statt zu warten.
+const fristen = []
+const pausen = []
+const umgebungZeit = {
+  AbortSignal: { timeout: (ms) => { fristen.push(ms); return { frist: ms } } },
+  setTimeout: (f, ms) => { pausen.push(ms); f(); return 0 },
+}
+
 // eslint-disable-next-line no-new-func
-const bauen = new Function("File", "console", "fetch",
-  `${sDa}\n${sDatei}\nreturn { _beneosBildDa, _beneosBildDatei }`)
+const bauen = new Function("File", "console", "fetch", "AbortSignal", "setTimeout",
+  `${sDa}\n${sDatei}\n${sHolen}\nreturn { _beneosBildDa, _beneosBildDatei }`)
 
 function mitFetch(f) {
-  return bauen(umgebung.File, umgebung.console, f)
+  return bauen(umgebung.File, umgebung.console, f, umgebungZeit.AbortSignal, umgebungZeit.setTimeout)
 }
 
 const { _beneosBildDa } = mitFetch(async () => {
@@ -572,15 +584,18 @@ console.log("\nLage F, die Draufsicht darf nicht ueberspringen")
  * Fehlerregen in der Konsole gemeldet hat). Ein `continue` im Block
  * uebersprunge Journal und Actor der ganzen Variante (Kalt-Review MO-106).
  */
-const topBlock = /const topFile = await _beneosBildDatei\([^\n]*\n([\s\S]{0,900}?)topData\._beneosUploaded = /
+// Seit der Haertung (Lage I) holt die Kreatur ihre Dateien vor der
+// Variantenschleife; die Draufsicht nimmt ihre Datei aus `dateien[i].top`,
+// und I7 haelt, dass dieser Abruf ueber den Helfer laeuft.
+const topBlock = /const topFile = dateien\[i\]\.top[^\n]*\n([\s\S]{0,900}?)topData\._beneosUploaded = /
   .exec(code)
 
-pruefe("F1 die Draufsicht holt ihre Datei ueber den Helfer",
+pruefe("F1 die Draufsicht nimmt die vorgeholte Datei",
   topBlock !== null,
   topBlock === null
-    ? "NICHT GEFUNDEN. Entweder baut sie wieder von Hand, oder zwischen "
-      + "Abruf und _beneosUploaded liegen mehr als 900 Zeichen"
-    : "const topFile = await _beneosBildDatei(...), und das Verfuegbarkeitsfeld folgt")
+    ? "NICHT GEFUNDEN. Entweder holt sie wieder selbst, oder zwischen "
+      + "Datei und _beneosUploaded liegen mehr als 900 Zeichen"
+    : "const topFile = dateien[i].top, und das Verfuegbarkeitsfeld folgt")
 
 pruefe("F2 zwischen Abruf und Prototypfeld steht kein continue",
   topBlock !== null && !/\bcontinue\b/.test(topBlock[1]),
@@ -610,8 +625,9 @@ pruefe("F4 die continue-Suche findet ein continue, wenn eines da ist",
 
 // Jeder Abruf ueber den Helfer kann null liefern. Die Zeile danach muss das
 // abfangen, sonst bekaeme _beneosSafeUpload null als Datei. Die Draufsicht
-// haelt F3; hier stehen die uebrigen elf Rufer.
-const RIEGEL_ABRUF = /^[ \t]*(?:let |const )?(\w+) = await _beneosBildDatei\([^\n]*\n([^\n]*)/gm
+// haelt F3; hier stehen die uebrigen elf Rufer, bei der Kreatur die drei
+// Stellen, die ihre vorgeholte Datei aus `dateien[i]` nehmen.
+const RIEGEL_ABRUF = /^[ \t]*(?:let |const )?(\w+) = (?:await _beneosBildDatei\(|dateien\[i\]\.)[^\n]*\n([^\n]*)/gm
 const ohneRiegel = []
 let abrufe = 0
 for (const m of code.matchAll(RIEGEL_ABRUF)) {
@@ -690,6 +706,117 @@ pruefe("H3 die Wahl fragt nicht nach image64",
 pruefe("H4 die image64-Suche trifft die alte Fassung der Wahl",
   /image64/.test("const topAssetAvailable = !!(topData?.image64 && topData?.filename && topData._beneosUploaded)"),
   "in der Zeile von ca5e0302 gefunden")
+
+// ═══════════════════════════════════════════════════════════ Lage I ════════
+//
+// DIE ADRESSE HAT EINE FRIST, DER ABRUF EINE GRENZE (MO-106, Kalt-Review
+// Befunde 1 bis 3, Betreiberentscheid 03.12.2026 Variante A).
+//
+//   1. Die Adressen gelten 600 s. Der Dialog in
+//      `_propagateTokenUpdateToWorld` wartet ohne Frist IN der
+//      Variantenschleife; alles, was danach geholt wird, kann 403 sein.
+//      Darum holt der Installer jede Datei einer Kreatur VOR der Schleife.
+//   2. Scheitert ein Abruf, bleibt beim Update die alte Datei liegen. Mit der
+//      neuen Signatur gespeichert, ueberspraenge jeder spaetere Lauf die
+//      Kreatur. Darum wird gesammelt, gemeldet und "" gespeichert.
+//   3. Ein Abruf ohne Frist kann haengen und haelt die ganze Kette an; nach
+//      429 oder 503 kam der zweite Versuch ohne Pause.
+
+console.log("\nLage I, Frist, Pause, Vorholen und Signatur")
+
+async function holeMit(eintrag, antwortgeber, fehlend) {
+  meldungen.length = 0
+  fristen.length = 0
+  pausen.length = 0
+  const { _beneosBildDatei } = mitFetch(antwortgeber)
+  return await _beneosBildDatei(eintrag, "Pruefstand", fehlend)
+}
+
+beginne("I1")
+let initGesehen = null
+await holeMit(ADR, async (u, init) => {
+  initGesehen = init
+  return { ok: true, status: 200, blob: async () => blobMit(1234) }
+})
+pruefe("I1 jeder Abruf einer Adresse traegt eine Frist von 60 s",
+  fristen.length === 1 && fristen[0] === 60000 && initGesehen?.signal?.frist === 60000,
+  `Fristen ${JSON.stringify(fristen)}, Signal ${JSON.stringify(initGesehen?.signal ?? null)}`)
+
+beginne("I2")
+for (const status of [503, 429]) {
+  let n = 0
+  const d = await holeMit(ADR, async () => {
+    n += 1
+    if (n === 1) return { ok: false, status, blob: async () => blobMit(0) }
+    return { ok: true, status: 200, blob: async () => blobMit(1234) }
+  })
+  pruefe(`I2 nach ${status} wartet der zweite Versuch 1 s`,
+    d !== null && n === 2 && pausen.length === 1 && pausen[0] === 1000,
+    `${n} Versuch(e), Pausen ${JSON.stringify(pausen)}`)
+}
+
+beginne("I3")
+await holeMit(ADR, async () => ({ ok: true, status: 200, blob: async () => blobMit(1234) }))
+pruefe("I3 ein erfolgreicher Abruf wartet nicht",
+  pausen.length === 0, `Pausen ${JSON.stringify(pausen)}`)
+
+beginne("I4")
+let fehlend = []
+await holeMit(ADR, async () => ({ ok: false, status: 403, blob: async () => blobMit(0) }), fehlend)
+pruefe("I4 ein gescheiterter Abruf landet in der Fehlliste",
+  fehlend.length === 1 && fehlend[0] === "Pruefstand",
+  `Fehlliste ${JSON.stringify(fehlend)}`)
+
+beginne("I5")
+fehlend = []
+await holeMit(ADR, async () => ({ ok: true, status: 200, blob: async () => blobMit(1234) }), fehlend)
+const fehlend5 = fehlend.length
+fehlend = []
+await holeMit({ filename: "a.webp", image64: null, url: null }, async () => {
+  throw new Error("nicht gerufen")
+}, fehlend)
+pruefe("I5 Erfolg und Katalogluecke fuellen die Fehlliste nicht",
+  fehlend5 === 0 && fehlend.length === 0,
+  `nach Erfolg ${fehlend5}, nach fehlender Datei ${fehlend.length}. Die `
+  + "Katalogluecke meldet die Nachpruefung, nicht der Abruf")
+
+// Quelltext: die Variantenschleife der Kreatur holt nichts mehr selbst.
+const SCHLEIFE = "for (let i = 0; i < tokenData.tokenImages.length; i++) {"
+const schleifeAb = code.indexOf(SCHLEIFE)
+const dialogAb = schleifeAb < 0 ? -1
+  : code.indexOf("_propagateTokenUpdateToWorld(fullId, imported, existingWorldActors", schleifeAb)
+const imSchleifenkopf = schleifeAb < 0 || dialogAb < 0 ? null
+  : (code.slice(schleifeAb, dialogAb).match(/_beneosBildDatei\(/g) || []).length
+const vorSchleife = schleifeAb < 0 ? 0
+  : (code.slice(Math.max(0, schleifeAb - 2500), schleifeAb).match(/await _beneosBildDatei\([^\n]*fehlend\)/g) || []).length
+pruefe("I6 die Variantenschleife holt bis zum Dialog keine Datei selbst",
+  imSchleifenkopf === 0,
+  imSchleifenkopf === null ? "Schleife oder Dialog NICHT GEFUNDEN"
+    : `${imSchleifenkopf} Abruf(e) zwischen Schleifenbeginn und Dialog. Jeder davon kann `
+      + "nach 600 s Dialog 403 sein")
+pruefe("I7 vor der Schleife werden die vier Ansichten geholt",
+  vorSchleife === 4,
+  `${vorSchleife} Abruf(e) mit Fehlliste vor der Schleife (erwartet token, journal, avatar, top)`)
+
+// GEGENPROBE zu I6: greift die Suche auf dem alten Schleifenrumpf?
+pruefe("I8 die Suche trifft einen Abruf im Schleifenrumpf, wenn einer da ist",
+  (`${SCHLEIFE}\n  let file = await _beneosBildDatei(x, y)\n _propagateTokenUpdateToWorld(fullId, imported, existingWorldActors`
+    .match(/_beneosBildDatei\(/g) || []).length === 1,
+  "im Probetext gefunden")
+
+const alteSignatur = code.match(/contentSignature: (?:token|item|spell)Data\?\.contentSignature/g) || []
+const neueSignatur = code.match(/const signatur = fehlend\.length \? "" : \((?:token|item|spell)Data\?\.contentSignature \?\? ""\)/g) || []
+pruefe("I9 gespeichert wird die Signatur nur ohne Fehlschlag",
+  alteSignatur.length === 0 && neueSignatur.length === 3,
+  `${alteSignatur.length} Stelle(n) schreiben die Signatur der Antwort direkt, `
+  + `${neueSignatur.length} von 3 Arten (Kreatur, Item, Spell) rechnen sie aus der Fehlliste`)
+
+const melden = (code.match(/_beneosFehlendMelden\(/g) || []).length
+const schluessel = /BENEOS\.Cloud\.Notification\.DownloadFailed/.test(code)
+pruefe("I10 Kreatur, Item, Spell und PF2e melden ihre Fehlliste",
+  melden === 5 && schluessel,
+  `${melden} Aufruf(e) von _beneosFehlendMelden( (erwartet Definition plus vier), `
+  + `Schluessel DownloadFailed ${schluessel ? "da" : "FEHLT"}`)
 
 console.log("")
 console.log("Der Installer kann Adressen lesen, faellt ohne sie auf base64")

@@ -856,6 +856,7 @@
   "BENEOS.Cloud.Notification.ImportErrorToken": "Beneos Cloud에서 토큰을 가져오는 중 오류가 발생했습니다.",
   "BENEOS.Cloud.Notification.TopDownMissing": "Beneos: {name}의 Top-Down 변형을 사용할 수 없어 2.5D로 대체해요. 클라우드에서 가져오려면 이 토큰을 다시 설치하세요.",
   "BENEOS.Cloud.Notification.UploadFailed": "Beneos: {filename} 업로드에 실패했어요. 파일이 디스크에 저장되지 않았어요. Foundry 데이터 폴더 권한과 여유 공간을 확인한 다음 다시 설치하세요.",
+  "BENEOS.Cloud.Notification.DownloadFailed": "Beneos: {name}의 이미지 {count}개를 Beneos Cloud에서 내려받지 못했어요. 다시 설치해서 완성해 주세요.",
   "BENEOS.Cloud.Notification.PostInstallIncomplete": "Beneos: {kind} '{key}' 설치가 완료되지 않았어요. {count}/{total}개 측면이 디스크에 없어요({aspects}). 누락된 부분을 가져오려면 이 에셋을 다시 설치하세요.",
   "BENEOS.Cloud.Notification.ServerMissingAspects": "Beneos: 클라우드가 {kind} '{key}'의 {count}개 측면을 제공하지 못했어요({aspects}). 로컬 설치가 불완전해요. 계속되면 지원팀에 문의하세요.",
   "BENEOS.Cloud.Notification.BatchPartial": "Beneos: 일괄 작업이 끝났어요. {ok}/{total}개 에셋이 깔끔하게 설치되었고, {failed}개는 측면이 누락되었어요. 자세한 내용은 콘솔을 확인하세요.",

@@ -856,6 +856,7 @@
   "BENEOS.Cloud.Notification.ImportErrorToken": "Beneos Cloud からのトークンインポートでエラーが発生しました。",
   "BENEOS.Cloud.Notification.TopDownMissing": "Beneos：{name}のトップダウンバリアントが利用できないため、2.5Dにフォールバックします。このトークンを再インストールしてクラウドから取得してください。",
   "BENEOS.Cloud.Notification.UploadFailed": "Beneos：{filename}のアップロードに失敗し、ファイルがディスクに保存されませんでした。Foundryのデータフォルダの権限と空き容量を確認してから再インストールしてください。",
+  "BENEOS.Cloud.Notification.DownloadFailed": "Beneos：{name} の画像 {count} 件を Beneos Cloud からダウンロードできませんでした。もう一度インストールして完了してください。",
   "BENEOS.Cloud.Notification.PostInstallIncomplete": "Beneos：{kind}「{key}」のインストールが不完全です。ディスク上で{total}個中{count}個のアスペクトが欠落しています（{aspects}）。このアセットを再インストールして欠落部分を取得してください。",
   "BENEOS.Cloud.Notification.ServerMissingAspects": "Beneos：クラウドが{kind}「{key}」の{count}個のアスペクトを配信できませんでした（{aspects}）。ローカルインストールは不完全になります。問題が続く場合はサポートにご連絡ください。",
   "BENEOS.Cloud.Notification.BatchPartial": "Beneos：バッチ処理が完了しました。{total}個中{ok}個のアセットが正常にインストールされ、{failed}個でアスペクトが欠落しています。詳細はコンソールをご確認ください。",

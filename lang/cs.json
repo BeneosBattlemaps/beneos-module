@@ -856,6 +856,7 @@
   "BENEOS.Cloud.Notification.ImportErrorToken": "Chyba při importu tokenu z Beneos Cloud.",
   "BENEOS.Cloud.Notification.TopDownMissing": "Beneos: varianta Top-Down není pro {name} dostupná, přepínám na 2.5D. Přeinstaluj tento token, aby se stáhla z cloudu.",
   "BENEOS.Cloud.Notification.UploadFailed": "Beneos: nahrávání {filename} selhalo, soubor neskončil na disku. Zkontroluj oprávnění a volné místo v datové složce Foundry a přeinstaluj.",
+  "BENEOS.Cloud.Notification.DownloadFailed": "Beneos: {count} obrázků pro {name} se nepodařilo stáhnout z Beneos Cloud. Nainstaluj ho znovu, aby byl kompletní.",
   "BENEOS.Cloud.Notification.PostInstallIncomplete": "Beneos: instalace {kind} '{key}' je neúplná, na disku chybí {count}/{total} aspektů ({aspects}). Přeinstaluj tento asset, aby se chybějící části stáhly.",
   "BENEOS.Cloud.Notification.ServerMissingAspects": "Beneos: cloud nemohl dodat {count} aspektů pro {kind} '{key}' ({aspects}). Lokální instalace bude neúplná, pokud potíž přetrvává, kontaktuj podporu.",
   "BENEOS.Cloud.Notification.BatchPartial": "Beneos: dávka dokončena, {ok}/{total} assetů nainstalováno čistě, {failed} s chybějícími aspekty. Podrobnosti viz konzole.",
