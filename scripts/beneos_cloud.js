@@ -360,9 +360,10 @@ async function _beneosRepairMissingAspects(kind, key, health) {
 // expensive world-sync behind it (full scene scan, confirm dialog, compendium
 // lock cycle), which is what made the run feel slow.
 //
-// WHY IT RUNS BEFORE THE FETCH. The images travel as base64 INSIDE the
-// get_token response. A check after the response would save disk writes and no
-// bandwidth at all, which is the wrong half of the problem.
+// WHY IT RUNS BEFORE THE FETCH. The get_token response carries the images as
+// base64 or, with bildform=adresse (MO-106), as one address per file. Checking
+// before the request saves the response and every image fetch, not only the
+// disk writes.
 //
 // WHAT COUNTS AS EVIDENCE. Only `content_signature`. NOT `updated_at`:
 // incrementAssetDownloads writes to the assets row on every install by any
@@ -3800,9 +3801,9 @@ export class BeneosCloud {
         const topData = tokenData.tokenImages[i].top
         if (_beneosBildDa(topData)) { // MO-106, nicht auf Bytes pruefen
           // MO-106: diese Stelle darf bei einem Fehlschlag NICHT
-          // ueberspringen. `_beneosUploaded` muss unten in jedem Fall false
-          // oder true sein, sonst zeigte der Prototyp auf eine Datei, die
-          // nicht da ist (der 404-Fall aus M8.3.39).
+          // ueberspringen, ein `continue` liesse Journal und Actor der
+          // Variante aus. `_beneosUploaded` folgt allein dem Upload; ohne
+          // Datei bleibt es false und der Prototyp auf 2.5D.
           const topFile = await _beneosBildDatei(topData, `token ${tokenKey} variant ${i + 1} top`);
           // Fix M8.3.39: remember whether the top file actually landed on disk.
           // The prototype-token swap below must only point at -top.webp when

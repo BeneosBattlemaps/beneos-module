@@ -207,6 +207,9 @@ fahre "tools/v14-import-bench/unit.mjs"           "v14-import unit.mjs, 53 Saetz
 # Installers: Schalter AN, bildform in allen drei Installationsanfragen, keine
 # Vorpruefung und keine Prototypwahl haengt an image64. Sie nennt
 # beneos_cloud.js woertlich im new URL() und laeuft bei jeder Aenderung daran.
+# BILDFORM_CLOUD lenkt sie fuer Sabotagelaeufe auf eine andere Datei; im Haken
+# misst sie immer die vorgemerkte.
+unset BILDFORM_CLOUD
 NACH_GEGENSTAND="scripts/cloud-v2/anmelde-anfrage.test.mjs
 scripts/cloud-v2/anmeldung-verloren.test.mjs
 scripts/cloud-v2/eingabeart.test.mjs

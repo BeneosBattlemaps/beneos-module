@@ -566,9 +566,11 @@ console.log("\nLage F, die Draufsicht darf nicht ueberspringen")
  * weitergehen: die Datei fehlt dann, und `_beneosValidateInstalledAsset`
  * meldet sie als fehlende Ansicht. Die Draufsicht steuert daneben noch den
  * PROTOTYP: `_beneosUploaded` entscheidet, ob `prototypeToken.texture`
- * auf `-top.webp` zeigt. Ein `continue` liesse das Feld `undefined`, und der
- * Prototyp zeigte auf eine Datei, die nicht da ist; das ist der 404-Fall aus
- * M8.3.39, den ein Kunde als Fehlerregen in der Konsole gemeldet hat.
+ * auf `-top.webp` zeigt. Das Feld muss deshalb genau dann wahr sein, wenn der
+ * Upload einen Pfad meldet; ein fest wahres Feld liesse den Prototyp auf eine
+ * Datei zeigen, die nicht da ist (der 404-Fall aus M8.3.39, den ein Kunde als
+ * Fehlerregen in der Konsole gemeldet hat). Ein `continue` im Block
+ * uebersprunge Journal und Actor der ganzen Variante (Kalt-Review MO-106).
  */
 const topBlock = /const topFile = await _beneosBildDatei\([^\n]*\n([\s\S]{0,900}?)topData\._beneosUploaded = /
   .exec(code)
@@ -584,9 +586,15 @@ pruefe("F2 zwischen Abruf und Prototypfeld steht kein continue",
   topBlock !== null && !/\bcontinue\b/.test(topBlock[1]),
   topBlock === null ? "Block nicht geschnitten"
     : /\bcontinue\b/.test(topBlock[1])
-      ? "EIN continue. Dann bleibt _beneosUploaded undefined, und der "
-        + "Prototyp zeigt auf eine Datei, die nicht da ist"
+      ? "EIN continue. Dann fehlen Journal und Actor der Variante"
       : "kein continue, das Feld wird in jedem Fall gesetzt")
+
+pruefe("F2b das Prototypfeld folgt dem Ergebnis des Uploads",
+  /topData\._beneosUploaded = !!\(topUpload && topUpload\.path\)/.test(code),
+  /topData\._beneosUploaded = !!\(topUpload && topUpload\.path\)/.test(code)
+    ? "topData._beneosUploaded = !!(topUpload && topUpload.path)"
+    : "NICHT GEFUNDEN. Ein Feld, das nicht am Upload haengt, laesst den "
+      + "Prototyp auf eine Datei zeigen, die nicht da ist (M8.3.39)")
 
 pruefe("F3 der Upload laeuft nur mit einer Datei",
   /topUpload = topFile\s*\n?\s*\?\s*await _beneosSafeUpload/.test(code),
@@ -600,6 +608,22 @@ pruefe("F4 die continue-Suche findet ein continue, wenn eines da ist",
   /\bcontinue\b/.test("  if (!file) continue\n  weiter()"),
   "in einem Probetext mit continue gefunden")
 
+// Jeder Abruf ueber den Helfer kann null liefern. Die Zeile danach muss das
+// abfangen, sonst bekaeme _beneosSafeUpload null als Datei. Die Draufsicht
+// haelt F3; hier stehen die uebrigen elf Rufer.
+const RIEGEL_ABRUF = /^[ \t]*(?:let |const )?(\w+) = await _beneosBildDatei\([^\n]*\n([^\n]*)/gm
+const ohneRiegel = []
+let abrufe = 0
+for (const m of code.matchAll(RIEGEL_ABRUF)) {
+  if (m[1] === "topFile") continue
+  abrufe += 1
+  if (!m[2].includes(`if (${m[1]})`) && !m[2].includes(`if (!${m[1]})`)) ohneRiegel.push(m[0].split("\n")[0].trim().slice(0, 72))
+}
+pruefe("F5 nach jedem Abruf ueber den Helfer prueft die naechste Zeile auf null",
+  abrufe === 11 && ohneRiegel.length === 0,
+  `${abrufe} Abruf(e) ausser der Draufsicht (erwartet 11), ohne Riegel: `
+  + (ohneRiegel.length ? ohneRiegel.join(" | ") : "keiner"))
+
 // ═══════════════════════════════════════════════════════════ Lage G ════════
 //
 // DIE GESAMTMENGE. Keine Schreibstelle darf uebersehen worden sein.
@@ -607,32 +631,32 @@ pruefe("F4 die continue-Suche findet ein continue, wenn eines da ist",
 console.log("\nLage G, die Gesamtmenge der Schreibstellen")
 
 /*
- * Jede Stelle, die eine Datei hochlaedt, muss sie ueber den Helfer bekommen.
- * Der Satz zaehlt die Uploads und haelt sie gegen die Helferaufrufe.
+ * Jede Stelle, die eine Bilddatei aus einer Cloud-Antwort hochlaedt, muss sie
+ * ueber den Helfer bekommen. Auf main stehen 13 Aufrufe von
+ * `_beneosSafeUpload(`: die Definition und die zwoelf Schreibstellen, genau
+ * so viele wie Helferaufrufe in C4. Eine dreizehnte Schreibstelle aendert
+ * diese Zahl und muss hier bewusst nachgezogen werden.
  *
- * ZWEI UPLOADS SIND AUSGENOMMEN und stehen hier namentlich, denn eine
- * Ausnahme ohne Namen ist eine Erlaubnis:
- *
- *   - der Upload im Kartenpaketzweig, der eine JSON-Datei schreibt
- *   - der Upload des Installers fuer Dateien aus einem ZIP
- *
- * Beide tragen keine Bilddatei aus einer Cloud-Antwort.
+ * EINE STELLE MIT `new File(` IST AUSGENOMMEN und steht hier namentlich,
+ * denn eine Ausnahme ohne Namen ist eine Erlaubnis: der Upload des
+ * Installers fuer Dateien aus einem ZIP. Er traegt keine Bilddatei aus einer
+ * Cloud-Antwort. Die zweite ist die im Helfer selbst.
  */
 const uploads = (code.match(/_beneosSafeUpload\(/g) || []).length
-pruefe("G1 die Suche findet die Uploadstellen",
-  uploads >= 12,
-  `${uploads} Aufruf(e) von _beneosSafeUpload(. Unter zwoelf heisst, die `
-  + "Suche trifft nicht mehr")
+pruefe("G1 Uploadstellen und Helferaufrufe sind gleich viele",
+  uploads === 13,
+  `${uploads} Aufruf(e) von _beneosSafeUpload( (erwartet 13: Definition `
+  + "plus zwoelf Schreibstellen)")
 
-// Jede Zeile mit `new File(` muss entweder im Helfer stehen oder eine
+// Jede Zeile mit `new File(` muss entweder im Helfer stehen oder die
 // benannte Ausnahme sein. Sonst baut irgendwo wieder jemand von Hand.
 const neueDateien = []
 for (const zeile of code.split("\n")) {
   if (!/new File\(/.test(zeile)) continue
   neueDateien.push(zeile.trim().slice(0, 72))
 }
-pruefe("G2 new File() steht nur noch im Helfer und bei Fremddateien",
-  neueDateien.length <= 3,
+pruefe("G2 new File() steht nur noch im Helfer und beim ZIP-Upload",
+  neueDateien.length === 2,
   `${neueDateien.length} Stelle(n) mit new File(:\n       `
   + neueDateien.join("\n       "))
 

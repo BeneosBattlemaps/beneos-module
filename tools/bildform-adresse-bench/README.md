@@ -7,8 +7,15 @@ Foundry und ohne Netz:
 node tools/bildform-adresse-bench/bench.mjs
 ```
 
-Rückgabe 0 heisst alle Sätze grün, 1 heisst mindestens einer rot. Hängt im
-Vorhaken an `scripts/beneos_cloud.js` und an diesem Ordner.
+Rückgabe 0 heisst alle Sätze grün, 1 heisst mindestens einer rot. Läuft im
+pre-commit bei jeder Änderung an `scripts/beneos_cloud.js`, an
+`scripts/cloud-v2/anmelde-anfrage.mjs` und an `bench.mjs` selbst
+(`NACH_GEGENSTAND`, Auswahl über `tools/haken/betroffen.mjs`).
+
+Auf main seit MO-106 (03.12.2026), übertragen von stream-beta ohne die
+Stream-Zweige. Das Feld der Draufsicht heisst hier `_beneosUploaded`, und
+Lage H hält die Wahl des Prototyps (`topAssetAvailable`), die es nur auf main
+gibt.
 
 ## Warum er entstanden ist
 
@@ -47,8 +54,9 @@ einer kaputten Suche nicht zu unterscheiden.
 | C | base64 liegt nur noch an einer Stelle, und die Zahl der Rufe stimmt | Quelltext |
 | D | `_beneosBildDa()`, 14 Fälle | **gefahren** |
 | E | `_beneosBildDatei()`, elf Fälle | **gefahren** |
-| F | die Draufsicht überspringt nicht | Quelltext |
-| G | die Gesamtmenge der Schreibstellen | Quelltext |
+| F | die Draufsicht überspringt nicht, ihr Feld folgt dem Upload, jeder Abruf prüft auf null | Quelltext |
+| G | die Gesamtmenge der Schreibstellen, genau gezählt | Quelltext |
+| H | die Wahl des Prototyps hängt am Upload, nicht an `image64` | Quelltext |
 
 Beide Helfer werden aus der Datei **geschnitten** und mit nachgebautem `fetch`
 und `File` wirklich gefahren. Ein `import` wäre falsch: die Datei ruft beim
@@ -77,18 +85,24 @@ gerechnet und am Kundenanschluss nicht gemessen.
 Jede andere Schreibstelle darf bei einem Fehlschlag weitergehen: die Datei
 fehlt dann, und `_beneosValidateInstalledAsset` meldet sie als fehlende
 Ansicht. Die Draufsicht steuert daneben den **Prototyp**:
-`_beneosTopVerfuegbar` entscheidet, ob `prototypeToken.texture` auf
-`-top.webp` zeigt. Ein `continue` liesse das Feld `undefined`, und der
-Prototyp zeigte auf eine Datei, die nicht da ist. Das ist der 404-Fall aus
-M8.3.39, den ein Kunde als Fehlerregen in der Konsole gemeldet hat.
+`_beneosUploaded` entscheidet, ob `prototypeToken.texture` auf
+`-top.webp` zeigt. Das Feld muss genau dem Upload folgen: ein fest wahres
+Feld liesse den Prototyp auf eine Datei zeigen, die nicht da ist. Das ist der
+404-Fall aus M8.3.39, den ein Kunde als Fehlerregen in der Konsole gemeldet
+hat. Ein `continue` im Block übersprünge Journal und Actor der Variante.
 
-Lage F hält das fest, mit einer Gegenprobe (`F4`), dass die `continue`-Suche
-überhaupt greift.
+Lage F hält das fest (`F2b` prüft den Ausdruck des Feldes), mit einer
+Gegenprobe (`F4`), dass die `continue`-Suche überhaupt greift.
 
 ## Nachweis
 
-08.11.2026: **32 Sätze gehalten, 0 Befunde.** **21 Sabotagen gefahren, 21
-gefangen.**
+08.11.2026 auf stream-beta: 32 Sätze gehalten, 21 Sabotagen gefangen.
+
+03.12.2026 auf main (MO-106): **38 Sätze gehalten, 0 Befunde.** Vor dem Umbau
+rot. Die Sabotagen liegen im Aufgabenordner
+`.code-guardian-evidence/2026-12-03--mo106-adressweg/` (`sabotage-mo106.mjs`):
+jede der vier Bedingungen zurück auf den alten Stand, Schalter aus, eine
+Schreibstelle wieder base64, eine Anfrage ohne Feld, alle gefangen.
 
 Ein eigener Fehler ist beim ersten Lauf aufgefallen und steht als Kommentar im
 Stand: der Funktionsschnitt liess das `async` weg, und `new Function` bekam
