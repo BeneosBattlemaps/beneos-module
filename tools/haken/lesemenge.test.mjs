@@ -102,7 +102,8 @@ const WAECHTER = (() => {
 function bauRepo() {
   const r = wegwerf("repo")
   git(r, "init", "-q", "-b", "stream-beta")
-  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs"]) schreib(r, p, ausIndex(p))
+  // kindlauf.mjs traegt die Zeitgrenze von --schreiben (stre-T-798).
+  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs"]) schreib(r, p, ausIndex(p))
   schreib(r, "tools/haken/wachen/probe.sh", WAECHTER + WACHE)
   schreib(r, "tools/x.test.mjs", X_SATZ)
   schreib(r, "tools/u.test.mjs", `import { execFileSync } from "node:child_process"\nexecFileSync("git", ["status", "--porcelain"])\n`)
@@ -240,6 +241,49 @@ try {
   t.gleich("Kern ohne waehle: die Meldung nennt ihn", h13.aus.includes("Kern ohne waehle"), true)
 } catch (e) {
   t.gleich("Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// ------------------------------------------------------- Zeitgrenze --
+// stre-T-798: `--schreiben` misst jeden Satz unter einer Grenze. Ohne Angabe
+// gilt die Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs (600000 ms),
+// `--zeitgrenze <ms>` setzt sie, ein ungueltiger Wert bricht vor dem ersten
+// Satz ab. Gemessen an einem Satz, der 6 s schlaeft.
+t.abschnitt("Zeitgrenze von --schreiben")
+try {
+  const r = wegwerf("zeit")
+  git(r, "init", "-q", "-b", "stream-beta")
+  for (const p of ["tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs"]) schreib(r, p, ausIndex(p))
+  schreib(r, "tools/haken/wachen/probe.sh", `if waehle "tools/langsam.test.mjs"; then\n  fahre "tools/langsam.test.mjs" "satz-langsam"\nfi\n`)
+  schreib(r, "tools/langsam.test.mjs", `await new Promise((ok) => setTimeout(ok, 6000))\n`)
+  git(r, "add", "--", "tools")
+  git(r, "commit", "-q", "--no-verify", "-m", "basis")
+  const karte = path.join(r, "tools/haken/lesemenge.json")
+  const schreiben = (...extra) => {
+    rmSync(karte, { force: true })
+    const s = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben", ...extra], { cwd: r, env, encoding: "utf8", timeout: 120000 })
+    return { rc: s.status, aus: `${s.stdout ?? ""}${s.stderr ?? ""}`, karte: existsSync(karte) }
+  }
+
+  const ohne = schreiben()
+  t.gleich("ohne Angabe: die Grenze ist 600000 ms", ohne.aus.includes("Grenze je Satz 600000 ms"), true)
+  t.gleich("ohne Angabe: der 6-s-Satz ist gruen und die Karte steht", ohne.rc === 0 && ohne.karte ? 0 : `${ohne.rc}: ${ohne.aus.slice(-300)}`, 0)
+
+  const kurz = schreiben("--zeitgrenze", "2000")
+  t.gleich("--zeitgrenze 2000: die Grenze ist 2000 ms", kurz.aus.includes("Grenze je Satz 2000 ms"), true)
+  t.gleich("--zeitgrenze 2000: der 6-s-Satz ist rot mit Austritt 128", kurz.rc === 1 && kurz.aus.includes("Austritt 128"), true)
+  t.gleich("--zeitgrenze 2000: keine Karte geschrieben", kurz.karte, false)
+
+  const lang = schreiben("--zeitgrenze", "30000")
+  t.gleich("--zeitgrenze 30000: die Grenze ist 30000 ms", lang.aus.includes("Grenze je Satz 30000 ms"), true)
+  t.gleich("--zeitgrenze 30000: der 6-s-Satz ist gruen und die Karte steht", lang.rc === 0 && lang.karte, true)
+
+  for (const [name, extra] of [["abc", ["abc"]], ["0", ["0"]], ["1.5", ["1.5"]], ["ohne Wert", []]]) {
+    const u = schreiben("--zeitgrenze", ...extra)
+    t.gleich(`--zeitgrenze ${name}: Austritt 64 mit Meldung`, u.rc === 64 && u.aus.includes("--zeitgrenze needs whole milliseconds"), true)
+    t.gleich(`--zeitgrenze ${name}: kein Satz gemessen, keine Karte`, !u.aus.includes("langsam") && !u.karte, true)
+  }
+} catch (e) {
+  t.gleich("Zeitgrenze: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
 }
 
 // ------------------------------------------------------------------- Spur --
