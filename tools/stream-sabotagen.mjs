@@ -215,9 +215,12 @@
  *
  * Alles laeuft in Wegwerfkopien unter dem Temp-Verzeichnis. Kein Netz.
  *
- * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>]
+ * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>]
  *           node tools/stream-sabotagen.mjs --alle-saetze
  * Rueckgabe 0 alles belegt, 1 ein Befund, 2 nicht pruefbar.
+ * --grundgrenze gilt ohne --satz fuer den Grundlauf JEDES Satzes, auch fuer
+ * Saetze mit hoeherem Tabellenwert; darum zusammen mit --satz setzen.
+ * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
 import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, readdirSync, existsSync } from "node:fs";
@@ -3436,6 +3439,20 @@ if (!Number.isInteger(zeitgrenze) || zeitgrenze < 1) {
   console.log("NICHT PRUEFBAR: --zeitgrenze braucht ganze Millisekunden ab 1.");
   process.exit(2);
 }
+// `--grundgrenze <ms>` (stre-T-799) replaces the base run limit of the set,
+// and only that: the sabotage runs keep `laufGrenze`. Given without a value it
+// is "" and fails like any other bad value; an invalid value is a usage error
+// before any set runs. Without it the table in kindlauf.mjs stays in force.
+// Without `--satz` it sets the base limit of EVERY set, also of those whose
+// table value is higher (lesemenge 600000): `--grundgrenze 300000` over all
+// sets shortens them. Use it together with `--satz`.
+const grundRoh = process.argv.includes("--grundgrenze") ? (arg("--grundgrenze") ?? "") : null;
+try {
+  grundGrenze(nurSatz ?? "", grundRoh);
+} catch (e) {
+  console.log(e.message);
+  process.exit(64);
+}
 function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
   return fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder });
 }
@@ -3608,7 +3625,7 @@ lauf: try {
   // 1. Ohne Sabotage gruen, und die Probenliste je Satz.
   const proben = {};
   for (const satz of SAETZE) {
-    const r = await fahre(kopienNeu[0], SATZDATEI(satz), grundGrenze(satz));
+    const r = await fahre(kopienNeu[0], SATZDATEI(satz), grundGrenze(satz, grundRoh));
     proben[satz] = r.gruen;
     // Zwei Proben mit einem Namen sind fuer die Deckung eine: wird nur eine rot,
     // gaelten beide als bewacht (Kaltdurchsicht 15.11.2026, maske).
@@ -3621,14 +3638,14 @@ lauf: try {
       // Rueckgabe 2 ohne Toetung: der Satz sagt selbst, warum (NICHT GEMESSEN
       // auf stdout, etwa ein fehlender Nachbarklon); das gehoert in die Zeile.
       const selbst = r.rc === 2 && !r.getoetet ? r.ausgabe.slice(-1)[0] : "";
-      const warum = art === "rot" ? `${r.rot.size} rot` : `${art}: ${erklaere(r, grundGrenze(satz))}${selbst ? `; ${selbst}` : ""}`;
+      const warum = art === "rot" ? `${r.rot.size} rot` : `${art}: ${erklaere(r, grundGrenze(satz, grundRoh))}${selbst ? `; ${selbst}` : ""}`;
       console.log(`NICHT PRUEFBAR: ${satz} ist schon ohne Sabotage nicht gruen (${warum}).`);
       nichtPruefbar += 1;
     }
     if (mitAlt && mitBasis(satz)) {
-      const a = await fahre(kopienAlt[0], SATZDATEI(satz), grundGrenze(satz));
+      const a = await fahre(kopienAlt[0], SATZDATEI(satz), grundGrenze(satz, grundRoh));
       if (a.rc !== 0 || a.getoetet) {
-        console.log(`NICHT PRUEFBAR: der alte Satz ${satz} ist schon ohne Sabotage nicht gruen (${einordnen(a)}: ${erklaere(a, grundGrenze(satz))}).`);
+        console.log(`NICHT PRUEFBAR: der alte Satz ${satz} ist schon ohne Sabotage nicht gruen (${einordnen(a)}: ${erklaere(a, grundGrenze(satz, grundRoh))}).`);
         nichtPruefbar += 1;
       }
     }
