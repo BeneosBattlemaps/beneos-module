@@ -29,6 +29,9 @@ Everything from the customer line up to 14.4.14 is now in the beta.
 **Fixed**
 - Fixed: Answering No to the Pact Magic question on a Warlock with another
   spellcasting class now keeps the spell on your regular spell slots.
+- Fixed: Sound and image files that Monk's Active Tiles and Pin Cushion play
+  from Beneos streaming are now saved in your scenes, tiles and notes without
+  your stream key.
 - Fixed: When Beneos Cloud withholds the stream key because this world's
   Foundry ID is no longer linked to your account, the module now asks you
   to sign in again.

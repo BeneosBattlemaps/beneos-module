@@ -1371,6 +1371,32 @@ export function platzhalterAdresse(release, variant, path, traeger) {
 }
 
 /**
+ * DIE GEPRUEFTEN FREMDEN LESER (stre-T-686). Fremde Module, deren Flags auf der
+ * Platte schluesselfrei stehen (`beneos://`) und erst beim Vorbereiten des
+ * Dokuments die Toradresse mit dem Schluessel von heute bekommen
+ * (`stream-leinwand.mjs`, `installFremdLeser`).
+ *
+ * Ein Modul kommt nur mit gelesener Lesestelle hinein: es muss seine Werte aus
+ * den VORBEREITETEN Flags lesen (`doc.flags`, `getFlag`), nie aus `_source`
+ * oder `toObject()`. Sonst spielte es nach der Umstellung `beneos://` und
+ * bliebe still.
+ *
+ * - `monks-active-tiles` 13.06 und 14.01: `tile.flags[...]`, `getFlag`, das
+ *   Abspielen ueber `AudioHelper.play({ src: audiofile })` (Plan T-686, 1).
+ * - `pin-cushion` (p4535992, master, gelesen am 02.12.2026):
+ *   `showImageExplicitSource` ueber `getFlag` und `note.document.flags`,
+ *   geschrieben ueber `setFlag`, keine Lesestelle aus `_source`.
+ *
+ * Jeder andere fremde Namensraum bleibt bei der Toradresse (stre-T-128).
+ */
+export const FREMD_LESER = Object.freeze(["monks-active-tiles", "pin-cushion"])
+
+/** Gehoert der Namensraum zu den geprueften fremden Lesern? */
+export function istFremdLeser(ns) {
+  return FREMD_LESER.includes(ns)
+}
+
+/**
  * Die Gegenrichtung zu `leinwandAdresse`: aus einer Toradresse die
  * schluesselfreie Form, die in ein Dokument geschrieben wird (stre-T-102).
  *

@@ -33,7 +33,7 @@ import { installStreamLeinwand } from "./stream-leinwand.mjs"
 import { installZeichen } from "./stream-zeichen.mjs"
 import { installStreamExport } from "./stream-export.mjs"
 import { installHtmlNetz, altseitenUmstellen } from "./stream-html.mjs"
-import { fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
+import { fremdflaggenFalten, fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
 import { flaggenUmstellen } from "./stream-flaggen.mjs"
 import { registerUmstellen } from "./stream-register.mjs"
 import { installStreamKlang } from "./stream-klang.mjs"
@@ -269,8 +269,11 @@ Hooks.once("init", () => {
     abortAll,
     // stre-T-116: Altseiten auf Form (a). `{ trocken: true }` zaehlt nur.
     altseitenUmstellen: (optionen) => altseitenUmstellen(optionen),
-    // stre-T-128: fremde Flags zurueck auf die Toradresse. `{ trocken: true }` zaehlt nur.
-    fremdflaggenZurueck: (optionen) => fremdflaggenZurueck(optionen),
+    // stre-T-686: Flags der geprueften fremden Leser schluesselfrei. `{ trocken: true }`
+    // zaehlt nur, dazu die Kompendien.
+    fremdflaggenFalten: (optionen) => fremdflaggenFalten(optionen),
+    // stre-T-128, seit stre-T-686 nur noch zaehlend wie der Trockenlauf oben.
+    fremdflaggenZurueck: () => fremdflaggenZurueck(),
     // stre-T-122 E: eigene Flags schluesselfrei. `{ trocken: true }` zaehlt nur.
     flaggenUmstellen: (optionen) => flaggenUmstellen(optionen),
     // stre-T-687: Kreaturenregister schluesselfrei. `{ trocken: true }` zaehlt nur.
@@ -309,12 +312,14 @@ async function schluesselLaeufe() {
   } catch (err) {
     console.log(`Beneos Stream | Altseiten uebersprungen: ${String(err).slice(0, 140)}`)
   }
-  // stre-T-128, feste Reihenfolge nach den beiden Laeufen oben: die fremden
-  // Flags zurueck auf die Toradresse. Einmal je Welt, siehe stream-fremdflaggen.mjs.
+  // stre-T-686 (vorher stre-T-128), feste Reihenfolge nach den beiden Laeufen
+  // oben: die Flags der geprueften fremden Leser schluesselfrei. Bei jedem
+  // Start, siehe stream-fremdflaggen.mjs.
   try {
-    await fremdflaggenZurueck()
-  } catch (err) {
-    console.log(`Beneos Stream | Fremde Flags uebersprungen: ${String(err).slice(0, 140)}`)
+    await fremdflaggenFalten()
+  } catch (_err) {
+    // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
+    console.log("Beneos Stream | Fremde Flags uebersprungen")
   }
   // stre-T-122 E, vierter Schritt: die eigenen Flags schluesselfrei. Die Pfade
   // sind disjunkt zum Schritt davor (eigene gegen fremde Flags); die Folge ist

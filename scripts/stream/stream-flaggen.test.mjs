@@ -28,6 +28,9 @@
  *
  * Gegenfaelle stehen jeweils daneben: fremde Flags behalten die Toradresse
  * (stre-T-128), andere eigene Flags bleiben, ohne Schluessel bleibt alles.
+ * Das fremde Modul ist hier eines ausserhalb von `FREMD_LESER`; die
+ * geprueften fremden Leser falten seit stre-T-686, Proben in
+ * `stream-fremdleser.test.mjs`.
  */
 import { installiereFoundry, pruefstand, haken } from "../../tools/lib/foundry-attrappe.mjs"
 
@@ -84,7 +87,7 @@ const schreibFlaggen = leinwand.schreibFlaggen ?? (() => 0)
 {
   const quelle = { flags: {
     [MODULE_ID]: { stream: { role: "video", video: MIT(VIDEO), partner: MIT(PARTNER) }, anderes: { bild: MIT(KUNST) } },
-    "monks-active-tiles": { audiofile: MIT(VIDEO) },
+    "monks-sound-enhancements": { audiofile: MIT(VIDEO) },
   } }
   const vorher = json(quelle)
   const neu = falteWerte("Tile", quelle)
@@ -137,10 +140,10 @@ t.abschnitt("A: schreibFlaggen in allen Formen, die Foundry annimmt")
   schreibFlaggen(e, "Tile")
   t.gleich("ein anderes eigenes Flag bleibt, -= bleibt stehen",
     json(e), json({ flags: { [MODULE_ID]: { "-=stream": null, anderes: { video: MIT(VIDEO) } } } }))
-  const f = { flags: { "monks-active-tiles": { video: MIT(VIDEO) }, [MODULE_ID]: { stream: { video: MIT(VIDEO) } } } }
+  const f = { flags: { "monks-sound-enhancements": { video: MIT(VIDEO) }, [MODULE_ID]: { stream: { video: MIT(VIDEO) } } } }
   schreibFlaggen(f, "Tile")
   t.gleich("fremdes Flag behaelt die Toradresse, das eigene wird schluesselfrei",
-    `${f.flags["monks-active-tiles"].video === MIT(VIDEO)}|${f.flags[MODULE_ID].stream.video}`, `true|${FREI(VIDEO)}`)
+    `${f.flags["monks-sound-enhancements"].video === MIT(VIDEO)}|${f.flags[MODULE_ID].stream.video}`, `true|${FREI(VIDEO)}`)
   const g = { flags: { [MODULE_ID]: { stream: { video: MIT(VIDEO) } } } }
   t.gleich("eine Art ohne Flaggenfelder bleibt", `${schreibFlaggen(g, "Actor")}|${g.flags[MODULE_ID].stream.video === MIT(VIDEO)}`, "0|true")
   // Foundry 14 nimmt auch Operatorhuellen an (common/data/operators.mjs). Die
@@ -176,8 +179,8 @@ const upd = async (art, aenderung) => { await haken.rufe(`preUpdate${art}`, {}, 
   t.gleich("B preUpdateScene: die Kreaturenlade wird schluesselfrei", hatSchluessel(b), false)
   const c = await upd("Scene", { tiles: [{ _id: "k1", flags: { [MODULE_ID]: { stream: { video: MIT(VIDEO) } } } }] })
   t.gleich("B preUpdateScene: die Kachel in der Szenenaenderung wird schluesselfrei", c.tiles[0].flags[MODULE_ID].stream.video, FREI(VIDEO))
-  const d = await upd("Tile", { flags: { "monks-active-tiles": { audiofile: MIT(VIDEO) } } })
-  t.gleich("B preUpdateTile: fremdes Flag behaelt die Toradresse", d.flags["monks-active-tiles"].audiofile, MIT(VIDEO))
+  const d = await upd("Tile", { flags: { "monks-sound-enhancements": { audiofile: MIT(VIDEO) } } })
+  t.gleich("B preUpdateTile: fremdes Flag behaelt die Toradresse", d.flags["monks-sound-enhancements"].audiofile, MIT(VIDEO))
   const tor = MIT(VIDEO)
   schluesselAn = false
   const e = await upd("Tile", { flags: { [MODULE_ID]: { stream: { video: tor } } } })
@@ -210,10 +213,10 @@ t.abschnitt("C: der Adressnachzug in seiner Patchform")
   // eingebettete Teile als `{_id, flags}` durch `update`.
   const a = await upd("Tile", { flags: {
     [MODULE_ID]: { stream: { video: MIT(VIDEO), partner: MIT(PARTNER), role: "video" } },
-    "monks-active-tiles": { actions: [{ data: { audiofile: MIT(VIDEO) } }] },
+    "monks-sound-enhancements": { actions: [{ data: { audiofile: MIT(VIDEO) } }] },
   } })
   t.gleich("C Kachel: eigenes Flag schluesselfrei, fremdes behaelt die Toradresse",
-    `${hatSchluessel(a.flags[MODULE_ID])}|${a.flags["monks-active-tiles"].actions[0].data.audiofile === MIT(VIDEO)}`, "false|true")
+    `${hatSchluessel(a.flags[MODULE_ID])}|${a.flags["monks-sound-enhancements"].actions[0].data.audiofile === MIT(VIDEO)}`, "false|true")
   const b = await upd("Scene", { flags: { [MODULE_ID]: { creatureInstaller: { srdCreatures: [{ art: MIT(KUNST), positions: [{ texture: { src: MIT(KUNST) } }] }] } } } })
   t.gleich("C Szene: die ganze Kreaturenlade ohne Schluessel", hatSchluessel(b), false)
 }

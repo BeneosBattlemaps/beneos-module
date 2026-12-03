@@ -1,0 +1,269 @@
+/**
+ * stream-fremdleser.test.mjs
+ *
+ * Pruefsatz zu stre-T-686: DIE GEPRUEFTEN FREMDEN LESER BEKOMMEN DIE
+ * TORADRESSE NUR IM VORBEREITETEN FLAG.
+ *
+ *   node scripts/stream/stream-fremdleser.test.mjs
+ *
+ * Rueckgabewert 0 heisst alle Faelle gruen, 1 heisst mindestens einer rot.
+ * Jede Probe ist im Sabotagelaeufer bewacht (`tools/stream-sabotagen.mjs`,
+ * Satz `fremdleser`).
+ *
+ * WARUM. Seit stre-T-128 stand unter `flags.monks-active-tiles` und
+ * `flags.pin-cushion` die Toradresse mit dem Streamschluessel, weil diese
+ * Module ihre Werte roh abspielen. Auf der Platte (`data/scenes`) und in jeder
+ * Ordnerkopie der Welt stand damit der Schluessel. Gemessen in der Pruefwelt
+ * 30003: 52 Stellen, alle als ganzer Wert (Plan T-686, Abschnitt 1).
+ *
+ * WIE. Beide Module lesen die VORBEREITETEN Flags (`doc.flags`, `getFlag`).
+ * Foundry baut `doc.flags[ns]` als tiefe Kopie von `_source.flags[ns]`. Die
+ * Huelle um `prepareBaseData` setzt den Schluessel in diese Kopie, `_source`
+ * bleibt `beneos://`. Das Schreibnetz faltet jede Toradresse, die ein
+ * Schreiber aus der Kopie zurueckschickt.
+ *
+ * Die Klassen unten bauen das nach: `flags` ist eine tiefe Kopie der Quelle,
+ * `reset()` baut sie neu und bereitet vor, `getFlag` liest die Kopie.
+ * Gezaehlt wird der Schluessel, nie ausgegeben.
+ */
+import { installiereFoundry, pruefstand, haken } from "../../tools/lib/foundry-attrappe.mjs"
+
+const { SETTING, assetUrl, platzhalterAdresse, MODULE_ID } = await import("./stream-settings.mjs")
+
+const GATE = "https://gate.beneos.stream"
+const SCHLUESSEL = "pk_pruefsatz_fremdleser_01"
+const NEU = "pk_pruefsatz_fremdleser_02"
+const ALTER = "pk_pruefsatz_fremdleser_alt"
+let schluessel = SCHLUESSEL
+
+const einstellungen = {
+  get [SETTING.key]() { return schluessel },
+  [SETTING.base]: GATE,
+  [SETTING.mode]: true,
+}
+installiereFoundry({ einstellungen })
+
+const settings = await import("./stream-settings.mjs")
+const { installStreamLeinwand } = await import("./stream-leinwand.mjs")
+const { applyStreamAddresses } = await import("./stream-install.mjs")
+const { installStreamExport } = await import("./stream-export.mjs")
+
+const t = pruefstand("stre-T-686: fremde Leser bekommen die Toradresse nur im vorbereiteten Flag")
+
+const MAT = "monks-active-tiles"
+const PIN = "pin-cushion"
+const ANDERES = "monks-sound-enhancements"
+const REL = "beneos_bm_pruefsatz"
+const VAR = "4k"
+const KLANG = "beneos_assets/cloud/maps/pruef/pruef-klang.ogg"
+const BILD = "beneos_assets/cloud/maps/pruef/pruef-bild.webp"
+const TOR = (p) => assetUrl(REL, VAR, p)
+const FREI = (p) => platzhalterAdresse(REL, VAR, p)
+const MIT = (k, p) => TOR(p).replace(`/${encodeURIComponent(schluessel)}/`, `/${k}/`)
+const kopie = (x) => JSON.parse(JSON.stringify(x))
+const zaehle = (wert, k = SCHLUESSEL) => JSON.stringify(wert).split(k).length - 1
+
+/* ------------------------------------------------------------- Attrappen */
+
+class Dokument {
+  static metadata = { embedded: {} }
+  constructor(name, quelle) {
+    this.documentName = name
+    this._source = quelle
+    this.id = quelle._id
+    this.reset()
+  }
+  // Wie DataModel._initialize: flags ist eine tiefe Kopie der Quelle.
+  reset() {
+    this.flags = kopie(this._source.flags ?? {})
+    this.prepareBaseData()
+  }
+  prepareBaseData() {}
+  getFlag(ns, k) { return this.flags?.[ns]?.[k] }
+  toObject() { return kopie(this._source) }
+  toCompendium() { return this.toObject() }
+}
+class Kachel extends Dokument {}
+class Notiz extends Dokument {}
+class Akteur extends Dokument {}
+class Gegenstand extends Dokument {}
+class Effekt extends Dokument {}
+class Szene extends Dokument {}
+// Eine Art, die weder Leinwandfelder noch eingebettete Listen hat.
+class Region extends Dokument {}
+class Tagebuch extends Dokument {}
+
+globalThis.CONFIG.Tile = { documentClass: Kachel }
+globalThis.CONFIG.Note = { documentClass: Notiz }
+globalThis.CONFIG.Actor = { documentClass: Akteur }
+globalThis.CONFIG.Item = { documentClass: Gegenstand }
+globalThis.CONFIG.ActiveEffect = { documentClass: Effekt }
+globalThis.CONFIG.Scene = { documentClass: Szene }
+globalThis.CONFIG.Region = { documentClass: Region }
+globalThis.CONFIG.JournalEntry = { documentClass: Tagebuch }
+
+installStreamLeinwand()
+installStreamExport()
+
+const kachel = (flags) => new Kachel("Tile", { _id: "kachel000000001", flags })
+const audio = (doc) => doc.flags?.[MAT]?.actions?.[0]?.data?.audiofile
+const matFlags = (wert) => ({ [MAT]: { actions: [{ command: "playsound", data: { audiofile: wert } }] } })
+
+/* ------------------------------------------------------------- Vorbedingung */
+
+t.abschnitt("Vorbedingung")
+t.gleich("die Toradresse traegt den Schluessel", zaehle(TOR(KLANG)), 1)
+t.gleich("die schluesselfreie Form beginnt mit beneos://", FREI(KLANG).startsWith("beneos://"), true)
+t.gleich("die Liste nennt monks-active-tiles und pin-cushion",
+  JSON.stringify(settings.FREMD_LESER), JSON.stringify([MAT, PIN]))
+
+/* ------------------------------------------------------------- Vorbereiten */
+
+t.abschnitt("F-1, F-2: Vorbereiten setzt den Schluessel nur in die Kopie")
+{
+  const k = kachel(matFlags(FREI(KLANG)))
+  t.gleich("F-1 vorbereitet: Toradresse mit dem Schluessel von heute", audio(k), TOR(KLANG))
+  t.gleich("F-1 _source bleibt beneos://", k._source.flags[MAT].actions[0].data.audiofile, FREI(KLANG))
+  t.gleich("F-1 toObject traegt keinen Schluessel", zaehle(k.toObject()), 0)
+  // Eine Klasse, deren vorbereitete Flags die Quelle SIND: dann bleibt alles stehen.
+  const geteilt = new Kachel("Tile", { _id: "kachel000000002", flags: matFlags(FREI(KLANG)) })
+  geteilt.flags = geteilt._source.flags
+  geteilt.prepareBaseData()
+  t.gleich("F-1 geteiltes Objekt: die Quelle bekommt keinen Schluessel", zaehle(geteilt._source), 0)
+  schluessel = ""
+  const ohne = kachel(matFlags(FREI(KLANG)))
+  schluessel = SCHLUESSEL
+  t.gleich("F-2 ohne Schluessel: vorbereitet bleibt beneos://", audio(ohne), FREI(KLANG))
+}
+
+t.abschnitt("F-3: andere Felder und eingebettete Arten")
+{
+  const k = kachel({ [MAT]: { files: [{ id: "a", name: FREI(KLANG) }] } })
+  t.gleich("F-3 files[].name: vorbereitet Toradresse", k.flags[MAT].files[0].name, TOR(KLANG))
+  t.gleich("F-3 files[].name: Quelle frei", zaehle(k._source), 0)
+  const n = new Notiz("Note", { _id: "notiz0000000001", flags: { [PIN]: { showImageExplicitSource: FREI(BILD) } } })
+  t.gleich("F-3 pin-cushion an der Notiz: vorbereitet Toradresse", n.getFlag(PIN, "showImageExplicitSource"), TOR(BILD))
+  t.gleich("F-3 pin-cushion: Quelle frei", n._source.flags[PIN].showImageExplicitSource, FREI(BILD))
+  const g = new Gegenstand("Item", { _id: "gegenstand00001", flags: { [MAT]: { a: FREI(KLANG) } } })
+  const e = new Effekt("ActiveEffect", { _id: "effekt000000001", flags: { [MAT]: { a: FREI(KLANG) } } })
+  t.gleich("F-3 Gegenstand: vorbereitet Toradresse", g.flags[MAT].a, TOR(KLANG))
+  t.gleich("F-3 Effekt: vorbereitet Toradresse", e.flags[MAT].a, TOR(KLANG))
+  const r = new Region("Region", { _id: "region000000001", flags: { [MAT]: { a: FREI(KLANG) } } })
+  t.gleich("F-3 eine Art ohne Leinwandfelder: vorbereitet Toradresse", r.flags[MAT].a, TOR(KLANG))
+}
+
+t.abschnitt("F-4, F-5: was bleibt")
+{
+  const k = kachel({ [ANDERES]: { klang: FREI(KLANG) } })
+  t.gleich("F-4 fremder Namensraum ausserhalb der Liste: vorbereitet unveraendert", k.flags[ANDERES].klang, FREI(KLANG))
+  const eigen = kachel({ [MAT]: { actions: [{ data: { audiofile: "sounds/eigen.ogg" } }], notiz: `<p><img src="${FREI(BILD)}"></p>` } })
+  t.gleich("F-5 lokaler Pfad unter monks-active-tiles bleibt", audio(eigen), "sounds/eigen.ogg")
+  t.gleich("F-5 HTML unter monks-active-tiles bleibt", eigen.flags[MAT].notiz, `<p><img src="${FREI(BILD)}"></p>`)
+  const fremdHost = "https://fremd.example/a/pk_x_000000000000000/beneos_bm_x/4k/y.ogg"
+  const f = kachel(matFlags(fremdHost))
+  t.gleich("F-5 fremder Host unter monks-active-tiles bleibt", audio(f), fremdHost)
+  const own = kachel({ [MODULE_ID]: { stream: { video: FREI(BILD) } } })
+  t.gleich("F-5 eigenes Flag: die fremde Huelle laesst es stehen", own.flags[MODULE_ID].stream.video, FREI(BILD))
+}
+
+t.abschnitt("F-6, F-14c: Schluesselwechsel und alter Schluessel in der Quelle")
+{
+  const k = kachel(matFlags(FREI(KLANG)))
+  schluessel = NEU
+  k.reset()
+  const neu = audio(k)
+  schluessel = SCHLUESSEL
+  t.gleich("F-6 nach reset: der neue Schluessel", zaehle(neu, NEU), 1)
+  t.gleich("F-6 nach reset: der alte steht nicht mehr darin", zaehle(neu, SCHLUESSEL), 0)
+  const alt = kachel(matFlags(MIT(ALTER, KLANG)))
+  t.gleich("F-14c alter Schluessel in der Quelle: vorbereitet der von heute", audio(alt), TOR(KLANG))
+  t.gleich("F-14c die Quelle bleibt bis zum Startlauf", alt._source.flags[MAT].actions[0].data.audiofile, MIT(ALTER, KLANG))
+}
+
+t.abschnitt("F-9: die Lesestelle von Monk's Active Tiles")
+{
+  const k = kachel(matFlags(FREI(KLANG)))
+  t.gleich("F-9 getFlag liefert die Toradresse", k.getFlag(MAT, "actions")[0].data.audiofile, TOR(KLANG))
+  t.gleich("F-9 JSON von toObject ohne Schluessel", zaehle(JSON.stringify(k.toObject())), 0)
+}
+
+t.abschnitt("F-16: Export nach dem Vorbereiten")
+{
+  const k = kachel(matFlags(FREI(KLANG)))
+  t.gleich("F-16 toCompendium ohne Schluessel", zaehle(k.toCompendium()), 0)
+}
+
+t.abschnitt("F-17: eine Huelle, die wirft, haelt die Nachbarn nicht auf")
+{
+  const zeilen = []
+  const alt = { log: console.log, warn: console.warn, error: console.error }
+  console.log = console.warn = console.error = (...a) => zeilen.push(a.map(String).join(" "))
+  let wurf = false
+  let nachbar = null
+  try {
+    const boese = new Kachel("Tile", { _id: "kachel000000666", flags: {} })
+    Object.defineProperty(boese, "flags", { configurable: true, get() { throw new Error(`kaputt ${TOR(KLANG)}`) } })
+    boese.prepareBaseData()
+    nachbar = kachel(matFlags(FREI(KLANG)))
+  } catch (_e) {
+    wurf = true
+  } finally {
+    Object.assign(console, alt)
+  }
+  t.gleich("F-17 der Wurf bleibt in der Huelle", wurf, false)
+  t.gleich("F-17 das Nachbardokument wird vorbereitet", audio(nachbar ?? {}), TOR(KLANG))
+  t.gleich("F-17 kein Fehlertext in der Konsole", zeilen.some((z) => z.includes(SCHLUESSEL) || z.includes("kaputt")), false)
+}
+
+/* ------------------------------------------------------------- Schreibnetz */
+
+const upd = async (art, aenderung) => { await haken.rufe(`preUpdate${art}`, {}, aenderung); return aenderung }
+
+t.abschnitt("F-7, F-8: das Schreibnetz faltet die Toradresse unter den gepruefen Lesern")
+{
+  const a = await upd("Tile", { flags: matFlags(TOR(KLANG)) })
+  t.gleich("F-7 verschachtelt: gespeichert beneos://", a.flags[MAT].actions[0].data.audiofile, FREI(KLANG))
+  const b = await upd("Tile", { [`flags.${MAT}.actions`]: [{ data: { audiofile: TOR(KLANG) } }] })
+  t.gleich("F-7 flach: gespeichert beneos://", b[`flags.${MAT}.actions`][0].data.audiofile, FREI(KLANG))
+  const c = await upd("Tile", { "flags": { [`${MAT}.files`]: [{ name: TOR(KLANG) }] } })
+  t.gleich("F-7 halb flach: gespeichert beneos://", c.flags[`${MAT}.files`][0].name, FREI(KLANG))
+  const d = await upd("Tile", { flags: { [`==${MAT}`]: { a: TOR(KLANG) } } })
+  t.gleich("F-7 mit ==: gespeichert beneos://", d.flags[`==${MAT}`].a, FREI(KLANG))
+  const e = await upd("Tile", { flags: matFlags("sounds/lokal.ogg") })
+  t.gleich("F-7 Gegenwert: lokaler Pfad bleibt lokal", e.flags[MAT].actions[0].data.audiofile, "sounds/lokal.ogg")
+  const f = await upd("Note", { flags: { [PIN]: { showImageExplicitSource: TOR(BILD) } } })
+  t.gleich("F-7 pin-cushion an der Notiz: gespeichert beneos://", f.flags[PIN].showImageExplicitSource, FREI(BILD))
+  const g = await upd("Region", { flags: { [MAT]: { a: TOR(KLANG) } } })
+  t.gleich("F-7 eine Art ohne Leinwandfelder: gespeichert beneos://", g.flags[MAT].a, FREI(KLANG))
+  const h = await upd("Scene", { tiles: [{ _id: "k1", flags: matFlags(TOR(KLANG)) }] })
+  t.gleich("F-7 Kachel in der Szenenaenderung: gespeichert beneos://", h.tiles[0].flags[MAT].actions[0].data.audiofile, FREI(KLANG))
+  const i = await upd("Tile", { flags: { [ANDERES]: { klang: TOR(KLANG) } } })
+  t.gleich("F-8 fremder Namensraum ausserhalb der Liste: bleibt Toradresse", i.flags[ANDERES].klang, TOR(KLANG))
+  const j = await upd("Tile", { flags: matFlags(MIT(ALTER, KLANG)) })
+  t.gleich("F-7 alter Schluessel in der Aenderung: gespeichert beneos://", j.flags[MAT].actions[0].data.audiofile, FREI(KLANG))
+}
+{
+  // Anlegen: Foundry verlangt `updateSource`, eine Aenderung der Daten wirkte nicht.
+  let gesetzt = null
+  const neu = { _source: { _id: "region000000002", flags: { [MAT]: { a: TOR(KLANG) }, [ANDERES]: { a: TOR(KLANG) } } }, updateSource(d) { gesetzt = d } }
+  await haken.rufe("preCreateRegion", neu)
+  t.gleich("F-7 Anlegen: monks-active-tiles wird beneos://", gesetzt?.[`flags.${MAT}`]?.a, FREI(KLANG))
+  t.gleich("F-7 Anlegen: der andere Namensraum bleibt aussen vor", `flags.${ANDERES}` in (gesetzt ?? {}), false)
+}
+
+/* ------------------------------------------------------------- Installer */
+
+t.abschnitt("F-10: der Installer schreibt unter den gepruefen Lesern schluesselfrei")
+{
+  const ziele = new Map([[KLANG, TOR(KLANG)], [BILD, TOR(BILD)]])
+  const k = { flags: { [MAT]: { actions: [{ data: { audiofile: KLANG } }] }, [ANDERES]: { klang: KLANG }, [PIN]: { showImageExplicitSource: BILD } } }
+  applyStreamAddresses(k, ziele)
+  t.gleich("F-10 monks-active-tiles: beneos://", k.flags[MAT].actions[0].data.audiofile, FREI(KLANG))
+  t.gleich("F-10 pin-cushion: beneos://", k.flags[PIN].showImageExplicitSource, FREI(BILD))
+  t.gleich("F-10 anderer fremder Namensraum: Toradresse", k.flags[ANDERES].klang, TOR(KLANG))
+  const tief = { flags: { [MAT]: { teil: { flags: { [ANDERES]: { klang: KLANG } } } } } }
+  applyStreamAddresses(tief, ziele)
+  t.gleich("F-10 unter monks-active-tiles bleibt es schluesselfrei, auch tiefer", tief.flags[MAT].teil.flags[ANDERES].klang, FREI(KLANG))
+}
+
+t.ende()
