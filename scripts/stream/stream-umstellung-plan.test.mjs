@@ -267,7 +267,16 @@ console.log("Paketkennung aus dem Katalog (geschnitten aus beneos-install-state.
   // MO-096: paketOrdnerAusListe sucht erst Name und Alias (MO-039) und faellt
   // dann auf paketKennungAus zurueck; beide Formen tragen die Regel.
   gleich("Uninstaller ruft paketKennungAus", /return (?:paketKennungAus|paketOrdnerAusListe)\(await mgr\.listReleases\(\), releaseDir, variant\)/.test(uninst), true)
-  gleich("paketOrdnerAusListe endet in paketKennungAus", /export function paketOrdnerAusListe\([\s\S]*?return paketKennungAus\(\[row\]/.test(uninst), true)
+  // Nur im Koerper suchen: von der Kopfzeile bis zur ersten Zeile "}" (MO-102).
+  // Ohne den Schnitt lief die Suche ueber das Funktionsende hinaus.
+  const koerper = (text, name) => new RegExp(`export function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`).exec(text)?.[0] ?? ""
+  const endetInKennung = (text) => /return paketKennungAus\(\[row\]/.test(koerper(text, "paketOrdnerAusListe"))
+  gleich("paketOrdnerAusListe endet in paketKennungAus", endetInKennung(uninst), true)
+  // Zwei-Werte-Probe (MO-102): die Zeile zaehlt nur im eigenen Koerper.
+  const nachbar = "export function paketOrdnerAusListe(a) {\n  return null\n}\n\nfunction andere(row) {\n  return paketKennungAus([row], 1, 2)\n}\n"
+  const eigen = "export function paketOrdnerAusListe(a) {\n  return paketKennungAus([row], 1, 2)\n}\n"
+  gleich("[Probe] Zeile nur in der Nachbarfunktion zaehlt nicht", endetInKennung(nachbar), false)
+  gleich("[Probe] Zeile im eigenen Koerper zaehlt", endetInKennung(eigen), true)
 }
 
 console.log(`\n${gruen} gruen, ${rot} rot`)

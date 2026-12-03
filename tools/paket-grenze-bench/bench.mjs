@@ -284,7 +284,13 @@ const WEIT_MUSTER = /^(?:\*\/?(?=\s|$)|(?:docs|icons|assets|lang|ui|fonts|script
  * nichts ausser dieser Datei treffen und gilt nicht als weit (MO-096: die
  * Testhilfe scripts/cloud-v2/installer-testwelt.mjs aus MO-095). */
 const EINE_DATEI = /^[^*\s]+\/[^*\s/]+\.[A-Za-z0-9]+\s/
-const istWeit = (z) => WEIT_MUSTER.test(z) && !EINE_DATEI.test(z)
+/* Ein Punkt im Namen macht noch keine Datei: `docs/v1.0` kann ein Ordner sein
+ * (MO-102). Darum fragt die Ausnahme den gemessenen Baum, und ein Ordner bleibt
+ * weit. Die Proben reichen eine eigene Ordnermenge herein. */
+const ORDNER = new Set(git("ls-tree", "-r", "-d", "--name-only", BAUM).split("\n").filter(Boolean))
+const pfadAus = (z) => z.split(/\s/)[0]
+const istWeit = (z, ordner = ORDNER) => WEIT_MUSTER.test(z) && !(EINE_DATEI.test(z) && !ordner.has(pfadAus(z)))
+wahr("[Muster] die Ordnerliste kommt aus dem Baum", ORDNER.has("scripts/cloud-v2"), `${ORDNER.size} Ordner`)
 wahr("[Muster] * und */ und docs/ gelten als zu weit",
   istWeit("* export-ignore") && istWeit("*/ export-ignore") && istWeit("docs/ export-ignore"))
 wahr("[Muster] *.test.mjs und *.code-workspace gelten nicht als zu weit",
@@ -293,7 +299,11 @@ wahr("[Muster] scripts/ bleibt weit, eine einzelne Datei darunter nicht",
   istWeit("scripts/ export-ignore") && !istWeit("scripts/x/y.mjs export-ignore"))
 wahr("[Muster] ein Stern unter scripts/ bleibt weit",
   istWeit("scripts/x/*.mjs export-ignore"))
-const WEIT = SPERRZEILEN.filter(istWeit)
+wahr("[Muster] ein Ordner mit Punkt im Namen bleibt weit",
+  istWeit("docs/v1.0 export-ignore", new Set(["docs/v1.0"])))
+wahr("[Muster] dieselbe Zeile als Datei ist nicht weit",
+  !istWeit("docs/v1.0 export-ignore", new Set()))
+const WEIT = SPERRZEILEN.filter((z) => istWeit(z))
 wahr(
   `keine der ${SPERRZEILEN.length} Sperrzeilen trifft einen Produktordner`,
   WEIT.length === 0,
