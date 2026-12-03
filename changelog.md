@@ -6,6 +6,8 @@ All notable changes to this module will be documented in this file.
 
 ### Unreleased
 
+Everything from the customer line up to 14.4.14 is now in the beta.
+
 **New**
 - New: Game Settings has a new entry, Beneos: Switch World to Streaming. It
   switches locally installed Beneos creatures and maps in an existing world to
@@ -21,8 +23,12 @@ All notable changes to this module will be documented in this file.
   with a Change email button, so a typo is easy to spot.
 - Changed: Item card frames now match the new card format, so new item cards
   fill them exactly.
+- Changed: A Warlock without another spellcasting class no longer gets the
+  Pact Magic question, and Beneos spells go straight to the pact slots.
 
 **Fixed**
+- Fixed: Answering No to the Pact Magic question on a Warlock with another
+  spellcasting class now keeps the spell on your regular spell slots.
 - Fixed: When Beneos Cloud withholds the stream key because this world's
   Foundry ID is no longer linked to your account, the module now asks you
   to sign in again.
@@ -68,6 +74,86 @@ All notable changes to this module will be documented in this file.
   cannot be connected to your account, the module now says so and asks you
   to request a new code. Before, it reported the code as invalid or expired,
   although that code was already used up.
+
+### 14.4.14 # unreleased
+
+**Fixes**
+- Fixed: Beneos Cloud requests now carry your world ID inside the request instead of the web address, which keeps it out of server logs.
+- Fixed: Map notes linked to the Beneos documentation no longer show the hidden link code in their label.
+- Fixed: Loading a world no longer writes a compatibility warning from the Beneos module to the browser console.
+- Fixed: On Foundry V14, repairing or removing a missing map file now also reaches the scene background and foreground.
+- Fixed: On Foundry V14, the missing files list now calls a scene's background "Scene background" instead of "Underground background".
+- Fixed: On Foundry V14, the check for missing files now covers the map on every level of a scene.
+- Fixed: On Foundry V14, repairing missing file paths now reaches the map on every level of a scene.
+- Fixed: On Foundry V14, the switch between animated and still maps now changes the map on every level of a scene.
+- Fixed: On Foundry V14, the missing files list now names the level a missing map belongs to.
+- Fixed: Names with special characters now show correctly in the confirmation questions of the repair dialog.
+- Fixed: The repair dialog no longer reports success when a change did not take effect.
+- Fixed: The animated or still map switch now tells you when it fails or only partly works.
+- Fixed: When the animated or still map switch fails halfway, the map now goes back to how it was before.
+- Fixed: Removing a missing file from a journal page's text now removes only that file, so the rest of the page stays as you wrote it.
+- Fixed: Removing a missing picture from an image journal page now keeps the page.
+- Fixed: A token, map note or roll table result with a missing icon now gets a placeholder icon in the repair dialog instead of being deleted.
+- Fixed: The repair dialog no longer overwrites a picture you replaced by hand while the dialog was open.
+- Fixed: A file that is missing several times on the same journal page now appears only once in the missing files list.
+- Fixed: "Delete Actor" in the repair dialog now works for a missing icon on an effect of an item.
+- Fixed: For an effect inside a copied actor, the repair dialog now acts on the right copy.
+- Fixed: The repair dialog can now reset a missing roll table picture.
+- Fixed: The repair dialog now checks pictures and videos in journal pages by the file they actually show.
+- Fixed: Repairing missing file paths now also fixes pictures and videos in Markdown journal pages, including reference-style images.
+- Fixed: Repairing missing file paths now counts a page as repaired only when the change took effect.
+- Fixed: Removing a missing file from a Markdown journal page now also works for reference-style images.
+- Fixed: Removing a reference-style image from a Markdown journal page no longer leaves its link line visible on the page.
+- Fixed: After importing a scene pack, the check for missing files now also covers roll table pictures.
+- Fixed: A scene of your own that shares its ID with a Beneos scene is no longer overwritten or deleted unless you confirm it.
+
+**Changed**
+- Changed: Item card frames now match the new card format, so new item cards fill them exactly.
+- Changed: Scene renames in future releases now reach you when you update a battlemap that you installed or updated with this version, unless you renamed the scene yourself.
+- Changed: After an update, the install window now names the scenes that the release no longer contains.
+- Changed: When an update or uninstall finds a scene that shares its ID with a Beneos scene but may be your own, the module now asks you first whether to overwrite or delete it.
+
+### 14.4.13 # 2026-11-26
+
+**Fixes**
+- Fixed: Large battlemap installs no longer lose files when the server is busy or the download runs for a long time, so every map arrives complete.
+- Fixed: If an earlier install left files missing, the next install of the same map now fetches them, also on The Forge.
+- Fixed: While Beneos Cloud is busy, the install status line now shows that the install is waiting, so you know it has not stalled.
+- Fixed: After a successful retry from the install report, the release card now shows the map as installed.
+- Fixed: When Foundry does not let the module write the map files, the map is no longer counted as installed and the Getting Started tour no longer starts.
+- Fixed: When a teleporter installs the map it leads to while the Beneos Cloud window is open, that open window now shows the new install right away.
+- Fixed: When your disk is too full to read a downloaded battlemap, the install report now says so and tells you to free up space.
+- Fixed: The install report on The Forge no longer promises that every HD file fits your plan's per-file limit.
+- Fixed: In worlds that installed a battlemap before it was renumbered, uninstalling other battlemaps frees their files again.
+- Fixed: Updates of a renumbered battlemap now also reach scenes you renamed yourself.
+- Fixed: Installing several creatures, items or spells in a row, or right after the world loads, now works without locked compendium errors.
+- Fixed: The check of your installed assets after loading a world now runs to the end.
+- Fixed: The Beneos compendiums are locked again after every install.
+- Fixed: Removing a creature or cleaning up orphaned entries now tells you when it has to wait for an install or an open dialog.
+- Fixed: Clicking Remove twice no longer reports a failure.
+- Fixed: Signing in to Beneos Cloud now keeps your email address and sign-in code out of server logs.
+- Fixed: When a correct sign-in code cannot connect the world to your account, the module now says so and asks you to request a new code.
+- Fixed: When Beneos Cloud no longer recognises a world's sign-in, the GM now gets one clear notice to sign in again, with or without a linked Patreon account.
+- Fixed: When a world gets linked to a different Beneos account, for example in a copied world, the GM now gets a one-time notice and can switch back with Disconnect and a new sign-in.
+- Fixed: The Origin filter in the Beneos Cloud library now lists every origin once and shows exactly its items.
+- Fixed: Newly installed loot of one origin now lands in a single compendium folder.
+- Fixed: The item details now show the origin emblem in its origin colour for every origin, also offline.
+- Fixed: In a narrow Beneos Cloud window the library now shows one column of complete result cards, with the filters folded behind a "Filters" button that counts the active filters.
+- Fixed: In a narrow Beneos Cloud window the "Filters" button now stays in place while you scroll through the filters.
+- Fixed: In the Beneos Cloud library the filter dropdowns, the search field and the source checkboxes now show a gold focus ring, so you always see where keyboard input goes.
+- Fixed: The loot mechanics buttons in the Beneos Cloud library now have a clearly visible edge.
+- Fixed: Dropping a Beneos Cloud spell onto a Warlock now asks the Pact Magic question only once.
+- Fixed: Several settings, the Beneos Cloud status bar, the black canvas notice and the install messages now appear in your language instead of English.
+- Fixed: The tour, the Beneos Cloud window and the shop no longer describe Moulinette or controls that have since changed, in every language.
+- Fixed: French now addresses you informally throughout, like the tour, the Item Codex and the wiki.
+- Fixed: Czech and European Portuguese now address you informally throughout, like the tour and the rest of the module.
+- Fixed: The German journal pin setting now addresses you informally like the rest of the module.
+- Fixed: Japanese texts now use Japanese punctuation throughout.
+- Fixed: Messages in German, French, Spanish, Italian, Polish, Portuguese and Catalan now show their accented letters.
+- Fixed: Two tour pages about the documentation and the Beneos Cloud now read the same in every language.
+- Fixed: The Awoken origin rules no longer misspell "becomes".
+- Fixed: Pathfinder 2e spells now keep their range in the spell sheet and in chat cards while Beneos is active (thanks to Smeepo, #339).
+- Fixed: The Close button of the update notice is now readable in every game system, not only on hover.
 
 ### 14.5.0-beta.13 # 2026-11-25
 
@@ -119,6 +205,21 @@ All notable changes to this module will be documented in this file.
 - Fixed: The Beneos panel on the item sheet shows again.
 - Fixed: Several texts gave the wrong duration or price of an outage; they now
   say it correctly in every language.
+
+### 14.4.12 # 2026-11-08
+
+**Fixes**
+- Fixed: The Item Radar now uses the ranges from the Origin rules: 1, 5 and 10 miles for one, two and three or more attuned items. It used 1, 3 and 5 before, so players did not sense items between 5 and 10 miles. The distance texts in the chat whisper and on the compass now say the same numbers. Pings already placed in your world may now be sensed by more players.
+- Fixed: With Monk's Enhanced Journal active on Foundry V14, creatures, items and spells from Beneos Cloud never arrived in the compendium, although the install counter finished. Installing now works with that module active.
+
+**Changes**
+- Every Beneos window has a new look with a warm bone palette, new fonts and square corners.
+- Battlemap videos now get sharper the closer you zoom in, for GM and players alike.
+- The Beneos Cloud window opens in list view and shows less text on its result cards.
+- Installed creatures get icon buttons for Codex, Update and a trash can that removes the creature from your world.
+- The module settings now start with the Setup Tour and a shorter account row.
+- The Creature Drawer tab steps back behind the map while you do not use it.
+- The Item Radar in Game Control now simply says it is a feature of Beneos Creatures, Spells & Loot, with a link to join on Patreon.
 
 ### 14.5.0-beta.10 # 2026-11-06
 

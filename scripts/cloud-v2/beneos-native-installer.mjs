@@ -31,6 +31,8 @@ import { tokenUpdatesAufteilen } from "./token-delta.mjs"
 import { routeAdresse } from "../beneos-asset-watcher.js"
 import { frischeUrteil, packStand, vermerkStand } from "./install-frische.mjs"
 import { leinwandFreigeben, wirfAusTexturCache, zeigeWieder } from "./install-textur-cache.mjs"
+import { Bahnsteuerung, runPool, retryAfterMs, entscheide429, reparaturKandidaten } from "./transfer-drossel.mjs"
+import { PACK_SOURCE_PREFIX, CLOUD_INSTALL_PREFIX, stripLeadSlash, toCloudAssetPath, installZiel } from "./install-ziel.mjs"
 
 // ---- Transfer config -------------------------------------------------------
 const FETCH_MAX_ATTEMPTS  = 3            // transient retries per asset
@@ -101,6 +103,14 @@ export const INSTALL_ERROR = {
   // causes are third-party upload converters and hosts that refuse to serve
   // .svg as an image, so it must not be filed under UNKNOWN.
   VERIFY:     "verify",
+  // The customer's own Foundry client can no longer read data it already holds
+  // (Chrome's NotReadableError). Most customers run the Foundry desktop app,
+  // which is Electron and therefore Chromium: it behaves like a browser here.
+  // Large downloads are kept on disk by the client, and when that disk runs full or the temporary copy is lost, every
+  // later read fails. Nothing on the server or in the pack is wrong, so the
+  // advice is about the customer's computer. SR-2026-0012: 57 files went
+  // through, then 121 failed as "unknown" and the report said retry.
+  LOCALREAD:  "localread",
   UNKNOWN:    "unknown",
 }
 
@@ -151,6 +161,11 @@ class TransferError extends Error {
 /** Map an error + optional HTTP status to a failure category. */
 export function classifyTransferError(err, status = null) {
   const msg = String(err?.message || err || "").toLowerCase()
+  // First, because no status can explain it: the bytes never left the browser.
+  // The name survives where the DOMException itself reaches us; the text is
+  // Chrome's wording for the same error and catches it where only the message
+  // was kept.
+  if (err?.name === "NotReadableError" || /could not be read, typically due to permission problems/.test(msg)) return INSTALL_ERROR.LOCALREAD
   // Ahead of every status test on purpose. A proxy that refuses a body for its
   // size does not always say 413: some answer 400, some 500, and only the page
   // body names the cause. Behind the status tests, such a 500 would be read as
@@ -255,35 +270,28 @@ export function forgeSizeRefusalMessage(bytes, limit) {
   return `upload refused: ${bytes} bytes is over this Forge plan's per-file limit of ${limit} bytes (about ${Math.round(limit / (1024 * 1024))} MB)`
 }
 
+/**
+ * Category of a whole document group that could not be read. The transfer
+ * layer's own category wins. A NotReadableError from blob.text() carries none
+ * of ours, and it is the one uncategorised cause we can name (SR-2026-0012:
+ * all four groups failed with Chrome's text). Everything else stays UNKNOWN,
+ * on purpose not the full classifier: a broken JSON file or any other text
+ * must not be renamed into a transfer cause it never had.
+ */
+export function docFailureCategory(err) {
+  if (err?.category) return err.category
+  return classifyTransferError(err, null) === INSTALL_ERROR.LOCALREAD ? INSTALL_ERROR.LOCALREAD : INSTALL_ERROR.UNKNOWN
+}
+
 export function uploadFailureMessage(result) {
   if (result === false) return "upload refused by host (the reason is in Foundry's notifications and console)"
   if (result === undefined || result === null) return "upload returned no path"
   return "upload response could not be read"
 }
 
-// Beneos cloud-install namespace. Battlemap packs are authored against
-// `beneos_assets/beneos_battlemaps/...`; on cloud install we relocate them
-// into the isolated `beneos_assets/cloud/battlemaps/...` namespace, mirroring
-// the model items/spells already use (beneos_cloud.js rewrites
-// `beneos_assets/beneos_items/` -> `beneos_assets/cloud/items/`). The prefix is
-// deliberately narrow so tokens/spells/items refs are never touched.
-const PACK_SOURCE_PREFIX   = "beneos_assets/beneos_battlemaps/"
-const CLOUD_INSTALL_PREFIX = "beneos_assets/cloud/battlemaps/"
-// Self-contained packs bundle every local asset a document references, including
-// module-owned icons (modules/...), the scene thumbnail (worlds/<author-world>/...)
-// and other non-beneos content. Those are relocated under this packaged namespace
-// on install so they survive the customer disabling beneos-module or migrating
-// worlds. The per-asset original->packaged mapping is built in #classifyPack.
-const PACKAGED_INSTALL_PREFIX = "beneos_assets/cloud/packaged/"
-
-const stripLeadSlash = (p) => String(p).replace(/^\/+/, "")
-
-/** Swap the pack-source asset prefix for the cloud-install prefix in a string. */
-function toCloudAssetPath(p) {
-  return (typeof p === "string" && p.includes(PACK_SOURCE_PREFIX))
-    ? p.split(PACK_SOURCE_PREFIX).join(CLOUD_INSTALL_PREFIX)
-    : p
-}
+// Install namespaces (PACK_SOURCE_PREFIX, CLOUD_INSTALL_PREFIX,
+// PACKAGED_INSTALL_PREFIX) and the per-entry install target live in
+// install-ziel.mjs, shared by #classifyPack and #doRefreshManifest (MO-011).
 
 /**
  * Map a single asset-reference string to where the file was actually installed:
@@ -388,9 +396,10 @@ export function szenenEmbeds() {
  * die gerade offene Szene, und ein Update darf den Tisch nicht umschalten.
  *
  * `name` steht hier, weil #istUnsereSzene eine umbenannte Szene ausdruecklich
- * wiedererkennt. Beides zusammen zu haben und den Namen dann doch
- * zurueckzusetzen, waere ein Versprechen, das der naechste Lauf bricht. Preis:
- * ein Release, das eine Szene umbenennt, liefert den neuen Namen nicht nach.
+ * wiedererkennt. Die Schleife in #mergeEineSzene setzt ihn deshalb nie blind.
+ * Einen neuen Paketnamen schreibt allein `szenenNameNachUpdate`, und nur, wenn
+ * die Szene noch den Namen traegt, den der Merker beim letzten Lauf gemerkt hat
+ * (MO-091).
  *
  * `thumb` steht NICHT hier. Das Paket setzt es auf null (#importDocuments), und
  * genau daran erkennt #regenerateSceneThumbs, dass ein neues Vorschaubild
@@ -435,6 +444,162 @@ export function szenenSammlungAbgleich(packListe, vorhanden, frueher) {
     else fremd += 1
   }
   return { anlegen, aktualisieren, loeschen, fremd }
+}
+
+/**
+ * Gehoert die vorhandene Szene zu DIESEM Release? Zwei Belege, jeder reicht,
+ * und jeder bindet an dieses Release statt nur an Beneos.
+ *
+ * Der Namensvergleich ist der alte Test und bleibt der haeufigste Fall. Er
+ * allein genuegt nicht: ein Kunde, der die Szene umbenannt hat, bekaeme sonst
+ * nie wieder ein Update, und Umbenennen ist genau die Art Aenderung, die
+ * dieser Weg schuetzen soll.
+ *
+ * Der Merker zaehlt nur mit passendem `releaseDir`. Sein blosses Vorhandensein
+ * hiesse "irgendein Beneos-Paket war hier", und damit haette ein Release Y
+ * eine umbenannte Szene aus Release X uebernommen und nach dem Merker von X
+ * darin geloescht. Genau den Kollisionsfall faengt der Zweig ab, der diese
+ * Frage stellt.
+ *
+ * Der Merker wird ueber den Alias verglichen (MO-039). Eine Welt,
+ * die vor der Umbenennung installiert hat, traegt `bm_0057b`, der Lauf kommt
+ * mit dem Katalogschluessel `bm_9108`. Roh verglichen, galt eine umbenannte
+ * Szene dann als fremd und bekam statt des Updates eine Kollisionsmeldung.
+ * Der Kollisionsschutz bleibt: ein ANDERES umbenanntes Release loest auf eine
+ * andere Nummer auf und trifft nicht.
+ *
+ * Der Install-Vermerk ist KEIN Beleg (MO-095, Betreiberentscheid 01.12.2026,
+ * Variante A). Er nennt jede Kennung, die ein Lauf aus dem Paket gelesen hat,
+ * und bis 14.4.13 auch eine fremde Szene, die als Kollision abgewiesen wurde.
+ * Der naechste Lauf hielt sie damit fuer eine eigene und fuehrte sie zusammen.
+ * Preis: eine eigene Szene ohne Merker (installiert vor 14.4.10 und seither
+ * nie aktualisiert), deren Name nicht mehr dem Paket gleicht, gilt als fremd.
+ * Das trifft eine vom Kunden umbenannte Szene ebenso wie eine, die das Paket
+ * seither umbenannt hat. Sie wird gemeldet statt aktualisiert, beim Neubau
+ * nicht ersetzt und beim Deinstallieren samt ihren Dateien stehen gelassen;
+ * verloren geht nichts. Sie verlaesst aber den Install-Vermerk, und damit
+ * entfaellt fuer die Auswertung ihre Zuordnung zum Release.
+ *
+ * Mit Oberflaeche fragt der Lauf vor dem Schreiben nach, ob solche Szenen
+ * ueberschrieben werden sollen (#fremdeSzenenErfragen); nur ein Ja behandelt
+ * sie wie unsere.
+ *
+ * Grenze: eine fremde Szene, die eine Version bis 14.4.13 schon einmal
+ * zusammengefuehrt hat, traegt seither den Merker dieses Release. Sie ist von
+ * einer eigenen, vom Kunden umbenannten Szene nicht mehr zu unterscheiden und
+ * gilt weiter als unsere (kollisionsschutz.test.mjs haelt das fest).
+ *
+ * Eine Modulfunktion und keine private Methode, damit
+ * release-alias-vergleich.test.mjs die echte Entscheidung faehrt.
+ *
+ * @param {object} cur        die Szene in der Welt
+ * @param {object} d          die Szene aus dem Paket
+ * @param {string} releaseDir der Katalogschluessel dieses Laufs
+ */
+export function istUnsereSzene(cur, d, releaseDir) {
+  if (String(cur?.name || "") === String(d?.name || "")) return true
+  const meins = String(releaseDir || "")
+  if (!meins) return false
+  return BeneosInstallState.gleichesRelease(cur?.getFlag?.("beneos-module", "packEmbedIds")?.releaseDir, meins)
+}
+
+/**
+ * Der Inhalt des Merkers packEmbedIds fuer ein Pack-Szenendokument: welche
+ * eingebetteten Kennungen aus dem Paket kamen, aus welchem Release, und unter
+ * welchem Namen (MO-091).
+ *
+ * @param {object} d          die Szene aus dem Paket
+ * @param {string} releaseDir der Katalogschluessel dieses Laufs
+ */
+export function packEmbedIdsMerker(d, releaseDir) {
+  const ids = {}
+  for (const feld of Object.keys(szenenEmbeds())) {
+    ids[feld] = (Array.isArray(d?.[feld]) ? d[feld] : [])
+      .map(e => String(e?._id || "")).filter(Boolean)
+  }
+  // Getrimmt wie Foundrys Szenenname (StringField trim), sonst gaelte ein
+  // Paketname mit Leerraum am Rand dauerhaft als Kundenumbenennung.
+  return { releaseDir: String(releaseDir || ""), ids, name: String(d?.name || "").trim() }
+}
+
+/**
+ * Welcher Name nach dem schonenden Update an der Szene stehen soll, oder
+ * `null` fuer "Name bleibt" (MO-091).
+ *
+ * Ein neuer Paketname kommt nur an, wenn die Szene noch genau den Namen
+ * traegt, den der Merker DIESES Release beim letzten Lauf gemerkt hat. Weicht
+ * sie davon ab, hat der Kunde umbenannt, und sein Name bleibt.
+ *
+ * Ohne Namen im Merker bleibt der Name immer (Betreiberentscheid 01.12.2026,
+ * Variante A): ob eine Szene frueher vom Paket oder vom Kunden umbenannt
+ * wurde, ist dann nicht zu unterscheiden, und ein Kundenname geht vor. Der
+ * Merker, den dieser Lauf schreibt, traegt den Paketnamen. Traegt die Szene
+ * in diesem Lauf denselben Namen, wirkt ab da jede weitere Umbenennung.
+ * Traegt sie einen anderen, weil ein frueheres Release schon umbenannt hatte
+ * oder das erste Update nach dem Modulupdate umbenennt, gilt ihr Name ab da
+ * als Kundenname und bleibt auch bei jeder spaeteren Umbenennung stehen. Das
+ * ist der Preis von Variante A.
+ *
+ * Der Merker eines anderen Release zaehlt nicht, derselbe unter altem Namen
+ * (Alias) schon, wie in `istUnsereSzene`.
+ */
+export function szenenNameNachUpdate(kundenName, packName, merker, releaseDir) {
+  const gemerkt = typeof merker?.name === "string" ? merker.name.trim() : ""
+  if (!gemerkt) return null
+  if (!BeneosInstallState.gleichesRelease(merker?.releaseDir, releaseDir)) return null
+  const paket = String(packName || "").trim()
+  if (!paket || paket === gemerkt) return null
+  if (String(kundenName || "").trim() !== gemerkt) return null
+  return paket
+}
+
+/**
+ * Die Szenen dieses Release, die das neue Paket nicht mehr enthaelt (MO-091).
+ * Reine Rechnung; geloescht wird nichts, die Liste wird nur genannt.
+ *
+ * Eine Szene zaehlt nur mit BEIDEN Belegen, denn jeder allein trifft auch
+ * Szenen, die nicht zurueckgezogen sind (Kalt-Review MO-091):
+ *   - ihre Kennung steht im Install-Vermerk des Release. Eine Kopie per
+ *     "Duplicate" erbt den Merker, bekommt aber eine neue Kennung.
+ *   - sie traegt den Merker desselben Release. Eine fremde Szene mit gleicher
+ *     Kennung, die als Kollision abgewiesen wurde, steht trotzdem im Vermerk.
+ * Eine leere Paketliste heisst "nicht gelesen" und nennt nichts.
+ *
+ * @param {Array<{id:string,name:string,merkerReleaseDir:string|null}>} weltSzenen
+ * @param {Array<string>} packIds    Szenenkennungen des Pakets in diesem Lauf
+ * @param {Set<string>}   vermerkIds Kennungen aus dem Vermerk dieses Release
+ * @param {string}        releaseDir der Katalogschluessel dieses Laufs
+ * @returns {Array<{id:string,name:string}>} nach Name sortiert
+ */
+export function zurueckgezogeneSzenen(weltSzenen, packIds, vermerkIds, releaseDir) {
+  const paket = new Set((Array.isArray(packIds) ? packIds : []).map(String).filter(Boolean))
+  if (!paket.size || !String(releaseDir || "")) return []
+  const vermerk = vermerkIds instanceof Set ? vermerkIds : new Set()
+  const out = []
+  for (const s of (Array.isArray(weltSzenen) ? weltSzenen : [])) {
+    const id = String(s?.id || "")
+    if (!id || paket.has(id) || !vermerk.has(id)) continue
+    if (!BeneosInstallState.gleichesRelease(s?.merkerReleaseDir, releaseDir)) continue
+    out.push({ id, name: String(s?.name || "") })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Der Satz fuer die Abschlussmeldung, leer ohne zurueckgezogene Szenen. */
+export function zurueckgezogenSatz(szenen, format) {
+  const namen = (Array.isArray(szenen) ? szenen : []).map(s => String(s?.name || "")).filter(Boolean)
+  if (!namen.length) return ""
+  return format("BENEOS.Cloud.Install.WithdrawnScenes", { names: namen.join(", ") })
+}
+
+/**
+ * MO-095 B1: der Satz fuer die Szenen, die der Kunde in der Rueckfrage mit
+ * "Keep mine" behalten hat. Leer ohne solche Szenen.
+ */
+export function behaltenSatz(szenen, format) {
+  const namen = (Array.isArray(szenen) ? szenen : []).map(s => String(s?.name || "")).filter(Boolean)
+  if (!namen.length) return ""
+  return format("BENEOS.Cloud.Install.KeptOwnScenes", { names: namen.join(", ") })
 }
 
 const JSON_FILE_TO_PHASE = {
@@ -487,10 +652,25 @@ function standbildAusKachel(scene) {
 
 export class BeneosNativeBattlemapInstaller {
 
-  constructor({ packageId, label = "", coverUrl = null, sceneSlugs = null, overwrite = false, record = null, source = null, progress = null, kreaturenLauf = null, schonen = true } = {}) {
+  constructor({ packageId, label = "", coverUrl = null, sceneSlugs = null, overwrite = false, record = null, source = null, progress = null, kreaturenLauf = null, schonen = true, nachLauf = null, rueckfrage = false } = {}) {
     if (!packageId) throw new Error("BeneosNativeBattlemapInstaller: packageId is required")
     this.packageId = packageId
     this.label     = label || packageId
+    // Die Argumente dieses Aufrufs, damit der Retry im Bericht DASSELBE Paket
+    // repariert. Vorher rief er install() nur mit packageId, label und coverUrl
+    // auf: ohne record galt der Lauf als neu, ohne sceneSlugs wurde aus einer
+    // Einzel-Szene das ganze Release, und der Lauf wurde nicht vermerkt.
+    // `overwrite` wird bewusst NICHT vererbt, weder aus dem Dialog noch als
+    // Aufrufargument (ein Bundle-Lauf bringt seine Dialogwahl so mit): ein
+    // Retry soll Dateien reparieren und vor dem Ueberschreiben vorhandener
+    // Szenen fragen, denn der Kunde kann sie seit dem Bericht geaendert haben.
+    // `nachLauf` reist mit, damit ein Retry dasselbe Nachspiel bekommt wie der
+    // erste Lauf (MO-012): Releasekarte neu zeichnen, beneos.releaseInstalled.
+    this._aufruf   = { packageId, label, coverUrl, sceneSlugs, record, source, nachLauf, rueckfrage }
+    // MO-095: darf dieser Lauf den Kunden fragen, ob fremd eingestufte Szenen
+    // ueberschrieben werden? Nur ein Lauf mit Oberflaeche; ohne die Option
+    // (Hintergrund, Release-Install-API) wird nie gefragt und nie ueberschrieben.
+    this.rueckfrage = rueckfrage === true
     // Kreaturen, die in DIESEM Lauf schon betrachtet wurden. Ein Bundle baut je
     // Paket einen eigenen Installer, und Releases teilen sich Kreaturen: die
     // sieben Pakete von "Castle Ravenloft" nannten dieselben Kreaturen mehrfach.
@@ -552,16 +732,39 @@ export class BeneosNativeBattlemapInstaller {
     this._sceneScope  = null      // { assetRelPaths:Set, sceneIds:Set } when scene-scoped
     this._sceneDocs   = null      // Merker fuer data/Scene.json, siehe #szenenDokumente
     this._creatureKeys = null     // Beneos-Kreaturen dieser Installation, siehe #collectBeneosCreatureKeys
+    // HTTP 429: gemeinsame Pause und Bahnzahl aller Uebertragungen dieses Laufs
+    // (transfer-drossel.mjs, TICK-17). Die Duenn-Leitungs-Drossel senkt hier die Decke.
+    this._drossel     = new Bahnsteuerung({ decke: DOWNLOAD_CONCURRENCY })
+    // Was dieser Lauf uebertragen oder als vorhanden geprueft hat, und die
+    // Luecken, die der vorige Lauf derselben Variante hinterliess. Beides ergibt
+    // die missingTargets des neuen Vermerks.
+    this._erledigt    = new Set()
+    this._vorigeLuecken = []
+    this._laufZiele   = null
+    this._pauseGemeldet = false
+    this._phasenStatus  = ""
+    // Wie der Lauf endete, fuer jeden Aufrufer unterscheidbar (MO-020):
+    // "fertig" (durchgelaufen, auch mit Teilfehlern), "abgebrochen" (Nutzer im
+    // Ueberschreib-Dialog), "vorpruefung" (Host verweigert Schreiben, nichts
+    // installiert), "fehler" (Lauf hat geworfen). null, solange er laeuft.
+    this.ausgang = null
   }
 
   /**
    * One-shot install + UI. Returns the installer instance so callers can read
-   * the result (imported scenes, totals, whether the user cancelled) — used by
-   * the cloud window to refresh the installed-marker after the run.
+   * the result (imported scenes, totals, whether the user cancelled). The
+   * caller's follow-up (the cloud window refreshes the installed-marker) goes in
+   * as `nachLauf`, so the report's Retry runs it too.
    */
-  static async install({ packageId, label, coverUrl, sceneSlugs, overwrite = false, record = null, source = null, progress = null, kreaturenLauf = null, schonen = true } = {}) {
-    const inst = new BeneosNativeBattlemapInstaller({ packageId, label, coverUrl, sceneSlugs, overwrite, record, source, progress, kreaturenLauf, schonen })
+  static async install({ packageId, label, coverUrl, sceneSlugs, overwrite = false, record = null, source = null, progress = null, kreaturenLauf = null, schonen = true, nachLauf = null, rueckfrage = false } = {}) {
+    const inst = new BeneosNativeBattlemapInstaller({ packageId, label, coverUrl, sceneSlugs, overwrite, record, source, progress, kreaturenLauf, schonen, nachLauf, rueckfrage })
     await inst.run()
+    // Here and not at the caller: the report's Retry calls install() again. The
+    // follow-up runs only after a run that reached its end ("fertig"); a cancel,
+    // a refused pre-flight and a throw get none (MO-012, MO-020).
+    if (inst.ausgang === "fertig" && typeof nachLauf === "function") {
+      try { await nachLauf(inst) } catch (e) { console.warn("BeneosNativeInstaller | follow-up after install failed", e) }
+    }
     return inst
   }
 
@@ -648,13 +851,23 @@ export class BeneosNativeBattlemapInstaller {
     // den Installationsvermerk, damit das Entfernen ohne Netz dieselbe Liste
     // hat wie mit Netz. Siehe die Begruendung an der Fuellstelle.
     this._packDocIds = { byPath: {}, playlists: [] }
+    // MO-095: Kennungen der Paketszenen, die dieser Lauf als fremd abgewiesen
+    // hat. Sie stehen in _importedScenes (alles aus Scene.json), gehoeren aber
+    // nicht in den Vermerk, nicht ins Open-Ziel und nicht zur Vorschaubild-Runde.
+    this._abgewieseneSzenen = new Set()
+    // MO-095: Kennungen, die der Kunde in der Rueckfrage zum Ueberschreiben
+    // freigegeben hat. Sie gelten in diesem Lauf als unsere.
+    this._fremdeFreigegeben = new Set()
+    // MO-095 B1: Kennungen, die der Kunde in der Rueckfrage behalten hat (Nein
+    // oder geschlossen). Sie bleiben abgewiesen, gelten aber nicht als Fehler.
+    this._behalteneSzenen = new Set()
     this._fp     = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker
     this._isForge = typeof ForgeVTT !== "undefined" && ForgeVTT.usingTheForge === true
     this._source = this._isForge ? "forgevtt" : "data"
 
     try {
       // Phase: manifest
-      this.progress.handleStatusMessage("Loading manifest and pack contents")
+      this.#setzePhasenStatus("Loading manifest and pack contents")
       const packInfo = await this.#loadPackInfo()
       const { assets, jsons } = this.#classifyPack(packInfo)
 
@@ -671,7 +884,7 @@ export class BeneosNativeBattlemapInstaller {
             journalIds: scope.journalIds, playlistIds: scope.playlistIds, actorIds: scope.actorIds,
             folderIds: scope.folderIds, primarySceneId: scope.primarySceneId,
           }
-          this.progress.handleStatusMessage(`Preparing ${this.sceneSlugs.length} scene(s)`)
+          this.#setzePhasenStatus(`Preparing ${this.sceneSlugs.length} scene(s)`)
         } else {
           // Manifest missing / empty -> install the full release rather than
           // risk an empty install. Transparent: logged, and the user still
@@ -731,6 +944,10 @@ export class BeneosNativeBattlemapInstaller {
       // `frischeUrteil`.
       if (this._frische.ohneRueckfrage) this.overwrite = true
 
+      // Nur die GLEICHE Variante: #priorRecord faellt auf installs[0] zurueck,
+      // und die Luecken einer anderen Variante gehoeren nicht zu diesem Lauf.
+      const gleicheVariante = (prior && (prior.variant || "") === (this.record?.variant || "")) ? prior : null
+      this._vorigeLuecken = Array.isArray(gleicheVariante?.missingTargets) ? gleicheVariante.missingTargets : []
       if (presentIds.length && !this.overwrite) {
         const wahl = await BeneosPreInstallDialog.confirmWorldOverwrite({
           scope:        this._sceneScope ? "scene" : "release",
@@ -742,6 +959,7 @@ export class BeneosNativeBattlemapInstaller {
         })
         if (wahl === "abbruch") {
           this._cancelled = true
+          this.ausgang = "abgebrochen"
           // Ein fremdes Fenster gehoert dem Aufrufer und wird hier NICHT
           // geschlossen. Beim Buendellauf raeumte ein abgebrochenes Mitglied
           // sonst die Ansicht des ganzen Schubs weg.
@@ -754,6 +972,9 @@ export class BeneosNativeBattlemapInstaller {
         this.overwrite = true
         this.schonen = (wahl === "schonen")
       }
+      // MO-095: fremd eingestufte Szenen erfragen, BEVOR heruntergeladen oder
+      // in die Welt geschrieben wird. Ein Ja gibt sie fuer diesen Lauf frei.
+      await this.#fremdeSzenenErfragen(jsons, targetSceneIds)
       // Quelldateien bleiben liegen, wenn das Release unveraendert und
       // vollstaendig da ist; dann setzt der Lauf nur die Dokumente zurueck.
       // Weicht der Stand aus der packInfo dieses Laufs vom Vermerk ab (MO-103),
@@ -764,12 +985,13 @@ export class BeneosNativeBattlemapInstaller {
       this._unveraendert = this._skipSource
 
       // Phase: pre-flight write check — fail fast + clearly if the host blocks writes
-      this.progress.handleStatusMessage("Checking write access")
+      this.#setzePhasenStatus("Checking write access")
       const pre = await this.#preflightWriteCheck()
       if (!pre.ok) {
         result.preflight = { ok: false, category: pre.category, error: String(pre.error?.message || pre.error || "") }
         result.fatalCategory = pre.category
         this.progress.markFailed(this.#preflightMessage(pre.category))
+        this.ausgang = "vorpruefung"
         await this.#showReport(result)
         return this.progress
       }
@@ -780,7 +1002,7 @@ export class BeneosNativeBattlemapInstaller {
       // subset). The progress window then shows every relevant phase greyed
       // out with "0 of N" from the start and fills to "N of N" as it runs ,
       // the user sees the full scope immediately. Phases with 0 stay hidden.
-      this.progress.handleStatusMessage("Reading pack contents")
+      this.#setzePhasenStatus("Reading pack contents")
       // Die Kreaturen VOR dem Plan sammeln, damit ihre Zeile von Anfang an eine
       // Zahl traegt. Das kostet nichts: `data/Scene.json` liegt zu diesem
       // Zeitpunkt bereits im Merker (#szenenDokumente).
@@ -805,6 +1027,9 @@ export class BeneosNativeBattlemapInstaller {
       if (!this._importedScenes?.length && !jsons["data/Scene.json"]) {
         throw new Error(game.i18n.localize("BENEOS.Cloud.Bmap.PoiInstall.NoAccess"))
       }
+      // MO-091: nur bei einem Lauf ueber das ganze Release. Ein Szenen-Lauf
+      // sieht nur einen Teil des Pakets und naennte den Rest faelschlich.
+      result.withdrawnScenes = this._sceneScope ? [] : this.#zurueckgezogeneSzenen()
       await this.#verifyAndRepair(installAssets)
       await this.#entladeErsetzte()
       // F5: #importDocuments nulls the author-world scene.thumb path (it would
@@ -872,9 +1097,12 @@ export class BeneosNativeBattlemapInstaller {
         // Honest completion: if nothing was created or refreshed (everything was
         // already present), say so instead of "ready in the scene directory".
         const noChanges = (result.totals.docsCreated === 0 && result.totals.docsUpdated === 0)
-        this.progress.markCompleted({ noChanges })
+        const zusatz = [this.#zurueckgezogenSatz(result), this.#behaltenSatz(result)].filter(Boolean).join(" ")
+        this.progress.markCompleted({ noChanges, zusatz })
       }
+      this.ausgang = "fertig"
     } catch (err) {
+      this.ausgang = "fehler"
       console.error("BeneosNativeBattlemapInstaller | failure", err)
       // Eine fuer den Wurf freigegebene Szene auch nach einem Abbruch wieder zeigen.
       await this.#zeichneNeuNachErsatz()
@@ -895,8 +1123,9 @@ export class BeneosNativeBattlemapInstaller {
    * active/initial-view flag, so we resolve it by scene name.
    */
   #pickOpenSceneId() {
-    if (this._sceneScope?.primarySceneId) return this._sceneScope.primarySceneId
-    const scenes = this._importedScenes || []
+    const primaer = this._sceneScope?.primarySceneId
+    if (primaer) return this._abgewieseneSzenen?.has(String(primaer)) ? null : primaer
+    const scenes = this.#eigeneImportierteSzenen()
     if (!scenes.length) return null
     const startHere = scenes.find(s => /^\s*start\s*here\s*$/i.test(s.name))
     const exact = scenes.find(s => /^\s*overview\s*$/i.test(s.name))
@@ -944,6 +1173,37 @@ export class BeneosNativeBattlemapInstaller {
       this._sceneDocs = []
     }
     return this._sceneDocs
+  }
+
+  /**
+   * MO-095: die Szenen aus Scene.json, je {_id, name}, fuer die Rueckfrage zu
+   * fremd eingestuften Szenen. Liest ueber den Merker #szenenDokumente, also
+   * ohne zweiten Abruf. Leer bei einem Lesefehler.
+   */
+  async #readReleaseSzenen(jsons) {
+    return (await this.#szenenDokumente(jsons)).filter(d => d?._id).map(d => ({ _id: String(d._id), name: String(d?.name || "") }))
+  }
+
+  /**
+   * MO-095, Rueckfrage (Betreiberentscheid 01.12.2026): Szenen dieses Laufs,
+   * die in der Welt liegen, aber nach `istUnsereSzene` nicht unsere sind,
+   * kommen in EINE Frage. Ein Ja traegt sie in _fremdeFreigegeben ein; dann
+   * werden sie aktualisiert bzw. neu gebaut und bekommen den Merker. Ohne
+   * Option `rueckfrage` wird nicht gefragt.
+   */
+  async #fremdeSzenenErfragen(jsons, targetSceneIds) {
+    if (!this.rueckfrage) return
+    const ziel = new Set((targetSceneIds || []).map(String))
+    if (!ziel.size) return
+    const fremde = []
+    for (const d of await this.#readReleaseSzenen(jsons)) {
+      if (!ziel.has(d._id)) continue
+      const cur = game.scenes?.get?.(d._id)
+      if (cur && !istUnsereSzene(cur, d, this.record?.releaseDir)) fremde.push({ id: d._id, name: String(cur.name || ""), packName: d.name })
+    }
+    if (!fremde.length) return
+    const ja = await BeneosPreInstallDialog.confirmForeignScenes({ szenen: fremde, art: "overwrite" })
+    for (const s of fremde) (ja ? this._fremdeFreigegeben : this._behalteneSzenen).add(s.id)
   }
 
   /** The stored install record for this release + variant, or null. */
@@ -1171,7 +1431,7 @@ export class BeneosNativeBattlemapInstaller {
    * kostet keine Leitung.
    */
   async #regenerateSceneThumbs() {
-    const scenes = (this._importedScenes || [])
+    const scenes = this.#eigeneImportierteSzenen()
       .map(s => game.scenes?.get(String(s.id)))
       .filter(sc => sc && !sc.thumb)
     if (!scenes.length) return
@@ -1319,6 +1579,16 @@ export class BeneosNativeBattlemapInstaller {
   }
 
   /**
+   * Die Szenen aus Scene.json ohne die, die dieser Lauf als fremd abgewiesen
+   * hat (MO-095). Abgewiesen heisst: nicht als unsere belegt, also eine fremde
+   * Kundenszene oder eine eigene ohne Merker mit anderem Namen.
+   */
+  #eigeneImportierteSzenen() {
+    const ab = this._abgewieseneSzenen || new Set()
+    return (this._importedScenes || []).filter(s => !ab.has(String(s.id)))
+  }
+
+  /**
    * Persist the install + ping the download log, but only when at least one
    * scene was actually imported and the caller handed us release metadata.
    */
@@ -1458,7 +1728,15 @@ export class BeneosNativeBattlemapInstaller {
 
   async #recordInstallIfAny() {
     if (!this.record?.releaseDir) return
-    const sceneIds = (this._importedScenes || []).map(s => String(s.id)).filter(Boolean)
+    // MO-095: eine abgewiesene fremde Szene verlaesst den Vermerk in jeder
+    // Variante dieses Release, auch wenn der Lauf sonst nichts installiert hat.
+    // Bis 14.4.13 kam sie hinein, und die Vereinigung in recordInstall hielte
+    // sie fuer immer fest.
+    if (this._abgewieseneSzenen?.size) {
+      try { await BeneosInstallState.fremdeSzenenVergessen(this.record.releaseDir, [...this._abgewieseneSzenen]) }
+      catch (err) { console.warn("BeneosNativeInstaller | foreign scenes not removed from the install record", err?.message || err) }
+    }
+    const sceneIds = this.#eigeneImportierteSzenen().map(s => String(s.id)).filter(Boolean)
     if (!sceneIds.length) return
     try {
       // Signatur und Stand fuer den Vermerk (MO-103). Was ein uebersprungener
@@ -1501,6 +1779,15 @@ export class BeneosNativeBattlemapInstaller {
         // Die Dokumente des Pakets, damit das Entfernen ohne Netz nicht auf
         // halbem Weg stehenbleibt.
         docs:            this.#dokumenteFuerVermerk(),
+        // Was am Laufende fehlt, damit der naechste Lauf es nachholt. Auf The
+        // Forge gibt es keinen HEAD-Durchgang, ohne diesen Vermerk blieb eine
+        // gescheiterte Datei dort fuer immer weg (TICK-17).
+        // recordInstall vereinigt mit dem Vermerk im Augenblick des Schreibens.
+        luecken: {
+          erledigt:       this._erledigt,
+          fehlgeschlagen: this._result.assetFailures.map(f => f.target),
+          releaseZiele:   this._sceneScope ? null : this._laufZiele,
+        },
       })
     } catch (e) {
       console.warn("BeneosNativeInstaller | recordInstall failed", e)
@@ -1758,6 +2045,7 @@ export class BeneosNativeBattlemapInstaller {
       totals:    { assets: 0, ok: 0, repaired: 0, failed: 0, docsCreated: 0, docsUpdated: 0, docsSkippedExisting: 0, docsFailed: 0, packagedAssets: 0, convertedUploads: 0, bytes: 0 },
       assetFailures: [], // {target, category, attempts, lastError}
       docFailures:   [], // {type, id, error}
+      keptScenes:    [], // MO-095 B1: {id, name}, vom Kunden behalten, kein Fehler
       preflight:     null,
       fatalCategory: null,
       fatalError:    null,
@@ -1883,18 +2171,17 @@ export class BeneosNativeBattlemapInstaller {
       // such entries (7-Zip style packing), so skip them outright.
       if (relPath.endsWith("/")) continue
       if (relPath.startsWith("data/assets/")) {
-        const rawRel = relPath.substring("data/assets/".length)
-        let target = toCloudAssetPath(rawRel)
+        const { target, rawRel, gepackt } = installZiel(relPath)
         // Self-contained relocation: anything that did NOT land in a beneos_assets
         // namespace (modules/<id>/…, worlds/<author-world>/… scene thumbs,
         // icons/…, systems/…) is bundled by the pack. We must NOT write it back
         // into modules/ or systems/ (Foundry warns that's unsafe and a package
-        // update would wipe it), so relocate it under the packaged namespace and
-        // remember the original->packaged mapping so #importDocuments rewrites the
-        // document references to match. Shared paths across releases map to the
-        // same target, so re-installs dedupe (existing files are skipped).
-        if (!/^beneos_assets\//i.test(target)) {
-          target = PACKAGED_INSTALL_PREFIX + stripLeadSlash(target)
+        // update would wipe it), so installZiel relocates it under the packaged
+        // namespace and we remember the original->packaged mapping so
+        // #importDocuments rewrites the document references to match. Shared
+        // paths across releases map to the same target, so re-installs dedupe
+        // (existing files are skipped).
+        if (gepackt) {
           this._packagedRemap.set(stripLeadSlash(rawRel), target)
           this._result.totals.packagedAssets = (this._result.totals.packagedAssets || 0) + 1
         }
@@ -2119,8 +2406,9 @@ export class BeneosNativeBattlemapInstaller {
   }
 
   /**
-   * Re-mint signed URLs (signatures expire after ~2h; slow installs outrun them).
-   * Deduped: under parallel transfers many 403s arrive at once — they must share
+   * Re-mint signed URLs (signatures expire after 1h, SCENEPACKER_URL_TTL in
+   * api-scenepacker.php; slow installs outrun them).
+   * Deduped: under parallel transfers many 403s arrive at once, and they must share
    * ONE refresh (a single getPackInfo) instead of each burning the small
    * MANIFEST_MAX_REFRESH budget and stampeding the origin.
    */
@@ -2136,13 +2424,8 @@ export class BeneosNativeBattlemapInstaller {
     try {
       const mgr = window.BeneosScenePacker
       const fresh = await mgr.getPackInfo(this.packageId)
-      for (const [relPath, url] of Object.entries(fresh)) {
-        if (relPath.startsWith("data/assets/")) {
-          this._urlByTarget.set(toCloudAssetPath(relPath.substring("data/assets/".length)), url)
-        } else {
-          this._urlByTarget.set(relPath, url)
-        }
-      }
+      // Same key as #classifyPack, or packaged assets keep their expired URL (MO-011).
+      for (const [relPath, url] of Object.entries(fresh)) this._urlByTarget.set(installZiel(relPath).target, url)
       return true
     } catch (e) {
       console.warn("BeneosNativeInstaller | manifest refresh failed", e)
@@ -2215,6 +2498,10 @@ export class BeneosNativeBattlemapInstaller {
       const resumeFrom = carry.bytes > 0 ? carry.bytes : 0
       const init = { signal: controller.signal }
       if (resumeFrom > 0) init.headers = { Range: `bytes=${resumeFrom}-` }
+      // Nach einer 429 am Browser-Cache vorbei: das Tor reicht die 429 mit
+      // "public, max-age=3600" weiter, sonst koennte der Neuversuch die
+      // gespeicherte 429 bekommen, ohne das Netz zu fragen.
+      if (carry.noCache) init.cache = "no-store"
       const resp = await fetch(url, init)
       // 416 on a resume means the requested range starts past the end. That is
       // only good news if we actually hold the whole file, so confirm against
@@ -2230,7 +2517,13 @@ export class BeneosNativeBattlemapInstaller {
         carry.bytes = 0
         throw new TransferError(`range rejected at ${resumeFrom}/${knownTotal}, restarting`, INSTALL_ERROR.NETWORK, 416)
       }
-      if (!resp.ok) throw new TransferError(`HTTP ${resp.status}`, classifyTransferError(null, resp.status), resp.status)
+      if (!resp.ok) {
+        const e = new TransferError(`HTTP ${resp.status}`, classifyTransferError(null, resp.status), resp.status)
+        // Nur lesbar, wenn der Server den Header per Access-Control-Expose-Headers
+        // freigibt; sonst null, und die Drossel nimmt ihre eigene Folge.
+        if (resp.status === 429) e.retryAfterMs = retryAfterMs(resp.headers.get("retry-after"))
+        throw e
+      }
 
       // Range safety. A server or proxy that ignores Range answers 200 with the
       // FULL body; appending that to the bytes we already hold would silently
@@ -2395,10 +2688,21 @@ export class BeneosNativeBattlemapInstaller {
     // capped by FETCH_MAX_ATTEMPTS, but a SIGNATURE refresh and a partial-body
     // resume both `continue` without bumping `transient`, so guard backstops a
     // pathological loop. Refreshes are separately capped by MANIFEST_MAX_REFRESH.
+    // 429-Antworten zaehlen in ein eigenes Budget (RATE_MAX_ATTEMPTS), damit
+    // eine Drossel keinen der Versuche fuer Netz- und Serverfehler verbraucht.
+    let rate = 0
     for (let guard = 0; guard < 32; guard++) {
       const bytesBefore = carry.bytes
       try {
-        const blob = await this.#fetchOnce(url, carry)
+        // Eine laufende gemeinsame Pause gilt fuer jede Bahn, nicht nur fuer
+        // die, die die 429 bekam, und nach der Pause duerfen nur so viele
+        // Abrufe gleichzeitig laufen, wie die Drossel Bahnen erlaubt. Sonst
+        // fragten alle angefangenen Dateien im selben Augenblick wieder.
+        await this._drossel.erwerbe()
+        this.#pauseVorbei()
+        let blob
+        try { blob = await this.#fetchOnce(url, carry) } finally { this._drossel.gib() }
+        this._drossel.beiErfolg()
         // Das Uebertragungsvolumen eines Laufs. Die Spalte `bytes_transferred`
         // wartet seit jeher darauf und stand bei jedem Ereignis auf NULL, weil
         // keine einzige Aufrufstelle im Modul sie je uebergeben hat. Gezaehlt
@@ -2413,6 +2717,21 @@ export class BeneosNativeBattlemapInstaller {
           const fresh = await this.#refreshManifestFor(targetOrRelPath)
           if (fresh) { url = fresh; continue }
           throw err
+        }
+        // HTTP 429 heisst "zu viel", nicht "kaputt". Vorher lief es durch den
+        // Zweig darunter: zwei Pausen von 0,5 und 1,5 s, dann aufgegeben, und
+        // sechs Bahnen fragten dabei unabhaengig weiter (TICK-17).
+        if (err.status === 429) {
+          carry.noCache = true
+          rate += 1
+          const e = entscheide429(this._drossel, rate, err.retryAfterMs)
+          if (e.aktion === "aufgeben") throw err
+          if (e.aktion === "warten") {
+            try { game.beneos?.analytics?.trackDownloadRetry?.(this.record?.assetId || "", rate, cat) } catch (_) {}
+            this.#meldePause()
+            continue
+          }
+          // "wie-5xx": Gesamtbudget der Pausen aufgebraucht, weiter wie jeder andere Serverfehler.
         }
         // An attempt that moved bytes forward is progress, not a failed try: on
         // a thin line a large asset may well need several resumes, and burning
@@ -2443,6 +2762,29 @@ export class BeneosNativeBattlemapInstaller {
       }
     }
     throw new TransferError("too many transfer attempts", INSTALL_ERROR.UNKNOWN, null)
+  }
+
+  /** Statuszeile waehrend einer gemeinsamen 429-Pause; der Balken bleibt stehen. */
+  #meldePause() {
+    const rest = this._drossel.restPauseMs()
+    if (rest <= 0) return
+    this._pauseGemeldet = true
+    try {
+      this.progress?.handleStatusMessage?.(game.i18n.format("BENEOS.Cloud.Install.RateLimited", { seconds: Math.ceil(rest / 1000) }))
+    } catch (_) { /* Statuszeile ist Beiwerk */ }
+  }
+
+  /** Nach der Pause wieder die Zeile der Phase, statt eines veralteten "Waiting 30 s". */
+  #pauseVorbei() {
+    if (!this._pauseGemeldet || this._drossel.pausiert()) return
+    this._pauseGemeldet = false
+    try { if (this._phasenStatus) this.progress?.handleStatusMessage?.(this._phasenStatus) } catch (_) {}
+  }
+
+  /** Statuszeile einer Phase setzen und fuer das Ende einer Pause merken. */
+  #setzePhasenStatus(text) {
+    this._phasenStatus = text
+    this.progress.handleStatusMessage(text)
   }
 
   /**
@@ -2552,6 +2894,24 @@ export class BeneosNativeBattlemapInstaller {
       category: INSTALL_ERROR.TOOLARGE,
       error: new TransferError(forgeSizeRefusalMessage(bytes, limit), INSTALL_ERROR.TOOLARGE, null),
     })
+    // Can the browser still read what it was asked to upload? Foundry turns a
+    // thrown fetch into an empty object and drops the error name, so this one
+    // byte is the only way to tell a lost local copy from a host problem. It
+    // goes first, also on The Forge: an unreadable file is not too large, it
+    // is gone, and the advice for it is the customer's own disk.
+    if (typeof file?.slice === "function") {
+      try {
+        await file.slice(0, 1).arrayBuffer()
+      } catch (err) {
+        if (classifyTransferError(err, null) === INSTALL_ERROR.LOCALREAD) {
+          return {
+            ok: false,
+            category: INSTALL_ERROR.LOCALREAD,
+            error: new TransferError("the downloaded data can no longer be read on this computer (NotReadableError)", INSTALL_ERROR.LOCALREAD, null),
+          }
+        }
+      }
+    }
     if (this._isForge) {
       const forgeSize = Number(file?.size)
       const limit = await this.#forgeUploadLimit()
@@ -2681,7 +3041,10 @@ export class BeneosNativeBattlemapInstaller {
     }
     let blob
     try {
-      blob = await this.#fetchAsset(a.url, a.target)
+      // Die aktuelle URL, nicht die aus #classifyPack: nach einem Auffrischen
+      // (signierte URLs gelten 1 h) loeste sonst jede noch nicht begonnene Datei
+      // ein eigenes 401 aus und verbrauchte das Budget MANIFEST_MAX_REFRESH.
+      blob = await this.#fetchAsset(this._urlByTarget.get(a.target) || a.url, a.target)
     } catch (err) {
       return { ok: false, category: err.category || INSTALL_ERROR.UNKNOWN, error: err }
     }
@@ -2869,31 +3232,6 @@ export class BeneosNativeBattlemapInstaller {
   // ---- Phases --------------------------------------------------------------
 
   /**
-   * Run `worker(item, index)` over `items` with at most `concurrency` in flight.
-   * Workers pull from a shared cursor; resolves when every item is processed.
-   * Single-threaded JS -> shared-counter mutations inside the worker are safe.
-   * A worker must not throw (handle per-item errors itself).
-   *
-   * Optional `budget` ({ lanes }) lets a caller shrink the pool while it runs:
-   * a lane retires itself between items once the pool exceeds the budget. It
-   * retires rather than aborts, so in-flight transfers always finish.
-   */
-  async #runPool(items, concurrency, worker, budget = null) {
-    const n = items.length
-    if (n === 0) return
-    let next = 0
-    const lanes = Math.max(1, Math.min(concurrency, n))
-    let active = lanes
-    const runLane = async () => {
-      for (let i = next++; i < n; i = next++) {
-        await worker(items[i], i)
-        if (budget && active > Math.max(1, budget.lanes)) { active -= 1; return }
-      }
-    }
-    await Promise.all(Array.from({ length: lanes }, runLane))
-  }
-
-  /**
    * Thin the pool once when the measured PER-LANE rate shows the line cannot
    * carry six streams. Six lanes on a 250 KB/s link give each file ~42 KB/s,
    * which holds a single connection open for minutes and is what makes large
@@ -2903,22 +3241,27 @@ export class BeneosNativeBattlemapInstaller {
    * also count the upload half of each transfer, where no download bytes
    * arrive, and would therefore understate a healthy line by roughly half.
    *
-   * Deliberately one-way (never raises past DOWNLOAD_CONCURRENCY) and only
-   * judged once enough bandwidth-bound bytes have moved, so a fast connection
-   * is never mistaken for a slow one.
+   * Deliberately one-way: it lowers the CEILING (`decke`) of the shared
+   * Bahnsteuerung, which never rises again. The 429 recovery climbs back only
+   * up to that ceiling, so a thin line stays at two lanes. Judged once enough
+   * bandwidth-bound bytes have moved, so a fast connection is never mistaken
+   * for a slow one.
    */
   #maybeThrottleLanes(budget) {
     if (this._zipEntries) return                              // ZIP source: no network to measure
-    if (!budget || budget.lanes <= ADAPTIVE_MIN_LANES) return // already thinned
+    if (!budget || budget.decke <= ADAPTIVE_MIN_LANES) return // already thinned
     if (this._netBytes < ADAPTIVE_MIN_BYTES) return           // too little data to judge
     if (this._netMs < 1000) return
     const bps = (this._netBytes / this._netMs) * 1000
     if (bps >= ADAPTIVE_SLOW_BPS) return
-    budget.lanes = ADAPTIVE_MIN_LANES
-    console.warn(`BeneosNativeInstaller | thin line (~${Math.round(bps / 1024)} KB/s per stream), reducing to ${budget.lanes} parallel transfers`)
+    budget.setzeDecke(ADAPTIVE_MIN_LANES)
+    console.warn(`BeneosNativeInstaller | thin line (~${Math.round(bps / 1024)} KB/s per stream), reducing to ${budget.decke} parallel transfers`)
   }
 
   async #downloadAssets(assets) {
+    // Alle Ziele dieses Laufs; bei einem ungescopten Lauf ist das das ganze
+    // Release, und vorige Luecken ausserhalb davon fallen aus dem Vermerk.
+    this._laufZiele = new Set(assets.map(a => a.target))
     const total = assets.length
     this._result.totals.assets = total
     // Teil 2 source-gating: an up-to-date, fully-present release has byte-
@@ -2926,7 +3269,7 @@ export class BeneosNativeBattlemapInstaller {
     // still HEAD-checks and re-fetches anything actually missing, so a
     // partially-deleted install self-heals.
     if (this._skipSource) {
-      this.progress.handleStatusMessage("Scene assets already up to date")
+      this.#setzePhasenStatus("Scene assets already up to date")
       this.progress.revealPhase?.("assets", { status: "done", current: total, total })
       this._result.totals.ok += total
       return
@@ -2934,19 +3277,22 @@ export class BeneosNativeBattlemapInstaller {
     // Fast first pass: download up to DOWNLOAD_CONCURRENCY assets in parallel.
     // Anything that fails here is re-fetched ONE AT A TIME in #verifyAndRepair
     // (the hardened single-stream fallback for a bad/saturated connection).
-    this.progress.handleStatusMessage("Downloading scene assets")
+    this.#setzePhasenStatus("Downloading scene assets")
     this.progress.revealPhase?.("assets", { status: "active", current: 0, total })
     let done = 0
-    const budget = { lanes: DOWNLOAD_CONCURRENCY }
+    const budget = this._drossel
     this._netBytes = 0
     this._netMs    = 0
-    await this.#runPool(assets, DOWNLOAD_CONCURRENCY, async (a) => {
+    await runPool(assets, DOWNLOAD_CONCURRENCY, async (a) => {
       const res = await this.#transferOne(a)
-      if (res.ok) this._result.totals.ok += 1
+      if (res.ok) { this._result.totals.ok += 1; this._erledigt.add(a.target) }
       else this.#recordAssetFailure(a.target, res.category, res.error)
       done += 1
       this.progress.handleAssetProgress("Assets", total, done)
       this.progress.revealPhase?.("assets", { status: "active", current: done, total })
+      // handleAssetProgress ueberschreibt die Statuszeile; waehrend einer
+      // 429-Pause soll dort weiter stehen, worauf der Installer wartet.
+      this.#meldePause()
       this.#maybeThrottleLanes(budget)
     }, budget)
     this.progress.revealPhase?.("assets", { status: "done", current: total, total })
@@ -2984,7 +3330,7 @@ export class BeneosNativeBattlemapInstaller {
         console.warn("BeneosNativeInstaller | doc class missing for", relPath)
         continue
       }
-      this.progress.handleStatusMessage(`Importing ${meta.phaseKey}`)
+      this.#setzePhasenStatus(`Importing ${meta.phaseKey}`)
 
       let raw
       try {
@@ -2998,7 +3344,7 @@ export class BeneosNativeBattlemapInstaller {
         // nobody reading it.
         this._result.docFailures.push({
           type: meta.phaseKey, id: "(all)",
-          category: err?.category || INSTALL_ERROR.UNKNOWN,
+          category: docFailureCategory(err),
           error: String(err?.message || err),
         })
         continue
@@ -3187,38 +3533,38 @@ export class BeneosNativeBattlemapInstaller {
       if (this.overwrite && !NO_OVERWRITE_TYPES.has(relPath)) {
         // User confirmed the world-overwrite dialog: replace EVERY existing
         // pack doc of this type by _id (scenes + actors + journals + playlists
-        // + items …). No name-guard — the overwrite was deliberate. Folders
-        // stay create-if-missing (NO_OVERWRITE_TYPES above).
-        const existing = arr.filter(exists)
+        // + items …). Folders stay create-if-missing (NO_OVERWRITE_TYPES above).
+        // Szenen nur, wenn sie zum Release gehoeren (MO-095): eine fremde
+        // Kundenszene mit derselben Kennung bleibt stehen und wird gemeldet,
+        // wie im schonenden Weg. Der Neubau loeschte sie bis 14.4.13.
+        let existing = arr.filter(exists)
+        let fremdeIds = new Set()
+        if (relPath === "data/Scene.json") {
+          fremdeIds = this.#fremdeSzenenMelden(existing.map(d => [coll.get(String(d._id)), d]), meta, "not overwritten")
+          existing = existing.filter(d => !fremdeIds.has(String(d._id)))
+        }
         if (existing.length) {
           try {
             await docClass.deleteDocuments(existing.map(d => String(d._id)))
             overwritten = existing.length
-            toCreate = arr.slice()   // all recreated fresh from the pack
+            // all recreated fresh from the pack, except a foreign scene that stays
+            toCreate = arr.filter(d => !fremdeIds.has(String(d?._id)))
           } catch (err) {
             console.warn(`BeneosNativeInstaller | overwrite delete failed for ${relPath}`, err)
             // fall through with create-if-missing only (toCreate unchanged)
           }
         }
       } else if (OVERWRITE_TYPES.has(relPath)) {
-        // Same _id AND same name => the same scene (re-install or 4K<->HD switch)
-        // => safe to overwrite (delete + recreate from the pack). Same _id but a
-        // DIFFERENT name => a foreign scene happens to hold this id (cross-pack id
-        // collision in relinked packs) => do NOT clobber it; record a conflict so
-        // the report warns instead of destroying unrelated content.
-        const sameScene = []
-        for (const d of arr) {
-          if (!exists(d)) continue
-          const cur = coll.get(String(d._id))
-          if (cur && String(cur.name || "") === String(d?.name || "")) {
-            sameScene.push(d)
-          } else {
-            this._result.docFailures.push({
-              type: meta.phaseKey, id: String(d?._id || "?"),
-              error: `_id already used by a different scene "${cur?.name || "?"}", not overwritten (pack id collision)`,
-            })
-          }
-        }
+        // Same _id and a scene of THIS release (istUnsereSzene: same name or
+        // our marker) => the same scene (re-install or 4K<->HD switch) => safe
+        // to overwrite (delete + recreate from the pack). Otherwise a foreign
+        // scene happens to hold this id (cross-pack id collision in relinked
+        // packs) => do NOT clobber it; record a conflict so the report warns
+        // instead of destroying unrelated content. Seit MO-095 dieselbe Pruefung
+        // wie in den anderen Wegen statt des reinen Namensvergleichs.
+        const vorhanden = arr.filter(exists)
+        const fremdeIds = this.#fremdeSzenenMelden(vorhanden.map(d => [coll.get(String(d._id)), d]), meta, "not overwritten")
+        const sameScene = vorhanden.filter(d => !fremdeIds.has(String(d._id)))
         if (sameScene.length) {
           try {
             await docClass.deleteDocuments(sameScene.map(d => String(d._id)))
@@ -3273,6 +3619,9 @@ export class BeneosNativeBattlemapInstaller {
             if (cr.length) {
               ok += 1
               this._result.totals.docsCreated += 1
+              // Wie der Stapelweg oben (MO-095): ohne Merker gilt eine vom
+              // Kunden spaeter umbenannte Szene beim naechsten Lauf als fremd.
+              if (relPath === "data/Scene.json") await this.#stampAlleSzenen(cr, [d])
             } else {
               recordRejected([d], cr)
             }
@@ -3360,8 +3709,7 @@ export class BeneosNativeBattlemapInstaller {
         // Gleiche Kennung, fremde Szene. Kommt bei neu verknuepften Paketen
         // vor. Nicht anfassen, sondern melden: eine fremde Szene zu
         // ueberschreiben waere schlimmer als ein nicht angekommenes Update.
-        this._result.docFailures.push({ type: meta.phaseKey, id,
-          error: `_id already used by a different scene "${cur?.name || "?"}", not merged (pack id collision)` })
+        this.#fremdeSzenenMelden([[cur, d]], meta, "not merged")
         return leer
       }
       const geschont = await this.#mergeEineSzene(cur, d)
@@ -3376,29 +3724,33 @@ export class BeneosNativeBattlemapInstaller {
   }
 
   /**
-   * Gehoert die vorhandene Szene zu DIESEM Release? Drei Belege, jeder reicht,
-   * und jeder bindet an dieses Release statt nur an Beneos.
-   *
-   * Der Namensvergleich ist der alte Test und bleibt der haeufigste Fall. Er
-   * allein genuegt nicht: ein Kunde, der die Szene umbenannt hat, bekaeme sonst
-   * nie wieder ein Update, und Umbenennen ist genau die Art Aenderung, die
-   * dieser Weg schuetzen soll.
-   *
-   * Der Merker zaehlt nur mit passendem `releaseDir`. Sein blosses Vorhandensein
-   * hiesse "irgendein Beneos-Paket war hier", und damit haette ein Release Y
-   * eine umbenannte Szene aus Release X uebernommen und nach dem Merker von X
-   * darin geloescht. Genau den Kollisionsfall faengt der Zweig ab, der diese
-   * Frage stellt.
+   * Prueft Paare [Weltszene, Paketszene] mit `istUnsereSzene`. Jede fremde
+   * wird als Kollision gemeldet und fuer diesen Lauf als abgewiesen vermerkt
+   * (MO-095). Gibt die Kennungen der fremden zurueck.
    */
+  #fremdeSzenenMelden(paare, meta, wirkung) {
+    const fremde = new Set()
+    for (const [cur, d] of paare) {
+      if (!cur || this.#istUnsereSzene(cur, d)) continue
+      const id = String(d?._id || "")
+      fremde.add(id)
+      this._abgewieseneSzenen.add(id)
+      // B1: hat der Kunde die Szene in der Rueckfrage behalten, ist das seine
+      // Entscheidung und kein Fehler: kein Bericht, kein Retry, ein Hinweis.
+      if (this._behalteneSzenen?.has(id)) {
+        if (!this._result.keptScenes.some(k => k.id === id)) this._result.keptScenes.push({ id, name: String(cur?.name || "") })
+        continue
+      }
+      this._result.docFailures.push({ type: meta.phaseKey, id,
+        error: `_id already used by a different scene "${cur?.name || "?"}", ${wirkung} (pack id collision)` })
+    }
+    return fremde
+  }
+
+  /** Siehe die Modulfunktion `istUnsereSzene`. */
   #istUnsereSzene(cur, d) {
-    if (String(cur?.name || "") === String(d?.name || "")) return true
-    const meins = String(this.record?.releaseDir || "")
-    if (!meins) return false
-    if (String(cur?.getFlag?.("beneos-module", "packEmbedIds")?.releaseDir || "") === meins) return true
-    try {
-      if (String(BeneosInstallState.findReleaseDirByScene?.(String(cur?.id || "")) || "") === meins) return true
-    } catch (_) { /* Vermerk nicht lesbar, dann zaehlt er eben nicht */ }
-    return false
+    if (this._fremdeFreigegeben?.has(String(cur?.id || ""))) return true
+    return istUnsereSzene(cur, d, this.record?.releaseDir)
   }
 
   /**
@@ -3429,12 +3781,42 @@ export class BeneosNativeBattlemapInstaller {
 
   /** Der Merkerinhalt fuer ein Pack-Szenendokument. */
   #packEmbedIds(d) {
-    const ids = {}
-    for (const feld of Object.keys(szenenEmbeds())) {
-      ids[feld] = (Array.isArray(d?.[feld]) ? d[feld] : [])
-        .map(e => String(e?._id || "")).filter(Boolean)
+    return packEmbedIdsMerker(d, this.record?.releaseDir)
+  }
+
+  /**
+   * Siehe die Modulfunktion `zurueckgezogeneSzenen`. Gelesen werden nur die
+   * Szenen aus dem Vermerk, denn nur sie koennen beide Belege tragen.
+   */
+  #zurueckgezogeneSzenen() {
+    const releaseDir = String(this.record?.releaseDir || "")
+    if (!releaseDir) return []
+    try {
+      const vermerk = BeneosInstallState.installedSceneIds(releaseDir)
+      const welt = []
+      for (const id of vermerk) {
+        const s = game.scenes?.get?.(id)
+        if (!s) continue
+        welt.push({ id, name: String(s.name || ""), merkerReleaseDir: s.getFlag?.("beneos-module", "packEmbedIds")?.releaseDir ?? null })
+      }
+      const packIds = (this._importedScenes || []).map(s => String(s.id))
+      return zurueckgezogeneSzenen(welt, packIds, vermerk, releaseDir)
+    } catch (err) {
+      console.warn("BeneosNativeInstaller | withdrawn scenes not determined", err?.message || err)
+      return []
     }
-    return { releaseDir: String(this.record?.releaseDir || ""), ids }
+  }
+
+  /** Der Satz zu result.keptScenes, uebersetzt; leer ohne Szenen. */
+  #behaltenSatz(result) {
+    try { return behaltenSatz(result?.keptScenes, (k, data) => game.i18n.format(k, data)) }
+    catch (_) { return "" }
+  }
+
+  /** Der Satz zu result.withdrawnScenes, uebersetzt; leer ohne Szenen. */
+  #zurueckgezogenSatz(result) {
+    try { return zurueckgezogenSatz(result?.withdrawnScenes, (k, data) => game.i18n.format(k, data)) }
+    catch (_) { return "" }
   }
 
   /**
@@ -3448,7 +3830,8 @@ export class BeneosNativeBattlemapInstaller {
     // mitbraechte, bestimmte sonst, was gleich als "frueher aus dem Paket" gilt
     // und geloescht wird. Beim ZIP-Weg waehlt der Kunde die Datei selbst, der
     // Wert ist also nicht aus unserer Hand.
-    const vorher = cur.getFlag("beneos-module", "packEmbedIds")?.ids || null
+    const merkerVorher = cur.getFlag("beneos-module", "packEmbedIds") || null
+    const vorher = merkerVorher?.ids || null
 
     // 1. Szenenebene. Alles aus dem Paket ausser den Kundenfeldern und den
     // eingebetteten Sammlungen, die Schritt 2 einzeln behandelt.
@@ -3457,6 +3840,14 @@ export class BeneosNativeBattlemapInstaller {
       if (k === "_id" || EMBEDS[k] || SZENE_KUNDENFELDER.has(k)) continue
       update[k] = v
     }
+    // MO-091: der neue Paketname, wenn der Kunde nicht selbst umbenannt hat.
+    // MO-095 B2: hat der Kunde die Szene zum Ueberschreiben freigegeben, kommt
+    // die Beneos-Fassung samt Paketname, wie im Neubau.
+    const freigegeben = this._fremdeFreigegeben?.has(String(cur.id))
+    const neuerName = freigegeben
+      ? (String(d?.name || "").trim() || null)
+      : szenenNameNachUpdate(cur.name, d?.name, merkerVorher, this.record?.releaseDir)
+    if (neuerName) update.name = neuerName
     // Aus demselben Grund darf der Merker des Pakets nicht mitgeschrieben werden.
     if (update.flags?.["beneos-module"]?.packEmbedIds !== undefined) {
       update.flags = foundry.utils.duplicate(update.flags)
@@ -3555,7 +3946,7 @@ export class BeneosNativeBattlemapInstaller {
    * On Forge the upload's returned path is the success signal (no HEAD).
    */
   async #verifyAndRepair(assets) {
-    this.progress.handleStatusMessage("Verifying installed assets")
+    this.#setzePhasenStatus("Verifying installed assets")
     const gesamt = assets.length
     this.progress.revealPhase?.("verify", { status: "active", current: 0, total: gesamt })
     // A file the server refused for its SIZE is refused again, byte for byte,
@@ -3565,22 +3956,27 @@ export class BeneosNativeBattlemapInstaller {
     // cause. It is missing on disk, so the HEAD pass below would otherwise
     // pick it straight back up.
     const hopeless = new Set(this._result.assetFailures.filter(f => f.category === INSTALL_ERROR.TOOLARGE).map(f => f.target))
-    const byTarget = new Map()
-    for (const f of this._result.assetFailures) {
-      if (hopeless.has(f.target)) continue
-      const a = assets.find(x => x.target === f.target)
-      if (a) byTarget.set(a.target, a)
-    }
+    // Kandidaten sind die Fehlschlaege dieses Laufs UND die Luecken, die der
+    // vorige Lauf im Vermerk hinterliess. Ohne die zweiten blieb eine Datei auf
+    // The Forge fuer immer weg: dort gibt es keinen HEAD-Durchgang, und ein
+    // vollstaendig vorhandenes Release ueberspringt den Download (TICK-17).
+    const byTarget = new Map(reparaturKandidaten({
+      assets, fehler: this._result.assetFailures, vorigeLuecken: this._vorigeLuecken,
+      hoffnungslosKategorie: INSTALL_ERROR.TOOLARGE, erledigt: this._erledigt,
+    }).map(a => [a.target, a]))
     if (!this._isForge) {
       // HEAD-checks are cheap + read-only -> run them in parallel.
       let geprueft = 0
-      await this.#runPool(assets, DOWNLOAD_CONCURRENCY, async (a) => {
+      await runPool(assets, DOWNLOAD_CONCURRENCY, async (a) => {
         // Der Fortschritt zaehlt JEDE Datei, auch die uebersprungene: die
         // Leiste misst den Durchlauf, nicht die Zahl der Pruefungen. Wer sie
         // an den Pruefungen aufhaengt, laesst sie bei jedem zu grossen Asset
         // vor dem Ende stehenbleiben.
         if (!byTarget.has(a.target) && !hopeless.has(a.target)) {
-          if (!(await this.#headCheck(this.#installedPath(a)))) byTarget.set(a.target, a)
+          // TICK-17: was der HEAD-Durchgang vorfindet, gilt als erledigt und
+          // faellt aus den missingTargets des neuen Vermerks.
+          if (await this.#headCheck(this.#installedPath(a))) this._erledigt.add(a.target)
+          else byTarget.set(a.target, a)
         }
         this.progress.revealPhase?.("verify", { status: "active", current: ++geprueft, total: gesamt })
       })
@@ -3595,7 +3991,7 @@ export class BeneosNativeBattlemapInstaller {
     // stream is gentler on a bad/saturated connection than the parallel first
     // pass, so flaky transfers are far more likely to complete on this retry
     // (slower, but robust).
-    this.progress.handleStatusMessage(`Retrying ${candidates.length} asset(s) one at a time`)
+    this.#setzePhasenStatus(`Retrying ${candidates.length} asset(s) one at a time`)
     for (let i = 0; i < candidates.length; i++) {
       const a = candidates[i]
       const res = await this.#transferOne(a)
@@ -3603,6 +3999,7 @@ export class BeneosNativeBattlemapInstaller {
       if (ok && !this._isForge) ok = await this.#headCheck(this.#installedPath(a)) // confirm on disk
       if (ok) {
         this.#clearAssetFailure(a.target)
+        this._erledigt.add(a.target)
         this._result.totals.repaired += 1
       } else {
         // No category means #transferOne returned ok and only the HEAD above
@@ -3651,9 +4048,10 @@ export class BeneosNativeBattlemapInstaller {
     try {
       const mod = await import("./beneos-install-report.mjs")
       const open = () => mod.BeneosInstallReport.show(result, {
-        onRetry: () => BeneosNativeBattlemapInstaller.install({
-          packageId: this.packageId, label: this.label, coverUrl: this.coverUrl,
-        }),
+        // Dieselben Argumente wie der Lauf selbst. Der Retry repariert, die
+        // missingTargets des Vermerks sagen ihm, was fehlt; vor dem Ueberschreiben
+        // vorhandener Szenen fragt er wie jeder andere Lauf.
+        onRetry: () => BeneosNativeBattlemapInstaller.install({ ...this._aufruf }),
       })
       // Let the progress window re-open this report via its "Show report" button.
       this.progress.setReportOpener?.(open)

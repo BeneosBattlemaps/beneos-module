@@ -30,7 +30,7 @@ function priorityOf(path) {
 // "toolarge" leads: it is the only host failure whose exact cause and exact
 // remedy we know, and it must never be hidden behind a vaguer category that
 // happened to hit more files.
-const CATEGORY_PRIORITY = ["toolarge", "permission", "quota", "signature", "server", "network", "timeout", "verify", "notfound", "unknown"]
+const CATEGORY_PRIORITY = ["toolarge", "localread", "permission", "quota", "signature", "server", "network", "timeout", "verify", "notfound", "unknown"]
 
 function _l(key, fallback) {
   try { if (game.i18n?.has?.(key)) return game.i18n.localize(key) } catch (_) {}
@@ -44,6 +44,23 @@ function _f(key, data, fallback) {
 }
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+}
+
+/**
+ * Die Szenen, die das Release nicht mehr enthaelt (MO-091), als Block fuer den
+ * Bericht: `html` maskiert, `zeilen` fuer den kopierbaren Text. Ohne Szenen
+ * beides leer.
+ */
+export function zurueckgezogenBlock(result) {
+  const namen = (Array.isArray(result?.withdrawnScenes) ? result.withdrawnScenes : [])
+    .map(s => String(s?.name || "")).filter(Boolean)
+  if (!namen.length) return { html: "", zeilen: [] }
+  const satz = _f("BENEOS.Cloud.Install.WithdrawnScenes", { names: namen.join(", ") },
+    "This release no longer contains: {names}. Your copies stay in your world.")
+  return {
+    html: `<p style="background:var(--bc-card);border-left:2px solid var(--bc-border-control);padding:8px;border-radius:var(--bc-edge);font-size:max(12px, 0.9em);">${esc(satz)}</p>`,
+    zeilen: ["", `Withdrawn scenes: ${namen.join(", ")}`],
+  }
 }
 
 // Built-in English fallbacks, keyed by failure category.
@@ -66,6 +83,7 @@ const HEADLINE_FALLBACK = {
   timeout:    "Some downloads stalled and timed out.",
   notfound:   "Some files could not be found on Beneos Cloud.",
   verify:     "Some files were uploaded successfully, but your server does not hand them back.",
+  localread:  "Foundry could no longer read the files it had already downloaded to this computer.",
   unknown:    "Some files could not be installed.",
   // The Forge has no reverse proxy of the customer's in the path, so the
   // self-hosted wording below would send them to settings they do not have.
@@ -86,9 +104,10 @@ const GUIDANCE_FALLBACK = {
   timeout:    "Click Retry. On a very slow connection, a large battlemap video can take a while.",
   notfound:   "Please send us the copied report on Discord so we can fix the catalog entry.",
   verify:     "This is almost always another module rewriting uploads (an image optimizer such as Media Optimizer converts every .svg into a .webp), or a host that refuses to serve .svg as an image. Disable image optimizer modules, click Retry, then enable them again. If none are active, send us the copied report on Discord.",
+  localread:  "This happens on your own computer, not on the server and not in the pack. The Foundry app, like a browser, keeps large downloads in a temporary area on your disk, and this usually means that disk is nearly full. Free up a few GB on your system drive, restart the Foundry app (or your browser, if you play in one), then click Retry. If space stays tight, the HD version of this release is much smaller. Everything already installed is kept, so a second install only fetches what is missing.",
   unknown:    "Click Retry. If it persists, send us the copied report on Discord.",
-  toolarge_forge: "This is a limit of your Forge subscription, not of Foundry and not of Beneos. Your current limit is {limit} MB per file, and you can see it in your Forge account under quotas. Retrying cannot help until it is raised. Two ways forward: raise your Forge plan, or install this release in its HD version instead. HD files are much smaller, and no HD file in the whole Beneos catalogue comes close to the Forge limit. Everything already installed is kept, so a second install only fetches what is missing.",
-  toolarge_forge_nolimit: "This is a limit of your Forge subscription, not of Foundry and not of Beneos. You can see your own per-file limit in your Forge account under quotas. Retrying cannot help until it is raised. Two ways forward: raise your Forge plan, or install this release in its HD version instead. HD files are much smaller, and no HD file in the whole Beneos catalogue comes close to the Forge limit. Everything already installed is kept, so a second install only fetches what is missing.",
+  toolarge_forge: "This is a limit of your Forge subscription, not of Foundry and not of Beneos. Your current limit is {limit} MB per file, and you can see it in your Forge account under quotas. Retrying cannot help until it is raised. Two ways forward: raise your Forge plan, or install this release in its HD version instead. HD files are much smaller: almost all stay below 50 MB, only a few HD bonus videos are larger. Everything already installed is kept, so a second install only fetches what is missing.",
+  toolarge_forge_nolimit: "This is a limit of your Forge subscription, not of Foundry and not of Beneos. You can see your own per-file limit in your Forge account under quotas. Retrying cannot help until it is raised. Two ways forward: raise your Forge plan, or install this release in its HD version instead. HD files are much smaller: almost all stay below 50 MB, only a few HD bonus videos are larger. Everything already installed is kept, so a second install only fetches what is missing.",
 }
 
 export class BeneosInstallReport {
@@ -270,6 +289,7 @@ export class BeneosInstallReport {
         ${preflightBlock}
         <p style="font-size:max(12px, 0.9em);color:var(--bc-text-muted);">${esc(summary)}</p>
         ${convertedBlock}
+        ${zurueckgezogenBlock(result).html}
         ${assetBlock}
         ${docBlock}
         ${envBlock}
@@ -312,6 +332,7 @@ export class BeneosInstallReport {
       lines.push("", "Failed documents:")
       for (const d of docFailures) lines.push(`  [${d.type}] ${d.id}: ${d.error || ""}`)
     }
+    lines.push(...zurueckgezogenBlock(result).zeilen)
     return lines.join("\n")
   }
 }

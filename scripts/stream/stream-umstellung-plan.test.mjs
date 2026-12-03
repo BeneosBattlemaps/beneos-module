@@ -245,7 +245,10 @@ console.log("Paketkennung aus dem Katalog (geschnitten aus beneos-install-state.
   gleich("Rueckfall auf HD", paketKennungAus(katalog, "beneos_bm_0007", ""), "beneos_bm_0007_foundry_hd")
   gleich("unbekannt: null", paketKennungAus(katalog, "beneos_bm_9999", "4k"), null)
   const uninst = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "cloud-v2", "beneos-native-uninstaller.mjs"), "utf8")
-  gleich("Uninstaller ruft paketKennungAus", /return paketKennungAus\(await mgr\.listReleases\(\), releaseDir, variant\)/.test(uninst), true)
+  // MO-096: paketOrdnerAusListe sucht erst Name und Alias (MO-039) und faellt
+  // dann auf paketKennungAus zurueck; beide Formen tragen die Regel.
+  gleich("Uninstaller ruft paketKennungAus", /return (?:paketKennungAus|paketOrdnerAusListe)\(await mgr\.listReleases\(\), releaseDir, variant\)/.test(uninst), true)
+  gleich("paketOrdnerAusListe endet in paketKennungAus", /export function paketOrdnerAusListe\([\s\S]*?return paketKennungAus\(\[row\]/.test(uninst), true)
 }
 
 console.log(`\n${gruen} gruen, ${rot} rot`)

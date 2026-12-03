@@ -3,6 +3,7 @@ import { BeneosInfoBox } from "./beneos_info_box.js"
 // No import cycle: beneos_analytics pulls in beneos_utility and
 // cloud-v2/beneos-install-state, and neither reaches back here.
 import { BeneosAnalytics } from "./beneos_analytics.js"
+import { pactFelder, pactSchritt } from "./pact-wahl.mjs"
 import { anmeldenMitKennung, mitFaehig } from "./cloud-login-kennung.mjs"
 import { anfrageAbruf, anfrageStufe, ausgangNachPruefung, htmlSicher, pruefAbruf, pruefenMitRueckfrage } from "./cloud-login-code.mjs"
 import { anmeldeAnfrage, foundryManagerAnfrage } from "./cloud-v2/anmelde-anfrage.mjs"
@@ -30,6 +31,9 @@ import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
 import { anmeldungVerloren } from "./cloud-v2/anmeldung-verloren.mjs"
 import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
 import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } from "./stream/kreatur-ziele.mjs"
+// Nicht pack.importDocument: Monk's Enhanced Journal 14.02 bricht es auf V14, siehe die Datei.
+import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
+import { beuteErwartung } from "./stream/beute-pruefung.mjs"
 
 // FilePicker.upload(..., { notify: false }) used to swallow failures
 // (disk full, permissions, server reject) — the await would resolve,
@@ -458,7 +462,7 @@ function _beneosAdressForm(adresse) {
 // Reparaturlauf lud sie hoch, also genau der Ausgang, den der Streambetrieb
 // verhindern soll. Die Vorgabe bleibt der Lesesatz, damit die
 // Wartungsaufrufer weiter live lesen.
-async function _beneosValidateInstalledAsset(kind, key, source = 1, { streamt = _beneosKreaturStreamt() } = {}) {
+async function _beneosValidateInstalledAsset(kind, key, source = 1, { streamt = _beneosKreaturStreamt(), amTor = [] } = {}) {
   if (!key) return { aspectsExpected: 0, aspectsMissing: [] }
   if (_beneosUsingTheForge()) return { aspectsExpected: 0, aspectsMissing: [] }
   const expected = []
@@ -564,12 +568,9 @@ async function _beneosValidateInstalledAsset(kind, key, source = 1, { streamt = 
       }
     }
   } else if (kind === "item" || kind === "spell") {
-    const folder = `beneos_assets/cloud/${kind === "item" ? "items" : "spells"}/${key}`
-    const bag = (source && typeof source === "object" && !Array.isArray(source)) ? source : null
-    for (const aspect of ["icon", "front", "back"]) {
-      const data = bag?.[aspect]
-      expected.push({ folder, file: data?.filename || `${key}-${aspect}.webp`, label: aspect, data })
-    }
+    // Kartenseiten am Tor stehen nicht auf der Platte und gehen damit auch
+    // nicht in den Reparaturlauf (stre-T-785, Kopf von beute-pruefung.mjs).
+    expected.push(...beuteErwartung(kind, key, source, { amTor }))
   } else {
     return { aspectsExpected: 0, aspectsMissing: [] }
   }
@@ -2224,26 +2225,34 @@ export class BeneosCloud {
       try {
         const itemData = worldItem.toObject()
 
-        // Warlock Pact-Magic: leveled spells dropped on a Warlock get a
-        // chance to be marked as Pact-cast so dnd5e routes them through
-        // the pact-slot pool instead of normal spell slots. Cantrips skip
-        // the prompt (level 0 spells never consume slots either way).
-        if (kind === "spell"
+        // Warlock Pact-Magic: a leveled spell dropped on a Warlock is cast
+        // either via Pact Magic or via regular spell slots. Cantrips skip
+        // this (level 0 spells never consume slots either way). Only a
+        // Warlock with another class that has regular slots has a choice;
+        // a pure Warlock gets Pact Magic without a question (stre-T-779).
+        const lage = (kind === "spell"
             && itemData.type === "spell"
-            && (itemData.system?.level ?? 0) > 0
-            && BeneosUtility.isWarlockActor(actor)) {
-          // This runs inside an install job of the compendium chain, so
-          // whoever waits behind it is told that a dialog is open. The
-          // wrapper sits here and not in askPactMagicChoice, because the
-          // preCreateItem hook calls that function outside any chain job,
-          // where answering the dialog would not let anything continue
-          // (stre-T-486).
-          const choice = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({
-            spellItem: worldItem,
-            actor,
-            batchToken: drop.batchToken
-          }));
-          if (choice === "pact") BeneosUtility.applyPactMagicToSpellData(itemData);
+            && (itemData.system?.level ?? 0) > 0)
+          ? BeneosUtility.pactLageFuer(actor) : null
+        const schritt = lage ? pactSchritt(lage, itemData.system) : "keine"
+        if (schritt !== "keine") {
+          let wahl = "pact"
+          if (schritt === "frage") {
+            // This runs inside an install job of the compendium chain, so
+            // whoever waits behind it is told that a dialog is open. The
+            // wrapper sits here and not in askPactMagicChoice, because the
+            // preCreateItem hook calls that function outside any chain job,
+            // where answering the dialog would not let anything continue
+            // (stre-T-486).
+            wahl = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({
+              spellItem: worldItem,
+              actor,
+              batchToken: drop.batchToken
+            }));
+          }
+          // The fields carry sourceItem, so dnd5e keeps the answer instead
+          // of assigning the spell to a class by itself (stre-T-779).
+          BeneosUtility.applyPactMagicToSpellData(itemData, pactFelder(wahl, lage));
         }
 
         // The Pact-Magic question was answered above. Without this flag the
@@ -3023,7 +3032,7 @@ export class BeneosCloud {
           itemSegments
         )
         // And then create it again
-        let imported = await itemPack.importDocument(item, itemCompendiumLeaf?.id ? { folder: itemCompendiumLeaf.id } : undefined);
+        let imported = await insKompendiumImportieren(itemPack, item, itemCompendiumLeaf?.id ? { folder: itemCompendiumLeaf.id } : undefined);
         // Fix #C3: only mark as installed when import actually succeeded, otherwise
         // the UI showed an "installed" badge for items that never made it to the compendium.
         if (imported?.id) {
@@ -3056,7 +3065,9 @@ export class BeneosCloud {
           console.error("BeneosModule: Item import failed for", itemKey)
         }
       }
-      const _bnHealthItem = await _beneosValidateInstalledAsset("item", itemKey, itemData?.itemImage)
+      const _bnHealthItem = await _beneosValidateInstalledAsset("item", itemKey, itemData?.itemImage, {
+        amTor: [frontStreamt && "front", backStreamt && "back"].filter(Boolean)
+      })
       await _beneosRepairMissingAspects("item", itemKey, _bnHealthItem)
       if (_bnHealthItem.aspectsMissing.length > 0) {
         this.importErrors.push({ kind: "item", key: itemKey, missing: _bnHealthItem.aspectsMissing })
@@ -3211,7 +3222,7 @@ export class BeneosCloud {
           spellSegments
         )
         // And then create it again
-        let imported = await spellPack.importDocument(spell, spellCompendiumLeaf?.id ? { folder: spellCompendiumLeaf.id } : undefined);
+        let imported = await insKompendiumImportieren(spellPack, spell, spellCompendiumLeaf?.id ? { folder: spellCompendiumLeaf.id } : undefined);
         // Fix #C3: only mark as installed when import actually succeeded.
         if (imported?.id) {
           properName = imported.name
@@ -4481,8 +4492,9 @@ export class BeneosCloud {
           journalData.name = actorData.name + " " + (i + 1)
           let journal = new JournalEntry(journalData);
           if (journal) {
-            // Search for existing journal entry
-            let existingJournal = journalRecords.find(j => j.name == journal.name && j.img == journal.img)
+            // Search for existing journal entry. By name only: a JournalEntry has
+            // no img field (v13, v14), so comparing it matched undefined to undefined.
+            let existingJournal = journalRecords.find(j => j.name == journal.name)
             if (existingJournal) {
               BeneosUtility.debugMessage("Deleting existing journal", existingJournal._id)
               try {
@@ -4491,7 +4503,7 @@ export class BeneosCloud {
                 console.warn("[Beneos Cloud] Error deleting existing journal", err)
               }
             }
-            newJournal = await journalPack.importDocument(journal);
+            newJournal = await insKompendiumImportieren(journalPack, journal);
             await newJournal.setFlag("world", "beneos", { tokenkey: tokenKey, fullId: fullId, idx: i, installDate: tNow, contentSignature: tokenData?.contentSignature ?? "" })
           }
         } else {
@@ -4615,7 +4627,7 @@ export class BeneosCloud {
               beneosSegments
             )
             // And then create it again
-            let imported = await actorPack.importDocument(actor, compendiumLeaf?.id ? { folder: compendiumLeaf.id } : undefined);
+            let imported = await insKompendiumImportieren(actorPack, actor, compendiumLeaf?.id ? { folder: compendiumLeaf.id } : undefined);
             // Fix #C3: only mark as installed when import actually succeeded; previous
             // code accessed `imported.name` unconditionally, which crashed silently for
             // failed imports and could leave half-written settings.

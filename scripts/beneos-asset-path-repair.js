@@ -14,11 +14,15 @@ import { schluesselfreiAdresse, leinwandAdresse, streamKey, schluesselStellen } 
 import { htmlSchluesselfrei, formAAdresse, nurBildadressenGetauscht } from "./stream/stream-html.mjs";
 import { inDerKette, entsperre, sperre } from "./kompendium-riegel.mjs";
 import { einmalHinweis } from "./kompendium-wartehinweis.mjs";
+import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
+import { htmlMediaSrcs, markdownMediaSrcs, replaceHtmlMediaSrcs, replaceMarkdownMediaSrcs } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const ASSET_MARKER = "beneos_assets/";
 const ASSET_RE = /^(.*?)beneos_assets\//;
 const REPAIR_FLAG = "pathsRepairedV1";
+// CONST.JOURNAL_ENTRY_PAGE_FORMATS.MARKDOWN, for runs without the core globals.
+const MARKDOWN_FORMAT = 2;
 const TUTORIAL_PLAYLIST_ID = "pQpsDUhEtL0Q27vJ";
 
 // Multi-pack Moulinette pattern: when a path lives under
@@ -78,7 +82,11 @@ export function beneosGetAssetPrefix() {
     if (p !== null) { _cachedPrefix = p; return p; }
   }
   for (const scene of game.scenes ?? []) {
-    const p = _probe(scene.background?.src);
+    // V14 keeps the background on the Level and deprecates Scene#background;
+    // V13 has no levels. Same branch as BeneosUtility.getSceneBackgroundSrc.
+    const main = sceneMainLevel(scene);
+    const bg = main ? main.background?.src : scene.background?.src;
+    const p = _probe(bg);
     if (p !== null) { _cachedPrefix = p; return p; }
   }
   return "";
@@ -661,43 +669,55 @@ const HAT_SRC_RE = /src\s*=/i;
 // seinen Massstab oft nur dort (Kalt-Review T-131, Befund 1).
 const MASSSTAB_ATTR_RE = /(?<![\w-])(?:data-)?src\s*=\s*(["'])([^"']+)\1/gi;
 
-function _rewriteHtml(html, mappings) {
-  if (typeof html !== "string" || !html) return { html, count: 0 };
-  let count = 0;
-  const out = html.replace(HTML_SRC_RE, (match, quote, src) => {
-    const rewritten = _rewriteWithMappings(src, mappings);
-    if (rewritten == null) return match;
-    count++;
-    return match.replace(`${quote}${src}${quote}`, `${quote}${rewritten}${quote}`);
-  });
-  return { html: out, count };
-}
-
 async function _applyToScene(scene, mappings) {
   let updated = 0;
   const errors = [];
   try {
-    const sceneUpdate = {};
-    const bg = scene.background?.src;
-    const newBg = _rewriteWithMappings(bg, mappings);
-    if (newBg != null) { sceneUpdate["background.src"] = newBg; updated++; }
+    // V14 keeps background and foreground on every Level. The Scene schema has
+    // no such fields there, so a scene.update on them is dropped, and the
+    // Scene#background/#foreground getters are deprecated. V13 has no levels.
+    const levels = sceneLevels(scene);
+    const fieldUpdate = {};
+    const levelUpdates = [];
+    if (levels.length) {
+      for (const level of levels) {
+        const change = {};
+        const newBg = _rewriteWithMappings(level.background?.src, mappings);
+        if (newBg != null) change["background.src"] = newBg;
+        const newFg = _rewriteWithMappings(level.foreground?.src, mappings);
+        if (newFg != null) change["foreground.src"] = newFg;
+        if (Object.keys(change).length) levelUpdates.push({ _id: level.id, ...change });
+      }
+    } else {
+      const newBg = _rewriteWithMappings(scene.background?.src, mappings);
+      if (newBg != null) fieldUpdate["background.src"] = newBg;
 
-    const fg = scene.foreground?.src ?? scene.foreground;
-    if (typeof fg === "string") {
-      const newFg = _rewriteWithMappings(fg, mappings);
-      if (newFg != null) {
-        if (typeof scene.foreground === "string") sceneUpdate["foreground"] = newFg;
-        else sceneUpdate["foreground.src"] = newFg;
-        updated++;
+      const fg = scene.foreground?.src ?? scene.foreground;
+      if (typeof fg === "string") {
+        const newFg = _rewriteWithMappings(fg, mappings);
+        if (newFg != null) {
+          if (typeof scene.foreground === "string") fieldUpdate["foreground"] = newFg;
+          else fieldUpdate["foreground.src"] = newFg;
+        }
       }
     }
 
-    const firstLevelBg = scene.firstLevel?.background?.src;
-    const newFirstLevelBg = _rewriteWithMappings(firstLevelBg, mappings);
-    if (newFirstLevelBg != null) { sceneUpdate["firstLevel.background.src"] = newFirstLevelBg; updated++; }
-
-    if (Object.keys(sceneUpdate).length) {
-      await scene.update(sceneUpdate);
+    // Count only after the write succeeded: a thrown update must not be
+    // reported as repaired, nor set the repair flag further down.
+    if (levelUpdates.length) {
+      // Core leaves out a Level whose update it rejects, without throwing
+      // (client-backend.mjs), so count only the Levels it returns.
+      const written = await scene.updateEmbeddedDocuments("Level", levelUpdates);
+      const writtenIds = new Set((written ?? []).map(l => l.id));
+      for (const u of levelUpdates) {
+        if (writtenIds.has(u._id)) updated += Object.keys(u).length - 1;
+        else errors.push({ entity: `Scene:${scene.name}:Level:${u._id}`, error: "level update not applied" });
+      }
+    }
+    const fieldCount = Object.keys(fieldUpdate).length;
+    if (fieldCount) {
+      await scene.update(fieldUpdate);
+      updated += fieldCount;
     }
   } catch (e) {
     errors.push({ entity: `Scene:${scene.name}`, error: String(e) });
@@ -844,39 +864,98 @@ async function _applyToActor(actor, mappings) {
   return { updated, errors };
 }
 
+// Markdown pages keep their source in text.markdown, and the server rebuilds
+// text.content from it on every text update (MO-077). A repair written into
+// text.content alone is thrown away.
+const _isMarkdownPage = (page) =>
+  page.text?.format === (globalThis.CONST?.JOURNAL_ENTRY_PAGE_FORMATS?.MARKDOWN ?? MARKDOWN_FORMAT);
+
+// The watcher reads page paths from the rendered HTML, where "&" is "&amp;".
+// The Markdown source has the plain "&", so a miss is looked up once more in
+// the HTML form, and the result goes back as plain text.
+// A value with "<", ">" or a line break cannot stand in Markdown image syntax
+// at all; it is left alone, and the watcher keeps reporting the file.
+function _rewriteMarkdownSrc(src, mappings) {
+  let next = _rewriteWithMappings(src, mappings);
+  if (next == null && src.includes("&")) {
+    const viaHtml = _rewriteWithMappings(src.replace(/&(?!amp;)/g, "&amp;"), mappings);
+    next = viaHtml == null ? null : viaHtml.replace(/&amp;/g, "&");
+  }
+  return next == null || /[<>\r\n]/.test(next) ? null : next;
+}
+
 async function _applyToJournal(journal, mappings) {
   let updated = 0;
   const errors = [];
-  try {
-    const newImg = _rewriteWithMappings(journal.img, mappings);
-    if (newImg != null) {
-      await journal.update({ img: newImg });
-      updated++;
-    }
-  } catch (e) {
-    errors.push({ entity: `Journal:${journal.name}`, error: String(e) });
-  }
+  // A JournalEntry has no img field (v13, v14); its files sit on the pages.
   try {
     const updates = [];
+    // Per page: the values replaced and how to read them back afterwards.
+    const checks = [];
     for (const page of journal.pages ?? []) {
       const pageUpdate = { _id: page.id };
-      let dirty = false;
+      const replaced = [];
+      const readers = [];
+      // Markdown pages: the paths the watcher reports from the rendered page
+      // that a mapping covers. They must be gone afterwards, whatever the
+      // Markdown reader understood of the source.
+      let watched = [];
 
       if (page.type === "image" || page.type === "video") {
         const newSrc = _rewriteWithMappings(page.src, mappings);
-        if (newSrc != null) { pageUpdate.src = newSrc; dirty = true; updated++; }
-      }
-      if (page.type === "text" || (page.text && typeof page.text.content === "string")) {
-        const { html, count } = _rewriteHtml(page.text?.content ?? "", mappings);
-        if (count > 0) {
-          pageUpdate["text.content"] = html;
-          dirty = true;
-          updated += count;
+        if (newSrc != null) {
+          pageUpdate.src = newSrc;
+          replaced.push({ from: page.src, to: newSrc });
+          readers.push((p) => [p.src]);
         }
       }
-      if (dirty) updates.push(pageUpdate);
+      if (_isMarkdownPage(page)) {
+        watched = htmlMediaSrcs(page.text?.content).filter((src) => _rewriteWithMappings(src, mappings) != null);
+        const r = replaceMarkdownMediaSrcs(page.text?.markdown ?? "", (src) => {
+          const next = _rewriteMarkdownSrc(src, mappings);
+          if (next != null) replaced.push({ from: src, to: next });
+          return next;
+        });
+        if (r.count > 0) {
+          pageUpdate["text.markdown"] = r.markdown;
+          readers.push((p) => markdownMediaSrcs(p.text?.markdown));
+        }
+      } else if (page.type === "text" || (page.text && typeof page.text.content === "string")) {
+        const r = replaceHtmlMediaSrcs(page.text?.content ?? "", (src) => {
+          const next = _rewriteWithMappings(src, mappings);
+          if (next != null) replaced.push({ from: src, to: next });
+          return next;
+        });
+        if (r.count > 0) {
+          pageUpdate["text.content"] = r.html;
+          readers.push((p) => htmlMediaSrcs(p.text?.content));
+        }
+      }
+      if (replaced.length) {
+        updates.push(pageUpdate);
+        checks.push({ id: page.id, name: page.name, replaced, readers, watched });
+      } else if (watched.length) {
+        // The page shows a mapped file, but its source holds it in a form the
+        // reader does not rewrite, or the source is empty. Not repaired.
+        errors.push({ entity: `Journal:${journal.name}:Page:${page.name}`, error: "markdown source not rewritten" });
+      }
     }
     if (updates.length) await journal.updateEmbeddedDocuments("JournalEntryPage", updates);
+    // Count only what the page carries afterwards. Core drops a rejected update
+    // without throwing, and the server cleans the HTML it stores (a bare "&"
+    // comes back as "&amp;"), so the measure is the reader: the old value is
+    // gone and the new one is there, not the string written.
+    for (const c of checks) {
+      const page = journal.pages?.get?.(c.id);
+      const now = new Set(page ? c.readers.flatMap((read) => read(page)) : []);
+      const done = c.replaced.filter(({ from, to }) => !now.has(from)
+        && (now.has(to) || now.has(to.replace(/&(?!amp;)/g, "&amp;")))).length;
+      updated += done;
+      const shown = new Set(page ? htmlMediaSrcs(page.text?.content) : c.watched);
+      if (done < c.replaced.length || c.watched.some((v) => shown.has(v))) {
+        errors.push({ entity: `Journal:${journal.name}:Page:${c.name}`, error: "page update not applied" });
+      }
+    }
   } catch (e) {
     errors.push({ entity: `Journal:${journal.name}:Pages`, error: String(e) });
   }

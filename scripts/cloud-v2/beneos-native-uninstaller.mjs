@@ -29,8 +29,8 @@
  * the pack JSONs are the very ids sitting in the world.
  */
 
-import { BeneosInstallState, paketKennungAus } from "./beneos-install-state.mjs"
-import { BeneosNativeBattlemapInstaller } from "./beneos-native-installer.mjs"
+import { BeneosInstallState, BeneosPreInstallDialog, paketKennungAus } from "./beneos-install-state.mjs"
+import { BeneosNativeBattlemapInstaller, istUnsereSzene } from "./beneos-native-installer.mjs"
 import { releaseLoesen } from "../stream/stream-offline.mjs"
 import { posenVergessen } from "../stream/stream-posen.mjs"
 import { routeAdresse } from "../beneos-asset-watcher.js"
@@ -58,6 +58,43 @@ const format = (k, daten, d) => {
   return String(d).replace(/\{(\w+)\}/g, (_m, n) => String(daten?.[n] ?? ""))
 }
 
+/**
+ * Der Paketordner eines vermerkten Release aus der Katalogliste, oder null.
+ *
+ * Verglichen wird ueber den Alias (MO-039). Der Katalog fuehrt nach der
+ * Umbenennung nur `bm_9108`, der Vermerk einer aelteren Welt `bm_0057b`. Roh
+ * verglichen fand sich keine Zeile, der Lauf hielt den Vermerk fuer
+ * unaufloesbar und liess bei JEDER anderen Deinstallation die Dateien liegen
+ * (`_othersUnresolved`, Warnung SharedUnknown).
+ *
+ * Die genaue Schreibweise geht vor, erst danach zaehlt der Alias, wie in
+ * `findByReleaseDir` und `vermerkSchluessel`. Fuehrt die Liste je beide Zeilen
+ * eines Release, beschreibt der Lauf so das vermerkte Paket und nicht das
+ * erste, das zufaellig auf denselben Alias faellt.
+ *
+ * Eine Modulfunktion und keine private Methode, damit
+ * release-alias-vergleich.test.mjs die echte Zeilenwahl faehrt.
+ *
+ * MO-096: Findet weder Name noch Alias eine Zeile, gilt die Regel aus
+ * stre-T-064 (`paketKennungAus`, Vergleich ueber den Releasekern). Die
+ * Variante waehlt in beiden Faellen `paketKennungAus`, also ohne Ruecksicht
+ * auf Gross- und Kleinschreibung.
+ *
+ * @param {Array<object>} releases  Zeilen aus listReleases
+ * @param {string}        releaseDir Releasename aus dem Vermerk
+ * @param {string}        variant    "4K", "HD" oder ""
+ * @returns {string|null}
+ */
+export function paketOrdnerAusListe(releases, releaseDir, variant) {
+  const liste = Array.isArray(releases) ? releases : []
+  const name = (r) => String(r?.release_dir || r?.filename || "").trim()
+  const genau = String(releaseDir || "").trim()
+  const row = (genau && liste.find(r => name(r) === genau))
+    || liste.find(r => BeneosInstallState.gleichesRelease(name(r), releaseDir))
+  if (!row) return paketKennungAus(liste, releaseDir, variant)
+  return paketKennungAus([row], name(row), variant)
+}
+
 export class BeneosNativeUninstaller {
   /**
    * @param {object}  opts
@@ -66,11 +103,15 @@ export class BeneosNativeUninstaller {
    * @param {string}  opts.packageId   on-disk pack dir for this variant
    * @param {string}  opts.label       display name, for progress + report
    */
-  constructor({ releaseDir, variant = "", packageId, label = "" } = {}) {
+  constructor({ releaseDir, variant = "", packageId, label = "", rueckfrage = false } = {}) {
     this.releaseDir = releaseDir
     this.variant    = variant || ""
     this.packageId  = packageId
     this.label      = label || releaseDir
+    // MO-095: nur mit Oberflaeche wird gefragt, ob fremd eingestufte Szenen
+    // mitgeloescht werden. Ohne die Option bleiben sie immer stehen.
+    this.rueckfrage = rueckfrage === true
+    this._fremdeFreigegeben = new Set()
     this._fp        = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker
     // Gesetzt nur, wenn das Manifest ausblieb und der Installationsvermerk
     // einsprang. Null heisst: es gilt der gewoehnliche Weg ueber das Tor.
@@ -84,6 +125,8 @@ export class BeneosNativeUninstaller {
     this.result = {
       docsDeleted: 0, foldersDeleted: 0, tracksRemoved: 0, playlistsDeleted: 0,
       filesCleared: 0, bytesFreed: 0, filesSkippedShared: 0, errors: [],
+      // MO-095: fremde Kundenszenen mit der Kennung einer Paketszene, {id,name}.
+      scenesKeptForeign: [],
     }
   }
 
@@ -224,7 +267,12 @@ export class BeneosNativeUninstaller {
       ? this.#docsAusVermerk(this._docsAusVermerk)
       : await this.#loadPackDocs(target.jsons)
 
+    // Gefragt wird vor dem ersten Loeschen.
+    await this.#fremdeSzenenErfragen(docs.byKey.scenes || [])
     await this.#deleteDocuments(docs)
+    // MO-095: eine stehen gelassene Szene behaelt ihre Dateien. Sonst bliebe sie
+    // stehen und zeigte danach eine geleerte Karte.
+    this.#dateienStehenGelassenerSzenen(target.assets, claimedByOthers)
     await this.#removePlaylistTracks(docs.playlists)
     await this.#deleteFolders(docs.folders)
     await this.#clearAssetFiles(target.assets, claimedByOthers)
@@ -260,6 +308,11 @@ export class BeneosNativeUninstaller {
       + `${r.tracksRemoved} playlist tracks, ${r.filesCleared} files (~${mb} MB freed), `
       + `${r.filesSkippedShared} files kept for other releases, ${r.errors.length} errors`)
 
+    if (r.scenesKeptForeign.length) {
+      const names = r.scenesKeptForeign.map(s => s.name || s.id).join(", ")
+      ui_?.warn?.(game.i18n.format("BENEOS.Cloud.Uninstall.KeptScenes", { names })
+        || `These scenes stay in your world because they may not belong to this release: ${names}`)
+    }
     if (r.errors.length) {
       ui_?.warn?.(game.i18n.format("BENEOS.Cloud.Uninstall.DoneWithErrors", { name: this.label, count: r.errors.length })
         || `${this.label} removed, but ${r.errors.length} step(s) reported problems (see console).`)
@@ -409,9 +462,7 @@ export class BeneosNativeUninstaller {
     try {
       const mgr = window.BeneosScenePacker
       if (!mgr?.listReleases) return null
-      // Die Regel steht seit stre-T-064 in `paketKennungAus`, die Umstellung
-      // einer Bestandswelt ruft sie ebenso.
-      return paketKennungAus(await mgr.listReleases(), releaseDir, variant)
+      return paketOrdnerAusListe(await mgr.listReleases(), releaseDir, variant)
     } catch (_) {
       return null
     }
@@ -478,7 +529,11 @@ export class BeneosNativeUninstaller {
       if (!cls || !collection) continue
       // Only ids that actually exist here: the user may have deleted some by
       // hand, and Foundry throws on unknown ids.
-      const ids = arr.map(d => String(d?._id)).filter(id => id && collection.get(id))
+      let ids = arr.map(d => String(d?._id)).filter(id => id && collection.get(id))
+      // Eine Szene mit der Kennung einer Paketszene ist nicht automatisch
+      // unsere (MO-095, Variante A): gleiche Kennung bei fremdem Namen und ohne
+      // Merker dieses Release ist eine Kundenszene, und die bleibt stehen.
+      if (spec.key === "scenes") ids = this.#nurEigeneSzenen(arr, ids, collection)
       if (!ids.length) continue
       try {
         const gone = await cls.deleteDocuments(ids)
@@ -486,6 +541,63 @@ export class BeneosNativeUninstaller {
       } catch (err) {
         this.#fail(`delete ${spec.key}`, err)
       }
+    }
+  }
+
+  /**
+   * MO-095, Rueckfrage (Betreiberentscheid 01.12.2026): fremd eingestufte
+   * Szenen in EINER Frage. Ja traegt sie in _fremdeFreigegeben ein, dann
+   * werden sie samt Dateien mit entfernt.
+   */
+  async #fremdeSzenenErfragen(packSzenen) {
+    if (!this.rueckfrage || !packSzenen.length) return
+    const coll = game.collections?.get?.(globalThis.Scene?.documentName)
+    if (!coll) return
+    const fremde = []
+    for (const d of packSzenen) {
+      const id = String(d?._id || "")
+      const cur = id ? coll.get(id) : null
+      if (cur && !istUnsereSzene(cur, d, this.releaseDir)) fremde.push({ id, name: String(cur.name || ""), packName: String(d?.name || "") })
+    }
+    if (!fremde.length) return
+    const ja = await BeneosPreInstallDialog.confirmForeignScenes({ szenen: fremde, art: "delete" })
+    if (ja) for (const s of fremde) this._fremdeFreigegeben.add(s.id)
+  }
+
+  /**
+   * Die Kennungen aus `ids`, deren Weltszene zum Release gehoert. Die anderen
+   * landen in result.scenesKeptForeign und im Konsolenprotokoll.
+   */
+  #nurEigeneSzenen(arr, ids, collection) {
+    const paket = new Map(arr.map(d => [String(d?._id), d]))
+    const eigene = []
+    for (const id of ids) {
+      const cur = collection.get(id)
+      if (this._fremdeFreigegeben.has(id) || istUnsereSzene(cur, paket.get(id), this.releaseDir)) { eigene.push(id); continue }
+      this.result.scenesKeptForeign.push({ id, name: String(cur?.name || "") })
+      console.warn(`BeneosNativeUninstaller | scene ${id} "${cur?.name || "?"}" shares a pack id but is not part of this release, kept`)
+    }
+    return eigene
+  }
+
+  /**
+   * Nimmt jede Datei des Release, die eine stehen gelassene Szene benutzt, in
+   * `claimed` auf, damit #clearAssetFiles sie nicht leert (MO-095). Gesucht
+   * wird der Zielpfad im Szenendokument als Text.
+   */
+  #dateienStehenGelassenerSzenen(assets, claimed) {
+    if (!this.result.scenesKeptForeign.length) return
+    const coll = game.collections?.get?.(globalThis.Scene?.documentName)
+    const texte = []
+    for (const { id } of this.result.scenesKeptForeign) {
+      const s = coll?.get?.(id)
+      if (!s) continue
+      try { texte.push(JSON.stringify(s.toObject ? s.toObject() : s)) }
+      catch (err) { this.#fail(`read kept scene ${id}`, err) }
+    }
+    for (const a of (assets || [])) {
+      const t = String(a?.target || "")
+      if (t && texte.some(x => x.includes(t))) claimed.add(t)
     }
   }
 

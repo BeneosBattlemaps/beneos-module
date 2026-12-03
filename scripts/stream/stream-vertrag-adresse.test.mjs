@@ -75,7 +75,7 @@ import { SETTING, assetUrl, GETEILT_RAUM } from "./stream-settings.mjs"
 const OHNE_GIT = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")))
 
 const WORKER = {
-  klon: "J:/Beneos_programming/beneos-stream-worker",
+  klon: "C:/Beneos/Beneos_programming/beneos-stream-worker",
   ref: process.env.VERTRAG_WORKER_REF || "origin/master",
 }
 const git = (...args) => execFileSync("git", ["-C", WORKER.klon, ...args],

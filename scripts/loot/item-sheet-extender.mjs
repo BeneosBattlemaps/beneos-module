@@ -200,6 +200,9 @@ export class ItemSheetExtender {
       originIconPath,
       frontCard,
       backCard,
+      // Bild fuer einen Ladefehler, siehe `karteFuerBlatt` (stre-T-785).
+      frontPlatzhalter: vorne.platzhalter,
+      backPlatzhalter: hinten.platzhalter,
       hasCards: !!(frontCard || backCard),
       tierTooltip: ItemSheetExtender._tierTooltip(loot.tier?.number),
     };

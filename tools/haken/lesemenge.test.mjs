@@ -43,7 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
-const G10_WERKZEUG = "J:/Beneos_programming/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
+const G10_WERKZEUG = "C:/Beneos/Beneos_programming/beneos-claude-hub/plugins/beneos-guardian/tools/g10-merge-zeile.mjs"
 const t = pruefstand("lesemenge.test: der Haken waehlt nach gemessener Lesemenge (MO-086, G11)")
 
 /** Umgebung ohne Git-Variablen eines aeusseren Hakens (GIT_INDEX_FILE zeigte sonst ins echte Repo). */

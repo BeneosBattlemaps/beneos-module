@@ -157,11 +157,88 @@ const seen = new Set()
 const queue = []
 let flushing = false
 
+/*
+ * DER TAKT DES MELDERS, seit stre-T-781.
+ *
+ * Bis dahin setzte jede Meldung einen eigenen `setTimeout(flush, 3000)`, und
+ * `flushing` verhinderte nur GLEICHZEITIGE POSTs. Ein Schwall, der laenger als
+ * drei Sekunden dauerte, schickte damit einen POST je 150 ms auf denselben
+ * Schluessel des Tores (`report:<minute>:<welt>`). KV nimmt etwa einen
+ * Schreibvorgang je Sekunde und Schluessel, das Tor antwortet darueber 503
+ * store-busy (stre-T-778), und der Melder las den Status nicht. In AC-10
+ * Lauf 1 gingen so 14 Meldungen verloren.
+ *
+ * Jetzt gilt:
+ *   - EIN Zeitgeber. Zwischen zwei POSTs liegen mindestens FENSTER_MS.
+ *   - Der erste Zeitgeber eines Fensters wartet zusaetzlich 0 bis VERSATZ_MS
+ *     zufaellig. Alle Clients einer Welt, Spielleiter wie Spieler, schreiben
+ *     in denselben Topf, und eine kaputte Szene trifft sie im selben Moment.
+ *   - Ein Stapel traegt hoechstens STAPEL_MAX Eintraege, und je UTC-Minute
+ *     gehen hoechstens MINUTE_MAX hinaus. Das Tor deckelt nach dem
+ *     Zusammenfuehren auf 50 je Welt und Minute und antwortet trotzdem 200;
+ *     was darueber liegt, faellt dort still weg. Den Anteil anderer Clients
+ *     derselben Welt kennt der Melder nicht, dieser Rest ist hingenommen.
+ *   - Ein Eintrag verlaesst die Schlange erst nach einer 2xx-Antwort. Bei 503
+ *     oder einem Wurf wird bis zu VERSUCHE_MAX mal wiederholt, nach
+ *     FENSTER_MS * 2^n (6, 12, 24 s) plus 0 bis VERSATZ_MS Zufall, danach
+ *     verworfen. Jede andere Antwort
+ *     verwirft sofort, denn ein Wiederholen aendert an 400 oder 413 nichts.
+ *   - Beim Entladen der Seite geht der Rest in einem letzten POST.
+ */
+const FENSTER_MS = 3000
+const VERSATZ_MS = 1000
+const STAPEL_MAX = 50
+const MINUTE_MAX = 50
+const SCHLANGE_MAX = 200
+const VERSUCHE_MAX = 3
+
+let zeitgeber = null
+let letzterPost = -Infinity
+let versuche = 0
+let unterwegs = 0
+let budgetMinute = ""
+let budgetGesendet = 0
+let entladenAn = false
+
 function key(entry) {
   return `${entry.reason}|${String(entry.url).split("?")[0]}`
 }
 
+/** Plant den naechsten Lauf, wenn keiner geplant ist. */
+function plane(abstand) {
+  if (zeitgeber !== null) return
+  zeitgeber = setTimeout(() => { zeitgeber = null; flush() }, Math.max(0, abstand))
+}
+
+/** Plant den naechsten Lauf neu, auch wenn schon einer steht. */
+function planeNeu(abstand) {
+  if (zeitgeber !== null) clearTimeout(zeitgeber)
+  zeitgeber = null
+  plane(abstand)
+}
+
+/** Wie lange es noch dauert, bis das Fenster nach dem letzten POST vorbei ist. */
+function fensterRest() {
+  return letzterPost + FENSTER_MS - Date.now()
+}
+
+/** Wie viele Eintraege in dieser UTC-Minute noch hinausgehen duerfen. */
+function budgetRest() {
+  const minute = new Date().toISOString().slice(0, 16)
+  if (minute !== budgetMinute) {
+    budgetMinute = minute
+    budgetGesendet = 0
+  }
+  return MINUTE_MAX - budgetGesendet
+}
+
+const erfolgreich = (status) => status >= 200 && status < 300
+// 0 steht fuer einen Wurf im Abruf.
+const wiederholbar = (status) => status === 503 || status === 0
+
 async function flush() {
+  // Laeuft ein POST, plant dessen Ende nach (siehe unten); bis stre-T-781
+  // blieb eine Meldung hier liegen, bis eine naechste kam.
   if (flushing || !queue.length) return
   // Ohne Verbindung wird nicht gemeldet.
   //
@@ -172,12 +249,54 @@ async function flush() {
   // drei verbliebenen Fehler beim Weltstart ohne Netz war dieser.
   //
   // Die Warteschlange bleibt stehen. Kommt die Verbindung zurueck, geht der
-  // naechste Lauf mit allem, was sich angesammelt hat.
-  if (isOffline()) return
+  // naechste Lauf mit allem, was sich angesammelt hat. Ohne Netz faellt
+  // dabei nichts auf den Draht, der Takt fragt nur den Zustand.
+  if (isOffline()) {
+    plane(FENSTER_MS)
+    return
+  }
+  const rest = budgetRest()
+  if (rest <= 0) {
+    plane(Math.max(60000 - (Date.now() % 60000), fensterRest()))
+    return
+  }
+  const stapel = queue.slice(0, Math.min(STAPEL_MAX, rest))
   flushing = true
-  const batch = queue.splice(0, queue.length)
+  unterwegs = stapel.length
+  letzterPost = Date.now()
+  let status = 0
   try {
-    await fetch(`${streamBase()}/report`, {
+    status = await sende(stapel)
+  } finally {
+    flushing = false
+    unterwegs = 0
+  }
+  if (erfolgreich(status)) {
+    queue.splice(0, stapel.length)
+    versuche = 0
+    // Waehrend des await laeuft kein zweiter flush, also kein budgetRest():
+    // die Minute des Budgets ist noch die des Versands.
+    budgetGesendet += stapel.length
+  } else if (wiederholbar(status) && versuche < VERSUCHE_MAX) {
+    versuche += 1
+    // Auch hier der Zufallsversatz: Clients, die im selben Moment 503
+    // bekamen, stiessen sonst nach 6, 12 und 24 s wieder zusammen.
+    planeNeu(FENSTER_MS * 2 ** versuche + Math.random() * VERSATZ_MS)
+    return
+  } else {
+    queue.splice(0, stapel.length)
+    versuche = 0
+    // Ohne Adresse und ohne Schluessel: die Zeile steht in der Konsole des
+    // Kunden.
+    console.warn(`Beneos Stream | ${stapel.length} failure report(s) could not be delivered (status ${status || "network"}) and were dropped`)
+  }
+  if (queue.length) plane(fensterRest())
+}
+
+/** Ein POST an /report. Gibt den Status zurueck, 0 bei einem Wurf. */
+async function sende(stapel) {
+  try {
+    const antwort = await fetch(`${streamBase()}/report`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -208,15 +327,35 @@ async function flush() {
         // Die Vorgabe ist `false`. Fuer eine Kundenwelt aendert sich also
         // nichts, und wer einen Pruefstand betreibt, traegt es einmal ein.
         bench: istPruefstand(),
-        entries: batch,
+        entries: stapel,
       }),
       keepalive: true,
     })
+    return Number(antwort?.status) || 0
   } catch (_) {
-    // A report that cannot be sent is not worth breaking anything over.
-  } finally {
-    flushing = false
+    // A report that cannot be sent is not worth breaking anything over. Der
+    // Wurf zaehlt wie 503 und wird wiederholt.
+    return 0
   }
+}
+
+/*
+ * BEIM ENTLADEN DER SEITE geht der Rest sofort, ohne Ruecksicht auf das
+ * Fenster, mit `keepalive`. Das ist ein bester Versuch: die Antwort liest
+ * niemand mehr, ein 503 in diesem Moment ist nicht wiederholbar, und was ueber
+ * STAPEL_MAX liegt, bleibt zurueck. Beides ist hingenommen (stre-T-781).
+ * Eintraege, die gerade in einem POST unterwegs sind, gehen nicht doppelt.
+ */
+function beimEntladen() {
+  if (!streamEnabled() || isOffline()) return
+  const ab = flushing ? unterwegs : 0
+  const stapel = queue.slice(ab, ab + STAPEL_MAX)
+  if (!stapel.length) return
+  queue.splice(ab, stapel.length)
+  if (zeitgeber !== null) clearTimeout(zeitgeber)
+  zeitgeber = null
+  letzterPost = Date.now()
+  sende(stapel)
 }
 
 export function reportFailure(entry) {
@@ -227,10 +366,18 @@ export function reportFailure(entry) {
   const sicher = { ...entry, url: ohneSchluessel(entry?.url) }
   const id = key(sicher)
   if (seen.has(id)) return
+  // Gegen eine Schleife im Client. Vor `seen`, damit dieselbe Meldung spaeter
+  // noch Platz findet.
+  if (queue.length >= SCHLANGE_MAX) return
   seen.add(id)
   queue.push({ ...sicher, at: new Date().toISOString() })
-  // Collect for a moment so a scene full of failures travels as one report.
-  setTimeout(flush, 3000)
+  if (!entladenAn && typeof globalThis.addEventListener === "function") {
+    globalThis.addEventListener("pagehide", beimEntladen)
+    entladenAn = true
+  }
+  // Sammeln, damit eine Szene voller Fehler als ein Bericht reist; siehe
+  // "DER TAKT DES MELDERS" oben.
+  plane(Math.max(FENSTER_MS + Math.random() * VERSATZ_MS, fensterRest()))
 }
 
 export function reportedSoFar() {

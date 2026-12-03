@@ -280,11 +280,19 @@ const SPERRZEILEN = ATTR.split("\n")
  * `* export-ignore` blieb gruen. Gemeint ist der Stern ALLEIN, also nicht
  * `*.test.mjs` oder `*.code-workspace`. */
 const WEIT_MUSTER = /^(?:\*\/?(?=\s|$)|(?:docs|icons|assets|lang|ui|fonts|scripts|templates|css|data)\b)/
-const istWeit = (z) => WEIT_MUSTER.test(z)
+/* Eine Zeile, die genau EINE Datei nennt (Pfad mit Endung, ohne Stern), kann
+ * nichts ausser dieser Datei treffen und gilt nicht als weit (MO-096: die
+ * Testhilfe scripts/cloud-v2/installer-testwelt.mjs aus MO-095). */
+const EINE_DATEI = /^[^*\s]+\/[^*\s/]+\.[A-Za-z0-9]+\s/
+const istWeit = (z) => WEIT_MUSTER.test(z) && !EINE_DATEI.test(z)
 wahr("[Muster] * und */ und docs/ gelten als zu weit",
   istWeit("* export-ignore") && istWeit("*/ export-ignore") && istWeit("docs/ export-ignore"))
 wahr("[Muster] *.test.mjs und *.code-workspace gelten nicht als zu weit",
   !istWeit("*.test.mjs export-ignore") && !istWeit("*.code-workspace export-ignore"))
+wahr("[Muster] scripts/ bleibt weit, eine einzelne Datei darunter nicht",
+  istWeit("scripts/ export-ignore") && !istWeit("scripts/x/y.mjs export-ignore"))
+wahr("[Muster] ein Stern unter scripts/ bleibt weit",
+  istWeit("scripts/x/*.mjs export-ignore"))
 const WEIT = SPERRZEILEN.filter(istWeit)
 wahr(
   `keine der ${SPERRZEILEN.length} Sperrzeilen trifft einen Produktordner`,

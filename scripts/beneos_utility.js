@@ -8,6 +8,8 @@ import { headCheck as beneosHeadCheck } from "./beneos-asset-watcher.js";
 import { ansichtGeprueft, ansichtGibtEs } from "./stream/stream-posen.mjs";
 import { zerlegeAdresse, schluesselfreiAdresse } from "./stream/stream-settings.mjs";
 import { entsperre, sperre, verwirfImRiegel } from "./kompendium-riegel.mjs";
+import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
+import { felderAnlegen, mitWarlockRueckfall, pactLage } from "./pact-wahl.mjs";
 
 /********************************************************************************* */
 globalThis.BENEOS_MODULE_NAME = "Beneos Module"
@@ -1180,7 +1182,7 @@ export class BeneosUtility {
     this.m_z = 987654321
     this.seed(Date.now())
 
-    Handlebars.registerHelper('isEmpty', function (text) {
+    Handlebars.registerHelper('beneosIsEmpty', function (text) {
       if (typeof text !== 'string' && typeof text !== 'object') return false
       return text.length === 0
     })
@@ -1196,7 +1198,7 @@ export class BeneosUtility {
       if (typeof text !== 'string') return text
       return text.charAt(0).toUpperCase() + text.slice(1)
     })
-    Handlebars.registerHelper('getTagDescription', function (text) {
+    Handlebars.registerHelper('beneosTagDescription', function (text) {
       return BeneosDatabaseHolder.getTagDescription(text)
     })
     Handlebars.registerHelper('beneosLowerCase', function (text) {
@@ -1244,15 +1246,19 @@ export class BeneosUtility {
   }
 
   /********************************************************************************** */
+  /* V14: the Level the scene opens on (initialLevel), so reading and writing  */
+  /* always hit the same Level. V13 has no levels and keeps it on the scene.    */
   static getSceneBackgroundSrc(scene) {
-    if (scene.firstLevel) return scene.firstLevel.background?.src;
+    const main = sceneMainLevel(scene);
+    if (main) return main.background?.src;
     return scene.background?.src;
   }
 
   /********************************************************************************** */
   static async updateSceneBackgroundSrc(scene, srcPath) {
-    if (scene.firstLevel) {
-      await scene.firstLevel.update({"background.src": srcPath});
+    const main = sceneMainLevel(scene);
+    if (main) {
+      await main.update({"background.src": srcPath});
     } else {
       await scene.update({'background.src': srcPath});
     }
@@ -1528,16 +1534,26 @@ export class BeneosUtility {
   }
 
   /**
-   * Mutate a spell item's data object to be cast via Pact Magic. dnd5e 5.x
-   * uses `system.method`; older versions used `system.preparation.mode`. We
-   * write both so Beneos installs work across the supported version range.
+   * Pact class and regular spellcasting classes of an actor (stre-T-779).
+   * Older characters may lack `spellcastingClasses` while isWarlockActor
+   * still finds the Warlock class item; they count as a pure Warlock.
    */
-  static applyPactMagicToSpellData(itemData) {
+  static pactLageFuer(actor) {
+    const lage = pactLage(actor?.spellcastingClasses);
+    return mitWarlockRueckfall(lage, !lage.pact && BeneosUtility.isWarlockActor(actor));
+  }
+
+  /**
+   * Write the chosen casting into a spell item's data object. `felder` comes
+   * from pactFelder (scripts/pact-wahl.mjs) and carries `sourceItem`, so dnd5e
+   * keeps the choice instead of assigning its own class (stre-T-779). Without
+   * `felder` the spell is marked as Pact Magic in both the dnd5e 5.x field
+   * `method` and the older `preparation.mode`.
+   */
+  static applyPactMagicToSpellData(itemData, felder = { method: "pact", preparation: { mode: "pact" } }) {
     if (!itemData || itemData.type !== "spell") return itemData;
     if (!itemData.system) itemData.system = {};
-    itemData.system.method = "pact";
-    if (!itemData.system.preparation) itemData.system.preparation = {};
-    itemData.system.preparation.mode = "pact";
+    felderAnlegen(itemData.system, felder);
     return itemData;
   }
 
@@ -1585,11 +1601,12 @@ export class BeneosUtility {
 
   /**
    * Every switchable battlemap reference on a scene: the background when it is
-   * one, plus every tile that carries one. Both are collected, not just the
-   * background, because rotated maps are placed as a rotated tile on a scene
-   * whose background is empty, and some scenes carry a non-Beneos background
-   * next to the real battlemap tile.
-   * @returns {Array<{kind: "scene"|"tile", id?: string, src: string}>}
+   * one (on V14 the background of every Level, main Level first), plus every
+   * tile that carries one. Both are collected, not just the background,
+   * because rotated maps are placed as a rotated tile on a scene whose
+   * background is empty, and some scenes carry a non-Beneos background next to
+   * the real battlemap tile.
+   * @returns {Array<{kind: "scene"|"level"|"tile", id?: string, main?: boolean, src: string}>}
    */
   /**
    * Traegt die Szene Streaming-Markierungen?
@@ -1625,9 +1642,22 @@ export class BeneosUtility {
     // holen, ist eine eigene Sache und keine Umbenennung von Dateiendungen.
     if (BeneosUtility.isStreamedScene(scene)) return targets
 
-    const bg = BeneosUtility.getSceneBackgroundSrc(scene)
-    if (bg && !BeneosUtility.isAbsoluteRef(bg) && BeneosUtility.BENEOS_MAP_FILE.test(bg)) {
-      targets.push({ kind: "scene", src: bg })
+    // V14: every Level can carry its own battlemap, the main Level comes first.
+    // V13 has no levels and keeps the background on the scene.
+    const levels = sceneLevels(scene)
+    if (levels.length) {
+      const main = sceneMainLevel(scene)
+      for (const level of levels) {
+        const src = level.background?.src
+        if (src && !BeneosUtility.isAbsoluteRef(src) && BeneosUtility.BENEOS_MAP_FILE.test(src)) {
+          targets.push({ kind: "level", id: level.id, main: level === main, src })
+        }
+      }
+    } else {
+      const bg = scene.background?.src
+      if (bg && !BeneosUtility.isAbsoluteRef(bg) && BeneosUtility.BENEOS_MAP_FILE.test(bg)) {
+        targets.push({ kind: "scene", src: bg })
+      }
     }
     for (const tile of scene.tiles) {
       const src = tile.texture?.src
@@ -1840,8 +1870,12 @@ export class BeneosUtility {
     if (!state) return undefined
     const wanted = (fileType === "webm") ? "toStatic" : "toAnimated"
     if (state.command !== wanted) return undefined
-    const first = state.targets[0]
-    return (first.kind === "scene") ? "scene" : first.id
+    // "scene" means the background getBattlemapSrcPath reads, which is the main
+    // Level on V14. A battlemap on another Level has no answer in this
+    // contract, so it falls through to the first tile, as before Levels.
+    const background = state.targets.find(t => t.kind === "scene" || (t.kind === "level" && t.main))
+    if (background) return "scene"
+    return state.targets.find(t => t.kind === "tile")?.id
   }
 
   /********************************************************************************** */
@@ -1889,11 +1923,54 @@ export class BeneosUtility {
 
     const tileUpdates = state.targets.filter(t => t.kind === "tile")
       .map(t => ({ _id: t.id, "texture.src": t.target }))
+    const levelUpdates = state.targets.filter(t => t.kind === "level")
+      .map(t => ({ _id: t.id, "background.src": t.target }))
     const background = state.targets.find(t => t.kind === "scene")
 
     BeneosUtility.debugMessage("Static switch: ", { command: state.command, targets: state.targets })
-    if (background) await BeneosUtility.updateSceneBackgroundSrc(scene, background.target)
-    if (tileUpdates.length) await scene.updateEmbeddedDocuments("Tile", tileUpdates)
+    let failure = null
+    try {
+      if (levelUpdates.length) await scene.updateEmbeddedDocuments("Level", levelUpdates)
+      if (background) await BeneosUtility.updateSceneBackgroundSrc(scene, background.target)
+      if (tileUpdates.length) await scene.updateEmbeddedDocuments("Tile", tileUpdates)
+    } catch (e) {
+      failure = e
+    }
+    // The core can drop a write without throwing (a vetoing preUpdate hook, a
+    // tile that fails validation), so success is read off the documents.
+    if (!failure && state.targets.every(t => BeneosUtility._switchTargetSrc(scene, t) === t.target)) return true
+
+    // Half a switch leaves the scene mixed, and the next click would only ever
+    // heal it towards "static". Put every target that already moved back.
+    const moved = state.targets.filter(t => BeneosUtility._switchTargetSrc(scene, t) === t.target)
+    await BeneosUtility._writeSwitchTargets(scene, moved, t => t.src)
+    const unchanged = state.targets.every(t => BeneosUtility._switchTargetSrc(scene, t) === t.src)
+    console.error("Beneos | Static switch did not apply completely", failure ?? "a write was dropped without an error")
+    ui.notifications.error(game.i18n.localize(unchanged ? "BENEOS.Scene.StaticMap.SwitchFailed" : "BENEOS.Scene.StaticMap.SwitchPartial"))
+    return false
+  }
+
+  /** The battlemap path a switch target currently carries on its document. */
+  static _switchTargetSrc(scene, t) {
+    if (t.kind === "level") return scene.levels?.get(t.id)?.background?.src
+    if (t.kind === "tile") return scene.tiles?.get(t.id)?.texture?.src
+    return BeneosUtility.getSceneBackgroundSrc(scene)
+  }
+
+  /** Write the given targets to pick(t). Each kind on its own, so one refusal
+   *  does not stop the others; the caller reads the result off the documents. */
+  static async _writeSwitchTargets(scene, targets, pick) {
+    const levels = targets.filter(t => t.kind === "level").map(t => ({ _id: t.id, "background.src": pick(t) }))
+    const tiles = targets.filter(t => t.kind === "tile").map(t => ({ _id: t.id, "texture.src": pick(t) }))
+    const background = targets.find(t => t.kind === "scene")
+    const steps = [
+      levels.length && (() => scene.updateEmbeddedDocuments("Level", levels)),
+      background && (() => BeneosUtility.updateSceneBackgroundSrc(scene, pick(background))),
+      tiles.length && (() => scene.updateEmbeddedDocuments("Tile", tiles))
+    ].filter(Boolean)
+    for (const step of steps) {
+      try { await step() } catch (e) { console.error("Beneos | Static switch rollback step failed", e) }
+    }
   }
 
   /********************************************************************************** */
