@@ -234,8 +234,8 @@ try {
     String(baustein?.erklaere?.({ getoetet: true, ms: 5, signal: null, stderr: [] }, grund("doppelwache")) ?? "")
       .includes("Zeitgrenze 1500000 ms"), true)
 
-  // The call sites in the runner, read from its source: the runner starts on
-  // import and cannot be loaded here. --alle-saetze is cut out, it runs no set
+  // The call sites in the runner, read from its source: importing it runs
+  // nothing since MO-126, and the call sites are only visible in the text. --alle-saetze is cut out, it runs no set
   // from the limit table and keeps the plain --zeitgrenze.
   const quelle = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "stream-sabotagen.mjs"), "utf8")
   const start = quelle.indexOf('if (process.argv.includes("--alle-saetze")) {')

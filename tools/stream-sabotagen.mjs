@@ -223,9 +223,9 @@
  * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
-import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, readdirSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
@@ -3574,13 +3574,19 @@ const EIGENPROBEN = {
  * nur sinken (lesemenge.mjs). Alles ab hier laeuft deshalb nur, wenn diese
  * Datei selbst gestartet wird, wie in `tools/bench-sabotagen.mjs`.
  *
+ * Die Weiche vergleicht beide Seiten nach realpath: Node startet das
+ * Hauptmodul unter seinem echten Pfad, argv[1] behaelt einen Junction- oder
+ * Linkpfad. Ein reiner Pfadvergleich liefe dann still mit Austritt 0 durch,
+ * und regression.mjs werte das als gruen (Kalt-Review MO-126).
+ *
  * Der Rumpf von `hauptlauf` ist bewusst nicht eingerueckt:
  * `tools/regression.mjs` liest `const NUR_AUF_ZURUF` per Muster am
  * Zeilenanfang aus diesem Quelltext.
  */
 export { SABOTAGEN };
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const echt = (p) => { try { return realpathSync(p); } catch { return null; } };
+if (process.argv[1] && echt(process.argv[1]) === echt(fileURLToPath(import.meta.url))) {
   await hauptlauf();
 }
 

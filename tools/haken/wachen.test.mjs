@@ -106,7 +106,7 @@ const DOMAENE = {
 }
 const domaeneVon = (satz) => Object.keys(DOMAENE).find((d) => DOMAENE[d].includes(satz)) ?? "stre"
 // modul: 8 seit regression-planen.test (MO-094); 7 seit tree-rebuild (MO-085).
-// stre: 14 benannte (dazu kompendium-riegel-bench, seit stre-T-496 die
+// stre: 15 benannte (dazu kompendium-riegel-bench, seit stre-T-496 die
 // Schluesselpruefung der Sprachdateien, seit MO-086 lesemenge.test, seit
 // MO-126 sabotage-anker.test) und die Sammlung, die saetze() als eigenen Satz
 // zaehlt, also 16. DIE ZAHL IST DER
