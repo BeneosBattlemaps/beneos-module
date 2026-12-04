@@ -22,7 +22,9 @@ computer, wherever in the world they sit.
 **Creatures work the same way now.** The token on the canvas and its top-down
 view come from our servers. The portrait you see in the actor list stays on
 your disk on purpose, so that list is never empty, with or without a
-connection. Items and spells still install the old way in this build.
+connection. Beneos items stream the front and back of their trading card the
+same way, while their icon stays on your disk. Spells still install the old
+way in this build.
 
 ### What you need
 
@@ -47,8 +49,8 @@ explains the change.
 
 ### What to try
 
-Eleven things, in order. None takes longer than a few minutes, and the last two
-need a second person. Work through them once, then play a normal session and
+Thirteen things, in order. None takes longer than a few minutes, and the last
+two are about playing, with a second person. Work through them once, then play a normal session and
 forget the list. The session is the real test; the list only makes sure
 nothing is skipped by accident.
 
@@ -65,7 +67,9 @@ the first three seconds were a still picture" is a better one.
    explanation that opens make sense to you? That text is new, and we would
    rather hear it is confusing now than after release.
 5. **Keep one scene offline.** Right-click a scene in the sidebar, choose
-   "Keep offline", wait for it to finish. Does the storage bar move?
+   "Keep offline", wait for it to finish. Does the storage bar move? A whole
+   folder works the same way with "Keep all offline", and "Remove Offline
+   Data" frees the space again.
 6. **Pull the plug.** Turn off your internet. Open the scene you kept, then one
    you did not. Turn the internet back on afterwards and open both again.
 7. **Install a creature.** Open the Cloud window, install any creature, and
@@ -81,17 +85,37 @@ the first three seconds were a still picture" is a better one.
    the map, then reload. You should see a picture that says "offline", not an
    empty square and not a broken image. Turn the internet back on and reload
    again: the real creature should be back.
-10. **Play with a player.** Have someone join and move a token on a streamed
+10. **Flip an item card.** Install a Beneos item from the Cloud window and
+    open it (D&D 5e). Its trading card appears next to the item sheet. Click
+    the card ("Tap to flip") and it turns to the back. Inside the sheet,
+    "Show Trading Card" opens both sides at once, "Front Card" and "Back
+    Card". Then turn off your internet and open the item again: a card that
+    cannot load should show a locked card picture, not a broken image and not
+    an empty square.
+11. **Switch an existing world.** Best on a copy of a world that already holds
+    Beneos maps or creatures from the normal module. As the GM, open **Game
+    Settings**, then **Configure Settings**, find "Beneos: Switch World to
+    Streaming" in the section of the Beneos Module, and click "Open". The
+    window "Switch World to Streaming" first counts without changing
+    anything: "Creatures", "Maps" and "Places to rewrite", and under "Stays
+    local" anything it leaves alone, with the reason. Counting needs a
+    connection, because it checks every picture on our servers first. Click
+    "Switch to streaming" and watch the counter, then open a switched scene
+    and a switched creature. If you try "Stop" halfway, tell us what the
+    window said afterwards. Finally click "Switch back to local files" and
+    check that everything shows again from your disk. No file is deleted
+    either way.
+12. **Play with a player.** Have someone join and move a token on a streamed
     map. Ask them roughly where they are and whether it felt slower than usual.
-11. **Play a real session.** Two or three hours, several scenes, several
+13. **Play a real session.** Two or three hours, several scenes, several
     creatures, the normal mess. This is the one that matters.
 
 **Two things we already know, so please do not spend time on them.**
 
-- **Keeping a creature offline does not work yet.** You can keep a *map*
-  offline, and that works. A creature is not carried along, and the switch for
-  it is not built. If you play without a connection, expect the "offline"
-  picture on your creatures.
+- **Creatures are not kept offline.** You can keep a *map* offline, and that
+  works. Offline storage covers maps only, so a creature is not carried along.
+  If you play without a connection, expect the "offline" picture on your
+  creatures.
 - **A creature with very many variants can fail to install.** We have one in
   the catalogue with twenty, and it does not get through. If an install fails,
   the module now tells you so and names the creature. **Send us that name.** It
@@ -183,6 +207,33 @@ are a different matter.** A creature that fails to install posts nothing to the
 gate, because nothing was fetched; since 2026-11-06 the module shows the tester
 a message naming the creature instead. That message is the only trace, so the
 tester has to pass it on.
+
+### Where each step lives in the code
+
+Checked against `stream-beta` at 76b6da4f on 2026-12-04. Every label in the
+steps above is quoted word for word from `lang/en.json`.
+
+- **Item cards streamed, spells local:** `scripts/beneos_cloud.js:2911-2948`
+  (item cards through the gate, icon local), `:3138-3178` (spells upload
+  every picture locally).
+- **Flip card:** `scripts/codex2/item-companion.mjs:529-540` (attaches to
+  the dnd5e item sheet), `templates/codex2/companion-flipper.hbs`,
+  "Tap to flip" in `templates/codex2/companion-side.hbs:124`. Card inside the
+  sheet: `templates/loot/item-sheet-extras.hbs:36-53`. Locked card on a load
+  error: `scripts/stream/stream-karten.mjs:280` and `:306`.
+- **Keep offline:** `scripts/stream/stream-scene-ui.mjs:368-432`, labels at
+  `lang/en.json:2436-2441`.
+- **Creatures not kept offline:** no code for it, and the module says so to
+  the customer in `lang/en.json:2485`, `:2589` and `:2676`. Decided on
+  2026-12-04: offline storage covers maps only, creatures are not kept
+  offline.
+- **Switch an existing world (T-064, T-759, T-788):** settings entry
+  `scripts/stream/stream-umstellung-window.mjs:395-402` (GM only), dry count
+  on open `:288-298`, end messages `:346-352`, layout
+  `templates/stream/umstellung.hbs`, labels `lang/en.json:2683-2710`. Rewrite
+  and undo keep every file: `scripts/stream/stream-umstellung.mjs:4-8`.
+  Known gap worth watching in reports: "Stop" has no message of its own and
+  ends with the normal "Switched ... entries" line.
 
 ### Bump the version before the first invitation
 
