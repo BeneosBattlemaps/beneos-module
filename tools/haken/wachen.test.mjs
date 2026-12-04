@@ -107,13 +107,14 @@ const DOMAENE = {
 const domaeneVon = (satz) => Object.keys(DOMAENE).find((d) => DOMAENE[d].includes(satz)) ?? "stre"
 // modul: 7 seit tree-rebuild (MO-085), nachgezogen mit MO-086.
 // stre: 14 benannte (dazu kompendium-riegel-bench, seit stre-T-496 die
-// Schluesselpruefung der Sprachdateien, seit MO-086 lesemenge.test) und die
-// Sammlung, die saetze() als eigenen Satz zaehlt, also 15. DIE ZAHL IST DER
+// Schluesselpruefung der Sprachdateien, seit MO-086 lesemenge.test, seit
+// MO-126 sabotage-anker.test) und die Sammlung, die saetze() als eigenen Satz
+// zaehlt, also 16. DIE ZAHL IST DER
 // STAND, NICHT EIN ABSTAND DARUNTER: stand sie darunter, blieb der Verlust eines
 // Satzes gruen (Sabotage W3 in tools/stream-sabotagen.mjs, gemessen am 26.11.2026
 // auf 883acf3 und erneut mit MO-086). Wer in stre.sh einen Satz dazunimmt, zieht
 // sie hier nach.
-const MINDEST = { basis: 3, modul: 7, stre: 15 }
+const MINDEST = { basis: 3, modul: 7, stre: 16 }
 
 /**
  * Die Saetze, die in `text` ohne `waehle` mit ihrem eigenen Namen gefahren

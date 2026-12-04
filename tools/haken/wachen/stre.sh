@@ -320,6 +320,16 @@ then
   fahre "tools/bench-sabotagen.test.mjs" "bench-sabotagen.test.mjs"
 fi
 
+# Die Anker beider Sabotagebaenke (MO-126). S352 und S353 brachen still, weil
+# ein Commit die geankerte Stelle aenderte und erst der naechste volle
+# Bankdurchlauf es sah. Die Lesemenge dieses Satzes sind beide Tabellen und
+# jede geankerte Datei, er laeuft also genau bei einem Commit, der einen Anker
+# brechen kann. Gemessen rund 0,5 s. Ohne Lesemenge laeuft er auf jeden Commit.
+if waehle "tools/haken/sabotage-anker.test.mjs"
+then
+  fahre "tools/haken/sabotage-anker.test.mjs" "sabotage-anker.test.mjs"
+fi
+
 # Die Dateipruefung des Kreaturen-Installers, wenn sie angefasst wird.
 #
 # WARUM SIE DAZUKOMMEN MUSSTE, am 08.11.2026 mit `OP-PRJ-170`.
