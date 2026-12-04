@@ -25,6 +25,15 @@
  * die Regression faengt sie mit --pruefen: ein Merge-Commit (kein
  * pre-commit), `--no-verify`, und Lesestellen ausserhalb des Repos.
  *
+ * DREI FORMEN (MO-087): eine Datei `a/b.mjs` beruehrt bei jedem Status, auch
+ * mit Pfaden darunter. Eine Auflistung `a/` (readdir, Namen aus `git
+ * ls-files`) beruehrt nur bei A, D, R, C und T, denn der Inhalt einer Datei
+ * aendert keine Auflistung; bis MO-087 lief wachen.test (Eintrag `scripts/`)
+ * so bei jeder geaenderten Datei unter scripts/, rund 50 s je Commit. Ein
+ * Inhalt `a/**` (Ordnerkopie, Blob-Hashes) beruehrt bei jedem Status. Die
+ * Invariante haelt, weil die Nachmessung eine neue Dateilesung unter einer
+ * Auflistung als Wachstum zaehlt (`decktLesen`).
+ *
  * UNBESTIMMT ist ein Satz, dessen Lesemenge die Spur nicht vollstaendig
  * sehen kann: ein Fremdprozess im Repo (etwa `git diff`, `npx`, `sh`), oder
  * Austritt 2 beim Messen (nicht messbar, etwa ohne Foundry oder ohne
@@ -127,6 +136,13 @@ const innen = (wurzel, abs) => {
 }
 const HEX = /^[0-9a-f]{7,40}$/i
 const LESENDE_GIT = new Set(["rev-parse", "--version", "version", "config", "var"])
+/**
+ * Schalter, unter denen `git ls-files` bzw. `git ls-tree` nur Namen ausgibt
+ * (MO-087). Jeder andere zeigt Inhalt (`-s` Blob-Hashes, `--others` haengt an
+ * der .gitignore, `ls-tree` ohne `--name-only` nennt Blob-Hashes).
+ */
+const NAMEN_LS_FILES = new Set(["-z", "--cached", "-c", "--full-name", "--error-unmatch"])
+const NAMEN_LS_TREE = new Set(["-r", "-d", "-t", "-z", "--name-only", "--name-status"])
 
 /** Liest die Spurdatei eines Laufs. */
 export function spurLesen(datei) {
@@ -140,11 +156,34 @@ export function spurLesen(datei) {
  * fehlend. Bis zum Kalt-Review von MO-086 fiel eine vorhandene unverfolgte
  * Datei heraus; wurde sie spaeter vorgemerkt, lief der Satz nicht, und fehlte
  * sie beim naechsten Lauf (frischer Nachtbaum), galt sie als neu gelesen.
+ *
+ * Drei Formen (MO-087): eine Datei `a/b.mjs`, eine Auflistung `a/` (readdir,
+ * Namen aus `git ls-files`/`ls-tree`, `git show <rev>:<ordner>/`) und ein
+ * Inhalt `a/**` (Ordnerkopie, `ls-files`/`ls-tree` mit Inhaltsschaltern,
+ * `rev-parse`/`cat-file` mit Ordnerpfad, `cat-file --batch`). Eine
+ * Namensabfrage ist immer eine Auflistung, auch fuer eine verfolgte Datei.
+ *
+ * `verfolgt` (die Pfade des Index) erkennt einen Ordner, der ohne `/`
+ * gelesen wird. `existsSync` oder `statSync` auf einen verfolgten Ordner ist
+ * eine Auflistung: Dasein und Eintraege des Ordners aendern sich mit A, D und
+ * R darunter, nicht mit M. `rev-parse`/`cat-file` auf ihn ist Inhalt, `show`
+ * Auflistung. Ohne diese Erkennung stand `existsSync(tools/haken/wachen)` als
+ * Dateiform in der Spur, und die Nachmessung im Haken meldete Wachstum
+ * gegen die Auflistung `tools/haken/wachen/` (MO-087).
  */
 export function auswerten(eintraege, wurzel, verfolgt) {
   const menge = new Set()
   const gruende = new Set()
   let sabotage = false
+  let ordnerMenge = null
+  const istOrdner = (rel) => {
+    if (!verfolgt) return false
+    if (!ordnerMenge) {
+      ordnerMenge = new Set()
+      for (const v of verfolgt) for (let i = v.indexOf("/"); i > 0; i = v.indexOf("/", i + 1)) ordnerMenge.add(v.slice(0, i))
+    }
+    return ordnerMenge.has(rel)
+  }
   const datei = (rel) => {
     if (rel === "." || rel === ".git" || rel.startsWith(".git/")) return
     menge.add(rel)
@@ -152,11 +191,16 @@ export function auswerten(eintraege, wurzel, verfolgt) {
   for (const e of eintraege) {
     if (e.art === "lies" || e.art === "lade") {
       const rel = innen(wurzel, e.pfad)
-      if (rel) datei(rel)
+      if (rel && istOrdner(rel)) menge.add(`${rel}/`)
+      else if (rel) datei(rel)
     } else if (e.art === "verzeichnis") {
       const rel = innen(wurzel, e.pfad)
       if (!rel || rel === ".git" || rel.startsWith(".git/")) continue
       menge.add(rel === "." ? "" : `${rel}/`)
+    } else if (e.art === "kopie") {
+      const rel = innen(wurzel, e.pfad)
+      if (!rel || rel === ".git" || rel.startsWith(".git/")) continue
+      menge.add(rel === "." ? "**" : `${rel}/**`)
     } else if (e.art === "kind") {
       const alle = [e.befehl, ...e.args]
       if (alle.some((a) => /sabotagen\.mjs$/.test(a) || a === "--sabotage")) sabotage = true
@@ -191,8 +235,16 @@ export function auswerten(eintraege, wurzel, verfolgt) {
           if (HEX.test(m[1])) continue // fester Stand: aendert sich mit keinem Commit
           const pfad = m[1] === "" ? m[2].replace(/^[0-3]:/, "") : m[2] // :0:<pfad> ist eine Indexstufe
           const rel = pfad.startsWith("./") ? innen(wurzel, path.resolve(cwd ?? wurzel, pfad)) : norm(pfad)
-          if (rel) datei(rel)
+          // Ein Ordner unter rev-parse oder cat-file ist ein Baum-Hash bzw. eine
+          // Liste mit Blob-Hashes: Inhalt, der sich bei M aendert (MO-087).
+          // `show <rev>:<ordner>/` nennt nur Namen und bleibt Auflistung.
+          const ordner = rel && (rel.endsWith("/") || istOrdner(rel)) ? `${rel.replace(/\/$/, "")}/` : null
+          if (ordner && sub !== "show") menge.add(`${ordner}**`)
+          else if (ordner) menge.add(ordner)
+          else if (rel) datei(rel)
         }
+        // `cat-file --batch*` liest Inhalte ueber stdin; welche, sieht die Spur nicht.
+        if (sub === "cat-file" && args.slice(1).some((a) => a.startsWith("--batch"))) menge.add("**")
         // `git show HEAD` oder `--name-only HEAD` ohne Pfad liest einen ganzen
         // beweglichen Stand; das sieht die Spur nicht als Pfade.
         const beweglich = args.slice(1).filter((a) => !a.startsWith("-") && !a.includes(":") && !HEX.test(a))
@@ -206,20 +258,34 @@ export function auswerten(eintraege, wurzel, verfolgt) {
         const nachTrenner = args.indexOf("--")
         const angaben = nachTrenner >= 0 ? args.slice(nachTrenner + 1)
           : sub === "ls-tree" ? frei.slice(1) : frei
-        if (angaben.length === 0) menge.add("")
+        // Nur Namen oder auch Inhalt (MO-087)? Unbekannte Schalter zaehlen als Inhalt.
+        const schalter = (nachTrenner >= 0 ? args.slice(1, nachTrenner) : args.slice(1)).filter((a) => a.startsWith("-"))
+        const inhalt = sub === "ls-files"
+          ? schalter.some((s) => !NAMEN_LS_FILES.has(s))
+          : !schalter.some((s) => s === "--name-only" || s === "--name-status") || schalter.some((s) => !NAMEN_LS_TREE.has(s))
+        const form = (ordner) => (inhalt ? `${ordner}**` : ordner)
+        if (angaben.length === 0) menge.add(form(""))
         for (const a of angaben) {
           const roh = a.replace(/^:\([^)]*\)/, "")
           const fest = roh.split(/[*?[]/)[0]
           const rel = innen(wurzel, path.resolve(cwd ?? wurzel, fest || "."))
           if (rel == null) continue
-          menge.add(rel === "." ? "" : (fest.endsWith("/") || roh !== fest || !verfolgt.has(rel)) ? `${rel.replace(/\/$/, "")}/` : rel)
+          // Eine Namensabfrage ist immer eine Auflistung, auch fuer eine
+          // verfolgte Datei: ihr Inhalt aendert die Antwort nicht (MO-087).
+          menge.add(form(rel === "." ? "" : `${rel.replace(/\/$/, "")}/`))
         }
         continue
       }
       gruende.add(`git ${sub ?? "ohne Unterbefehl"} im Repo`)
     }
   }
-  return { lesemenge: [...menge].sort(), unbestimmt: [...gruende].sort(), sabotage }
+  // Ein Inhalt `x/**` schliesst alles darunter ein. `cpSync` liest den Ordner
+  // ueber die gewickelten readdir, stat und readFile selbst, die Spur sieht
+  // also neben `kopie` auch `x/`, `x` und jede Datei; sie fallen hier weg, die
+  // Karte traegt nur die tragende Form (MO-087).
+  const inhalte = [...menge].filter((m) => m === "**" || m.endsWith("/**"))
+  const tragend = [...menge].filter((m) => !inhalte.some((k) => k !== m && decktLesen([k], m)))
+  return { lesemenge: tragend.sort(), unbestimmt: [...gruende].sort(), sabotage }
 }
 
 /**
@@ -227,7 +293,8 @@ export function auswerten(eintraege, wurzel, verfolgt) {
  * Datei- und Ordnerform gelten beidseitig: eine Abwesenheitsprobe auf
  * `tools/kommt-noch` wird von `tools/kommt-noch/x.mjs` beruehrt, und
  * `git ls-files -- tools/neu.json` (als `tools/neu.json/` abgelegt) von der
- * Datei selbst (Kalt-Review MO-086).
+ * Datei selbst (Kalt-Review MO-086). Die reine Pfaddeckung, ohne Status und
+ * ohne Form; `fuerStatus` und `decktLesen` legen die Formen davor (MO-087).
  */
 export function gedeckt(menge, p) {
   const q = p.replace(/\/$/, "")
@@ -238,9 +305,71 @@ export function gedeckt(menge, p) {
   })
 }
 
-/** Beruehrt einer der vorgemerkten Pfade die Menge? Ein Verzeichnis zaehlt als Praefix. */
+/** Auflistung: `""` oder ein Ordner mit `/` am Ende. `x/**` ist Inhalt, `x` eine Datei. */
+const istAuflistung = (m) => m === "" || m.endsWith("/")
+/** `x/**` als Praefix `x/`, `**` als Wurzel. */
+const alsPraefix = (m) => (m === "**" ? "" : m.endsWith("/**") ? m.slice(0, -2) : m)
+
+/**
+ * Die Menge, die ein vorgemerkter Pfad mit diesem Status beruehren kann
+ * (MO-087). Ein Auflisten aendert sich nur, wenn ein Pfad dazukommt,
+ * wegfaellt, umbenannt wird oder seinen Typ wechselt; bei M (nur der Inhalt)
+ * fallen die Auflistungen heraus. Status null heisst unbekannt: alles bleibt.
+ */
+export function fuerStatus(menge, status) {
+  return menge.filter((m) => !(status === "M" && istAuflistung(m))).map(alsPraefix)
+}
+
+/**
+ * Beruehrt einer der vorgemerkten Pfade die Menge? Ein Element ist
+ * `{ pfad, status }` aus `vorgemerktAus` oder ein Pfad mit unbekanntem Status.
+ * Liefert den ersten beruehrenden Pfad oder null.
+ */
 export function beruehrt(menge, vorgemerkt) {
-  return vorgemerkt.find((p) => gedeckt(menge, p)) ?? null
+  for (const v of vorgemerkt) {
+    const { pfad, status } = typeof v === "string" ? { pfad: v, status: null } : v
+    if (gedeckt(fuerStatus(menge, status), pfad)) return pfad
+  }
+  return null
+}
+
+/**
+ * Liest `git diff --cached --name-status -z`. R bringt den alten Pfad als D
+ * und den neuen als A, C nur den neuen als A (die Quelle bleibt). Mit
+ * `--no-renames` kommen R und C nicht vor; der Zweig haelt die Regel fest,
+ * falls der Schalter einmal faellt.
+ */
+export function vorgemerktAus(text) {
+  const teile = text.split("\0")
+  const aus = []
+  for (let i = 0; i < teile.length; i++) {
+    const art = teile[i]?.[0]
+    if (!art) continue
+    if (art === "R" || art === "C") {
+      const alt = teile[++i]
+      const neu = teile[++i]
+      if (art === "R" && alt) aus.push({ pfad: alt, status: "D" })
+      if (neu) aus.push({ pfad: neu, status: "A" })
+      continue
+    }
+    const pfad = teile[++i]
+    if (pfad) aus.push({ pfad, status: art })
+  }
+  return aus
+}
+
+/**
+ * Deckt die eingetragene Menge eine gemessene Lesung? Fuer die Nachmessung
+ * (MO-087). Eine Auflistung deckt nur Auflistungen darunter: liest ein Satz
+ * neu eine Datei unter einem nur aufgelisteten Ordner, ist das Wachstum, denn
+ * bei M an dieser Datei liefe er sonst nie. `x/**` deckt alles darunter, eine
+ * Datei sich selbst und Pfade darunter (Abwesenheitsprobe).
+ */
+export function decktLesen(menge, p) {
+  return menge.some((m) => {
+    if (istAuflistung(m)) return istAuflistung(p) && gedeckt([m], p)
+    return gedeckt([alsPraefix(m)], p)
+  })
 }
 
 // ---------------------------------------------------------------- Messen
@@ -310,8 +439,10 @@ export function auswahl(wurzel) {
     aus.push("unbekannt")
     return aus
   }
-  const vorgemerkt = gitOder(wurzel, "", "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMRD")
-    .split("\n").filter(Boolean)
+  // Mit Status (MO-087): eine Auflistung beruehrt nur, wer einen Pfad anlegt,
+  // loescht oder umbenennt. -z, damit Pfade mit Sonderzeichen nicht in
+  // Anfuehrungszeichen kommen.
+  const vorgemerkt = vorgemerktAus(gitOder(wurzel, "", "diff", "--cached", "--name-status", "-z", "--no-renames", "--diff-filter=ACMRD"))
   const alt = headKarte?.saetze ?? {}
   for (const { satz } of saetze(wurzel, "index")) {
     const e = indexKarte.saetze?.[satz]
@@ -323,7 +454,7 @@ export function auswahl(wurzel) {
     if (e.unbestimmt) { aus.push(`unbestimmt\t${satz}`); continue }
     aus.push(`gemessen\t${satz}`)
     let grund = null
-    if (vorgemerkt.includes(satz)) grund = "Satz vorgemerkt"
+    if (vorgemerkt.some((v) => v.pfad === satz)) grund = "Satz vorgemerkt"
     else {
       const p = beruehrt(e.lesemenge ?? [], vorgemerkt)
       if (p) grund = `liest ${p}`
@@ -350,7 +481,7 @@ export function abgleich(satz, alt, neu) {
   if (!alt) return [`${satz} fehlt in ${DATEI}`]
   if (!alt.unbestimmt && neu.unbestimmt) b.push(`${satz} ist jetzt unbestimmt (${neu.unbestimmt}), eingetragen ist eine Lesemenge`)
   if (!alt.unbestimmt && !neu.unbestimmt) {
-    const neuPfade = (neu.lesemenge ?? []).filter((p) => !gedeckt(alt.lesemenge ?? [], p))
+    const neuPfade = (neu.lesemenge ?? []).filter((p) => !decktLesen(alt.lesemenge ?? [], p))
     if (neuPfade.length) b.push(`${satz} liest mehr als eingetragen: ${neuPfade.slice(0, 8).join(", ")}${neuPfade.length > 8 ? ` (+${neuPfade.length - 8})` : ""}`)
   }
   if (neu.sabotage && !alt.sabotage) b.push(`${satz} startet jetzt einen Sabotagelaeufer`)
