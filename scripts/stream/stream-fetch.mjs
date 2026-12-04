@@ -2710,7 +2710,11 @@ export async function offlineHalten(urls, onProgress) {
   // `gruende` zaehlt nach Ursache, `fehlgeschlagen` bleibt die Summe. Die Summe
   // ist der Vertrag nach aussen und wird an drei Stellen gelesen; die Aufteilung
   // ist die Zusatzangabe, aus der die Oberflaeche einen Satz baut (OP-PRJ-185).
-  const ergebnis = { gehalten: 0, geholt: 0, fehlgeschlagen: 0, bytes: 0, deckelErreicht: false, gruende: {} }
+  // `jeDatei` nennt die Bytes je gehaltener Adresse, wie der Aufrufer sie
+  // uebergab (stre-T-839): Kreaturdateien stehen in keinem Manifest, ihre
+  // Groesse kennt nur die Antwort, und ein Aufruf je Datei kostete je Datei
+  // einen vollen Speicherdurchlauf in `speicherLage`.
+  const ergebnis = { gehalten: 0, geholt: 0, fehlgeschlagen: 0, bytes: 0, deckelErreicht: false, gruende: {}, jeDatei: {} }
   const zaehlGrund = (g) => { const k = g || "unbekannt"; ergebnis.gruende[k] = (ergebnis.gruende[k] || 0) + 1 }
   if (!liste.length) return ergebnis
   // `speicherAus` sagt, dass DIESER Aufruf nichts halten konnte. Ohne das Feld
@@ -2748,7 +2752,8 @@ export async function offlineHalten(urls, onProgress) {
         // geholt; `toStore` legt denselben Inhalt mit Stempel wieder ab.
         if (!hit.headers.get(KEEP_HEADER)) await toStore(store, url, hit.clone(), true)
         ergebnis.gehalten++
-        ergebnis.bytes += Number(hit.headers.get("content-length") || 0)
+        ergebnis.jeDatei[url] = Number(hit.headers.get("content-length") || 0)
+        ergebnis.bytes += ergebnis.jeDatei[url]
       } else {
         // `toStore` weist Ablehnungen und Ersatzantworten selbst ab und
         // schafft bei vollem Speicher Platz, indem es Wegwerfware raeumt.
@@ -2786,7 +2791,8 @@ export async function offlineHalten(urls, onProgress) {
         }
         if (abgelegt) {
           ergebnis.geholt++
-          ergebnis.bytes += Number(antwort.headers.get("content-length") || 0)
+          ergebnis.jeDatei[url] = Number(antwort.headers.get("content-length") || 0)
+          ergebnis.bytes += ergebnis.jeDatei[url]
         } else {
           ergebnis.fehlgeschlagen++
           zaehlGrund(befund.grund)

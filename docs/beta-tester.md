@@ -71,7 +71,9 @@ the first three seconds were a still picture" is a better one.
    folder works the same way with "Keep all offline", and "Remove Offline
    Data" frees the space again.
 6. **Pull the plug.** Turn off your internet. Open the scene you kept, then one
-   you did not. Turn the internet back on afterwards and open both again.
+   you did not. Turn the internet back on afterwards and open both again. If a
+   creature stands on the scene you kept, it should show its real picture
+   offline, not the "offline" picture.
 7. **Install a creature.** Open the Cloud window, install any creature, and
    watch two things: how long it takes, and whether the actor list shows its
    portrait right away. Then drag it onto a map. The image you see on the
@@ -82,7 +84,7 @@ the first three seconds were a still picture" is a better one.
    does nothing, or a token turns into an empty square, that is the single most
    useful thing you can report.
 9. **Pull the plug on a creature.** Turn off your internet with a creature on
-   the map, then reload. You should see a picture that says "offline", not an
+   a map you did not keep offline, then reload. You should see a picture that says "offline", not an
    empty square and not a broken image. Turn the internet back on and reload
    again: the real creature should be back.
 10. **Flip an item card.** Install a Beneos item from the Cloud window and
@@ -112,10 +114,12 @@ the first three seconds were a still picture" is a better one.
 
 **Two things we already know, so please do not spend time on them.**
 
-- **Creatures are not kept offline.** You can keep a *map* offline, and that
-  works. Offline storage covers maps only, so a creature is not carried along.
-  If you play without a connection, expect the "offline" picture on your
-  creatures.
+- **Only creatures on a kept map come along offline.** The creatures of a map
+  come along when you keep it offline, standalone ones do not. Both views of
+  each creature are stored with the map, and a creature you place later is
+  added while you are still online. A creature that stands on no kept map
+  shows the "offline" picture without a connection. Some texts in the module
+  still say creatures are never kept offline; that wording is being updated.
 - **A creature with very many variants can fail to install.** We have one in
   the catalogue with twenty, and it does not get through. If an install fails,
   the module now tells you so and names the creature. **Send us that name.** It
@@ -223,10 +227,15 @@ steps above is quoted word for word from `lang/en.json`.
   error: `scripts/stream/stream-karten.mjs:280` and `:306`.
 - **Keep offline:** `scripts/stream/stream-scene-ui.mjs:368-432`, labels at
   `lang/en.json:2436-2441`.
-- **Creatures not kept offline:** no code for it, and the module says so to
-  the customer in `lang/en.json:2485`, `:2589` and `:2676`. Decided on
-  2026-12-04: offline storage covers maps only, creatures are not kept
-  offline.
+- **Creatures of a kept map (T-839):** decided on 2026-12-04, the creatures
+  on a kept map come along, standalone ones do not. Reading the tokens:
+  `kreaturAdressenVon` in `scripts/stream/stream-offline.mjs:447`, held with
+  the map in `karteZusagen` (`:742`), creatures placed later via
+  `kreaturenNachziehen` (`:567`) from the token hooks in
+  `scripts/stream/beneos-stream.mjs:182-183`, who pulls is decided by
+  `sollNachziehen` (`:539`). The customer texts in
+  `lang/en.json:2485`, `:2589` and `:2676` still say creatures are not kept
+  offline; updating them in all languages is a follow-up.
 - **Switch an existing world (T-064, T-759, T-788):** settings entry
   `scripts/stream/stream-umstellung-window.mjs:395-402` (GM only), dry count
   on open `:288-298`, end messages `:346-352`, layout

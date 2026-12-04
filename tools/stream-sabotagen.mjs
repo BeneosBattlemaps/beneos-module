@@ -174,6 +174,13 @@
  * Rueckfall, und bei AUS bleibt alles wie vorher. An der Basis gibt es ihn
  * nicht.
  *
+ * Seit stre-T-839 dazu `offline-kreatur`
+ * (`scripts/stream/stream-offline-kreatur.test.mjs`): wer eine Karte offline
+ * haelt, bekommt die Kreaturen ihrer Szenen mit, beide Ansichten und das Bild
+ * im Ring, ein oertliches Token-Bild nicht. Bytes je Datei, spaeter gesetzte
+ * Kreaturen per Nachziehen, Freigabe erst mit der letzten Karte, und die
+ * Szenenwache bleibt ohne Token. An der Basis gibt es ihn nicht.
+ *
  * Seit stre-T-028 dazu `vorpush` (`tools/haken/vorpush.test.mjs`): der
  * Push-Riegel auf stream-beta laesst einen Push ohne Versionssprung durch und
  * sperrt einen, der ausliefern wuerde, ohne dass Version, Tag und Adressen in
@@ -2814,7 +2821,7 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["AUS, geteilter Schluessel: geteilteLuecken mit Pruefsumme wie ohne"], ersetze: [[FETCH, "    const genau = an ? schluesselMitSumme(eintrag, sha) : \"\"", "    const genau = schluesselMitSumme(eintrag, sha)"]] },
   { satz: "pruefsumme", ziel: ["bekannte Pruefsumme wird mitgeschrieben"], ersetze: [[OFFLINE, "    const sha = pruefsummeVon(url) || (", "    const sha = ("]] },
   { satz: "pruefsumme", ziel: ["eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt"], ersetze: [[OFFLINE, "    const sha = pruefsummeVon(url) || (/^[a-f0-9]{64}$/.test(String(alt || \"\")) ? String(alt) : \"\")", "    const sha = pruefsummeVon(url)"]] },
-  { satz: "pruefsumme", ziel: ["eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt"], ersetze: [[OFFLINE, "          ...(vorrat[g.url]?.sha ? { sha: vorrat[g.url].sha } : {}) }\n", "          }\n"]] },
+  { satz: "pruefsumme", ziel: ["eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt"], ersetze: [[OFFLINE, "        ...(vorrat[g.url]?.sha ? { sha: vorrat[g.url].sha } : {}) }\n", "        }\n"]] },
   { satz: "pruefsumme", ziel: ["eine kaputte Pruefsumme wird nicht geschrieben"], ersetze: [[OFFLINE, "(/^[a-f0-9]{64}$/.test(String(alt || \"\")) ? String(alt) : \"\")", "String(alt || \"\")"]] },
   { satz: "pruefsumme", ziel: ["der Schluessel des Eintrags bleibt die Kennung"], ersetze: [[OFFLINE, "    sauber[kennungVon(url) || url] = sha ? { ...rest, sha } : rest\n", "    sauber[url] = sha ? { ...rest, sha } : rest\n"]] },
   { satz: "pruefsumme", ziel: ["Vorbedingung: die Zusage gelingt"], ersetze: [[OFFLINE, "    const { sha: alt, ...rest } = e\n", "    const { sha: alt, ...rest } = null\n"]] },
@@ -2852,6 +2859,37 @@ const SABOTAGEN = [
   { satz: "offline-geteilt", ziel: ["AUS: die eigene Datei bleibt gehalten"], ersetze: [[FETCH, "  if (!an || hit?.headers.get(KEEP_HEADER)) return hit\n", "  if (!an) return undefined\n  if (hit?.headers.get(KEEP_HEADER)) return hit\n"]] },
   { satz: "offline-geteilt", ziel: ["Eintrag ohne Pruefsumme: kein Treffer","andere Variante, gleicher Name: kein Treffer"], ersetze: [[FETCH, "  if (!schluessel) return hit\n", "  if (!schluessel) {\n    const name = routenName(ohneAbfrage(url))\n    for (const r of await store.keys()) if (geteilterName(r.url) === name) return store.match(r.url, opts)\n    return hit\n  }\n"]] },
   { satz: "offline-geteilt", ziel: ["der nicht gehaltene Eintrag bleibt liegen"], ersetze: [[FETCH, "  return geteilt?.headers.get(KEEP_HEADER) ? geteilt : hit\n", "  if (geteilt && !geteilt.headers.get(KEEP_HEADER)) await store.delete(schluessel, opts)\n  return geteilt?.headers.get(KEEP_HEADER) ? geteilt : hit\n"]] },
+
+  // ------------------------------------------------------- offline-kreatur (stre-T-839)
+  { satz: "offline-kreatur", ziel: ["die Kreatur der Szene ist gehalten","die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht der Kreatur ist gehalten","die Kreatur der Szenerie ist gehalten","Wolf Token 1234","der Wolf hat zwei Besitzer","der Wolf der zweiten Karte auch"], ersetze: [[OFFLINE, "    ...kreaturenDerKarte(liste).filter(u => !schonGenannt.has(u))", "    ...[].filter(u => !schonGenannt.has(u))"]] },
+  { satz: "offline-kreatur", ziel: ["die Kreaturliste der Szene nennt nur Toradressen"], ersetze: [[OFFLINE, "    if (!leinwand.includes(host)) return\n    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) return\n", "    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) { raus.add(leinwand); return }\n"]] },
+  { satz: "offline-kreatur", ziel: ["das Bild im Ring ist gehalten"], ersetze: [[OFFLINE, "    nimm(token?.ring?.subject?.texture)\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Zusage gelingt","die zweite Zusage gelingt"], ersetze: [[OFFLINE, "    nimm(token?.ring?.subject?.texture)\n", "    nimm(token.ring.subject.texture)\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Draufsicht der Kreatur ist gehalten","die Draufsicht steht mit Besitzer im Vorrat","ihre Draufsicht ebenso","Wolf Draufsicht 5678","Nachziehen meldet die geholten Dateien"], ersetze: [[OFFLINE, "const KREATUR_ANSICHTEN = [[\"-token.webp\", \"-top.webp\"], [\"-top.webp\", \"-token.webp\"]]\n", "const KREATUR_ANSICHTEN = []\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Kreatur der Szenerie ist gehalten","ihre Draufsicht ebenso","Baer Token 2000"], ersetze: [[OFFLINE, "    for (const u of kreaturAdressenVon(szene)) raus.add(u)\n  }\n", "    for (const u of kreaturAdressenVon(szene)) raus.add(u)\n    break\n  }\n"]] },
+  { satz: "offline-kreatur", ziel: ["und Bytes"], ersetze: [[OFFLINE, "  const bytes = new Map(urls.map(u => [u, Number(jeDatei[u]) || 0]))\n", "  const bytes = new Map(urls.map(u => [u, Number(erg?.bytes) || 0]))\n"]] },
+  { satz: "offline-kreatur", ziel: ["Wolf Token 1234","Wolf Draufsicht 5678","Baer Token 2000"], ersetze: [[OFFLINE, "Number(g.bytes) || Number(jeDatei[g.url]) || 0", "Number(g.bytes) || 0"]] },
+  { satz: "offline-kreatur", ziel: ["Wolf Draufsicht 5678"], ersetze: [[FETCH, "          ergebnis.jeDatei[url] = Number(antwort.headers.get(\"content-length\") || 0)\n          ergebnis.bytes += ergebnis.jeDatei[url]\n", "          ergebnis.bytes += Number(antwort.headers.get(\"content-length\") || 0)\n          ergebnis.jeDatei[url] = ergebnis.bytes\n"]] },
+  { satz: "offline-kreatur", ziel: ["pruefeVorrat meldet die Karte weiter vollstaendig"], ersetze: [[OFFLINE, "    for (const g of treffer.geteilt) raus.add(adresseVon(g) || g)\n  }\n  return [...raus]\n}\n", "    for (const g of treffer.geteilt) raus.add(adresseVon(g) || g)\n  }\n  for (const u of kreaturenDerKarte(e.urls)) raus.add(u)\n  return [...raus]\n}\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Kreatur einer nicht gehaltenen Karte bleibt ungehalten","kein Eintrag im Vorrat","Nachziehen nennt den Grund"], ersetze: [[OFFLINE, "  if (!karten.length) return { geholt: 0, grund: \"nicht-zugesagt\" }\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Kreatur einer nicht gehaltenen Karte bleibt ungehalten","kein Eintrag im Vorrat","Nachziehen nennt den Grund"], ersetze: [[OFFLINE, "    .filter(e => (e.urls || []).some(u => szenenDateien.has(kennungVon(u))))\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["Nachziehen haelt die neue Kreatur","mit Besitzer","und Bytes","Nachziehen meldet die geholten Dateien","der Dachs liegt wieder"], ersetze: [[OFFLINE, "  const { bytes } = await kreaturenHolen(zuHolen)\n", "  const bytes = new Map()\n"]] },
+  { satz: "offline-kreatur", ziel: ["mit Besitzer"], ersetze: [[OFFLINE, "    e.karten = [...new Set([...(e.karten || []), ...karten])]\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht steht mit Besitzer im Vorrat","der Wolf hat zwei Besitzer","nach der ersten Freigabe liegt der Wolf noch"], ersetze: [[OFFLINE, "      if (!e) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n", "      if (!e || g.url.includes(\"beneos_ct_\")) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n"]] },
+  { satz: "offline-kreatur", ziel: ["der nachgezogene Dachs steht nach der Zusage im Vorrat"], ersetze: [[OFFLINE, "    const nunGehalten = []\n", "    const frueh = liesGeteilt()\n    const nunGehalten = []\n"], [OFFLINE, "    const vorrat = liesGeteilt()\n    for (const g of nunGehalten) {\n", "    const vorrat = frueh\n    for (const g of nunGehalten) {\n"]] },
+  { satz: "offline-kreatur", ziel: ["zusammen zwei Dateien gemeldet","der Marder wurde einmal abgerufen"], ersetze: [[OFFLINE, "  const lauf = nachziehKette.then(() => kreaturenNachziehenJetzt(scene))\n", "  const lauf = kreaturenNachziehenJetzt(scene)\n"]] },
+  { satz: "offline-kreatur", ziel: ["ein oertlicher Token schreibt nichts"], ersetze: [[OFFLINE, "  if (geaendert) await schreibGeteilt(vorrat)\n  return { geholt }\n", "  await schreibGeteilt(vorrat)\n  return { geholt }\n"]] },
+  { satz: "offline-kreatur", ziel: ["der Fehlvermerk ist weg"], ersetze: [[OFFLINE, "    if (e.fehlt) { delete e.fehlt; geaendert = true }\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["eigener Token: ja"], ersetze: [[OFFLINE, "  if (userId === game.user.id) return true\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["Token eines anderen Spielleiters: nein"], ersetze: [[OFFLINE, "  if (game.users?.get?.(userId)?.isGM) return false\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["Spielertoken beim aktiven Spielleiter: ja"], ersetze: [[OFFLINE, "  return game.users?.activeGM?.id === game.user.id\n", "  return false\n"]] },
+  { satz: "offline-kreatur", ziel: ["Spielertoken bei einem nicht aktiven Spielleiter: nein"], ersetze: [[OFFLINE, "  return game.users?.activeGM?.id === game.user.id\n", "  return true\n"]] },
+  { satz: "offline-kreatur", ziel: ["verschobener Token: nein"], ersetze: [[OFFLINE, "  if (aenderung && aenderung.texture?.src === undefined && aenderung.ring === undefined) return false\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["neuer Ring: ja"], ersetze: [[OFFLINE, "  if (aenderung && aenderung.texture?.src === undefined && aenderung.ring === undefined) return false\n", "  if (aenderung && aenderung.texture?.src === undefined) return false\n"]] },
+  { satz: "offline-kreatur", ziel: ["neues Bild: ja"], ersetze: [[OFFLINE, "  if (aenderung && aenderung.texture?.src === undefined && aenderung.ring === undefined) return false\n", "  if (aenderung && aenderung.ring === undefined) return false\n"]] },
+  { satz: "offline-kreatur", ziel: ["ein Spieler zieht nie nach"], ersetze: [[OFFLINE, "  if (!game.user?.isGM || !token?.parent) return false\n", "  if (!token?.parent) return false\n"]] },
+  { satz: "offline-kreatur", ziel: ["der Baer der ersten Karte ist frei","nach der zweiten Freigabe ist der Wolf frei","der Vorrat ist leer"], ersetze: [[OFFLINE, "    const rest = (e.karten || []).filter(id => !weg.has(id))\n", "    const rest = (e.karten || []).filter(id => !weg.has(id) || url.includes(\"beneos_ct_\"))\n"]] },
+  { satz: "offline-kreatur", ziel: ["streamAdressenVon fuehrt keine Kreatur"], ersetze: [[ONLINE, "  for (const note of scene?.notes ?? []) {\n    nimm(note?.texture?.src)\n  }\n", "  for (const note of scene?.notes ?? []) {\n    nimm(note?.texture?.src)\n  }\n  for (const token of scene?.tokens ?? []) nimm(token?.texture?.src)\n"]] },
 
   // ---------------------------------------------------------------- vorpush (stre-T-028)
   { satz: "vorpush", ziel: ["der Haken selbst laesst main durch, auch ohne die Huelle"], ersetze: [[PREPUSH, "    if (fernRef !== ZWEIG) continue\n", "\n"]] },
@@ -3506,6 +3544,18 @@ const EIGENPROBEN = {
     "derselbe Traeger, dieselbe Adresse":
       "Determinismus von assetUrl. Bewacht ist der Gegenwert \"anderer Traeger, andere Adresse\"; eine Sabotage, die bei gleicher Eingabe anders baut, braeuchte Zustand oder Zufall im Bauer, den es nicht gibt.",
   },
+  "offline-kreatur": {
+    "das oertliche Token-Bild wird nie abgerufen":
+      "Folgeprobe der Zwei-Werte-Kernprobe (stre-T-839): ein oertlicher Pfad ist keine Toradresse, `offlineHalten` ruft ihn auch dann nicht ab, wenn der Filter in `kreaturAdressenVon` fehlt (gemessen: Sabotage ohne Raumfilter blieb hier gruen). Den Filter selbst bewacht \"die Kreaturliste der Szene nennt nur Toradressen\".",
+    "kein Eintrag fuer das oertliche Bild":
+      "Folgeprobe der Zwei-Werte-Kernprobe (stre-T-839): der Vorrat traegt nur, was `offlineGehalten` bestaetigt, und ein oertlicher Pfad wird nie gehalten, mit oder ohne Filter. Den Filter bewacht \"die Kreaturliste der Szene nennt nur Toradressen\".",
+    "Vorbedingung: der Dachs liegt nicht mehr":
+      "Vorbedingung der Fehlvermerk-Probe (Kalt-Review stre-T-839): sie stellt fest, dass der Pruefstand die Datei wirklich aus dem Speicher genommen hat, sonst holte das Nachziehen nichts neu. Bewacht sind \"der Dachs liegt wieder\" und \"der Fehlvermerk ist weg\".",
+    "Vorbedingung: die Zusage steht mitten im Abruf":
+      "Vorbedingung der Wettlauf-Probe (Kalt-Review stre-T-839): sie stellt fest, dass die Zusage wirklich am angehaltenen Abruf wartet, sonst liefe das Nachziehen nicht dazwischen. Bewacht ist \"der nachgezogene Dachs steht nach der Zusage im Vorrat\".",
+    "Vorbedingung: der Dachs steht vor dem Ende der Zusage im Vorrat":
+      "Vorbedingung der Wettlauf-Probe (Kalt-Review stre-T-839): das Nachziehen hat seinen Eintrag geschrieben, bevor die Zusage weiterlaeuft. Bewacht ist \"der nachgezogene Dachs steht nach der Zusage im Vorrat\".",
+  },
   "offline-geteilt": {
     "das Verzeichnis steht am Deckel":
       "Vorbedingung des Pruefsatzes (stre-T-175): sie stellt fest, dass das Sitzungsverzeichnis wirklich voll ist, damit die Deckelprobe danach etwas unterscheidet. Den Rueckfall am Deckel bewacht \"Manifest geladen, Deckel erreicht: keine alten Bytes\" mit zwei Sabotagen.",
@@ -3669,7 +3719,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "offline-kreatur", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

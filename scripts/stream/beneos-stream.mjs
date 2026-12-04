@@ -47,7 +47,7 @@ import { beimWeltstart, meldeFehlendenVorrat, meldeVerfall, karteZusagen, karteL
          istZugesagt, alleKarten, vorratsstand, verfallsstand, pruefeVorrat, VERFALL_TAGE,
          karteZuSzene, szenenzustand, zustandAusCache, warmeZustaende, ziehZustandNach,
          schalteKarte, verwaisteLoesen, geteilteLuecken, geteilteWaisen, geteilterStand, indexVergessen,
-         vorratHeilen, warnungGezaehlt } from "./stream-offline.mjs"
+         vorratHeilen, warnungGezaehlt, kreaturenNachziehen, sollNachziehen } from "./stream-offline.mjs"
 
 Hooks.once("init", () => {
   registerStreamSettings()
@@ -168,6 +168,19 @@ Hooks.once("init", () => {
     for (const haken of ["createScene", "updateScene", "deleteScene"]) {
       Hooks.on(haken, () => indexVergessen())
     }
+
+    // KREATUREN EINER GEHALTENEN KARTE (stre-T-839). Wird nach der Zusage
+    // eine Kreatur auf die Karte gesetzt oder ihre Ansicht geschaltet, holt
+    // `kreaturenNachziehen` deren Bilder in den Vorrat. Wer nachzieht, sagt
+    // `sollNachziehen`. Ohne Rueckmeldung und ohne `await`, das Setzen darf
+    // nie warten.
+    const nachziehen = (token, aenderung, userId) => {
+      if (!sollNachziehen(token, aenderung, userId)) return
+      kreaturenNachziehen(token.parent).catch((e) =>
+        console.warn("Beneos Stream | Kreaturen der Karte nicht nachgezogen", e?.message))
+    }
+    Hooks.on("createToken", (token, _optionen, userId) => nachziehen(token, null, userId))
+    Hooks.on("updateToken", (token, aenderung, _optionen, userId) => nachziehen(token, aenderung, userId))
   }
   // Nach der Leinwand und wie sie am Schluessel, nicht am Modus: ihr Haken
   // bereitet die Felder neu vor, dieser baut danach gescheiterte

@@ -29,7 +29,7 @@
  * er den Abend kostet.
  */
 
-import { MODULE_ID, SETTING, streamEnabled, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei } from "./stream-settings.mjs"
+import { MODULE_ID, SETTING, streamEnabled, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
@@ -415,6 +415,196 @@ function szenenDerKarte(e, index) {
   return [...raus]
 }
 
+// ---- Die Kreaturen einer Karte (stre-T-839) ------------------------------
+
+/**
+ * Die Toradressen der Kreaturen, die auf dieser Szene stehen, beide Ansichten.
+ *
+ * BETREIBERENTSCHEID 04.12.2026: wer eine Karte offline haelt, bekommt die
+ * Token-Bilder der Kreaturen mit, die auf ihren Szenen stehen. Eine Kreatur
+ * ohne Karte wird nie zugesagt; sie zeigt ohne Verbindung das Ersatzbild.
+ *
+ * Gelesen wird, was die Leinwand zeichnet: `texture.src` und das Bild im Ring
+ * (`LEINWAND_FELDER.Token` in stream-leinwand.mjs). Nur Adressen im Raum
+ * "kreatur" zaehlen. Ein oertliches Token-Bild liegt schon auf der Platte und
+ * hat am Tor nichts zu holen.
+ *
+ * DIE GEGENANSICHT KOMMT MIT. Die Werkzeugleiste schaltet zwischen 2.5D und
+ * Draufsicht, und ohne Verbindung bildet sie die andere Adresse per
+ * Namenstausch `-token.webp` gegen `-top.webp` (beneos_utility.js, Rueckfall
+ * nach `ansichtGeprueft`). Dieselbe Regel steht hier, damit offline genau die
+ * Datei liegt, die der Rueckfall verlangt. Das Register `beneos-json-tokenconfig`
+ * wird bewusst nicht gelesen: es kann `topDown: null` tragen, wenn die
+ * Draufsicht erst spaeter kam. Fehlt die Gegenansicht am Tor, scheitert nur
+ * diese eine Datei, weich wie jede geteilte.
+ *
+ * WARUM NICHT IN `streamAdressenVon`. Die Szenenwache verlangt jede Adresse
+ * dieser Liste im Speicher. Ein Token, den der Spielleiter nach der Zusage
+ * setzt, haette die ganze gehaltene Karte gesperrt.
+ */
+const KREATUR_ANSICHTEN = [["-token.webp", "-top.webp"], ["-top.webp", "-token.webp"]]
+
+export function kreaturAdressenVon(scene) {
+  let host = ""
+  try { host = new URL(streamBase()).host } catch (_) { return [] }
+  if (!host) return []
+  const raus = new Set()
+  const nimm = (src) => {
+    if (typeof src !== "string" || !src) return
+    const leinwand = String(leinwandAdresse(src) || "")
+    if (!leinwand.includes(host)) return
+    const t = zerlegeAdresse(leinwand)
+    if (t?.raum !== "kreatur" || !t.pfad) return
+    const pfade = [t.pfad]
+    for (const [von, zu] of KREATUR_ANSICHTEN) {
+      if (t.pfad.endsWith(von)) pfade.push(t.pfad.slice(0, -von.length) + zu)
+    }
+    // Ueber die Kennung gebaut, mit dem Schluessel von heute, wie jede andere
+    // Datei des Vorrats.
+    for (const p of pfade) {
+      const url = adresseVon(`${t.release}|${t.variant}|${p}`)
+      if (url) raus.add(url)
+    }
+  }
+  for (const token of scene?.tokens ?? []) {
+    nimm(token?.texture?.src)
+    nimm(token?.ring?.subject?.texture)
+  }
+  return [...raus]
+}
+
+/**
+ * Die Kreaturadressen aller Szenen, die eine dieser Kartendateien zeigen.
+ *
+ * FRISCH AUS DEN SZENEN, NICHT UEBER DEN INDEX ODER DEN ZUSTANDSSPEICHER.
+ * Beide werden beim Setzen eines Tokens nicht erneuert: der Index vergisst
+ * sich nur bei Szenenaenderungen, und Foundry meldet einen gesetzten Token als
+ * `createToken`, nicht als `updateScene`. Gemessen im Plan-Review: mit
+ * gewaermtem Speicher hielt der Ordnerweg keine einzige spaeter gesetzte
+ * Kreatur. Der Durchlauf ueber alle Szenen kostet einmal je Zusage.
+ *
+ * Battlemap und Szenerie sind eine Karte: jede Szene, die eine Datei der
+ * Karte zeigt, bringt ihre Kreaturen mit.
+ */
+function kreaturenDerKarte(urls) {
+  const eigene = new Set((urls || []).map(u => kennungVon(u)).filter(Boolean))
+  if (!eigene.size) return []
+  const raus = new Set()
+  for (const szene of game.scenes ?? []) {
+    const zeigt = (streamAdressenVon(szene) || []).some(a => eigene.has(kennungVon(a)))
+    if (!zeigt) continue
+    for (const u of kreaturAdressenVon(szene)) raus.add(u)
+  }
+  return [...raus]
+}
+
+/**
+ * Kreaturdateien halten und die Bytes JE DATEI zurueckgeben.
+ *
+ * Die Kreaturen stehen in keinem Kartenmanifest, ihre Groesse kennt also nur
+ * die Antwort selbst; `offlineHalten` nennt sie in `jeDatei`. Ein Aufruf fuer
+ * alle Dateien: je Aufruf liest `offlineHalten` den ganzen Speicher fuer den
+ * Deckel (Kalt-Review stre-T-839, 20 Dateien neben 200 Eintraegen kosteten
+ * einzeln 21 Durchlaeufe). Fehlt `content-length`, zaehlt die Datei mit 0.
+ *
+ * @returns {Promise<{bytes: Map<string, number>, fehlgeschlagen: number}>}
+ */
+async function kreaturenHolen(urls) {
+  if (!urls.length) return { bytes: new Map(), fehlgeschlagen: 0 }
+  const erg = await offlineHalten(urls)
+  const jeDatei = erg?.jeDatei || {}
+  const bytes = new Map(urls.map(u => [u, Number(jeDatei[u]) || 0]))
+  return { bytes, fehlgeschlagen: Number(erg?.fehlgeschlagen) || 0 }
+}
+
+/**
+ * Laeufe von `kreaturenNachziehen` nacheinander. Setzt die Spielleitung
+ * mehrere Token auf einmal, feuert der Haken je Token; parallel holte jeder
+ * Lauf dieselben Dateien und meldete sie alle als geholt (Kalt-Review
+ * stre-T-839: 4 Laeufe, 32 Abrufe fuer 8 Dateien).
+ */
+let nachziehKette = Promise.resolve()
+
+/**
+ * Ob dieser Client fuer einen gesetzten oder geaenderten Token nachzieht.
+ * Gerufen von den Haken an `createToken` (`aenderung` null) und `updateToken`.
+ *
+ * Nur ein Spielleiter, denn der Vorrat liegt im Browser dessen, der zusagt.
+ * Hat ein Spielleiter den Token gesetzt, zieht er selbst nach; ein zweiter
+ * Spielleiter holte sonst doppelt. Setzt ein Spieler ihn, zieht der aktive
+ * Spielleiter nach, sonst bliebe die Kreatur ungehalten. Bei `updateToken`
+ * nur, wenn sich das Bild oder der Ring geaendert hat: ein verschobener Token
+ * hat nichts zu holen.
+ */
+export function sollNachziehen(token, aenderung, userId) {
+  if (!game.user?.isGM || !token?.parent) return false
+  if (aenderung && aenderung.texture?.src === undefined && aenderung.ring === undefined) return false
+  if (userId === game.user.id) return true
+  if (game.users?.get?.(userId)?.isGM) return false
+  return game.users?.activeGM?.id === game.user.id
+}
+
+/**
+ * Kreaturen, die nach der Zusage auf eine Szene gesetzt wurden, nachholen.
+ *
+ * Gerufen vom Haken an `createToken` und `updateToken` (beneos-stream.mjs).
+ * Haelt nur fuer eine Szene, deren Karte zugesagt ist; die Zuordnung laeuft
+ * ueber die Dateien der Zusage und braucht weder Manifest noch Tor. Ohne
+ * Verbindung scheitert das Holen still, und `pruefeVorrat` meldet deswegen
+ * nichts: es prueft Kreaturen nur ueber die Besitzerliste, also den Stand der
+ * Zusage.
+ *
+ * Das Loeschen eines Tokens gibt nichts frei. Freigegeben wird mit der Karte,
+ * ueber `geteiltAustragen`.
+ *
+ * ZWISCHEN LESEN UND SCHREIBEN DES VORRATS STEHT KEIN `await`. Erst wird
+ * geholt und der Haltestand je Adresse erhoben, dann wird der Vorrat frisch
+ * gelesen, geaendert und geschrieben. Sonst schriebe ein Lauf, der waehrend
+ * einer Zusage wartet, deren Eintraege mit seinem alten Stand zurueck.
+ * Geschrieben wird nur, wenn sich etwas geaendert hat: die Welteinstellung
+ * geht bei jedem Schreiben an alle verbundenen Clients.
+ */
+export function kreaturenNachziehen(scene) {
+  const lauf = nachziehKette.then(() => kreaturenNachziehenJetzt(scene))
+  nachziehKette = lauf.catch(() => {})
+  return lauf
+}
+
+async function kreaturenNachziehenJetzt(scene) {
+  if (!streamEnabled()) return { geholt: 0, grund: "kein-streaming" }
+  const adressen = kreaturAdressenVon(scene)
+  if (!adressen.length) return { geholt: 0, grund: "keine-kreaturen" }
+  const szenenDateien = new Set((streamAdressenVon(scene) || []).map(a => kennungVon(a)).filter(Boolean))
+  const karten = alleKarten()
+    .filter(e => (e.urls || []).some(u => szenenDateien.has(kennungVon(u))))
+    .map(e => karteId(e.release, e.variant, e.karte))
+  if (!karten.length) return { geholt: 0, grund: "nicht-zugesagt" }
+  if (!(await speicherBereit())) return { geholt: 0, grund: "speicher-aus" }
+
+  const zuHolen = []
+  for (const u of adressen) if (!(await offlineGehalten([u]))) zuHolen.push(u)
+  const { bytes } = await kreaturenHolen(zuHolen)
+  const liegt = []
+  for (const u of adressen) if (await offlineGehalten([u])) liegt.push(u)
+
+  const vorrat = liesGeteilt()
+  let geholt = 0, geaendert = false
+  for (const u of liegt) {
+    let e = vorrat[u]
+    if (!e) { e = vorrat[u] = { bytes: bytes.get(u) || 0, karten: [] }; geaendert = true }
+    if (!e.bytes && bytes.get(u)) { e.bytes = bytes.get(u); geaendert = true }
+    // Die Datei liegt nachweislich; ein Fehlvermerk aus `geteilteLuecken`
+    // haette sie sonst bis zum naechsten Weltstart aus dem Stand genommen.
+    if (e.fehlt) { delete e.fehlt; geaendert = true }
+    const vorher = (e.karten || []).length
+    e.karten = [...new Set([...(e.karten || []), ...karten])]
+    if (e.karten.length !== vorher) geaendert = true
+    if (zuHolen.includes(u)) geholt++
+  }
+  if (geaendert) await schreibGeteilt(vorrat)
+  return { geholt }
+}
+
 /**
  * Was der Gemeinschaftsvorrat wiegt, und wie viele Dateien er fuehrt.
  *
@@ -539,7 +729,17 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   // Szene wurde ohne Verbindung abgelehnt, obwohl der Kunde sie ausdruecklich
   // offline gestellt hatte.
   const geteiltVorrat = liesGeteilt()
-  const geteiltListe = (geteilt || []).filter(g => g?.url)
+  // Die Kreaturen der Karte reisen als geteilte Dateien mit (stre-T-839, siehe
+  // `kreaturAdressenVon`). Geteilt und nicht unter `urls`: das Verzeichnis
+  // speichert dort nur Pfade und baut sie mit Release und Variante der KARTE
+  // neu (`mitAdressen`), aus einer Kreatur wuerde eine Kartendatei, die es nicht
+  // gibt. Im Gemeinschaftsvorrat steht sie unter ihrer eigenen Kennung, mit
+  // Besitzerliste, und geht erst, wenn keine Karte sie mehr braucht. Ihre Bytes
+  // kennt kein Manifest; sie zaehlen deshalb erst nach dem Holen.
+  const geteiltVorgabe = (geteilt || []).filter(g => g?.url)
+  const schonGenannt = new Set(geteiltVorgabe.map(g => g.url))
+  const geteiltListe = [...geteiltVorgabe,
+    ...kreaturenDerKarte(liste).filter(u => !schonGenannt.has(u)).map(url => ({ url, bytes: 0 }))]
   // Unbekannt heisst: das Verzeichnis kennt sie nicht, oder es fuehrt sie als
   // fehlend. Nur das kostet Kontingent, denn was das Verzeichnis ungemarkt
   // fuehrt, zaehlt `geteilterStand` bereits mit; beides zu zaehlen hiesse,
@@ -652,7 +852,6 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   const meineId = karteId(release, variant, karte)
   let geteiltGeholt = 0, geteiltFehlt = 0
   if (geteiltListe.length) {
-    const vorrat = liesGeteilt()
     // Zu holen heisst: liegt nicht im Speicher. Obermenge von `geteiltUnbekannt`,
     // denn ein Eintrag ohne Datei ist genau der Zustand, den `geteilteLuecken`
     // aufraeumt; er entsteht aber auch mitten in einer Sitzung, wenn der Browser
@@ -662,24 +861,36 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
       if (!(await offlineGehalten([g.url]))) geteiltZuHolen.push(g)
       else schonGehalten.add(g)
     }
+    // Holen und Haltestand erheben VOR dem Lesen des Vorrats: zwischen
+    // `liesGeteilt` und `schreibGeteilt` darf kein `await` stehen, sonst
+    // schriebe diese Zusage den Eintrag zurueck, den `kreaturenNachziehen`
+    // waehrenddessen gesetzt hat (Kalt-Review stre-T-839).
+    const nunGehalten = []
+    let jeDatei = {}
     if (geteiltZuHolen.length) {
+      // Kreaturen und Symbole in einem Aufruf; die Bytes einer Kreatur kennt
+      // kein Manifest, sie kommen aus `jeDatei`.
       const erg = await offlineHalten(geteiltZuHolen.map(g => g.url))
       geteiltFehlt = Number(erg.fehlgeschlagen) || 0
+      jeDatei = erg.jeDatei || {}
       for (const g of geteiltZuHolen) {
         // `offlineGehalten` und nicht `alleImSpeicher`: Letzteres nickt auch
         // frische Wegwerfware ohne Dauerstempel ab, und die raeumt der naechste
         // `raumSchaffen` weg. Dann stuende wieder ein Eintrag im Verzeichnis
         // ohne Datei dahinter, also genau der Zustand, den dieser Umbau
         // beseitigt.
-        if (!(await offlineGehalten([g.url]))) continue
-        // Die Besitzerliste erhalten. `geteiltZuHolen` enthaelt auch Dateien,
-        // die das Verzeichnis bereits fuehrt, deren Datei aber fehlte; sie
-        // pauschal auf `[meineId]` zu setzen naehme allen anderen Karten ihren
-        // Verweis, und die erste geloeste Karte risse ihnen die Symbole weg.
-        vorrat[g.url] = { bytes: Number(g.bytes) || 0, karten: vorrat[g.url]?.karten || [],
-          ...(vorrat[g.url]?.sha ? { sha: vorrat[g.url].sha } : {}) }
-        geteiltGeholt++
+        if (await offlineGehalten([g.url])) nunGehalten.push(g)
       }
+    }
+    const vorrat = liesGeteilt()
+    for (const g of nunGehalten) {
+      // Die Besitzerliste erhalten. `geteiltZuHolen` enthaelt auch Dateien,
+      // die das Verzeichnis bereits fuehrt, deren Datei aber fehlte; sie
+      // pauschal auf `[meineId]` zu setzen naehme allen anderen Karten ihren
+      // Verweis, und die erste geloeste Karte risse ihnen die Symbole weg.
+      vorrat[g.url] = { bytes: Number(g.bytes) || Number(jeDatei[g.url]) || 0, karten: vorrat[g.url]?.karten || [],
+        ...(vorrat[g.url]?.sha ? { sha: vorrat[g.url].sha } : {}) }
+      geteiltGeholt++
     }
     // Auch die schon liegenden bekommen diese Karte als Verweis, sonst gaebe
     // die erste geloeste Karte Dateien frei, die eine zweite noch braucht.
