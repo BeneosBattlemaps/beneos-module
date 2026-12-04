@@ -75,14 +75,17 @@ function nichtMessbar(grund) {
  * verlinkten Baum setzt git dem Haken GIT_DIR absolut; dann hielt
  * `git -C tools/haken rev-parse --show-toplevel` den Ordner tools/haken fuer
  * die Wurzel, und der Satz las bis MO-130 in jedem verlinkten Baum die
- * Platte. Gelesen wird danach mit der geerbten Umgebung: GIT_INDEX_FILE ist
- * beim Teilcommit ein eigener Index, und ein relativer Pfad (im Haupt-Klon
- * `.git/index`) meint die Wurzel, an der `-C top` ihn auch aufloest.
+ * Platte. Nennt die Umgebung GIT_WORK_TREE, ist das die Wurzel, auch fuer
+ * einen Arbeitsbaum ohne `.git`. Gelesen wird danach mit der geerbten
+ * Umgebung: GIT_INDEX_FILE ist beim Teilcommit ein eigener Index, und ein
+ * relativer Pfad (im Haupt-Klon `.git/index`) meint die Wurzel, an der
+ * `-C top` ihn auch aufloest.
  */
 function quelle() {
   let top = null
   const suche = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "GIT_DIR" && k !== "GIT_WORK_TREE"))
-  try {
+  if (process.env.GIT_WORK_TREE) top = resolve(process.env.GIT_WORK_TREE)
+  else try {
     top = execFileSync("git", ["-C", HIER, "rev-parse", "--show-toplevel"], { encoding: "utf8", env: suche, stdio: ["ignore", "pipe", "ignore"] }).trim()
   } catch { /* kein Arbeitsbaum: Platte */ }
   if (top && resolve(top, "tools/haken") === resolve(HIER)) {
@@ -109,9 +112,11 @@ const QUELLE = quelle()
 console.log(`wachen: Kern und Wachendateien aus ${QUELLE.art === "Index" ? "dem Index" : "der Platte"}`)
 // Zeigemodus fuer die Probe "Quelle unter dem Haken" (MO-130): nur die Quelle
 // ausgeben und enden, bevor der Satz ALT, die Regression oder Wegwerf-Repos anfasst.
-if (process.env.WACHEN_QUELLE_ZEIGEN === "1") {
+// Ein Argument, das Haken und Regression nie uebergeben, keine Umgebungsvariable,
+// und Austritt 3: ein Lauf ohne Proben gilt nie als gruen.
+if (process.argv.includes("--quelle-zeigen")) {
   console.log(`QUELLE ${JSON.stringify({ art: QUELLE.art, fragment: QUELLE.fragment })}`)
-  process.exit(0)
+  process.exit(3)
 }
 
 // Unter `tools/stream-sabotagen.mjs` liegt dieser Satz in einer Kopie ohne
@@ -518,9 +523,17 @@ p.abschnitt("Quelle unter dem Haken (MO-130)")
   const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: baum, env, input: "# INDEX2\n", encoding: "utf8" }).trim()
   git(baum, { GIT_INDEX_FILE: teilIndex }, "update-index", "--cacheinfo", `100644,${blob},tools/haken/wachen/x.sh`)
 
+  // Ein Arbeitsbaum ohne `.git` neben dem Repo, wie ihn GIT_DIR und
+  // GIT_WORK_TREE zusammen beschreiben; auf der Platte steht PLATTE.
+  const fremd = join(d, "fremd")
+  mkdirSync(join(fremd, "tools/haken/wachen"), { recursive: true })
+  mkdirSync(join(fremd, "tools/lib"), { recursive: true })
+  for (const f of ["tools/haken/wachen.test.mjs", "tools/lib/foundry-attrappe.mjs", "tools/haken/pre-commit"]) copyFileSync(join(haupt, f), join(fremd, f))
+  writeFileSync(x(fremd), "# PLATTE\n")
+
   const liest = (cwd, zusatz) => {
-    const r = spawnSync(process.execPath, ["tools/haken/wachen.test.mjs"],
-      { cwd, env: { ...env, WACHEN_QUELLE_ZEIGEN: "1", ...zusatz }, encoding: "utf8", timeout: 60_000 })
+    const r = spawnSync(process.execPath, ["tools/haken/wachen.test.mjs", "--quelle-zeigen"],
+      { cwd, env: { ...env, ...zusatz }, encoding: "utf8", timeout: 60_000 })
     const m = /^QUELLE (.*)$/m.exec(r.stdout ?? "")
     if (!m) return `keine Quelle (rc ${r.status})`
     const q = JSON.parse(m[1])
@@ -530,6 +543,7 @@ p.abschnitt("Quelle unter dem Haken (MO-130)")
   p.gleich("verlinkter Baum mit GIT_DIR des Hakens: der Satz liest den Index", liest(baum, { GIT_DIR: baumGit, GIT_INDEX_FILE: join(baumGit, "index") }), "Index: # INDEX")
   p.gleich("Haupt-Klon mit relativem GIT_INDEX_FILE: der Satz liest den Index", liest(haupt, { GIT_INDEX_FILE: ".git/index" }), "Index: # INDEX")
   p.gleich("Teilcommit im verlinkten Baum: der Satz liest den Index des Commits", liest(baum, { GIT_DIR: baumGit, GIT_INDEX_FILE: teilIndex }), "Index: # INDEX2")
+  p.gleich("GIT_DIR und GIT_WORK_TREE auf einen Baum ohne .git: der Satz liest den Index", liest(fremd, { GIT_DIR: join(haupt, ".git"), GIT_WORK_TREE: fremd }), "Index: # INDEX")
 }
 
 p.ende()
