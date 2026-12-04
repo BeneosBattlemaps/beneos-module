@@ -360,6 +360,10 @@ abschnitt("Manifest: Abweisung durch das Tor")
     "abgewiesen|Streaming is not available (lokalisiert)")
   gleich("T-788 404: Kennung fehlt",
     (await grundBei(() => new Response("", { status: 404 }))).split("|")[0], "fehlt")
+  // 410 ist der zweite Arm derselben Bedingung (stream-install.mjs, Vertrag
+  // "fehlt (404/410)"); ohne eigene Probe fiele sein Wegfall nicht auf (MO-124).
+  gleich("T-788 410: Kennung fehlt",
+    (await grundBei(() => new Response("", { status: 410 }))).split("|")[0], "fehlt")
   gleich("T-788 500: Kennung kaputt",
     (await grundBei(() => new Response("", { status: 500 }))).split("|")[0], "kaputt")
   gleich("T-788 kaputtes Manifest: Kennung kaputt",
