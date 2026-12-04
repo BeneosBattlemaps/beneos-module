@@ -18,8 +18,9 @@
  * `updateEmbeddedDocuments`, also durch das Netz.
  *
  * WAS ER NICHT TUT. Fremde Flags behalten die Toradresse (stre-T-128). Eine
- * Toradresse mit fremdem oder frueherem Host laesst `schluesselfreiAdresse`
- * stehen; sie wird als Rest gezaehlt. Kompendien fasst er nicht an.
+ * Toradresse mit fremdem Host bleibt stehen und wird als Rest gezaehlt. Eine
+ * fruehere Basis der Zone faltet `falteWerte` seit stre-T-810 mit, wie das
+ * Schreibnetz. Kompendien fasst er nicht an.
  *
  * EINMAL JE WELT, unter dem Weltriegel des Adressnachzugs, mit dem Zweck des
  * Ruecklaufs (`RUECKLAUF_ZWECK`): ein Adressnachzug, der den Riegel besetzt
