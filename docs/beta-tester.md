@@ -118,8 +118,7 @@ the first three seconds were a still picture" is a better one.
   come along when you keep it offline, standalone ones do not. Both views of
   each creature are stored with the map, and a creature you place later is
   added while you are still online. A creature that stands on no kept map
-  shows the "offline" picture without a connection. Some texts in the module
-  still say creatures are never kept offline; that wording is being updated.
+  shows the "offline" picture without a connection.
 - **A creature with very many variants can fail to install.** We have one in
   the catalogue with twenty, and it does not get through. If an install fails,
   the module now tells you so and names the creature. **Send us that name.** It
@@ -233,9 +232,10 @@ steps above is quoted word for word from `lang/en.json`.
   the map in `karteZusagen` (`:742`), creatures placed later via
   `kreaturenNachziehen` (`:567`) from the token hooks in
   `scripts/stream/beneos-stream.mjs:182-183`, who pulls is decided by
-  `sollNachziehen` (`:539`). The customer texts in
-  `lang/en.json:2485`, `:2589` and `:2676` still say creatures are not kept
-  offline; updating them in all languages is a follow-up.
+  `sollNachziehen` (`:539`). The customer texts say the same in all 14
+  languages (T-843): `BENEOS.Stream.Intro.Offline`, `Intro.Cost`,
+  `Doku.DropBody`, `Mode.OfflineTooltip` and the wiki pages `requirements`
+  and `faq`.
 - **Switch an existing world (T-064, T-759, T-788):** settings entry
   `scripts/stream/stream-umstellung-window.mjs:395-402` (GM only), dry count
   on open `:288-298`, end messages `:346-352`, layout
