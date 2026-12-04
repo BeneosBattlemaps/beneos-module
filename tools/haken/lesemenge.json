@@ -464,6 +464,7 @@
     "scripts/stream/stream-canvas.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-export.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
@@ -1335,6 +1336,7 @@
     "scripts/stream/stream-canvas.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-export.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
@@ -1397,6 +1399,16 @@
     "scripts/stream/stream-html.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
+    "tools/lib/foundry-attrappe.mjs"
+   ]
+  },
+  "scripts/stream/stream-felderheilen.test.mjs": {
+   "lesemenge": [
+    "scripts/stream/stream-felderheilen.mjs",
+    "scripts/stream/stream-leinwand.mjs",
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1609,6 +1621,7 @@
     "scripts/stream/stream-canvas.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-export.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
@@ -1679,6 +1692,7 @@
     "scripts/stream/stream-canvas.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-export.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
@@ -2729,6 +2743,8 @@
     "scripts/stream/stream-ersatzbild.test.mjs",
     "scripts/stream/stream-export.mjs",
     "scripts/stream/stream-export.test.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
+    "scripts/stream/stream-felderheilen.test.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-flaggen.test.mjs",
@@ -3310,6 +3326,8 @@
     "scripts/stream/stream-ersatzbild.test.mjs",
     "scripts/stream/stream-export.mjs",
     "scripts/stream/stream-export.test.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
+    "scripts/stream/stream-felderheilen.test.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-flaggen.test.mjs",
@@ -3583,6 +3601,7 @@
     "scripts/stream/stream-canvas.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-export.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
@@ -3846,6 +3865,8 @@
     "scripts/stream/stream-ersatzbild.test.mjs",
     "scripts/stream/stream-export.mjs",
     "scripts/stream/stream-export.test.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
+    "scripts/stream/stream-felderheilen.test.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-flaggen.test.mjs",
@@ -4238,7 +4259,7 @@
    "sabotage": true
   },
   "tools/paket-grenze-bench/bench.mjs": {
-   "unbestimmt": "git write-tree im Repo"
+   "unbestimmt": "git archive im Repo; git write-tree im Repo"
   },
   "tools/pruefe-beta-zip.test.mjs": {
    "lesemenge": [
@@ -4515,6 +4536,8 @@
     "scripts/stream/stream-ersatzbild.test.mjs",
     "scripts/stream/stream-export.mjs",
     "scripts/stream/stream-export.test.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
+    "scripts/stream/stream-felderheilen.test.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-flaggen.test.mjs",
@@ -4986,6 +5009,8 @@
     "scripts/stream/stream-ersatzbild.test.mjs",
     "scripts/stream/stream-export.mjs",
     "scripts/stream/stream-export.test.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
+    "scripts/stream/stream-felderheilen.test.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-flaggen.test.mjs",
