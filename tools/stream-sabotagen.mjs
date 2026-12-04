@@ -2862,7 +2862,7 @@ const SABOTAGEN = [
 
   // ------------------------------------------------------- offline-kreatur (stre-T-839)
   { satz: "offline-kreatur", ziel: ["die Kreatur der Szene ist gehalten","die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht der Kreatur ist gehalten","die Kreatur der Szenerie ist gehalten","Wolf Token 1234","der Wolf hat zwei Besitzer","der Wolf der zweiten Karte auch"], ersetze: [[OFFLINE, "    ...kreaturenDerKarte(liste).filter(u => !schonGenannt.has(u))", "    ...[].filter(u => !schonGenannt.has(u))"]] },
-  { satz: "offline-kreatur", ziel: ["die Kreaturliste der Szene nennt nur Toradressen"], ersetze: [[OFFLINE, "    if (!leinwand.includes(host)) return\n    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) return\n", "    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) { raus.add(leinwand); return }\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Kreaturliste der Szene nennt nur Toradressen","eine Karte mit nur oertlichem Token: keine Kreaturbytes"], ersetze: [[OFFLINE, "    if (!leinwand.includes(host)) return\n    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) return\n", "    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) { raus.add(leinwand); return }\n"]] },
   { satz: "offline-kreatur", ziel: ["das Bild im Ring ist gehalten"], ersetze: [[OFFLINE, "    nimm(token?.ring?.subject?.texture)\n", "\n"]] },
   { satz: "offline-kreatur", ziel: ["die Zusage gelingt","die zweite Zusage gelingt"], ersetze: [[OFFLINE, "    nimm(token?.ring?.subject?.texture)\n", "    nimm(token.ring.subject.texture)\n"]] },
   { satz: "offline-kreatur", ziel: ["die Draufsicht der Kreatur ist gehalten","die Draufsicht steht mit Besitzer im Vorrat","ihre Draufsicht ebenso","Wolf Draufsicht 5678","Nachziehen meldet die geholten Dateien"], ersetze: [[OFFLINE, "const KREATUR_ANSICHTEN = [[\"-token.webp\", \"-top.webp\"], [\"-top.webp\", \"-token.webp\"]]\n", "const KREATUR_ANSICHTEN = []\n"]] },
@@ -2890,6 +2890,16 @@ const SABOTAGEN = [
   { satz: "offline-kreatur", ziel: ["ein Spieler zieht nie nach"], ersetze: [[OFFLINE, "  if (!game.user?.isGM || !token?.parent) return false\n", "  if (!token?.parent) return false\n"]] },
   { satz: "offline-kreatur", ziel: ["der Baer der ersten Karte ist frei","nach der zweiten Freigabe ist der Wolf frei","der Vorrat ist leer"], ersetze: [[OFFLINE, "    const rest = (e.karten || []).filter(id => !weg.has(id))\n", "    const rest = (e.karten || []).filter(id => !weg.has(id) || url.includes(\"beneos_ct_\"))\n"]] },
   { satz: "offline-kreatur", ziel: ["streamAdressenVon fuehrt keine Kreatur"], ersetze: [[ONLINE, "  for (const note of scene?.notes ?? []) {\n    nimm(note?.texture?.src)\n  }\n", "  for (const note of scene?.notes ?? []) {\n    nimm(note?.texture?.src)\n  }\n  for (const token of scene?.tokens ?? []) nimm(token?.texture?.src)\n"]] },
+  // stre-T-844: Kreaturbytes in der Vorschau, getrennt vom Kontingent
+  { satz: "offline-kreatur", ziel: ["eine schon gehaltene Kreatur kostet in der Vorschau 0","und zaehlt keine Datei"], ersetze: [[OFFLINE, "    if (e && !e.fehlt) continue\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["ein Fehlvermerk kostet seine bekannten Bytes"], ersetze: [[OFFLINE, "    bytes += Number(e?.bytes) || kreaturSchaetzung(url)\n", "    bytes += kreaturSchaetzung(url)\n"]] },
+  { satz: "offline-kreatur", ziel: ["Schaetzwert einer Draufsicht","die Vorschau nennt die Kreaturbytes, geschaetzt"], ersetze: [[OFFLINE, "String(url).split(\"?\")[0].endsWith(\"-top.webp\") ? KREATUR_SCHAETZUNG.top : KREATUR_SCHAETZUNG.token", "KREATUR_SCHAETZUNG.token"]] },
+  { satz: "offline-kreatur", ziel: ["Schaetzwert eines Token-Bilds"], ersetze: [[OFFLINE, "{ top: 406 * 1024, token: 185 * 1024 }", "{ top: 406 * 1024, token: 186 * 1024 }"]] },
+  { satz: "offline-kreatur", ziel: ["die Vorschau nennt die Kreaturbytes, geschaetzt","und die Zahl der Kreaturdateien"], ersetze: [[OFFLINE, "  for (const k of offen) for (const u of k.kreaturen || []) kreaturen.add(u)\n", "\n"]] },
+  { satz: "offline-kreatur", ziel: ["der Zustand einer Szene fuehrt ihre Kreaturen","die Vorschau nennt die Kreaturbytes, geschaetzt"], ersetze: [[OFFLINE, "  const kreaturen = karte.urls?.length ? kreaturenDerKarte(karte.urls) : kreaturAdressenVon(scene)\n", "  const kreaturen = []\n"]] },
+  { satz: "offline-kreatur", ziel: ["die Kontingentsumme bleibt die der Karte"], ersetze: [[OFFLINE, "    bytes,\n    // Getrennt ausgewiesen, damit eine Oberflaeche sagen kann", "    bytes: bytes + kreaturStand.bytes,\n    // Getrennt ausgewiesen, damit eine Oberflaeche sagen kann"]] },
+  { satz: "offline-kreatur", ziel: ["die Kontingentzahl des Vorrats enthaelt keine Kreatur"], ersetze: [[OFFLINE, "    if (istKreaturDatei(url) !== kreaturen) continue\n", "    if (kreaturen && !istKreaturDatei(url)) continue\n"]] },
+  { satz: "offline-kreatur", ziel: ["der Vorrat fuehrt die Kreaturbytes getrennt"], ersetze: [[OFFLINE, "  return vorratsSumme(true)\n", "  return vorratsSumme(false)\n"]] },
 
   // ---------------------------------------------------------------- vorpush (stre-T-028)
   { satz: "vorpush", ziel: ["der Haken selbst laesst main durch, auch ohne die Huelle"], ersetze: [[PREPUSH, "    if (fernRef !== ZWEIG) continue\n", "\n"]] },
@@ -3545,6 +3555,8 @@ const EIGENPROBEN = {
       "Determinismus von assetUrl. Bewacht ist der Gegenwert \"anderer Traeger, andere Adresse\"; eine Sabotage, die bei gleicher Eingabe anders baut, braeuchte Zustand oder Zufall im Bauer, den es nicht gibt.",
   },
   "offline-kreatur": {
+    "ihre Kontingentsumme ist die der Karte":
+      "Gegenwert der Zwei-Werte-Probe (stre-T-844): eine Karte ohne Toradressen-Kreatur, ihre Kontingentsumme ist die reine Kartengroesse. Eine Sabotage, die Kreaturbytes in die Summe nimmt, aendert sie nicht, weil es keine gibt; genau das ist die Aussage. Bewacht ist die Seite mit Kreaturen, \"die Kontingentsumme bleibt die der Karte\".",
     "das oertliche Token-Bild wird nie abgerufen":
       "Folgeprobe der Zwei-Werte-Kernprobe (stre-T-839): ein oertlicher Pfad ist keine Toradresse, `offlineHalten` ruft ihn auch dann nicht ab, wenn der Filter in `kreaturAdressenVon` fehlt (gemessen: Sabotage ohne Raumfilter blieb hier gruen). Den Filter selbst bewacht \"die Kreaturliste der Szene nennt nur Toradressen\".",
     "kein Eintrag fuer das oertliche Bild":

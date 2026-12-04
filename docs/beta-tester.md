@@ -235,7 +235,10 @@ steps above is quoted word for word from `lang/en.json`.
   `sollNachziehen` (`:539`). The customer texts say the same in all 14
   languages (T-843): `BENEOS.Stream.Intro.Offline`, `Intro.Cost`,
   `Doku.DropBody`, `Mode.OfflineTooltip` and the wiki pages `requirements`
-  and `faq`.
+  and `faq`. Creatures do not count toward the offline quota (decided on
+  2026-12-04, T-844): the folder dialog names their estimated size next to
+  the quota sum (`kreaturKosten`, `szenenVorschau`), and the storage bar
+  leaves them out (`kreaturStand`, `vorratsstand`).
 - **Switch an existing world (T-064, T-759, T-788):** settings entry
   `scripts/stream/stream-umstellung-window.mjs:395-402` (GM only), dry count
   on open `:288-298`, end messages `:346-352`, layout

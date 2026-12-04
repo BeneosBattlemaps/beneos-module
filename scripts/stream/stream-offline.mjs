@@ -474,6 +474,46 @@ export function kreaturAdressenVon(scene) {
 }
 
 /**
+ * Was eine Kreaturdatei vor dem Holen voraussichtlich wiegt (stre-T-844).
+ *
+ * Kein Manifest kennt Kreaturbytes, und das Tor zaehlt sie nicht. Die Vorschau
+ * nennt sie trotzdem, damit der Spielleiter sieht, was auf seiner Platte landet.
+ * GEMESSEN am 04.12.2026 an der oertlichen Kopie von beneos_tokens, 4000
+ * webp-Dateien: `-token.webp` im Mittel 185 KB (n=804), `-top.webp` im Mittel
+ * 406 KB (n=797). Alles andere zaehlt wie ein Token-Bild.
+ */
+export const KREATUR_SCHAETZUNG = { top: 406 * 1024, token: 185 * 1024 }
+const kreaturSchaetzung = (url) =>
+  String(url).split("?")[0].endsWith("-top.webp") ? KREATUR_SCHAETZUNG.top : KREATUR_SCHAETZUNG.token
+
+/**
+ * Was diese Kreaturdateien noch kosten wuerden, in Bytes auf der Platte.
+ *
+ * Betreiberentscheid 04.12.2026: Kreaturen zaehlen offline NICHT aufs
+ * Kontingent. Diese Zahl steht deshalb neben der Kontingentsumme, nie darin.
+ * Was im Gemeinschaftsvorrat liegt, kostet 0; ein Fehlvermerk kostet seine
+ * bekannten Bytes, sonst gilt die Schaetzung.
+ *
+ * @param {string[]} urls Toradressen im Raum "kreatur"
+ * @returns {{dateien: number, bytes: number}}
+ */
+export function kreaturKosten(urls) {
+  const vorrat = liesGeteilt()
+  let dateien = 0
+  let bytes = 0
+  for (const url of new Set((urls || []).filter(Boolean))) {
+    const e = vorrat[url]
+    if (e && !e.fehlt) continue
+    dateien++
+    bytes += Number(e?.bytes) || kreaturSchaetzung(url)
+  }
+  return { dateien, bytes }
+}
+
+/** Liegt diese Vorratsadresse im Raum "kreatur"? Sie zaehlt dann nicht aufs Kontingent. */
+const istKreaturDatei = (url) => zerlegeAdresse(url)?.raum === "kreatur"
+
+/**
  * Die Kreaturadressen aller Szenen, die eine dieser Kartendateien zeigen.
  *
  * FRISCH AUS DEN SZENEN, NICHT UEBER DEN INDEX ODER DEN ZUSTANDSSPEICHER.
@@ -617,9 +657,24 @@ export function geteilterStand() {
   // Je Vorratsschluessel einmal (Kalt-Review stre-T-175): bei Schalter AN
   // fuehren zwei Karten gleicher Bytes zwei Eintraege fuer EINE Ablage. Bei AUS
   // hat jeder Eintrag seinen eigenen Schluessel.
+  return vorratsSumme(false)
+}
+
+/**
+ * Die gehaltenen Kreaturdateien, getrennt vom Rest des Gemeinschaftsvorrats
+ * (stre-T-844). Sie liegen auf der Platte, zaehlen aber nicht aufs Kontingent,
+ * genau wie am Tor, das nur Kartendateien bucht.
+ */
+export function kreaturStand() {
+  return vorratsSumme(true)
+}
+
+/** Je Vorratsschluessel einmal, nur Kreaturen oder nur alles andere. */
+function vorratsSumme(kreaturen) {
   const je = new Map()
   for (const [url, e] of Object.entries(liesGeteilt())) {
     if (!e || typeof e !== "object" || e.fehlt) continue
+    if (istKreaturDatei(url) !== kreaturen) continue
     const s = vorratsSchluessel(url)
     if (!je.has(s)) je.set(s, e)
   }
@@ -638,11 +693,15 @@ export function geteilterStand() {
 export function vorratsstand() {
   const liste = alleKarten()
   const geteilt = geteilterStand()
+  const kreatur = kreaturStand()
   return {
     karten: liste.length,
     bytes: liste.reduce((s, e) => s + (Number(e.bytes) || 0), 0) + geteilt.bytes,
     geteiltBytes: geteilt.bytes,
     geteiltDateien: geteilt.dateien,
+    // Neben `bytes`, nie darin: Kreaturen zaehlen nicht aufs Kontingent (stre-T-844).
+    kreaturBytes: kreatur.bytes,
+    kreaturDateien: kreatur.dateien,
   }
 }
 
@@ -1271,9 +1330,16 @@ export async function szenenzustand(scene) {
     .filter(g => g?.url && !schonGeteilt[g.url])
     .reduce((s, g) => s + (Number(g.bytes) || 0), 0)
   const kostet = (Number(karte.bytes) || 0) + geteiltBytes
+  // Die Kreaturen, die mit dieser Karte offline gingen (stre-T-844). Dieselbe
+  // Quelle wie in `karteZusagen`, damit Vorschau und Holen dieselben meinen;
+  // ohne Kartenadressen (Vermerk ohne Manifest) nur die der Szene. Als Liste
+  // und nicht als Bytes: der Zustand liegt im Cache, die Kosten rechnet
+  // `szenenVorschau` frisch gegen den Vorrat. Nicht in `kostet`, Kreaturen
+  // zaehlen nicht aufs Kontingent.
+  const kreaturen = karte.urls?.length ? kreaturenDerKarte(karte.urls) : kreaturAdressenVon(scene)
   return {
     bekannt: true, karte, zugesagt,
-    kostet, geteiltBytes,
+    kostet, geteiltBytes, kreaturen,
     passt: zugesagt || kostet <= frei,
     frei,
   }
@@ -1350,9 +1416,11 @@ export async function szenenVorschau(szenen) {
       const da = karten.get(id)
       const bekannt = new Set((da.geteilt || []).map(g => g.url))
       for (const g of k.geteilt || []) if (!bekannt.has(g.url)) (da.geteilt ||= []).push(g)
+      for (const u of zustand.kreaturen || []) da.kreaturen.add(u)
       continue
     }
-    karten.set(id, { ...k, geteilt: [...(k.geteilt || [])], zugesagt: zustand.zugesagt })
+    karten.set(id, { ...k, geteilt: [...(k.geteilt || [])], zugesagt: zustand.zugesagt,
+      kreaturen: new Set(zustand.kreaturen || []) })
   }
 
   const liste = [...karten.values()]
@@ -1383,11 +1451,27 @@ export async function szenenVorschau(szenen) {
   const geteiltBytes = [...neueGeteilte.values()].reduce((s, n) => s + n, 0)
 
   const bytes = offen.reduce((s, k) => s + (Number(k.bytes) || 0), 0) + geteiltBytes
+
+  // DIE KREATUREN STEHEN DANEBEN, NICHT IN `bytes` (stre-T-844).
+  //
+  // Betreiberentscheid 04.12.2026: Kreaturen zaehlen offline nicht aufs
+  // Kontingent, das Tor bucht sie ohnehin nicht. `bytes` und `passt` bleiben
+  // deshalb die Kontingentrechnung. Was zusaetzlich auf der Platte landet, steht
+  // in `kreaturBytes`, frisch gegen den Vorrat gerechnet: eine Kreatur, die eine
+  // andere Karte schon haelt, kostet nichts mehr.
+  const kreaturen = new Set()
+  for (const k of offen) for (const u of k.kreaturen || []) kreaturen.add(u)
+  const kreaturStand = kreaturKosten([...kreaturen])
+
   const frei = Math.max(0, kontingent() - vorratsstand().bytes)
   return {
+    kreaturBytes: kreaturStand.bytes,
+    kreaturDateien: kreaturStand.dateien,
     szenen: szenen.length,
     ohneKarte,
-    karten: liste,
+    // Die Kreaturen je Karte als Liste, wie im Szenenzustand; die Menge war
+    // nur das Werkzeug der Vereinigung.
+    karten: liste.map(k => ({ ...k, kreaturen: [...k.kreaturen] })),
     schonDa: liste.length - offen.length,
     offen: offen.length,
     bytes,
