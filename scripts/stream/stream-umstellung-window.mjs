@@ -16,7 +16,7 @@ import { abrufAmVorratVorbei } from "./stream-fetch.mjs"
 import { entsperre, inDerKette, sperre } from "../kompendium-riegel.mjs"
 import { wartehinweis } from "../kompendium-wartehinweis.mjs"
 import {
-  assetUrl, KREATUR_PRAEFIX, lieferungStreamt, MODULE_ID, riegelEntscheid, SETTING,
+  assetUrl, downloadMode, KREATUR_PRAEFIX, lieferungStreamt, MODULE_ID, riegelEntscheid, SETTING,
 } from "./stream-settings.mjs"
 
 // Posen, Vermerk und Planung werden erst geladen, wenn das Fenster zaehlt.
@@ -186,16 +186,28 @@ async function dokumenteAusWelt() {
   ]
 }
 
-const LEER = { einheiten: [], lokal: { untauglich: 0, nichtAmTor: 0, schonStream: 0, shared: 0, video: 0, manifest: 0, unbekannt: 0 } }
+const LEER = { einheiten: [], lokal: { untauglich: 0, nichtAmTor: 0, schonStream: 0, shared: 0, video: 0, manifest: 0, abgewiesen: 0, manifestKaputt: 0, unbekannt: 0 } }
 
+/**
+ * Warum ohne streamende Lieferung nichts umgestellt wird (stre-T-759). Ohne
+ * diesen Satz zeigte das Fenster drei Nullen, die wie "nichts gefunden"
+ * aussehen, obwohl gar nicht gezaehlt wurde.
+ */
+export function grundOhneLieferung() {
+  return downloadMode() ? "NothingDownload" : "NothingInactive"
+}
+
+// Ein abgewiesenes Manifest ist "access denied", ein kaputtes ein eigener
+// Grund; "not available on the gate" nur, wenn das Release dort fehlt (stre-T-788).
 function lokalZeilen(kreaturen, karten, gruende = {}) {
   const z = [
     ["ReasonName", kreaturen.lokal.untauglich],
     ["ReasonMissing", kreaturen.lokal.nichtAmTor + karten.lokal.manifest],
     ["ReasonShared", karten.lokal.shared],
     ["ReasonVideo", karten.lokal.video],
+    ["ReasonManifest", karten.lokal.manifestKaputt || 0],
     ["ReasonUnknown", karten.lokal.unbekannt],
-    ["ReasonDenied", (gruende.abgewiesen || 0) + (gruende.stummel || 0) + (gruende.falsch || 0)],
+    ["ReasonDenied", (karten.lokal.abgewiesen || 0) + (gruende.abgewiesen || 0) + (gruende.stummel || 0) + (gruende.falsch || 0)],
   ]
   return z.filter(([, n]) => n > 0).map(([k, n]) => ({ text: T(k), n }))
 }
@@ -219,6 +231,7 @@ function stilSetzen() {
     .beneos-um-lokal h3 { margin: 0 0 4px; font-size: 1em; }
     .beneos-um-lokal ul { margin: 0; padding-left: 18px; }
     .beneos-um-lauf { color: var(--bc-text-muted); }
+    .beneos-um-hinweis { color: var(--bc-text-muted); }
     .beneos-um-knoepfe { display: flex; gap: 8px; justify-content: flex-end;
       border-top: 1px solid var(--bc-border); padding-top: 9px; }
   `
@@ -277,14 +290,14 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       // Ohne streamende Lieferung gibt es keinen Schluessel, und jede
       // geplante Adresse waere ohne ihn gebildet. Dann wird nichts geplant.
       if (!lieferungStreamt()) {
-        this.stand = { kreaturen: LEER, karten: LEER, alle: [], stellen: 0 }
+        this.stand = { kreaturen: LEER, karten: LEER, alle: [], stellen: 0, hinweis: grundOhneLieferung() }
       } else {
         const welt = await BeneosUmstellungWindow.planen()
         const zahl = await umstellen(welt.alle, umgebungAusWelt({ trocken: true }))
         this.stand = { ...welt, stellen: zahl.stellen }
       }
     }
-    const { kreaturen, karten, stellen } = this.stand
+    const { kreaturen, karten, stellen, hinweis } = this.stand
     const laeuft = this.lauf !== null
     let status = ""
     if (this.lauf === "umstellung") {
@@ -293,6 +306,7 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       status = T("Reverting")
     }
     return {
+      hinweis: hinweis ? T(hinweis) : "",
       kreaturen: kreaturen.einheiten.length,
       karten: karten.einheiten.length,
       stellen,

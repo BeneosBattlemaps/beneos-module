@@ -37,12 +37,14 @@
  *   node tools/regression.mjs                       alles, schreibt die Marke des Baums
  *   node tools/regression.mjs --nachtlauf           alles, schreibt die gemeinsame Marke (nur die Aufgabe)
  *   node tools/regression.mjs --liste [--index]     was sie faehrt, je Zeile `satz<TAB>art`
+ * `--nachtlauf` gilt nur im Nachtbaum `_wt/modu-nachtlauf` der Aufgabe;
+ * aus jedem anderen Baum weist sie ihn mit Austritt 1 ab (MO-092).
  *
  * Austritt: 0 gruen, 1 rot, 2 nicht alles gemessen.
  */
 
 import { execFileSync, spawnSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { abgleich, DATEI, eintrag, messen, saetze } from "./haken/lesemenge.mjs"
@@ -105,6 +107,54 @@ export function markenZiel(argv, commonDir, gitDir) {
     : path.join(gitDir, "beneos-regression.json")
 }
 
+/**
+ * Darf dieser Lauf `--nachtlauf` tragen (MO-092)? Die Flagge gehoert allein
+ * der geplanten Aufgabe, und die faehrt den Baum `_wt/modu-nachtlauf`
+ * (regression-planen.ps1, `$Baum`). Ein Handlauf mit kopierter Befehlszeile
+ * ersetzte sonst die gemeinsame Marke, und die Pruefzeit-Wache laese ihn als
+ * Nachtlauf. Liefert "" fuer erlaubt, sonst den Satz fuer stderr.
+ */
+export function nachtlaufAbweisung(argv, wurzel) {
+  if (!argv.includes("--nachtlauf")) return ""
+  const voll = path.resolve(wurzel)
+  if (path.basename(voll) === "modu-nachtlauf" && path.basename(path.dirname(voll)) === "_wt") return ""
+  return `regression: --nachtlauf gilt nur im Nachtbaum _wt/modu-nachtlauf, nicht in ${voll}. `
+    + "Fuer einen Handlauf ohne --nachtlauf aufrufen: node tools/regression.mjs"
+}
+
+/** Steht `sh.exe` in einem Eintrag dieses PATH? */
+function shImPfad(pfad, gibt) {
+  return pfad.split(";").some((e) => e && gibt(path.win32.join(e, "sh.exe")))
+}
+
+/**
+ * Der PATH, mit dem die Haken-Saetze `sh` finden (MO-093), oder null, wenn
+ * nichts zu tun ist. Ein Handlauf aus PowerShell hat nur Git\cmd im PATH; in
+ * der Nacht zum 01.12.2026 meldeten acht Saetze "sh nicht gefunden". Vorn kommt,
+ * was Git Bash vorn hat, mingw64\bin und usr\bin, die Git-Wurzel drei Ebenen
+ * ueber `git --exec-path` (wie regression-planen.ps1, Block sh-pfad). null
+ * ausserhalb von Windows, wenn sh schon erreichbar ist, und wenn Git keine sh
+ * mitbringt.
+ */
+export function shPfad(env, {
+  plattform = process.platform,
+  gitExecPath = () => execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+  gibt = existsSync,
+} = {}) {
+  if (plattform !== "win32") return null
+  const alt = env[Object.keys(env).find((k) => /^path$/i.test(k)) ?? "Path"] ?? ""
+  if (shImPfad(alt, gibt)) return null
+  let wurzel
+  try {
+    wurzel = path.win32.dirname(path.win32.dirname(path.win32.dirname(path.win32.normalize(gitExecPath()))))
+  } catch {
+    return null
+  }
+  const usrBin = path.win32.join(wurzel, "usr", "bin")
+  if (!gibt(path.win32.join(usrBin, "sh.exe"))) return null
+  return `${path.win32.join(wurzel, "mingw64", "bin")};${usrBin};${alt}`
+}
+
 /** Was von einem Lauf ins Protokoll kommt: bei einer Bank jede Befundzeile, sonst das Ende. */
 export function auszug(art, aus) {
   const zeilen = aus.replace(/\s+$/, "").split("\n")
@@ -113,6 +163,20 @@ export function auszug(art, aus) {
 }
 
 function hauptprogramm(argv) {
+  // Vor jedem Satz und jedem Schreiben: eine abgewiesene Nachtflagge laesst
+  // die Marke unberuehrt (MO-092).
+  const abweisung = nachtlaufAbweisung(argv, WURZEL)
+  if (abweisung) {
+    console.error(abweisung)
+    return 1
+  }
+  // Vor dem ersten Satz: die Saetze und die Baenke erben process.env (MO-093).
+  // process.env ist unter Windows unabhaengig von der Schreibweise.
+  const mitSh = shPfad(process.env)
+  if (mitSh) process.env.PATH = mitSh
+  else if (process.platform === "win32" && !shImPfad(process.env.PATH ?? "", existsSync)) {
+    console.error("regression: keine sh gefunden (weder im PATH noch unter git --exec-path); die Haken-Saetze, die sh starten, werden scheitern")
+  }
   if (argv[0] === "--liste") {
     for (const { satz, art } of regressionsliste(argv.includes("--index") ? "index" : "platte")) console.log(`${satz}\t${art}`)
     return 0

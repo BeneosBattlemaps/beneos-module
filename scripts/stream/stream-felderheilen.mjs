@@ -47,6 +47,19 @@
  * Importieren faltet das Netz. HTML und das `src` einer Bildseite bleiben bei
  * `altseitenUmstellen`. Ein Fehler wird mit Art und Kennung gemeldet, nie mit
  * seinem Text; die Zaehlzeile nennt nur Zahlen.
+ *
+ * KLAENGE KOENNEN EINMAL NEU STARTEN (Leseprobe Foundry 13.351, stre-T-825).
+ * Der Lauf liegt NICHT vor dem ersten Abspielen. `Game#setupGame` startet
+ * `playlists.initialize()` und zeichnet die Szene samt Umgebungsklaengen, beides
+ * vor `Hooks.callAll("ready")` (client/game.mjs:750, 771, 787); dieser Lauf
+ * haengt an `ready`. Aendert er `path`, stoppt jeder verbundene Client den Klang
+ * und legt ihn neu an (PlaylistSound `_onUpdate`, documents/playlist-sound.mjs:
+ * 219-222; AmbientSound canvas/placeables/sound.mjs:418-421), ein spielender
+ * Playlist-Klang setzt danach per `sync()` neu ein. Sichtbar wird das, wenn die
+ * Spielleitung mitten in einer Sitzung neu laedt, waehrend Spieler verbunden
+ * sind und ein betroffener Klang laeuft: dann setzt er einmal ab. Das geschieht
+ * hoechstens einmal je Fassung und nur bei Klaengen, deren Adresse noch den
+ * Schluessel traegt. Ein Echtlauf dazu steht aus (keine Instanz).
  * Pruefsatz: `stream-felderheilen.test.mjs`.
  */
 import { MODULE_ID, SETTING, streamKey, weltSammlungen,

@@ -110,3 +110,5 @@ eslint.config.mjs export-ignore
 *.code-workspace export-ignore
 .gitattributes export-ignore
 .gitignore export-ignore
+# Testhilfe ohne Testendung, setzt beim Import Foundry-Globals (MO-095).
+scripts/cloud-v2/installer-testwelt.mjs export-ignore

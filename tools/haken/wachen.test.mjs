@@ -102,10 +102,10 @@ const DOMAENE = {
   basis: ["scripts/creature-installer/anker.test.mjs", "tools/v14-import-bench/unit.mjs", "tools/pruefe-katalog-offline.mjs"],
   modul: ["tools/filter-reihenfolge-bench/bench.mjs", "tools/paket-grenze-bench/bench.mjs", "tools/v15-globale-bench/bench.mjs",
     "tools/v14-import-bench/bench.mjs", "tools/scene-merge-token-bench/unit.mjs", "tools/doppelnamen-bench/bench.mjs",
-    "tools/tree-rebuild.test.mjs"],
+    "tools/tree-rebuild.test.mjs", "tools/regression-planen.test.mjs"],
 }
 const domaeneVon = (satz) => Object.keys(DOMAENE).find((d) => DOMAENE[d].includes(satz)) ?? "stre"
-// modul: 7 seit tree-rebuild (MO-085), nachgezogen mit MO-086.
+// modul: 8 seit regression-planen.test (MO-094); 7 seit tree-rebuild (MO-085).
 // stre: 14 benannte (dazu kompendium-riegel-bench, seit stre-T-496 die
 // Schluesselpruefung der Sprachdateien, seit MO-086 lesemenge.test) und die
 // Sammlung, die saetze() als eigenen Satz zaehlt, also 15. DIE ZAHL IST DER
@@ -113,7 +113,7 @@ const domaeneVon = (satz) => Object.keys(DOMAENE).find((d) => DOMAENE[d].include
 // Satzes gruen (Sabotage W3 in tools/stream-sabotagen.mjs, gemessen am 26.11.2026
 // auf 883acf3 und erneut mit MO-086). Wer in stre.sh einen Satz dazunimmt, zieht
 // sie hier nach.
-const MINDEST = { basis: 3, modul: 7, stre: 15 }
+const MINDEST = { basis: 3, modul: 8, stre: 15 }
 
 /**
  * Die Saetze, die in `text` ohne `waehle` mit ihrem eigenen Namen gefahren
@@ -338,6 +338,76 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
     rg.markenZiel([], "C:/k/.git", "C:/k/.git"), join("C:/k/.git", "beneos-regression.json"))
   p.gleich("ohne --nachtlauf liegt die Marke im git-Ordner des Paketbaums, nicht im gemeinsamen",
     rg.markenZiel([], "C:/k/.git", "C:/k/.git/worktrees/b"), join("C:/k/.git/worktrees/b", "beneos-regression.json"))
+  // MO-092: --nachtlauf gilt nur im Nachtbaum _wt/modu-nachtlauf. Ein Handlauf
+  // mit kopierter Befehlszeile ersetzte sonst die Marke der Pruefzeit-Wache.
+  const abweisung = typeof rg.nachtlaufAbweisung === "function" ? rg.nachtlaufAbweisung : null
+  p.gleich("--nachtlauf in einem Paketbaum wird abgewiesen",
+    Boolean(abweisung?.(["--nachtlauf"], "C:/x/_wt/modu-mo092")), true)
+  p.gleich("Gegenwert: --nachtlauf im Nachtbaum _wt/modu-nachtlauf gilt",
+    abweisung ? abweisung(["--nachtlauf"], "C:/x/_wt/modu-nachtlauf") : "keine Abweisung exportiert", "")
+  p.gleich("Gegenwert: ohne --nachtlauf wird kein Baum abgewiesen",
+    abweisung ? abweisung([], "C:/x/_wt/modu-mo092") : "keine Abweisung exportiert", "")
+  {
+    // Gespawnt wird nur, wenn der eigene Baum abgewiesen wird. Sonst startete
+    // die Probe eine volle Regression und schriebe die Nachtmarke: vor dem Fix
+    // (Abweisung fehlt) wie im Nachtbaum selbst.
+    const wurzel = resolve(HIER, "..", "..")
+    const eigene = abweisung ? abweisung(["--nachtlauf"], wurzel) : ""
+    if (abweisung && !eigene) {
+      p.gleich("--nachtlauf aus diesem Baum: entfaellt im Nachtbaum", wurzel.replace(/\\/g, "/").endsWith("_wt/modu-nachtlauf"), true)
+    } else {
+      // Die Marke schreibt erst das Ende eines vollen Laufs. Endet der Lauf
+      // vor `--liste` mit der Abweisung, hat er sie nicht beruehrt; ein
+      // Vergleich der Datei waere in der Kopie der Sabotagebank (ohne .git)
+      // immer leer wahr und bewachte nichts.
+      // `--liste` vorn: fehlt die Pruefung oder steht sie nicht zuerst, gibt
+      // der Lauf nur die Liste aus (Austritt 0) und startet keine Regression,
+      // die am Ende die Marke schriebe.
+      const r = abweisung
+        ? spawnSync(process.execPath, [join(HIER, "..", "regression.mjs"), "--liste", "--nachtlauf"], { cwd: wurzel, encoding: "utf8", timeout: 60000 })
+        : { status: null, stderr: "" }
+      p.gleich("--nachtlauf aus einem Paketbaum endet mit Austritt 1", r.status, 1)
+      p.gleich("und nennt den Grund", /nur im Nachtbaum/.test(String(r.stderr)), true)
+    }
+  }
+  // MO-093: Ein Handlauf aus PowerShell hat nur Git\cmd im PATH, die
+  // Haken-Saetze starten aber `sh`. Die Regression setzt den sh-Pfad selbst,
+  // wie bisher nur die geplante Aufgabe (regression-planen.ps1).
+  if (process.platform === "win32") {
+    const sh = typeof rg.shPfad === "function" ? rg.shPfad : null
+    // git und sh laufen ausserhalb des Repos und ohne GIT_* (unter dem Haken
+    // steht GIT_DIR): sonst wertet die Lesemenge sie als Fremdprozess, und der
+    // Satz wird unbestimmt.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^path$/i.test(k) && !/^GIT_/.test(k)))
+    const execPfad = execFileSync("git", ["--exec-path"], { cwd: tmpdir(), env: { ...env, Path: process.env.PATH }, encoding: "utf8" }).trim()
+    const gitWurzel = dirname(dirname(dirname(execPfad)))
+    const handPfad = `C:\\Windows\\System32;${join(gitWurzel, "cmd")}`
+    const neu = sh ? sh({ Path: handPfad }, { gitExecPath: () => execPfad }) : null
+    p.gleich("ohne sh im PATH liefert shPfad einen PATH, in dem sh.exe liegt",
+      typeof neu === "string" && neu.split(";").some((e) => e && existsSync(join(e, "sh.exe"))), true)
+    p.gleich("Gegenwert: steht sh schon im PATH, liefert shPfad null",
+      sh ? sh({ Path: `${join(gitWurzel, "usr", "bin")};${handPfad}` }, { gitExecPath: () => execPfad }) : "kein shPfad exportiert", null)
+    // Verhalten: ein Kind mit dem PATH eines Handlaufs findet sh erst mit dem
+    // gelieferten PATH.
+    const kind = [
+      `import { spawnSync } from "node:child_process"`,
+      `const rg = await import(${JSON.stringify(pathToFileURL(join(HIER, "..", "regression.mjs")).href)})`,
+      `const pfad = typeof rg.shPfad === "function" ? rg.shPfad(process.env) : null`,
+      `const r = spawnSync("sh", ["-c", "echo ok"], { env: { ...process.env, Path: pfad ?? process.env.Path }, encoding: "utf8" })`,
+      `console.log(String(r.stdout ?? "").trim() || String(r.error?.code ?? "leer"))`,
+    ].join("\n")
+    const k = spawnSync(process.execPath, ["--input-type=module", "-e", kind], { cwd: tmpdir(), env: { ...env, Path: handPfad }, encoding: "utf8", timeout: 60000 })
+    p.gleich("ein Handlauf mit nur Git\\cmd im PATH startet sh mit dem gelieferten PATH", String(k.stdout).trim(), "ok")
+    // Struktur: hauptprogramm setzt den Pfad nach der Abweisung und vor dem
+    // ersten Satz. Ein Verhaltensbeweis dafuer waere eine volle Regression.
+    const quelle = readFileSync(join(HIER, "..", "regression.mjs"), "utf8")
+    const haupt = quelle.slice(quelle.indexOf("function hauptprogramm("))
+    const setzt = haupt.indexOf("shPfad(process.env)")
+    p.gleich("hauptprogramm setzt den sh-Pfad nach der Abweisung und vor dem ersten Satz",
+      setzt > haupt.indexOf("nachtlaufAbweisung(argv") && setzt < haupt.indexOf("for (const { satz, art } of regressionsliste(\"platte\"))"), true)
+  } else {
+    p.gleich("sh-Pfad (MO-093): entfaellt ausserhalb von Windows", true, true)
+  }
 }
 p.gleich("die Regression faehrt jeden Zuruf-Satz der Bank einzeln (doppelwache, vorpush, vertrag, betreffkennung)",
   ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"]

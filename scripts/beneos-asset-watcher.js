@@ -33,6 +33,8 @@
 
 import { BeneosUtility } from "./beneos_utility.js";
 import { BeneosRepairMenuApp } from "./beneos-asset-repair-dialog.js";
+import { sceneLevels } from "./beneos-scene-levels.mjs";
+import { htmlMediaSrcs } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
 const SETTING_ENABLED = "assetWatcherEnabled";
@@ -322,10 +324,12 @@ const _basename = (p) => {
 
 // Structured ref: { path, kind, entityType, entityId, entityName, field,
 // fileName, ownerType?, ownerId?, ownerName? }. The optional owner fields
-// describe a containing document — e.g. an item-img has entityType="Item"
+// describe a containing document, e.g. an item-img has entityType="Item"
 // with the actor as owner. Phase-E in the repair dialog uses these to
-// build the "Scene X — Tile" / "Actor Y (Item: Z) — Icon" labels and to
-// pick the right delete/remove action.
+// build the "Scene X: Tile" / "Actor Y (Item: Z): Icon" labels and to
+// pick the right delete/remove action. Refs inside an Actor also carry
+// rootType/rootId/rootName: for an item effect the owner is the Item, and
+// the Actor is the world document a delete has to reach.
 const _ref = (path, kind, entityType, entity, field, ownerType, owner) => ({
   path,
   kind,
@@ -344,14 +348,28 @@ const _sceneRefs = (scene) => {
   const push = (path, kind, entity, field) => {
     if (isBeneosPath(path)) out.push(_ref(path, kind, "Scene", entity ?? scene, field));
   };
-  // V14 relocated the scene background/foreground onto scene.firstLevel (Level).
-  // Reading the deprecated top-level scene.background/foreground logs a warning
-  // on every canvas draw (seen in the install logs), so branch on firstLevel:
-  // track the Level paths on V14, the legacy top-level paths only on a
-  // V13-shaped scene that has no firstLevel.
-  if (scene.firstLevel) {
-    push(scene.firstLevel.background?.src, "firstLevelBg", scene, "firstLevel.background.src");
-    push(scene.firstLevel.foreground?.src, "foreground", scene, "firstLevel.foreground.src");
+  // V14 relocated the scene background/foreground onto every Level. Reading the
+  // deprecated top-level scene.background/foreground logs a warning on every
+  // canvas draw (seen in the install logs), so track the Level paths on V14 and
+  // the legacy top-level paths only on a V13-shaped scene without levels.
+  // The field "levels.<id>.<path>" is a module key: core does not resolve it,
+  // only the repair dialog does. The Level name is shown only when the scene
+  // has more than one Level.
+  const levels = sceneLevels(scene);
+  if (levels.length) {
+    const named = levels.length > 1;
+    const pushLevel = (level, path, kind, sub) => {
+      if (!isBeneosPath(path)) return;
+      out.push({
+        ..._ref(path, kind, "Scene", scene, `levels.${level.id}.${sub}`),
+        levelId: level.id,
+        levelName: named ? (level.name ?? "") : null
+      });
+    };
+    for (const level of levels) {
+      pushLevel(level, level.background?.src, "firstLevelBg", "background.src");
+      pushLevel(level, level.foreground?.src, "foreground", "foreground.src");
+    }
   } else {
     push(scene.background?.src, "background", scene, "background.src");
     const fgRaw = typeof scene.foreground === "string" ? scene.foreground : scene.foreground?.src;
@@ -418,26 +436,21 @@ const _actorRefs = (actor) => {
       out.push(_ref(effPath, "effect-icon", "ActiveEffect", eff, effField, "Actor", actor));
     }
   }
-  return out;
+  return out.map((r) => ({ ...r, rootType: "Actor", rootId: actor.id ?? null, rootName: actor.name ?? null }));
 };
 
+// A JournalEntry has no picture of its own (no img field in v13 or v14); its
+// files sit on the pages.
 const _journalRefs = (journal) => {
   const out = [];
-  if (isBeneosPath(journal.img)) {
-    out.push(_ref(journal.img, "journal-img", "JournalEntry", journal, "img"));
-  }
   for (const page of journal.pages ?? []) {
     if (isBeneosPath(page.src)) {
       out.push(_ref(page.src, "journal-page", "JournalEntryPage", page, "src", "JournalEntry", journal));
     }
-    const html = page.text?.content;
-    if (typeof html === "string" && html.length > 0) {
-      const re = /<(?:img|video|source|audio)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
-      let m;
-      while ((m = re.exec(html)) !== null) {
-        if (isBeneosPath(m[1])) {
-          out.push(_ref(m[1], "journal-page", "JournalEntryPage", page, "text.content", "JournalEntry", journal));
-        }
+    // One row per file and page: removing it takes every occurrence at once.
+    for (const src of new Set(htmlMediaSrcs(page.text?.content))) {
+      if (isBeneosPath(src)) {
+        out.push(_ref(src, "journal-page", "JournalEntryPage", page, "text.content", "JournalEntry", journal));
       }
     }
   }
@@ -680,6 +693,15 @@ const escapeHTML = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[c]));
 
+// Name of the document a missing ref belongs to. A V14 scene with more than
+// one Level carries the Level name on the ref, so two Levels with the same
+// file stay distinguishable in the list and in the copied support text.
+const _refParentName = (ref) => {
+  if (ref.ownerName) return ref.ownerName;
+  if (ref.entityName && ref.levelName) return `${ref.entityName} (${ref.levelName})`;
+  return ref.entityName || "-";
+};
+
 // Build a Discord-friendly plain-text clipboard payload from structured
 // missing refs. Two lines per entry: a context line (Scene / Actor /
 // Journal name + Type + filename) and an indented full-path line.
@@ -694,15 +716,15 @@ const _buildClipboardText = (missingRefs) => {
     return game.i18n.has?.(key) ? game.i18n.localize(key) : k;
   };
   const lines = [
-    game.i18n.localize?.("BENEOS.AssetWatcher.Repair.CopyListHeader") ?? "Beneos Asset Watcher — Missing Files",
+    game.i18n.localize?.("BENEOS.AssetWatcher.Repair.CopyListHeader") ?? "Beneos Asset Watcher, Missing Files",
     game.i18n.localize?.("BENEOS.AssetWatcher.Repair.CopyListSeparator") ?? "------------------------------------"
   ];
   for (const ref of missingRefs) {
-    const parentName = ref.ownerName || ref.entityName || "—";
+    const parentName = _refParentName(ref);
     const parentType = ref.ownerType ? _entLabel(ref.ownerType) : _entLabel(ref.entityType);
-    const childPart = ref.ownerName ? ` (${_entLabel(ref.entityType)}: ${ref.entityName || "—"})` : "";
+    const childPart = ref.ownerName ? ` (${_entLabel(ref.entityType)}: ${ref.entityName || "-"})` : "";
     const kindLine = _kindLabel(ref.kind);
-    lines.push(`${parentType}: "${parentName}"${childPart} — ${kindLine} · ${ref.fileName || ""}`);
+    lines.push(`${parentType}: "${parentName}"${childPart}, ${kindLine} · ${ref.fileName || ""}`);
     lines.push(`  ${ref.path}`);
   }
   return lines.join("\n");
@@ -720,7 +742,7 @@ const _formatRef = (ref) => {
   const entityTypeLabel = game.i18n.has?.(entityTypeKey)
     ? game.i18n.localize(entityTypeKey)
     : ref.entityType;
-  const parentName = ref.ownerName || ref.entityName || "—";
+  const parentName = _refParentName(ref);
   const parentType = ref.ownerType
     ? (game.i18n.has?.(`BENEOS.AssetWatcher.Dialog.EntityType.${ref.ownerType}`)
         ? game.i18n.localize(`BENEOS.AssetWatcher.Dialog.EntityType.${ref.ownerType}`)
@@ -1085,5 +1107,7 @@ export {
   isBeneosPath,
   BENEOS_PATH_RE,
   escapeHTML,
-  _basename
+  _basename,
+  _formatRef,
+  _buildClipboardText
 };

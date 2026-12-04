@@ -296,6 +296,9 @@ export const SABOTAGEN = [
     ersetze: [[BENCHDATEI("paket-grenze"), "/^(?:\\*\\/?(?=\\s|$)|", "/^(?:\\*\\/?\\b|"]] },
   { bench: "paket-grenze", ziel: ["[Muster] * und */ und docs/ gelten als zu weit"],
     ersetze: [[BENCHDATEI("paket-grenze"), "/^(?:\\*\\/?(?=\\s|$)|", "/^(?:\\*(?=\\s|$)|"]] },
+  // MO-102: ohne die Ordnerfrage gilt `docs/v1.0` als einzelne Datei.
+  { bench: "paket-grenze", ziel: ["[Muster] ein Ordner mit Punkt im Namen bleibt weit"],
+    ersetze: [[BENCHDATEI("paket-grenze"), "!(EINE_DATEI.test(z) && !ordner.has(pfadAus(z)))", "!EINE_DATEI.test(z)"]] },
   // Die Absturzwache: ein Wurf in E5, davor schon ein echter Befund in A2.
   // Beide bleiben rot, und die Wurfzeile traegt den Namen der gestarteten
   // Probe; faellt der Name weg, wird "E5 " nicht rot und das hier ein Befund.
@@ -517,7 +520,7 @@ export const SABOTAGEN = [
   // stre-T-486: der Pact-Dialog meldet sich nur aus der Kette am Riegel.
   // Huelle aus drainPendingItemDrops entfernt: Warten hinter einem Pact-Dialog bleibt stumm.
   { bench: "kompendium-riegel", ziel: ["B18a "],
-    ersetze: [[CLOUD, "          const choice = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({", "          const choice = await (BeneosUtility.askPactMagicChoice({"]] },
+    ersetze: [[CLOUD, "            wahl = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({", "            wahl = await (BeneosUtility.askPactMagicChoice({"]] },
   // Huelle zurueck in die Funktion: auch der Hook meldet einen offenen Dialog.
   { bench: "kompendium-riegel", ziel: ["B18b "],
     ersetze: [
@@ -527,7 +530,7 @@ export const SABOTAGEN = [
   // Hook-Aufruf umhuellt: der Dialog ausserhalb der Kette meldet sich am Riegel.
   { bench: "kompendium-riegel", ziel: ["B18b "],
     ersetze: [
-      ["scripts/beneos_module.js", "      choice = await BeneosUtility.askPactMagicChoice({", "      choice = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({"],
+      ["scripts/beneos_module.js", "      wahl = await BeneosUtility.askPactMagicChoice({", "      wahl = await wartetAufNutzer(BeneosUtility.askPactMagicChoice({"],
       ["scripts/beneos_module.js", "        batchToken: \"\" // no batch cache for manual compendium drops\n      });", "        batchToken: \"\" // no batch cache for manual compendium drops\n      }));"],
     ] },
   // Ein dritter, unbewerteter Aufrufer: niemand hat entschieden, ob er meldet.

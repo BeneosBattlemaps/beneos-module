@@ -3017,6 +3017,15 @@
   background: var(--bc-highlight);
   border-color: var(--bc-bg);
 }
+.beneos-cloud-app .bc-detail-drawer .bc-card-button-primary.bc-action-install:active {
+  background: var(--bc-highlight);
+  border-color: var(--bc-bg);
+}
+
+/* Update-state button: applied alongside .bc-card-button-primary on cards
+   that are installed but have a pending update. Update has no colour of
+   its own (standard 2.5): it takes the same button as Install in the same
+   place, and the label and icon tell the two apart. */
 
 /* Update-state button: applied alongside .bc-card-button-primary on cards
    that are installed but have a pending update. Update has no colour of
@@ -3060,19 +3069,24 @@
    cloud app, so it is scoped by the class the dialog itself carries. It picks
    up the same danger red as the trash button on the card, and fills in on
    hover, so the button that deletes scenes and actors no longer looks exactly
-   like the Cancel button beside it. */
-.bc-uninstall-confirm button.bc-danger-button {
+   like the Cancel button beside it. The collision question (MO-095) uses the
+   same rules through a shared selector. */
+.bc-uninstall-confirm button.bc-danger-button,
+.bc-collision-confirm button.bc-danger-button {
   color: var(--bc-error);
   border-color: var(--bc-border-control);
   background: var(--bc-card);
 }
 .bc-uninstall-confirm button.bc-danger-button:hover,
-.bc-uninstall-confirm button.bc-danger-button:focus {
+.bc-uninstall-confirm button.bc-danger-button:focus,
+.bc-collision-confirm button.bc-danger-button:hover,
+.bc-collision-confirm button.bc-danger-button:focus {
   color: var(--bc-error);
   border-color: var(--bc-error);
   background: var(--bc-card-hover);
 }
-.bc-uninstall-confirm button.bc-danger-button:focus-visible {
+.bc-uninstall-confirm button.bc-danger-button:focus-visible,
+.bc-collision-confirm button.bc-danger-button:focus-visible {
   outline: 2px solid var(--bc-accent);
   outline-offset: 2px;
 }
@@ -7526,6 +7540,39 @@ button.beneos-icon-logo {
   color: var(--bc-text-muted);
   font-size: max(12px, 0.92em);
   cursor: pointer;
+}
+/* The Close button is Foundry's generic dialog button. Without its own
+   colours it took the game system's button colours, which a customer saw as
+   dark text on our dark dialog, readable only on hover (2026-11-08). Same
+   defect and same fix as the news and login dialogs: Beneos colours,
+   independent of system and theme. Footer only, so the title bar close
+   control keeps Foundry's styling. */
+.beneos-update-notice-dialog .form-footer > button,
+.beneos-update-notice-dialog .dialog-buttons > button {
+  background: var(--bc-card) !important;
+  color: var(--bc-text) !important;
+  border: 1px solid var(--bc-border-control) !important;
+  border-radius: var(--bc-edge) !important;
+  font-family: var(--bc-font-control) !important;
+  font-weight: var(--bc-w-control) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transition: background var(--bc-dur-fast) var(--bc-ease), border-color var(--bc-dur-fast) var(--bc-ease);
+}
+.beneos-update-notice-dialog .form-footer > button:hover,
+.beneos-update-notice-dialog .dialog-buttons > button:hover {
+  background: var(--bc-card-hover) !important;
+  border-color: var(--bc-accent) !important;
+  color: var(--bc-text) !important;
+}
+.beneos-update-notice-dialog .form-footer > button:active,
+.beneos-update-notice-dialog .dialog-buttons > button:active {
+  background: var(--bc-bg-pressed) !important;
+}
+.beneos-update-notice-dialog .form-footer > button:focus-visible,
+.beneos-update-notice-dialog .dialog-buttons > button:focus-visible {
+  outline: 2px solid var(--bc-accent) !important;
+  outline-offset: 2px !important;
 }
 
 /* ============================================================

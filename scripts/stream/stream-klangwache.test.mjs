@@ -98,6 +98,15 @@ function gleich(name, ist, soll) {
 }
 // Die Meldung laeuft ueber einen Import zur Laufzeit und ohne await.
 const ruhe = () => new Promise((r) => setTimeout(r, 30))
+// Bis MO-105 wartete eine erwartete Meldung nur ruhe() ab. Der erste Import von
+// stream-hinweis.mjs dauerte unter Last laenger als 30 ms, und die Probe sah
+// keine Meldung (2 bis 3 von 20 Laeufen rot). Jetzt wird auf die Meldung
+// gewartet, hoechstens zwei Sekunden: bleibt sie aus, ist die Probe rot.
+async function bisMeldungen(anzahl, hoechstensMs = 2000) {
+  const ende = Date.now() + hoechstensMs
+  while (warnungen.length < anzahl && Date.now() < ende) await new Promise((r) => setTimeout(r, 10))
+  await ruhe()
+}
 
 await ruhe()
 if (online.isOffline()) {
@@ -159,7 +168,7 @@ console.log("\nEin online gescheiterter Torklang")
 {
   antworten.set(KLANG(3), "denied")
   await new Sound(KLANG(3)).load()
-  await ruhe()
+  await bisMeldungen(1)
   gleich("denied-Kopf: genau eine Meldung", warnungen.length, 1)
   gleich("und zwar die fuer den Zugang", warnungen[0], "T:BENEOS.Stream.Notice.Denied")
 }
@@ -185,7 +194,7 @@ console.log("\nOffline")
 {
   const vorher = klangAbrufe.length
   await new Sound(KLANG(7)).load()
-  await ruhe()
+  await bisMeldungen(2)
   gleich("offline: keine Nachfrage", klangAbrufe.length, vorher)
   gleich("offline: die Meldung ist die fuer offline", warnungen[1], "T:BENEOS.Stream.Notice.Offline")
 }

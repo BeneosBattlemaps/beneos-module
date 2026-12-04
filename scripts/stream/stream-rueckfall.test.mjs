@@ -348,6 +348,26 @@ abschnitt("Manifest: Abweisung durch das Tor")
   let gelesen = null
   try { gelesen = await loadStreamManifest("beneos_bm_0001_crystal_case", "4K") } catch (e) { gelesen = e?.message || String(e) }
   gleich("ohne Abweisung: das Manifest wird gelesen wie heute", Array.isArray(gelesen?.entries), true)
+
+  // stre-T-788: Der Fehler sagt, WELCHER Fall es war; das Umstellfenster nennt
+  // danach den Grund. Der Text bleibt, wie er war.
+  const grundBei = async (antwort) => {
+    netz(antwort)
+    try { await loadStreamManifest("beneos_bm_0001_crystal_case", "4K"); return "kein Fehler" } catch (e) { return `${e?.grund}|${e?.message}` }
+  }
+  gleich("T-788 abgewiesen: Kennung abgewiesen, Text gleich",
+    await grundBei(() => new Response(gif, { status: 200, headers: { "content-type": "image/gif", "x-beneos-denied": "1" } })),
+    "abgewiesen|Streaming is not available (lokalisiert)")
+  gleich("T-788 404: Kennung fehlt",
+    (await grundBei(() => new Response("", { status: 404 }))).split("|")[0], "fehlt")
+  // 410 ist der zweite Arm derselben Bedingung (stream-install.mjs, Vertrag
+  // "fehlt (404/410)"); ohne eigene Probe fiele sein Wegfall nicht auf (MO-124).
+  gleich("T-788 410: Kennung fehlt",
+    (await grundBei(() => new Response("", { status: 410 }))).split("|")[0], "fehlt")
+  gleich("T-788 500: Kennung kaputt",
+    (await grundBei(() => new Response("", { status: 500 }))).split("|")[0], "kaputt")
+  gleich("T-788 kaputtes Manifest: Kennung kaputt",
+    (await grundBei(() => new Response(JSON.stringify({ nix: 1 }), { status: 200, headers: { "content-type": "application/json" } }))).split("|")[0], "kaputt")
 }
 
 abschnitt("Katalog: der Fehler traegt den Status")

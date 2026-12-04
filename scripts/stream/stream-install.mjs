@@ -90,6 +90,16 @@ export function releaseFromPackage(packageId) {
 }
 
 /**
+ * Ein Fehler des Manifests mit seiner Art (stre-T-788): `fehlt` (404/410, das
+ * Release liegt nicht am Tor), `abgewiesen` (das Tor verweigert den Zugriff) oder
+ * `kaputt` (alles andere). Das Umstellfenster nennt danach dem Kunden den Grund;
+ * vorher stand jede Art unter "not available on the gate". Der Text bleibt.
+ */
+function manifestFehler(text, grund) {
+  return Object.assign(new Error(text), { grund })
+}
+
+/**
  * The file list of one release variant, as written by the preparation tool.
  * Every entry carries its role: `edge` stays an address, `local` is downloaded,
  * `doc` is a document collection.
@@ -104,17 +114,18 @@ export async function loadStreamManifest(release, variant) {
   const url = `${assetUrl(release, variant, "stream-manifest.json")}?t=${Date.now()}`
   const response = await fetch(url, { cache: "no-store" })
   if (!response.ok) {
-    throw new Error(`stream manifest unavailable (${response.status}) for ${release}/${variant}`)
+    throw manifestFehler(`stream manifest unavailable (${response.status}) for ${release}/${variant}`,
+      response.status === 404 || response.status === 410 ? "fehlt" : "kaputt")
   }
   // Weist das Tor ab, liefert es den Platzhalter mit 200 und dieser
   // Kopfzeile. Ohne die Abfrage kaeme ein roher Parserfehler beim Kunden an
   // (stre-T-115, im Rueckfall ist jede Zeile installierbar).
   if (response.headers?.get?.("x-beneos-denied") === "1") {
-    throw new Error(game.i18n.localize("BENEOS.Stream.ManifestDenied"))
+    throw manifestFehler(game.i18n.localize("BENEOS.Stream.ManifestDenied"), "abgewiesen")
   }
   const manifest = await response.json()
   if (!Array.isArray(manifest?.entries)) {
-    throw new Error(`stream manifest malformed for ${release}/${variant}`)
+    throw manifestFehler(`stream manifest malformed for ${release}/${variant}`, "kaputt")
   }
 
   // Adressen und Pruefsummen an den Abrufweg melden.

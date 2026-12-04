@@ -276,6 +276,9 @@ const SATZ_AUSSERHALB = {
   betreffkennung: "tools/haken/commit-msg.test.mjs",
   wachen: "tools/haken/wachen.test.mjs",
   lesemenge: "tools/haken/lesemenge.test.mjs",
+  // Unter scripts/stream, aber unter anderem Namen: der Satz heisst nach dem
+  // Melder, die Datei nach dem Modul `stream-report.mjs` (stre-T-781).
+  melder: "scripts/stream/stream-report.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -454,7 +457,7 @@ const SABOTAGEN = [
   { satz: "geteilt", ziel: ["ein geteilter Dreiklang wird nicht zweimal umgerechnet"], ersetze: [[FETCH, "  if (t.raum === \"geteilt\") return null\n", "\n"]] },
   { satz: "geteilt", ziel: ["eine Szenendatei mit bekannter Pruefsumme ist nicht geteilt","und behaelt bei AN ihren Kartenschluessel"], ersetze: [[FETCH, "  if (!istGeteilteDatei(url)) return null\n", "\n"]] },
   { satz: "geteilt", ziel: ["ohne bekannte Pruefsumme: kein Dreiklang, auch bei AN","ohne bekannte Pruefsumme: der Kartenschluessel, auch bei AN"], ersetze: [[FETCH, "  const sha = shaZuAdresse.get(ohneAbfrage(url))\n  if (!sha) return null", "  const sha = shaZuAdresse.get(ohneAbfrage(url)) || \"0\".repeat(64)\n  if (!sha) return null"]] },
-  { satz: "geteilt", ziel: ["bei AN haengt der Vergleich am Pfad, eine Abfrage stoert nicht"], ersetze: [[FETCH, "  const sha = shaZuAdresse.get(ohneAbfrage(url))\n", "  const sha = shaZuAdresse.get(url)\n"]] },
+  { satz: "geteilt", ziel: ["bei AN haengt der Vergleich am Pfad, eine Abfrage stoert nicht"], ersetze: [[FETCH, "  const sha = shaZuAdresse.get(ohneAbfrage(url))\n  if (!sha) return null", "  const sha = shaZuAdresse.get(url)\n  if (!sha) return null"]] }, // Anker mit Folgezeile: seit MO-103 steht die Abrufzeile dreimal in stream-fetch
   { satz: "geteilt", ziel: ["mit Pruefsumme, Schalter AN: der geteilte Schluessel","bei AN idempotent: ein Schluessel bleibt ein Schluessel","bei AN haengt der Vergleich am Pfad, eine Abfrage stoert nicht","der Dreiklang: Raum, Raumname, Pruefsumme und der Basisname","200 Zeichen gehen noch","aus Unterordnern bleibt nur der Basisname","ein Punkt mitten im Namen ist erlaubt","Bindestrich und Unterstrich sind erlaubt"], ersetze: [[FETCH, "  const name = String(pfad).split(\"/\").pop()", "  const name = String(pfad)"]] },
   { satz: "geteilt", ziel: ["201 Zeichen: kein Dreiklang"], luecke: true, ersetze: [[FETCH, "name.length > 200", "name.length > 201"]] },
   { satz: "geteilt", ziel: ["200 Zeichen gehen noch"], ersetze: [[FETCH, "name.length > 200", "name.length > 199"]] },
@@ -785,8 +788,8 @@ const SABOTAGEN = [
   { satz: "beute", ziel: ["Vorderseite: Hoehe","Symbol: quadratisch gelistet","und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    hoehe: Number.isFinite(eintrag.hoehe) ? eintrag.hoehe : null,", "    hoehe: null,"]] },
   { satz: "beute", ziel: ["ein oertlicher gespeicherter Pfad laesst den Vorrang wie er war","eine unbekannte Rolle faellt in den dritten Ausgang"], ersetze: [[KARTEN, "    src: oertlich || gespeichert || null,", "    src: gespeichert || oertlich || null,"]] },
   { satz: "beute", ziel: ["ohne oertlichen Pfad bleibt der gespeicherte"], luecke: true, ersetze: [[KARTEN, "    src: oertlich || gespeichert || null,", "    src: oertlich || null,"]] },
-  { satz: "beute", ziel: ["die Liste sagt nein, also kommt null","der oertliche Pfad springt NICHT ein","item-sheet-extender: die Liste kennt hinten nichts, also keine Rueckseite","item-companion: die Liste kennt hinten nichts, also keine Rueckseite"], ersetze: [[KARTEN, "    return { src: null, breite: null, hoehe: null }\n  }\n\n  // NICHT GEPRUEFT", "    return { src: oertlich, breite: null, hoehe: null }\n  }\n\n  // NICHT GEPRUEFT"]] },
-  { satz: "beute", ziel: ["und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    return { src: befund.src, breite: befund.breite, hoehe: befund.hoehe }", "    return { src: befund.src, breite: null, hoehe: null }"]] },
+  { satz: "beute", ziel: ["die Liste sagt nein, also kommt null","der oertliche Pfad springt NICHT ein","item-sheet-extender: die Liste kennt hinten nichts, also keine Rueckseite","item-companion: die Liste kennt hinten nichts, also keine Rueckseite"], ersetze: [[KARTEN, "    return { src: null, breite: null, hoehe: null, platzhalter: null }", "    return { src: oertlich, breite: null, hoehe: null, platzhalter: null }"]] },
+  { satz: "beute", ziel: ["und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    return { src: befund.src, breite: befund.breite, hoehe: befund.hoehe, platzhalter }", "    return { src: befund.src, breite: null, hoehe: null, platzhalter }"]] },
   { satz: "beute", ziel: ["die Oberflaeche bietet sie damit nicht an","Tor wirft: vorne der oertliche Pfad","Tor wirft: hinten der oertliche Pfad"], ersetze: [[KARTEN, "  return befund.zustand === true\n", "  return befund.zustand !== false\n"]] },
   { satz: "beute", ziel: ["vergessen heisst vergessen","und danach wird neu geholt","danach ist der Kartenmerker geleert"], ersetze: [[KARTEN, "  listen.delete(String(release))", "  listen.has(String(release))"]] },
   { satz: "beute", ziel: ["zehn gleichzeitige Aufrufe, ein zusaetzlicher Abruf","eine Abweisung am Tor","eine Antwort ohne Verbindung","eine Fehlseite als JSON","karten ist kein Objekt","gar kein JSON","ein Netzfehler ist keine Liste","ohne Schluessel keine Liste","Rueckseite: gibt es nicht","Rueckseite: keine Adresse","die Oberflaeche darf sie nicht anbieten","ohne Liste: nicht geprueft statt gibt es nicht","ein Eintrag ohne Pfad: nicht geprueft","ein Eintrag als blosse Zeichenkette: nicht geprueft","und welche Rollen liegen","und danach wird neu geholt","dafuer wurde die Liste geholt","und es wurde NICHTS geholt","item-sheet-extender: hinten die Toradresse aus der Liste","item-companion: hinten die Toradresse aus der Liste","danach ist der Kartenmerker geleert"], ersetze: [[KARTEN, "  if (release === undefined || release === null) { listen.clear(); return }", "  if (release === undefined || release === null) { return }"]] },
@@ -2559,7 +2562,7 @@ const SABOTAGEN = [
   // ---------------------------------------------------------------- wachen (stre-T-070)
   // W1 bis W3: je Domaene verliert ihre Datei eine Wache. W4 bis W6: der Lader im Kern.
   { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "basis.sh faehrt mindestens 3 Saetze"], ersetze: [[WACHE_BASIS, "fahre \"tools/v14-import-bench/unit.mjs\"", ": fahre \"tools/v14-import-bench/unit.mjs\""]] }, // W1
-  { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "modul.sh faehrt mindestens 7 Saetze"], ersetze: [[WACHE_MODUL, "  fahre \"tools/paket-grenze-bench/bench.mjs\" \"paket-grenze-bench\"", "  : fahre \"tools/paket-grenze-bench/bench.mjs\" \"paket-grenze-bench\""]] }, // W2
+  { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "modul.sh faehrt mindestens 8 Saetze"], ersetze: [[WACHE_MODUL, "  fahre \"tools/paket-grenze-bench/bench.mjs\" \"paket-grenze-bench\"", "  : fahre \"tools/paket-grenze-bench/bench.mjs\" \"paket-grenze-bench\""]] }, // W2
   { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "stre.sh faehrt mindestens 15 Saetze"], ersetze: [[WACHE_STRE, "  fahre \"tools/waisen-adressform-bench/bench.mjs\" \"waisen-adressform-bench\"", "  : fahre \"tools/waisen-adressform-bench/bench.mjs\" \"waisen-adressform-bench\""]] }, // W3
   { satz: "wachen", ziel: ["Syntaxfehler: die Meldung nennt die Datei", "Syntaxfehler: nichts aus der Datei laeuft an"], ersetze: [[HAKEN, "  if ! sh -n \"$wache_ziel\" 2>\"$TMP/fehler\"; then", "  if false; then"]] }, // W4
   { satz: "wachen", ziel: ["alle Wachendateien laufen", "rote Wache in einer Wachendatei: Haken endet rot"], ersetze: [[HAKEN, "git ls-files -- ':(glob)tools/haken/wachen/*.sh'", "git ls-files -- ':(glob)tools/haken/wachen/basis.sh'"]] }, // W5
@@ -2606,6 +2609,13 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["mit --nachtlauf liegt die Marke im gemeinsamen git-Ordner"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return false\n"]] }, // W42 (MO-090)
   { satz: "wachen", ziel: ["Gegenwert: ohne --nachtlauf liegt die Marke im eigenen Baum, auch im Hauptklon unter anderem Namen"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return true\n"]] }, // W43 (MO-090)
   { satz: "wachen", ziel: ["ohne --nachtlauf liegt die Marke im git-Ordner des Paketbaums, nicht im gemeinsamen"], ersetze: [[REGRESSION, "    : path.join(gitDir, \"beneos-regression.json\")\n", "    : path.join(commonDir, \"beneos-regression.json\")\n"]] }, // W44 (MO-090)
+  { satz: "wachen", ziel: ["--nachtlauf in einem Paketbaum wird abgewiesen"], ersetze: [[REGRESSION, "  if (!argv.includes(\"--nachtlauf\")) return \"\"\n", "  return \"\"\n"]] }, // W45 (MO-092)
+  { satz: "wachen", ziel: ["--nachtlauf aus einem Paketbaum endet mit Austritt 1", "und nennt den Grund"], ersetze: [[REGRESSION, "  const abweisung = nachtlaufAbweisung(argv, WURZEL)\n", "  const abweisung = \"\"\n"]] }, // W46 (MO-092)
+  { satz: "wachen", ziel: ["Gegenwert: --nachtlauf im Nachtbaum _wt/modu-nachtlauf gilt"], ersetze: [[REGRESSION, "  if (path.basename(voll) === \"modu-nachtlauf\" && path.basename(path.dirname(voll)) === \"_wt\") return \"\"\n", ""]] }, // W47 (MO-092)
+  { satz: "wachen", ziel: ["Gegenwert: ohne --nachtlauf wird kein Baum abgewiesen"], ersetze: [[REGRESSION, "  if (!argv.includes(\"--nachtlauf\")) return \"\"\n", "  if (argv.includes(\"--liste\")) return \"\"\n"]] }, // W48 (MO-092): weist auch den Handlauf ab, --liste bleibt
+  { satz: "wachen", ziel: ["ohne sh im PATH liefert shPfad einen PATH, in dem sh.exe liegt", "ein Handlauf mit nur Git\\cmd im PATH startet sh mit dem gelieferten PATH"], ersetze: [[REGRESSION, "  return `${path.win32.join(wurzel, \"mingw64\", \"bin\")};${usrBin};${alt}`\n", "  return `${path.win32.join(wurzel, \"mingw64\", \"bin\")};${alt}`\n"]] }, // W49 (MO-093)
+  { satz: "wachen", ziel: ["hauptprogramm setzt den sh-Pfad nach der Abweisung und vor dem ersten Satz"], ersetze: [[REGRESSION, "  const mitSh = shPfad(process.env)\n", "  const mitSh = null\n"]] }, // W50 (MO-093)
+  { satz: "wachen", ziel: ["Gegenwert: steht sh schon im PATH, liefert shPfad null"], ersetze: [[REGRESSION, "  if (shImPfad(alt, gibt)) return null\n", ""]] }, // W51 (MO-093)
   // ------------------------------------------------------------- lesemenge
   // MO-086 (G11): Auswahl nach Lesemenge, Nachmessung, Sperrklinken, Spur, G10.
   { satz: "lesemenge", ziel: ["nur fremde Datei vorgemerkt: x laeuft nicht", "alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht"], ersetze: [[HAKEN, "    lm_hat gemessen \"$w_satz\" && return 1", "    lm_hat gemessen \"$w_satz\" && return 0"]] }, // L1
@@ -2646,10 +2656,10 @@ const SABOTAGEN = [
   { satz: "lesemenge", ziel: ["die Spur sieht fs.promises.realpath (j.txt)"], ersetze: [[LESESPUR, "\"access\", \"open\", \"realpath\", \"readlink\"]) wickel(fs.promises", "\"access\", \"open\", \"readlink\"]) wickel(fs.promises"]] }, // L30
   { satz: "lesemenge", ziel: ["Probesatz ohne Worker ist bestimmt"], ersetze: [[LESESPUR, "  {\n    const Echt = workerThreads.Worker", "  kind(\"worker_threads.Worker\", [], undefined)\n  {\n    const Echt = workerThreads.Worker"]] }, // L31
   // stre-T-798: Zeitgrenze von --schreiben
-  { satz: "lesemenge", ziel: ["--zeitgrenze 2000: der 6-s-Satz ist rot mit Austritt 128", "--zeitgrenze 2000: keine Karte geschrieben"], ersetze: [[LESEMENGE, "    const lauf = messen(wurzel, satz, { zeit })", "    const lauf = messen(wurzel, satz, { zeit: 600000 })"]] }, // L32 Grenze gelesen, aber nicht angewandt
-  { satz: "lesemenge", ziel: ["--zeitgrenze abc: Austritt 64 mit Meldung", "--zeitgrenze abc: kein Satz gemessen, keine Karte", "--zeitgrenze 0: Austritt 64 mit Meldung", "--zeitgrenze 1.5: Austritt 64 mit Meldung"], ersetze: [[LESEMENGE, "      console.error(`lesemenge: ${e.message}`)\n      return 64", "      zeit = 600000"]] }, // L33 stiller Rueckfall auf die Vorgabe
-  { satz: "lesemenge", ziel: ["--zeitgrenze ohne Wert: Austritt 64 mit Meldung", "--zeitgrenze ohne Wert: kein Satz gemessen, keine Karte"], ersetze: [[LESEMENGE, "(argv[i + 1] ?? \"\")", "(argv[i + 1] ?? null)"]] }, // L34 Schalter ohne Wert faellt auf die Vorgabe
-  { satz: "lesemenge", ziel: ["ohne Angabe: die Grenze ist 600000 ms"], ersetze: [["tools/lib/kindlauf.mjs", "betreffkennung: 600000, lesemenge: 600000 }", "betreffkennung: 600000, lesemenge: 300000 }"]] }, // L35 Vorgabe nicht aus kindlauf
+  { satz: "lesemenge", ziel: ["--zeitgrenze 2000: der 6-s-Satz ist rot mit Austritt 128", "--zeitgrenze 2000: keine Karte geschrieben"], ersetze: [[LESEMENGE, "    const lauf = messen(wurzel, satz, { zeit })", "    const lauf = messen(wurzel, satz, { zeit: 600000 })"]] }, // L42 Grenze gelesen, aber nicht angewandt
+  { satz: "lesemenge", ziel: ["--zeitgrenze abc: Austritt 64 mit Meldung", "--zeitgrenze abc: kein Satz gemessen, keine Karte", "--zeitgrenze 0: Austritt 64 mit Meldung", "--zeitgrenze 1.5: Austritt 64 mit Meldung"], ersetze: [[LESEMENGE, "      console.error(`lesemenge: ${e.message}`)\n      return 64", "      zeit = 600000"]] }, // L43 stiller Rueckfall auf die Vorgabe
+  { satz: "lesemenge", ziel: ["--zeitgrenze ohne Wert: Austritt 64 mit Meldung", "--zeitgrenze ohne Wert: kein Satz gemessen, keine Karte"], ersetze: [[LESEMENGE, "(argv[i + 1] ?? \"\")", "(argv[i + 1] ?? null)"]] }, // L44 Schalter ohne Wert faellt auf die Vorgabe
+  { satz: "lesemenge", ziel: ["ohne Angabe: die Grenze ist 600000 ms"], ersetze: [["tools/lib/kindlauf.mjs", "betreffkennung: 600000, lesemenge: 600000 }", "betreffkennung: 600000, lesemenge: 300000 }"]] }, // L45 Vorgabe nicht aus kindlauf
   { satz: "lesemenge", ziel: ["ein Worker-Thread macht den Satz unbestimmt"], ersetze: [[LESESPUR, "        kind(\"worker_threads.Worker\", [String(datei)], undefined)\n", ""]] }, // L32
   { satz: "lesemenge", ziel: ["Ordnerform aus ls-files deckt die Datei selbst"], ersetze: [[LESEMENGE, "    const n = m.replace(/\\/$/, \"\")", "    const n = m"]] }, // L33
   { satz: "lesemenge", ziel: ["Abwesenheitsprobe in Dateiform deckt eine Datei darunter"], ersetze: [[LESEMENGE, "    return q === n || q.startsWith(`${n}/`)", "    return q === n || (m.endsWith(\"/\") && q.startsWith(`${n}/`))"]] }, // L34
@@ -3105,6 +3115,59 @@ const SABOTAGEN = [
   // /s/: ohne Traegerpruefung baut das Modul eine Adresse mit Kreaturrelease.
   { satz: "vertrag-adresse", ziel: ["/s/ Kreaturrelease als Traeger: keine Adresse"],
     ersetze: [[SETTINGS, "    if (!istTraeger(traeger)) return null\n    return [\"s\"", "    if (!traeger) return null\n    return [\"s\""]] },
+  // stre-T-781: der Melder. Takt, Deckel, Antwort und Entladen.
+  // Ein Zeitgeber je Meldung, wie bis stre-T-781.
+  { satz: "melder", ziel: ["Schwall: zwischen zwei POSTs liegen mindestens 3 s"], ersetze: [[REPORT, "  plane(Math.max(FENSTER_MS + Math.random() * VERSATZ_MS, fensterRest()))", "  setTimeout(flush, FENSTER_MS)"]] },
+  // Eine Schlange, die zu klein ist, verliert im Schwall.
+  { satz: "melder", ziel: ["Schwall: alle 40 Meldungen kommen an", "60: alle 60 kommen an"], ersetze: [[REPORT, "const SCHLANGE_MAX = 200", "const SCHLANGE_MAX = 10"]] },
+  // Ein fester Aufschlag statt des Zufalls.
+  { satz: "melder", ziel: ["Zufall 0: der erste POST nach 3 s"], ersetze: [[REPORT, "FENSTER_MS + Math.random() * VERSATZ_MS", "FENSTER_MS + (Math.random() + 0.1) * VERSATZ_MS"]] },
+  // Kein Zufall.
+  { satz: "melder", ziel: ["Zufall 0,5: der erste POST 500 ms spaeter"], ersetze: [[REPORT, "FENSTER_MS + Math.random() * VERSATZ_MS", "FENSTER_MS + 0 * VERSATZ_MS"]] },
+  // Kein Stapeldeckel.
+  { satz: "melder", ziel: ["60: kein Stapel ueber 50 Eintraegen", "60: je Minute hoechstens 50 Eintraege"], ersetze: [[REPORT, "  const stapel = queue.slice(0, Math.min(STAPEL_MAX, rest))", "  const stapel = queue.slice(0)"]] },
+  // Kein Minutenbudget.
+  { satz: "melder", ziel: ["60: je Minute hoechstens 50 Eintraege"], ersetze: [[REPORT, "  return MINUTE_MAX - budgetGesendet", "  return MINUTE_MAX"]] },
+  // Der Stapel verlaesst die Schlange vor der Antwort, wie bis stre-T-781.
+  { satz: "melder", ziel: ["503: die Eintraege kommen im naechsten POST wieder", "60: alle 60 kommen an"], ersetze: [[REPORT, "  const stapel = queue.slice(0, Math.min(STAPEL_MAX, rest))", "  const stapel = queue.splice(0, Math.min(STAPEL_MAX, rest))"]] },
+  // Linearer statt verdoppelnder Abstand.
+  { satz: "melder", ziel: ["503: der zweite Versuch kommt 6 s nach dem ersten", "immer 503: die Wiederholungen nach 6, 12 und 24 s"], ersetze: [[REPORT, "    planeNeu(FENSTER_MS * 2 ** versuche + Math.random() * VERSATZ_MS)", "    planeNeu(FENSTER_MS * versuche + Math.random() * VERSATZ_MS)"]] },
+  // Kein Zufall auf die Wiederholung.
+  { satz: "melder", ziel: ["503 mit Zufall 0,5: der zweite Versuch kommt 6,5 s nach dem ersten"], ersetze: [[REPORT, "    planeNeu(FENSTER_MS * 2 ** versuche + Math.random() * VERSATZ_MS)", "    planeNeu(FENSTER_MS * 2 ** versuche)"]] },
+  // Ein Erfolg nimmt den Stapel nicht aus der Schlange: er geht wieder.
+  { satz: "melder", ziel: ["503 einmal: danach kein weiterer POST"], ersetze: [[REPORT, "    queue.splice(0, stapel.length)\n    versuche = 0\n    // Waehrend des await", "    versuche = 0\n    // Waehrend des await"]] },
+  // Keine Versuchsgrenze.
+  { satz: "melder", ziel: ["immer 503: ein Erstversuch und drei Wiederholungen"], ersetze: [[REPORT, "const VERSUCHE_MAX = 3", "const VERSUCHE_MAX = Infinity"]] },
+  // Still verwerfen.
+  { satz: "melder", ziel: ["immer 503: genau eine Warnung"], ersetze: [[REPORT, "    console.warn(`Beneos Stream | ${stapel.length} failure", "    console.debug(`Beneos Stream | ${stapel.length} failure"]] },
+  // Die Warnung nennt die Adresse.
+  { satz: "melder", ziel: ["immer 503: die Warnung nennt weder Adresse noch Schluessel"], ersetze: [[REPORT, "and were dropped`)", "and were dropped: ${stapel[0].url}`)"]] },
+  // Verworfen, aber in der Schlange gelassen.
+  { satz: "melder", ziel: ["immer 503: eine spaetere Meldung geht wieder normal raus"], ersetze: [[REPORT, "    queue.splice(0, stapel.length)\n    versuche = 0\n    // Ohne Adresse", "    versuche = 0\n    // Ohne Adresse"]] },
+  // Ein Wurf wird verworfen statt wiederholt.
+  { satz: "melder", ziel: ["Wurf: die Meldung kommt im zweiten POST"], ersetze: [[REPORT, "const wiederholbar = (status) => status === 503 || status === 0", "const wiederholbar = (status) => status === 503"]] },
+  // Jede Abweisung wird wiederholt.
+  { satz: "melder", ziel: ["400: genau ein POST"], ersetze: [[REPORT, "const wiederholbar = (status) => status === 503 || status === 0", "const wiederholbar = (status) => status >= 400 || status === 0"]] },
+  // Das Ende eines POST plant nicht nach: die Meldung strandet.
+  { satz: "melder", ziel: ["laufender POST: die zweite Meldung geht ohne weitere Meldung raus", "60: alle 60 kommen an"], ersetze: [[REPORT, "  if (queue.length) plane(fensterRest())\n}", "}"]] },
+  // Kein Hoerer beim Entladen.
+  { satz: "melder", ziel: ["pagehide: sofort genau ein POST", "pagehide: mit keepalive", "pagehide: alle drei Eintraege"], ersetze: [[REPORT, "globalThis.addEventListener(\"pagehide\", beimEntladen)", "globalThis.addEventListener(\"pagehid\", beimEntladen)"]] },
+  // Ohne keepalive geht der letzte POST beim Entladen verloren.
+  { satz: "melder", ziel: ["pagehide: mit keepalive"], ersetze: [[REPORT, "      keepalive: true,", "      keepalive: false,"]] },
+  // Der Entlade-POST laesst seine Eintraege in der Schlange.
+  { satz: "melder", ziel: ["pagehide: der naechste POST traegt nur die neue Meldung"], ersetze: [[REPORT, "  queue.splice(ab, stapel.length)\n", ""]] },
+  // Der Entlade-POST schickt auch, was gerade unterwegs ist.
+  { satz: "melder", ziel: ["pagehide waehrend eines POST: nur die Meldung, die nicht unterwegs ist"], ersetze: [[REPORT, "  const ab = flushing ? unterwegs : 0", "  const ab = 0"]] },
+  // Keine Entdopplung.
+  { satz: "melder", ziel: ["dieselbe Adresse mit demselben Grund zaehlt einmal, ein anderer Grund extra"], ersetze: [[REPORT, "  if (seen.has(id)) return", "  if (false) return"]] },
+  // Ohne Verbindung plant der Takt nicht weiter: die Meldung strandet.
+  { satz: "melder", ziel: ["offline, dann online: die Meldung geht ohne Folgemeldung raus"], ersetze: [[REPORT, "  if (isOffline()) {\n    plane(FENSTER_MS)\n", "  if (isOffline()) {\n"]] },
+  // Kein Deckel auf der Schlange.
+  { satz: "melder", ziel: ["Deckel: 200 Meldungen gezaehlt, die 201. nicht"], ersetze: [[REPORT, "const SCHLANGE_MAX = 200", "const SCHLANGE_MAX = Infinity"]] },
+  // Die abgewiesene Meldung landet trotzdem in seen und kommt nie wieder.
+  { satz: "melder", ziel: ["Deckel: die abgewiesene Meldung findet spaeter doch Platz"], ersetze: [[REPORT, "  if (queue.length >= SCHLANGE_MAX) return\n  seen.add(id)\n", "  seen.add(id)\n  if (queue.length >= SCHLANGE_MAX) return\n"]] },
+  // Gemeldet auch ohne Verbindung.
+  { satz: "melder", ziel: ["offline: kein POST an /report"], ersetze: [[REPORT, "  if (isOffline()) {\n    plane(FENSTER_MS)", "  if (false) {\n    plane(FENSTER_MS)"]] },
   // stre-T-124 Teil M: das Sitzungszeichen. Jede Grenze, der Rueckweg, das Netz.
   { satz: "zeichen", ziel: ["Zaehlprobe: der Schluessel steht 0 Mal in Adressen, die Browser und Netz sehen", "Zaehlprobe: das Zeichen steht in jeder dieser Adressen", "Textur-Abruf geht mit Zeichen ans Netz", "Zusage geht mit Zeichen ans Netz", "Denied: token, zweiter Abruf mit Schluessel", "Denied: token, Zeichen verworfen"],
     ersetze: [[FETCH, "      const leitung = zeichenAdresse(url)\n", "      const leitung = url\n"]] },
@@ -3209,6 +3272,18 @@ const SABOTAGEN = [
   // nicht durchlassen, ohne dass die Probe es merkt.
   { satz: "zeichen", ziel: ["Umstellung: Ziel ist beneos://", "Umstellung nach dem Netz: kein Schluessel"],
     ersetze: [[SETTINGS, "export function schluesselfreiAdresse(url, { zone = false } = {}) {\n  if (!streamKey()) return url\n", "export function schluesselfreiAdresse(url, { zone = false } = {}) {\n  return url\n"]] },
+  // stre-T-788 (MO-124): Die Art des Manifest-Fehlers (`grund`) entscheidet den
+  // Grund im Umstellfenster. Bis hierher verfaelschte keine Sabotage sie, die
+  // vier T-788-Proben im Satz rueckfall standen unbewacht (M5-Nachlauf). Die
+  // Eintraege stehen am Ende, damit die S-Nummern davor gleich bleiben.
+  { satz: "rueckfall", ziel: ["T-788 404: Kennung fehlt","T-788 410: Kennung fehlt"], ersetze: [[INSTALL, "response.status === 410 ? \"fehlt\" : \"kaputt\")", "response.status === 410 ? \"kaputt\" : \"kaputt\")"]] }, // MO-124 a
+  { satz: "rueckfall", ziel: ["T-788 500: Kennung kaputt"], ersetze: [[INSTALL, "response.status === 410 ? \"fehlt\" : \"kaputt\")", "response.status === 410 ? \"fehlt\" : \"fehlt\")"]] }, // MO-124 b
+  { satz: "rueckfall", ziel: ["T-788 abgewiesen: Kennung abgewiesen, Text gleich"], ersetze: [[INSTALL, "localize(\"BENEOS.Stream.ManifestDenied\"), \"abgewiesen\")", "localize(\"BENEOS.Stream.ManifestDenied\"), \"kaputt\")"]] }, // MO-124 c
+  { satz: "rueckfall", ziel: ["T-788 kaputtes Manifest: Kennung kaputt"], ersetze: [[INSTALL, "`stream manifest malformed for ${release}/${variant}`, \"kaputt\")", "`stream manifest malformed for ${release}/${variant}`, \"fehlt\")"]] }, // MO-124 d
+  { satz: "rueckfall", ziel: ["T-788 abgewiesen: Kennung abgewiesen, Text gleich","T-788 404: Kennung fehlt","T-788 410: Kennung fehlt","T-788 500: Kennung kaputt","T-788 kaputtes Manifest: Kennung kaputt"], ersetze: [[INSTALL, "  return Object.assign(new Error(text), { grund })", "  return new Error(text)"]] }, // MO-124 e
+  // Der 410-Arm derselben Bedingung: a und b verfaelschen nur ihr Ergebnis,
+  // der Wegfall von `|| response.status === 410` blieb gruen (Kalt-Review MO-124).
+  { satz: "rueckfall", ziel: ["T-788 410: Kennung fehlt"], ersetze: [[INSTALL, "response.status === 404 || response.status === 410 ? \"fehlt\"", "response.status === 404 ? \"fehlt\""]] }, // MO-124 f
 ];
 
 /*
@@ -3216,6 +3291,14 @@ const SABOTAGEN = [
  */
 const VM_VORLAGE = "Aussage ueber die Vorlage des Erzeugers, nicht ueber das Modul: keine Sabotage am Modul kann sie rot machen. Bewacht beim Erzeuger, /4 in beneos-cloud-server tests/test-vertrag-manifest.php, /2 in beneos-stream-beta test_vertrag_manifest2.py; aendert ein Erzeuger seine Form, wird sie hier rot, sobald die Vorlage auf dem Integrationszweig liegt.";
 const EIGENPROBEN = {
+  "melder": {
+    "Vorbedingung: der erste POST laeuft":
+      "Vorbedingung des Falles (stre-T-781): sie stellt fest, dass die Attrappe den ersten POST offen haelt. Bewacht ist \"laufender POST: die zweite Meldung geht ohne weitere Meldung raus\".",
+    "Vorbedingung: offline":
+      "Vorbedingung des Falles (stre-T-781): sie misst stream-online.mjs, nicht den Melder. Bewacht ist \"offline: kein POST an /report\".",
+    "Vorbedingung: wieder online":
+      "Vorbedingung des Falles (stre-T-781): sie misst die Probe von stream-online.mjs, nicht den Melder. Bewacht ist \"offline, dann online: die Meldung geht ohne Folgemeldung raus\".",
+  },
   klappkarten: {
     "Blatt: zwei Karten eingefuegt":
       "Vorbedingung des Abschnitts: das Einfuegen gehoert dem Blatt und ist in stream-beute.test bewacht (der Rufer erreicht die Vorlage).",
@@ -3649,7 +3732,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

@@ -57,7 +57,7 @@
 
 /* Narrative readout beneath the compass: "A pull from the North East"
    line + an evocative distance tier ("Very close" / "Close" / "Within
-   3 miles" / "Within 5 miles"). Both are i18n keys so translations are
+   5 miles" / "Within 10 miles"). Both are i18n keys so translations are
    plug-and-play later. */
 .beneos-sense-compass .bnc-pull-readout {
   margin: 14px 0 4px;
@@ -603,7 +603,7 @@
    Distance-based intensity tiers. The further away the source, the
    slower the needle quivers. Bound to the LGC ping's distanceFt via
    sense-compass-data._lgcPingToSense
-   (close up to 1 mi, mid up to 3 mi, far up to 5 mi, distant up to 10 mi).
+   (close up to 1 mi, mid up to 5 mi, far up to 10 mi, distant beyond).
    Close range is meant to feel like a violent homing pulse: needle
    thrashes about 3x harder. As distance grows the needle calms down
    so the player can feel "warmer / colder" while the GM drags the
