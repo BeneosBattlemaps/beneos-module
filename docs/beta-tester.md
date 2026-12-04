@@ -115,8 +115,7 @@ the first three seconds were a still picture" is a better one.
 - **Creatures are not kept offline.** You can keep a *map* offline, and that
   works. Offline storage covers maps only, so a creature is not carried along.
   If you play without a connection, expect the "offline" picture on your
-  creatures. *Placeholder: whether creatures get offline storage later is
-  still open. This line changes once that is decided.*
+  creatures.
 - **A creature with very many variants can fail to install.** We have one in
   the catalogue with twenty, and it does not get through. If an install fails,
   the module now tells you so and names the creature. **Send us that name.** It
@@ -225,9 +224,9 @@ steps above is quoted word for word from `lang/en.json`.
 - **Keep offline:** `scripts/stream/stream-scene-ui.mjs:368-432`, labels at
   `lang/en.json:2436-2441`.
 - **Creatures not kept offline:** no code for it, and the module says so to
-  the customer in `lang/en.json:2485`, `:2589` and `:2676`. Placeholder in
-  the known issues, waiting for the decision whether creatures get offline
-  storage at all.
+  the customer in `lang/en.json:2485`, `:2589` and `:2676`. Decided on
+  2026-12-04: offline storage covers maps only, creatures are not kept
+  offline.
 - **Switch an existing world (T-064, T-759, T-788):** settings entry
   `scripts/stream/stream-umstellung-window.mjs:395-402` (GM only), dry count
   on open `:288-298`, end messages `:346-352`, layout
