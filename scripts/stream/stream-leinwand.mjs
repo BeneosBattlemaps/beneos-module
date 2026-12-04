@@ -453,6 +453,15 @@ export function installStreamLeinwand() {
    * Startlauf (stre-T-802): die Huelle der fremden Leser sitzt an jeder
    * Dokumentklasse, auch an Tagebuch, Karten und Nachrichten. Dazu die Nutzer
    * mit ihren Leinwandfeldern.
+   *
+   * Dazu die synthetischen Akteure unverknuepfter Token und die geladenen
+   * Kompendiendokumente (stre-T-808). `Scene.reset()` laesst das ActorDelta
+   * aus (`sceneReset`, Foundry 13.351 und 14.367), und ein Kompendium steht
+   * in keiner Weltsammlung. Ohne beides zeigte ein NPC-Blatt den alten Stand,
+   * und nach einem Basiswechsel speicherte es den alten Host samt Schluessel,
+   * weil `schluesselfreiAdresse` einen fremden Host stehen laesst. Das gilt
+   * fuer ein Blatt, das nach dem Wechsel gezeichnet wird; ein schon offenes
+   * Blatt haelt den alten Wert in seinem Formular (Kalt-Review T-808).
    */
   if (hakenGesetzt) return
   hakenGesetzt = true
@@ -463,6 +472,23 @@ export function installStreamLeinwand() {
         try { d.reset() } catch (_) { /* ein Dokument darf die anderen nicht aufhalten */ }
       }
     }
+    // Den synthetischen Akteur setzt nur `ActorDelta.reset()` zurueck. Ein
+    // verknuepfter Token zeigt den Akteur aus `game.actors`, der ist schon neu.
+    // Fehlschlaege werden gezaehlt und einmal gemeldet: ein reset(), das nach
+    // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
+    let fehler = 0
+    for (const szene of game.scenes ?? []) {
+      for (const t of szene?.tokens ?? []) {
+        try { if (!t.isLinked) t.delta?.reset() } catch (_) { fehler++ }
+      }
+    }
+    // `contents` fuehrt nur, was schon geladen ist; der Index ist nicht vorbereitet.
+    for (const pack of game.packs ?? []) {
+      for (const d of pack?.contents ?? []) {
+        try { d.reset() } catch (_) { fehler++ }
+      }
+    }
+    if (fehler > 0) console.warn(`Beneos Stream | Neuvorbereiten: ${fehler} Token oder Kompendiumdokumente nicht zurueckgesetzt`)
   }
   Hooks.on("createSetting", neuVorbereiten)
   Hooks.on("updateSetting", neuVorbereiten)
