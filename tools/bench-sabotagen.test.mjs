@@ -10,7 +10,9 @@
 
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
-import { execFile } from "node:child_process"
+import { execFile, spawnSync } from "node:child_process"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { pruefstand } from "./lib/foundry-attrappe.mjs"
 
 const p = pruefstand("bench-sabotagen: eine Sabotage zaehlt nur, wenn ihr Ziel rot wird")
@@ -116,5 +118,33 @@ const o = await laeufer("--bench")
 p.gleich("--bench ohne Namen ist nicht pruefbar", o.rc, 2)
 const leer = await laeufer("--selbstprobe", "--bench", "doppelnamen")
 p.gleich("eine leere Auswahl ist nicht pruefbar", leer.rc, 2)
+
+p.abschnitt("Hauptprogramm-Weichen ueber eine Junction (MO-129)")
+{
+  // Ueber einen Junction-Pfad gestartet, endeten beide Baenke bis MO-129 still
+  // mit Austritt 0, und regression.mjs zaehlte die Nacht als gruen. Der Link
+  // zeigt auf eine Kopie im Temp-Ordner, nie auf den Arbeitsbaum. Kopiert wird
+  // nur die Importhuelle beider Werkzeuge.
+  const ort = mkdtempSync(join(tmpdir(), "bench-weiche-"))
+  const echt = join(ort, "echt"), link = join(ort, "link")
+  let angelegt = false
+  try {
+    for (const datei of ["bench-sabotagen.mjs", "regression.mjs", "lib/kindlauf.mjs", "lib/ersetze.mjs", "haken/lesemenge.mjs"]) {
+      mkdirSync(dirname(join(echt, "tools", datei)), { recursive: true })
+      copyFileSync(join(WURZEL, "tools", datei), join(echt, "tools", datei))
+    }
+    symlinkSync(echt, link, "junction")
+    angelegt = true
+    const ueber = (datei, ...args) => spawnSync(process.execPath, ["--no-warnings", join(link, "tools", datei), ...args], { cwd: ort, encoding: "utf8", timeout: 60_000 })
+    const b = ueber("bench-sabotagen.mjs", "--bench", "gibtsnicht")
+    p.gleich("bench-sabotagen ueber eine Junction: ein unbekannter Bench ist nicht pruefbar", b.status, 2)
+    const r = ueber("regression.mjs", "--liste")
+    p.gleich("regression ueber eine Junction: --liste nennt die Baenke", /^tools\/bench-sabotagen\.mjs\tbank$/m.test(r.stdout ?? ""), true)
+  } finally {
+    // Den Link zuerst loesen, dann die Kopie: so loescht rmSync nie durch die Junction hindurch.
+    if (angelegt) unlinkSync(link)
+    rmSync(ort, { recursive: true, force: true })
+  }
+}
 
 p.ende()

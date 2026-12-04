@@ -3251,11 +3251,13 @@ const SABOTAGEN = [
   { satz: "planen", ziel: ["eine geerbte GIT_DIR erreicht das echte Repositorium nicht", "ein geerbter GIT_INDEX_FILE erreicht den echten Index nicht"], ersetze: [[PLANEN_SATZ, "\"GIT_COMMON_DIR\", \"GIT_PREFIX\"]) delete e[k]\n", "\"GIT_COMMON_DIR\", \"GIT_PREFIX\"]) void k\n"]] }, // MO-129 P8 no-op
   { satz: "planen", ziel: ["das Protokoll nennt den Neustart"], ersetze: [[PLANEN, "    \"Neustart mit der Fassung $fassung\" | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", ""]] }, // MO-129 P9
   { satz: "planen", ziel: ["das Protokoll traegt das Ende des inneren Laufs", "genau ein Ende im Protokoll"], ersetze: [[PLANEN, "\"== Ende rc $rc nach $([int]((Get-Date) - $beginn).TotalSeconds) s\" | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", ""]] }, // MO-129 P10
-  // P11 nennt einen falschen Schalter statt -Nachgezogen. Ganz ohne Schalter
-  // startet jede Stufe neu, bis die Notbremse des Satzes greift; das dauerte
-  // gemessen ueber die Grenze von 120 s (Satz planen, erster Lauf MO-129).
-  // Diesen Wegfall bewacht P2 mit derselben Folge.
+  // P11 nennt einen falschen Schalter, P15 laesst ihn ganz weg. Im ersten Lauf
+  // des Satzes hatte nur Szenario 1 eine Notbremse: ohne Schalter rief sich die
+  // Fassung in Szenario 2 endlos neu auf, die Bank toetete node nach 120 s vor
+  // dem finally, und ueber 1800 pwsh-Prozesse blieben verwaist (Kalt-Review
+  // MO-129). Seither bremsen beide Szenarien, und P15 endet an der Zaehlung.
   { satz: "planen", ziel: ["der Neustart traegt -Nachgezogen"], ersetze: [[PLANEN, "-Laufen -Nachgezogen 2>&1\n", "-Laufen -Nachgeholt 2>&1\n"]] }, // MO-129 P11
+  { satz: "planen", ziel: ["genau ein Neustart"], ersetze: [[PLANEN, "-Laufen -Nachgezogen 2>&1\n", "-Laufen 2>&1\n"]] }, // MO-129 P15
   { satz: "planen", ziel: ["[Struktur] die ps1 traegt den Anker fuer die Zaehlzeile"], ersetze: [[PLANEN, "$ErrorActionPreference = 'Stop'\n", "$ErrorActionPreference = \"Stop\"\n"]] }, // MO-129 P12
   { satz: "planen", ziel: ["[Struktur] die ps1 traegt die Parameterzeile von -Nachgezogen"], ersetze: [[PLANEN, "  [Parameter(ParameterSetName = 'lauf')][switch]$Nachgezogen,\n", "  [Parameter(ParameterSetName='lauf')][switch]$Nachgezogen,\n"]] }, // MO-129 P13
   { satz: "planen", ziel: ["das Protokoll traegt die Ausgabe des inneren Laufs"], ersetze: [[PLANEN, "    & node tools/regression.mjs --nachtlauf *>&1 | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", "    & node tools/regression.mjs --nachtlauf *>&1 | Out-Null\n"]] }, // MO-129 P14
