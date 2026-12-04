@@ -394,19 +394,20 @@ t.abschnitt("stre-T-808: der Wechsel bereitet auch synthetische Akteure und gela
    * Schluessel auf die Platte. Mit dem Neuvorbereiten traegt der synthetische
    * Akteur die neue Basis, und das Netz faltet sie.
    *
-   * GRENZE (Kalt-Review T-808, Befund 1): nachgebildet ist ein Blatt, das nach
-   * dem Wechsel liest. Ein Blatt, das vor dem Wechsel gezeichnet wurde, haelt
-   * den alten Wert in seinem Formular und schickt ihn weiter; das deckt nur
-   * ein Netz, das jeden Host der Torzone faltet. Nicht Teil dieses Fixes.
+   * Ein Blatt, das vor dem Wechsel gezeichnet wurde, haelt den alten Wert in
+   * seinem Formular (Kalt-Review T-808, Befund 1). Seit stre-T-810 faltet das
+   * Schreibnetz jeden Host der Zone, auch diesen Wert; die Faelle stehen im
+   * Abschnitt stre-T-810 unten.
    */
   const ANDERE = "https://gate2.beneos.stream"
   w = neueWelt()
   const altWert = w.synth.img
   einstellungen[SETTING.base] = ANDERE
-  // Gegenprobe ohne Neuvorbereiten: der alte Wert unter dem alten Host.
+  // Der alte Wert unter dem alten Host, ohne Neuvorbereiten: bis stre-T-810 blieb er mit Schluessel stehen.
   const ohneNeu = { img: altWert }
   await haken.rufe("preUpdateActor", w.synth, ohneNeu, {}, "nutzer")
-  t.gleich("T-808 S-Weg Gegenprobe: der alte vorbereitete Wert bleibt im Netz mit Schluessel stehen", zaehle(ohneNeu.img), 1)
+  t.gleich("T-808 S-Weg: der alte vorbereitete Wert wird im Netz gefaltet (stre-T-810)",
+    `${zaehle(ohneNeu.img)} ${ohneNeu.img === FREI(BILD)}`, "0 true")
   await wechsel(`${MODULE_ID}.${SETTING.base}`)
   t.gleich("T-808 S-Weg: nach dem Basiswechsel traegt der synthetische Akteur die neue Basis", w.synth.img.startsWith(ANDERE), true)
   const aenderung = { img: w.synth.img }
@@ -461,6 +462,93 @@ t.abschnitt("stre-T-808: der Wechsel bereitet auch synthetische Akteure und gela
     t.gleich("T-808 Fehlschlaege: ohne Fehlschlag keine Warnung", warnungen.filter((w) => w.includes("Neuvorbereiten")).length, 0)
   } finally {
     console.warn = warnVorher
+  }
+  Object.assign(game, welt)
+}
+
+t.abschnitt("stre-T-810: ein vor dem Basiswechsel gezeichnetes Blatt bringt keinen Schluessel nach _source")
+/*
+ * WARUM. Foundry `FormDataExtended` liest das `src` jedes `img[data-edit]` und
+ * schickt es bei jedem Absenden mit (13.351, form-data-extended.mjs:136-146);
+ * `preUpdate<Art>` laeuft vor dem Diff gegen `_source` (client-backend.mjs:
+ * 223-244). Ein Formular, das vor einem Basiswechsel gezeichnet wurde, haelt
+ * den alten vorbereiteten Wert: alter Host samt Schluessel. Das Schreibnetz
+ * faltet deshalb jeden Host der Zone, nicht nur den heutigen. Fremde Hosts
+ * bleiben bytegleich, das ist der Zweck der strengen Hostpruefung (stre-T-102).
+ */
+{
+  const welt = { actors: game.actors, scenes: game.scenes, packs: game.packs }
+  const ANDERE = "https://gate2.beneos.stream"
+  const wechsel = async (key) => { await haken.rufe("updateSetting", { key }) }
+  const weltAkteur = () => new Akteur("Actor", { _id: "weltakteur00810", img: FREI(BILD) })
+
+  // A: Weltakteur, Basiswechsel, altes Formular.
+  let a = weltAkteur()
+  game.actors = [a]; game.scenes = []; game.packs = []
+  const formular = a.img
+  t.gleich("T-810 Vorbedingung: das Formular traegt den Schluessel unter der alten Basis",
+    `${zaehle(formular)} ${formular.startsWith(`${GATE}/`)}`, "1 true")
+  einstellungen[SETTING.base] = ANDERE
+  await wechsel(`${MODULE_ID}.${SETTING.base}`)
+  t.gleich("T-810 Vorbedingung: der Akteur ist neu vorbereitet (neue Basis)", a.img.startsWith(`${ANDERE}/`), true)
+  const alt = { img: formular }
+  await haken.rufe("preUpdateActor", a, alt, {}, "nutzer")
+  t.gleich("T-810 A: altes Formular nach Basiswechsel wird beneos://", alt.img, FREI(BILD))
+  // Gegenprobe: ein Formular, das nach dem Wechsel gezeichnet wurde.
+  const frisch = { img: a.img }
+  await haken.rufe("preUpdateActor", a, frisch, {}, "nutzer")
+  t.gleich("T-810 Gegenprobe A: frisches Formular wird beneos://", frisch.img, FREI(BILD))
+  einstellungen[SETTING.base] = GATE
+  await wechsel(`${MODULE_ID}.${SETTING.base}`)
+
+  // B: Basis UND Schluessel wechseln, das alte Formular traegt den alten Schluessel.
+  a = weltAkteur(); game.actors = [a]
+  const formularB = a.img
+  einstellungen[SETTING.base] = ANDERE
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  const altB = { img: formularB }
+  await haken.rufe("preUpdateActor", a, altB, {}, "nutzer")
+  t.gleich("T-810 B: Basis und Schluessel gewechselt, altes Formular wird beneos://", altB.img, FREI(BILD))
+  schluessel = SCHLUESSEL
+  einstellungen[SETTING.base] = GATE
+  await wechsel(`${MODULE_ID}.${SETTING.base}`)
+
+  // C: nur der Schluessel wechselt, die Basis bleibt (vor T-810 schon gefaltet).
+  a = weltAkteur(); game.actors = [a]
+  const formularC = a.img
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  const altC = { img: formularC }
+  await haken.rufe("preUpdateActor", a, altC, {}, "nutzer")
+  t.gleich("T-810 Gegenprobe C: nur Schluesselwechsel, altes Formular wird beneos://", altC.img, FREI(BILD))
+  schluessel = SCHLUESSEL
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+
+  // D: Flaggen eines geprueften fremden Lesers (Monks Kachelaktion) im alten Konfigurationsfenster.
+  const k = kachel(matFlags(FREI(KLANG)))
+  const formularD = audio(k)
+  t.gleich("T-810 Vorbedingung D: die Kachelaktion traegt vorbereitet den Schluessel", zaehle(formularD), 1)
+  einstellungen[SETTING.base] = ANDERE
+  await wechsel(`${MODULE_ID}.${SETTING.base}`)
+  const altD = { flags: matFlags(formularD) }
+  await haken.rufe("preUpdateTile", k, altD, {}, "nutzer")
+  t.gleich("T-810 D: alte Kachelaktion nach Basiswechsel wird beneos://", audio(altD), FREI(KLANG))
+  einstellungen[SETTING.base] = GATE
+  await wechsel(`${MODULE_ID}.${SETTING.base}`)
+
+  // E: der Zweck der strengen Pruefung. Ein fremder Host in unserer Pfadform bleibt bytegleich,
+  // auch einer, der die Zone nur im Namen traegt oder an sie ohne Punkt grenzt (Kalt-Review T-810).
+  // Forge und Heimnetz tragen nicht unsere Pfadform und kommen nie bis zur Hostpruefung.
+  const fremde = {
+    "fremder Host": `https://fremd.example/a/${SCHLUESSEL}/${REL}/${VAR}/${BILD}`,
+    "Nachbar ohne Punkt": `https://evilbeneos.stream/a/${SCHLUESSEL}/${REL}/${VAR}/${BILD}`,
+    "Doppelgaenger der Zone": `https://beneos.stream.fremd.example/a/${SCHLUESSEL}/${REL}/${VAR}/${BILD}`,
+  }
+  for (const [name, fremd] of Object.entries(fremde)) {
+    const e = { img: fremd }
+    await haken.rufe("preUpdateActor", a, e, {}, "nutzer")
+    t.gleich(`T-810 fremd bytegleich: ${name}`, e.img, fremd)
   }
   Object.assign(game, welt)
 }

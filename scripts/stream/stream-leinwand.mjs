@@ -179,6 +179,21 @@ function stelleIn(obj, teile) {
  * Schreibt in einem Aenderungsobjekt jede Toradresse der Feldliste in die
  * schluesselfreie Form um. Rein, ohne Foundry.
  *
+ * JEDER HOST DER ZONE, NICHT NUR DER HEUTIGE (stre-T-810). Ein Blatt, das vor
+ * einem Basiswechsel gezeichnet wurde, schickt beim naechsten Absenden den
+ * alten vorbereiteten Wert, alter Host samt Schluessel (Foundry
+ * `FormDataExtended` liest jedes `img[data-edit]`). Das Neuvorbereiten
+ * erreicht dieses Formular nicht. Darum `{ zone: true }` hier und in
+ * `falteAlles`, sonst nirgends; `falteAlles` laeuft auch in `falteWerte`,
+ * also beim Anlegen und in der einmaligen Umstellung eigener Flags
+ * (`stream-flaggen.mjs`). Der Startlauf der fremden Flags
+ * (`stream-fremdflaggen.mjs`) bleibt beim heutigen Host.
+ *
+ * Das HTML-Netz macht aus einer frueheren Basis dagegen die Maske, tot statt
+ * undicht (stre-T-153, Betreiberentscheid 19.11.2026), und dabei bleibt es.
+ * Ein Feld traegt genau eine Adresse, deren freie Form unter der heutigen
+ * Basis wieder laedt; das Bild bleibt also sichtbar.
+ *
  * @returns {number} wie viele Felder umgeschrieben wurden
  */
 export function schreibFelder(aenderung, felder) {
@@ -189,7 +204,7 @@ export function schreibFelder(aenderung, felder) {
       if (!stelle) continue
       const [behaelter, k] = stelle
       const vorher = behaelter[k]
-      const nachher = schluesselfreiAdresse(vorher)
+      const nachher = schluesselfreiAdresse(vorher, { zone: true })
       if (nachher !== vorher) {
         behaelter[k] = nachher
         zahl++
@@ -237,7 +252,8 @@ function falteAlles(behaelter, k, tiefe) {
   const roh = behaelter[k]
   const wert = operatorWert(roh)
   if (typeof wert === "string") {
-    const neu = schluesselfreiAdresse(wert)
+    // Jeder Host der Zone, wie in `schreibFelder` (stre-T-810).
+    const neu = schluesselfreiAdresse(wert, { zone: true })
     if (neu === wert) return 0
     if (wert === roh) behaelter[k] = neu
     else globalThis.foundry.data.operators.DataFieldOperator.set(roh, neu)
@@ -459,9 +475,10 @@ export function installStreamLeinwand() {
    * aus (`sceneReset`, Foundry 13.351 und 14.367), und ein Kompendium steht
    * in keiner Weltsammlung. Ohne beides zeigte ein NPC-Blatt den alten Stand,
    * und nach einem Basiswechsel speicherte es den alten Host samt Schluessel,
-   * weil `schluesselfreiAdresse` einen fremden Host stehen laesst. Das gilt
-   * fuer ein Blatt, das nach dem Wechsel gezeichnet wird; ein schon offenes
-   * Blatt haelt den alten Wert in seinem Formular (Kalt-Review T-808).
+   * weil `schluesselfreiAdresse` ohne `zone` einen fremden Host stehen laesst.
+   * Ein schon offenes Blatt haelt den alten Wert in seinem Formular
+   * (Kalt-Review T-808); den faltet seit stre-T-810 das Schreibnetz, das
+   * jeden Host der Zone nimmt.
    */
   if (hakenGesetzt) return
   hakenGesetzt = true
