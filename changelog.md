@@ -4,6 +4,11 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
+### 14.4.15 # unreleased
+
+**Fixes**
+- Fixed: On Foundry v13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
+
 ### 14.4.14 # unreleased
 
 **Fixes**
@@ -18,7 +23,6 @@ All notable changes to this module will be documented in this file.
 - Fixed: Repairing missing file paths now also fixes pictures and videos in Markdown journal pages, including reference-style images, and a page only counts as repaired when the change took effect.
 - Fixed: After importing a scene pack, the check for missing files now also covers roll table pictures.
 - Fixed: Creature images are now downloaded one by one instead of in one large response, so creatures with many variants install reliably, and a failed image is now reported so you can simply install the creature again.
-- Fixed: On Foundry v13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
 
 **Changed**
 - Changed: Item card frames now match the new card format, so new item cards fill them exactly.
