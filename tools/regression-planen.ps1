@@ -153,12 +153,15 @@ try {
     # Kommt sie gar nicht erst in Gang (Parameter unbekannt, Parse-Fehler),
     # schreibt sie nichts, und ihre Meldung steht nur auf der Konsole, die die
     # Aufgabenplanung verwirft. Deshalb haengt dieser Lauf ihre Ausgabe nach
-    # ihrem Ende ans Protokoll; beide schreiben also nie zugleich.
+    # ihrem Ende ans Protokoll; beide schreiben also nie zugleich. Die Zeile
+    # "== Neustart rc" schliesst die Nacht auch dann ab, wenn die frische
+    # Fassung kein "== Ende rc" schreibt (Kalt-Review MO-094, W3).
     $fassung = Git-Text $Baum @('rev-parse', '--short=12', 'HEAD')
     "Neustart mit der Fassung $fassung" | Out-File -FilePath $Protokoll -Append -Encoding utf8
     $ausgabe = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $Baum 'tools/regression-planen.ps1') -Laufen -Nachgezogen 2>&1
     $rcNeustart = $LASTEXITCODE
     if ($ausgabe) { ($ausgabe | Out-String).Trim() | Out-File -FilePath $Protokoll -Append -Encoding utf8 }
+    "== Neustart rc $rcNeustart nach $([int]((Get-Date) - $beginn).TotalSeconds) s" | Out-File -FilePath $Protokoll -Append -Encoding utf8
     exit $rcNeustart
     # <<< neustart
   }

@@ -44,7 +44,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { abgleich, DATEI, eintrag, messen, saetze } from "./haken/lesemenge.mjs"
@@ -240,6 +240,11 @@ function hauptprogramm(argv) {
   return rot.length ? 1 : (nichtGemessen.length ? 2 : 0)
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Beide Seiten nach realpath: Node startet das Hauptmodul unter seinem echten
+// Pfad, argv[1] behaelt einen Junction- oder Linkpfad. Ein reiner Vergleich
+// liefe dann still mit Austritt 0 durch, und die Nacht galte als gruen
+// (Kalt-Review MO-126, MO-129).
+const echt = (p) => { try { return realpathSync(p) } catch { return null } }
+if (process.argv[1] && echt(process.argv[1]) === echt(fileURLToPath(import.meta.url))) {
   process.exitCode = hauptprogramm(process.argv.slice(2))
 }

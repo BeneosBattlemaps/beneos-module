@@ -279,6 +279,7 @@ const SATZ_AUSSERHALB = {
   // Unter scripts/stream, aber unter anderem Namen: der Satz heisst nach dem
   // Melder, die Datei nach dem Modul `stream-report.mjs` (stre-T-781).
   melder: "scripts/stream/stream-report.test.mjs",
+  planen: "tools/regression-planen.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -366,6 +367,8 @@ const KMSG = "tools/haken/commit-msg.mjs";
 const KMSG_SH = "tools/haken/commit-msg";
 const BRUECKE_KMSG = "tools/haken/bruecke-commit-msg";
 const KENNUNG_SATZ = "tools/haken/commit-msg.test.mjs";
+const PLANEN = "tools/regression-planen.ps1";
+const PLANEN_SATZ = "tools/regression-planen.test.mjs";
 const DEINST = "scripts/cloud-v2/beneos-native-uninstaller.mjs";
 const KREATURKODEX = "scripts/codex2/creature-codex.mjs";
 const KODEXFENSTER = "scripts/codex2/beneos-codex.mjs";
@@ -3233,6 +3236,29 @@ const SABOTAGEN = [
   // Der 410-Arm derselben Bedingung: a und b verfaelschen nur ihr Ergebnis,
   // der Wegfall von `|| response.status === 410` blieb gruen (Kalt-Review MO-124).
   { satz: "rueckfall", ziel: ["T-788 410: Kennung fehlt"], ersetze: [[INSTALL, "response.status === 404 || response.status === 410 ? \"fehlt\"", "response.status === 404 ? \"fehlt\""]] }, // MO-124 f
+  // ---------------------------------------------------------------- planen (MO-129)
+  // Der Nachtlauf startet nach dem Checkout die frische ps1 genau einmal neu
+  // (MO-094). Die ps1-Sabotagen standen bis hierher nur im Aufgabenordner von
+  // MO-094 (sabotage-mo094-r3.mjs); P8 ist die No-op wie bei vorpush, die dort
+  // gruen blieb (Kalt-Review MO-094, W1 und W2).
+  { satz: "planen", ziel: ["die frisch ausgecheckte Fassung lief", "genau ein Neustart"], ersetze: [[PLANEN, "    $ausgabe = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File (Join-Path $Baum 'tools/regression-planen.ps1') -Laufen -Nachgezogen 2>&1\n    $rcNeustart = $LASTEXITCODE\n    if ($ausgabe) { ($ausgabe | Out-String).Trim() | Out-File -FilePath $Protokoll -Append -Encoding utf8 }\n    \"== Neustart rc $rcNeustart nach $([int]((Get-Date) - $beginn).TotalSeconds) s\" | Out-File -FilePath $Protokoll -Append -Encoding utf8\n    exit $rcNeustart\n", ""]] }, // MO-129 P1 neustart-fehlt
+  { satz: "planen", ziel: ["genau ein Neustart"], ersetze: [[PLANEN, "  if (-not $Nachgezogen) {\n", "  if ($true) {\n"]] }, // MO-129 P2 schleifenschutz-fehlt
+  { satz: "planen", ziel: ["der Exitcode des inneren Laufs kommt aussen an", "der Lauf endet nicht mit 0"], ersetze: [[PLANEN, "    exit $rcNeustart\n", "    exit 0\n"]] }, // MO-129 P3 rc-verschluckt
+  { satz: "planen", ziel: ["die Regression lief genau einmal", "genau ein Ende im Protokoll", "die Regression lief nicht"], ersetze: [[PLANEN, "    exit $rcNeustart\n    # <<< neustart\n", "    # <<< neustart\n"]] }, // MO-129 P4 exit-fehlt
+  { satz: "planen", ziel: ["das Protokoll nennt nach dem Neustart die Ursache"], ersetze: [[PLANEN, "    if ($ausgabe) { ($ausgabe | Out-String).Trim() | Out-File -FilePath $Protokoll -Append -Encoding utf8 }\n", ""]] }, // MO-129 P5 ausgabe-fehlt
+  { satz: "planen", ziel: ["der Nachtbaum steht danach auf B"], ersetze: [[PLANEN, "    Git-Text $Haupt @('fetch', '-q', 'origin', 'stream-beta') | Out-Null\n    if (-not (Test-Path", "    if (-not (Test-Path"]] }, // MO-129 P6 fetch-fehlt
+  { satz: "planen", ziel: ["das Protokoll nennt den Neustart mit rc"], ersetze: [[PLANEN, "    \"== Neustart rc $rcNeustart nach $([int]((Get-Date) - $beginn).TotalSeconds) s\" | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", ""]] }, // MO-129 P7 neustart-zeile-fehlt
+  { satz: "planen", ziel: ["eine geerbte GIT_DIR erreicht das echte Repositorium nicht", "ein geerbter GIT_INDEX_FILE erreicht den echten Index nicht"], ersetze: [[PLANEN_SATZ, "\"GIT_COMMON_DIR\", \"GIT_PREFIX\"]) delete e[k]\n", "\"GIT_COMMON_DIR\", \"GIT_PREFIX\"]) void k\n"]] }, // MO-129 P8 no-op
+  { satz: "planen", ziel: ["das Protokoll nennt den Neustart"], ersetze: [[PLANEN, "    \"Neustart mit der Fassung $fassung\" | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", ""]] }, // MO-129 P9
+  { satz: "planen", ziel: ["das Protokoll traegt das Ende des inneren Laufs", "genau ein Ende im Protokoll"], ersetze: [[PLANEN, "\"== Ende rc $rc nach $([int]((Get-Date) - $beginn).TotalSeconds) s\" | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", ""]] }, // MO-129 P10
+  // P11 nennt einen falschen Schalter statt -Nachgezogen. Ganz ohne Schalter
+  // startet jede Stufe neu, bis die Notbremse des Satzes greift; das dauerte
+  // gemessen ueber die Grenze von 120 s (Satz planen, erster Lauf MO-129).
+  // Diesen Wegfall bewacht P2 mit derselben Folge.
+  { satz: "planen", ziel: ["der Neustart traegt -Nachgezogen"], ersetze: [[PLANEN, "-Laufen -Nachgezogen 2>&1\n", "-Laufen -Nachgeholt 2>&1\n"]] }, // MO-129 P11
+  { satz: "planen", ziel: ["[Struktur] die ps1 traegt den Anker fuer die Zaehlzeile"], ersetze: [[PLANEN, "$ErrorActionPreference = 'Stop'\n", "$ErrorActionPreference = \"Stop\"\n"]] }, // MO-129 P12
+  { satz: "planen", ziel: ["[Struktur] die ps1 traegt die Parameterzeile von -Nachgezogen"], ersetze: [[PLANEN, "  [Parameter(ParameterSetName = 'lauf')][switch]$Nachgezogen,\n", "  [Parameter(ParameterSetName='lauf')][switch]$Nachgezogen,\n"]] }, // MO-129 P13
+  { satz: "planen", ziel: ["das Protokoll traegt die Ausgabe des inneren Laufs"], ersetze: [[PLANEN, "    & node tools/regression.mjs --nachtlauf *>&1 | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", "    & node tools/regression.mjs --nachtlauf *>&1 | Out-Null\n"]] }, // MO-129 P14
 ];
 
 /*
@@ -3240,6 +3266,12 @@ const SABOTAGEN = [
  */
 const VM_VORLAGE = "Aussage ueber die Vorlage des Erzeugers, nicht ueber das Modul: keine Sabotage am Modul kann sie rot machen. Bewacht beim Erzeuger, /4 in beneos-cloud-server tests/test-vertrag-manifest.php, /2 in beneos-stream-beta test_vertrag_manifest2.py; aendert ein Erzeuger seine Form, wird sie hier rot, sobald die Vorlage auf dem Integrationszweig liegt.";
 const EIGENPROBEN = {
+  planen: {
+    "vor dem Lauf kennt haupt nur A":
+      "Vorbedingung des Aufbaus (MO-094): sie stellt fest, dass der Hauptklon B erst durch den fetch des Laufs kennt. Den fetch bewacht P6 an \"der Nachtbaum steht danach auf B\".",
+    "Gegenprobe: ungefiltert landet der Eintrag im Koeder-Index":
+      "Gegenprobe des Koeders (MO-094): sie stellt fest, dass der Aufruf ohne Bereinigung den Koeder-Index wirklich aendert. Die Bereinigung selbst bewacht P8 an den zwei Koederproben.",
+  },
   "melder": {
     "Vorbedingung: der erste POST laeuft":
       "Vorbedingung des Falles (stre-T-781): sie stellt fest, dass die Attrappe den ersten POST offen haelt. Bewacht ist \"laufender POST: die zweite Meldung geht ohne weitere Meldung raus\".",
@@ -3669,7 +3701,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "planen"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

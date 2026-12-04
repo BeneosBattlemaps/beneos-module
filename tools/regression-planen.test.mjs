@@ -21,7 +21,9 @@
  * Binden der Parameter; die Ursache muss im Protokoll stehen, denn die
  * Konsole des Laufs verwirft die Aufgabenplanung (Kalt-Review MO-094, W1).
  *
- * PLANEN_PS1 setzt eine andere ps1 unter Pruefung ein (Sabotagelaeufer).
+ * Die Sabotagen stehen im Satz `planen` der Stream-Bank
+ * (`node tools/stream-sabotagen.mjs --satz planen`). PLANEN_PS1 setzt von
+ * Hand eine andere ps1 unter Pruefung ein, etwa eine einzelne Kopie.
  *
  * Lauf:  node tools/regression-planen.test.mjs
  */
@@ -182,6 +184,10 @@ p.abschnitt("Die Fassung auf B kennt -Nachgezogen nicht")
     // Die Meldung von pwsh ist je nach Systemsprache verschieden, der Name
     // des Parameters steht in jeder.
     p.gleich("das Protokoll nennt nach dem Neustart die Ursache", /Nachgezogen/.test(nachNeustart), true)
+    // Der innere Lauf kam nicht in Gang und schreibt kein "== Ende rc". Ohne
+    // diese Zeile stuende der Exitcode nur in der Aufgabenplanung (Kalt-Review
+    // MO-094, W3).
+    p.gleich("das Protokoll nennt den Neustart mit rc", /== Neustart rc [1-9]/.test(nachNeustart), true)
   } catch (fehler) {
     p.gleich(`Aufbau oder Lauf ohne Ausnahme (${String(fehler.message).split("\n")[0]})`, true, false)
   } finally {
@@ -203,16 +209,18 @@ p.abschnitt("Der Satz selbst")
     execFileSync("git", ["init", "-q"], { cwd: koeder, stdio: "ignore", env: UMGEBUNG })
     writeFileSync(join(koeder, "koeder.txt"), "koeder\n")
     execFileSync("git", ["-C", koeder, "add", "koeder.txt"], { cwd: koeder, stdio: "ignore", env: UMGEBUNG })
-    const geerbt = { ...UMGEBUNG, GIT_DIR: join(koeder, ".git"), GIT_INDEX_FILE: join(koeder, ".git", "index"), GIT_WORK_TREE: koeder }
-
-    spawnSync("git", ["-C", ziel, "init", "-q", "--bare"], { cwd: ziel, windowsHide: true, env: ohneHakenumgebung(geerbt) })
+    // Je Probe genau eine geerbte Variable. Mit GIT_WORK_TREE daneben brach
+    // `init --bare` ab, bevor es GIT_DIR anfasste, und die Indexprobe an der
+    // Pfadangabe: beide blieben gruen, auch wenn ohneHakenumgebung nichts
+    // entfernte (Kalt-Review MO-094, W1; Sabotage im Satz planen der Bank).
+    spawnSync("git", ["-C", ziel, "init", "-q", "--bare"], { cwd: ziel, windowsHide: true, env: ohneHakenumgebung({ ...UMGEBUNG, GIT_DIR: join(koeder, ".git") }) })
     const bare = execFileSync("git", ["-C", koeder, "config", "--get", "core.bare"], { cwd: koeder, encoding: "utf8", env: UMGEBUNG }).trim()
     p.gleich("eine geerbte GIT_DIR erreicht das echte Repositorium nicht", bare, "false")
 
     execFileSync("git", ["init", "-q"], { cwd: zielIndex, stdio: "ignore", env: UMGEBUNG })
     writeFileSync(join(zielIndex, "ziel.txt"), "ziel\n")
     const vorher = indexHash()
-    spawnSync("git", ["-C", zielIndex, "add", "ziel.txt"], { cwd: zielIndex, windowsHide: true, env: ohneHakenumgebung(geerbt) })
+    spawnSync("git", ["-C", zielIndex, "add", "ziel.txt"], { cwd: zielIndex, windowsHide: true, env: ohneHakenumgebung({ ...UMGEBUNG, GIT_INDEX_FILE: join(koeder, ".git", "index") }) })
     p.gleich("ein geerbter GIT_INDEX_FILE erreicht den echten Index nicht", indexHash(), vorher)
     // Gegenprobe: ohne Bereinigung schreibt derselbe Aufruf in den Koeder.
     // Bleibt der Index auch hier gleich, misst die Probe darueber nichts.
