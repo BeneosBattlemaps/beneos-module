@@ -60,6 +60,10 @@ export const SETTING = {
   // Ob die eigenen Flags dieser Welt schon schluesselfrei umgestellt sind
   // (stre-T-122 E). Siehe `stream-flaggen.mjs`.
   flaggenGefaltet: "beneos-stream-flaggen-gefaltet",
+  // Unter welcher Modulfassung die gespeicherten Adressfelder dieser Welt
+  // fehlerfrei schluesselfrei geheilt wurden, oder wo der Lauf fortsetzt
+  // (stre-T-825). Siehe `stream-felderheilen.mjs`.
+  felderGeheilt: "beneos-stream-felder-geheilt",
   // Die Umstellung einer Bestandswelt auf das Tor, stre-T-064: Fortschritt
   // (erledigte Einheiten, lokale Registerwerte von vorher) und ihr Riegel.
   // Siehe stream-umstellung.mjs.
@@ -279,6 +283,13 @@ export function registerStreamSettings() {
   // Grund je Welt und erst nach einem Lauf ohne Fehlschlag gesetzt.
   game.settings.register(MODULE_ID, SETTING.flaggenGefaltet, {
     ...world, type: Boolean, default: false,
+  })
+
+  // Der Merker der Feldheilung (stre-T-825): die Modulfassung nach einem
+  // fehlerfreien Lauf, oder `<fassung>|<sammlung>|<index>` als Fortsetzung.
+  // Je Welt, damit ein zweiter Browser den Lauf nicht wiederholt.
+  game.settings.register(MODULE_ID, SETTING.felderGeheilt, {
+    ...world, type: String, default: "",
   })
 
   // Die Umstellung einer Bestandswelt, stre-T-064. Der Fortschritt steht als

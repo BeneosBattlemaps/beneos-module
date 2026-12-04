@@ -326,6 +326,7 @@ const KAUF = "scripts/cloud-v2/cloud-kaufknopf.mjs";
 const VORLAGE = "templates/cloud-v2/parts/results-pane.hbs";
 const FREMD = "scripts/stream/stream-fremdflaggen.mjs";
 const FLAGG = "scripts/stream/stream-flaggen.mjs";
+const HEILF = "scripts/stream/stream-felderheilen.mjs";
 const REGIST = "scripts/stream/stream-register.mjs";
 const KREATUR = "scripts/creature-installer/creature-installer.mjs";
 const EXPORT = "scripts/stream/stream-export.mjs";
@@ -1631,9 +1632,9 @@ const SABOTAGEN = [
   { satz: "fremdflaggen", ziel: ["W6: Kachel ohne Kennung wird nicht geschrieben", "W6: Kachel ohne Kennung zaehlt als Fehler"], ersetze: [[FREMD, "      if (!kind?.id) {\n", "      if (false) {\n"]] },
   { satz: "fremdflaggen", ziel: ["W3: die Kachel ohne Kennung wird mit dem Dokument gemeldet"], ersetze: [[FREMD, "        console.warn(`Beneos Stream | Fremde Flags: ${wer(doc)}, ${klasse} ohne Kennung nicht geschrieben`)\n", ""]] },
   // Einbau: Schritt 3 ruft den Startlauf (F-15) und loggt ohne Text (F-18).
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register", "F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext"], ersetze: [[EINSTIEG, "    await fremdflaggenFalten()\n", ""]] },
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register", "F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext"], ersetze: [[EINSTIEG, "    await fremdflaggenFalten()\n", "    await fremdflaggenZurueck()\n"]] },
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register"], ersetze: [[EINSTIEG, "    await altseitenUmstellen()\n", "    await flaggenUmstellen()\n    await altseitenUmstellen()\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder", "F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext"], ersetze: [[EINSTIEG, "    await fremdflaggenFalten()\n", ""]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder", "F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext"], ersetze: [[EINSTIEG, "    await fremdflaggenFalten()\n", "    await fremdflaggenZurueck()\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder"], ersetze: [[EINSTIEG, "    await altseitenUmstellen()\n", "    await flaggenUmstellen()\n    await altseitenUmstellen()\n"]] },
   { satz: "einbau", ziel: ["F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext"], ersetze: [[EINSTIEG, "    console.log(\"Beneos Stream | Fremde Flags uebersprungen\")\n", "    console.log(`Beneos Stream | Fremde Flags uebersprungen: ${String(_err).slice(0, 140)}`)\n"]] },
   // zeichen: der Startlauf schreibt nie eine Toradresse zurueck.
   { satz: "zeichen", ziel: ["fremde Leser: der Startlauf schreibt keine Toradresse"], ersetze: [[FREMD, "  if (neu !== wert) { zahl.adressen++; return neu }\n", "  if (neu !== wert || wert.includes(\"://\")) { zahl.adressen++; return wert }\n"]] },
@@ -1814,9 +1815,44 @@ const SABOTAGEN = [
   { satz: "flaggen", ziel: ["E Riegel besetzt: die fremde Riegelmarke bleibt"], ersetze: [[SETTINGS, "    if (entscheid === \"besetzt\") {\n", "    if (false) {\n"]] },
   { satz: "flaggen", ziel: ["E: haelt den Riegel unter RUECKLAUF_ZWECK"], ersetze: [[FLAGG, "nachzugRiegelNehmen(RUECKLAUF_ZWECK)", "nachzugRiegelNehmen()"]] },
   { satz: "flaggen", ziel: ["E Vorabfehler: Marke ungesetzt, Riegel nicht genommen, Fehler gezaehlt"], ersetze: [[FLAGG, "      if (vorab.fehler === 0) await markeSetzen(bericht)\n", "      await markeSetzen(bericht)\n"]] },
+  { satz: "felderheilen", ziel: ["der Merker ist registriert"], ersetze: [[SETTINGS, "  felderGeheilt: \"beneos-stream-felder-geheilt\",\n", ""]] }, // stre-T-825 Merker nicht registriert
+  { satz: "felderheilen", ziel: ["felderHeilen ist exportiert"], ersetze: [[HEILF, "export async function felderHeilen(", "export async function felderHeilenAlt("]] }, // stre-T-825 Lauf nicht exportiert
+  { satz: "felderheilen", ziel: ["Akteursbild wird schluesselfrei","Prototyp-Token wird schluesselfrei","Szenenhintergrund wird schluesselfrei","Kachel mit Schluessel wird schluesselfrei","Token der Szene wird schluesselfrei","Umgebungsklang wird schluesselfrei","Playlist-Klang wird schluesselfrei","keine Quelle traegt danach den Schluessel","Folgelaeufe heilen den Rest","ein Fehler haelt die uebrigen nicht auf"], ersetze: [[HEILF, "const teil = rechne(art, doc?._source)", "const teil = {}"]] }, // stre-T-825 Faltung weg
+  { satz: "felderheilen", ziel: ["schluesselfreier, fremder und lokaler Akteur bleiben bytegleich","schluesselfreie und fremde Kachel bleiben bytegleich","lokaler Klang und freier Playlist-Klang bleiben"], ersetze: [[LEINWAND, "const nachher = schluesselfreiAdresse(vorher, { zone: true })", "const nachher = typeof vorher === \"string\" ? \"beneos://x\" : vorher"]] }, // stre-T-825 Faltung zu weit
+  { satz: "felderheilen", ziel: ["die drei unveraenderten Akteure werden nicht geschrieben","ein zweiter Lauf auf geheilter Welt schreibt nichts","ein zweiter Lauf ohne Fund nimmt keinen Riegel"], ersetze: [[HEILF, "if (!Object.keys(teil).length) continue", "if (false) continue"], [HEILF, "if (Object.keys(eigen).length) await doc.update(eigen)", "await doc.update(eigen)"]] }, // stre-T-825 auch Dokumente ohne Fund geschrieben
+  { satz: "felderheilen", ziel: ["das Szenen-Update traegt keine eingebettete Liste"], ersetze: [[HEILF, "if (!(k in eingebettet)) eigen[k] = v", "eigen[k] = v"]] }, // stre-T-825 eingebettete Liste im Elternupdate
+  { satz: "felderheilen", ziel: ["die Kacheln gehen als eingebettete Teilaenderung, nur k1","Umgebungs- und Playlist-Klang gehen als eingebettete Teilaenderung","Kachel mit Schluessel wird schluesselfrei"], ersetze: [[HEILF, "            await doc.updateEmbeddedDocuments(klasse, teile)\n", ""]] }, // stre-T-825 eingebettete Elemente nicht geschrieben
+  { satz: "felderheilen", ziel: ["nichts Geschriebenes traegt den Schluessel"], ersetze: [[HEILF, "if (Object.keys(eigen).length) await doc.update(eigen)", "if (Object.keys(eigen).length) await doc.update(JSON.parse(JSON.stringify(doc._source)))"]] }, // stre-T-825 Quelle statt Teilaenderung geschrieben
+  { satz: "felderheilen", ziel: ["der Merker traegt die Fassung","ein zweiter Lauf ohne Fund setzt den Merker","Folgelaeufe setzen am Ende den Merker"], ersetze: [[HEILF, "await merkerSetzen(fehler ? \"\" : fassung, bericht)", "await merkerSetzen(\"\", bericht)"]] }, // stre-T-825 Merker nie gesetzt
+  { satz: "felderheilen", ziel: ["mit Fehler bleibt der Merker ungesetzt"], ersetze: [[HEILF, "await merkerSetzen(fehler ? \"\" : fassung, bericht)", "await merkerSetzen(fassung, bericht)"]] }, // stre-T-825 Merker trotz Fehler gesetzt
+  { satz: "felderheilen", ziel: ["Merker auf dieser Fassung: nichts geschrieben, Grund erledigt"], ersetze: [[HEILF, "if (!trocken && merker.fertig && merker.fassung === fassung)", "if (false)"]] }, // stre-T-825 Merker nicht gelesen
+  { satz: "felderheilen", ziel: ["Merker einer anderen Fassung: der Lauf laeuft wieder","danach traegt der Merker die neue Fassung"], ersetze: [[HEILF, "if (!trocken && merker.fertig && merker.fassung === fassung)", "if (!trocken && merker.fertig)"]] }, // stre-T-825 Fassung im Merker ignoriert
+  { satz: "felderheilen", ziel: ["der Riegel ist danach wieder frei","mit Fehler ist der Riegel danach wieder frei"], ersetze: [[HEILF, "    if (marke) await nachzugRiegelLoesen(marke)\n", ""]] }, // stre-T-825 Riegel nicht geloest
+  { satz: "felderheilen", ziel: ["Riegel besetzt: nichts geschrieben, Grund riegel","Riegel besetzt: kein Merker"], ersetze: [[HEILF, "if (!marke) { bericht.grund = \"riegel\"; return bericht }", "if (false) { }"]] }, // stre-T-825 besetzter Riegel uebergangen
+  { satz: "felderheilen", ziel: ["Riegel besetzt: die fremde Riegelmarke bleibt"], ersetze: [[SETTINGS, "    if (entscheid === \"besetzt\") {\n", "    if (false) {\n"]] }, // stre-T-825 fremde Riegelmarke ueberschrieben
+  { satz: "felderheilen", ziel: ["ohne Spielleitung: nichts geschrieben, kein Merker"], ersetze: [[HEILF, "if (!globalThis.game?.user?.isGM) {", "if (false) {"]] }, // stre-T-825 ohne GM-Pruefung
+  { satz: "felderheilen", ziel: ["ohne Schluessel: nichts geschrieben, kein Merker"], ersetze: [[HEILF, "if (!streamKey()) { bericht.grund = \"ohne schluessel\"", "if (false) { bericht.grund = \"ohne schluessel\""]] }, // stre-T-825 ohne Schluesselpruefung
+  { satz: "felderheilen", ziel: ["trocken: nichts geschrieben, kein Merker"], ersetze: [[HEILF, "          if (trocken) continue\n", ""]] }, // stre-T-825 trocken schreibt
+  { satz: "felderheilen", ziel: ["der Bericht zaehlt vier Dokumente (a1, s1, p1, n1)","trocken: die Dokumente werden gezaehlt"], ersetze: [[HEILF, "          bericht.dokumente++\n", ""]] }, // stre-T-825 Dokumente nicht gezaehlt
+  { satz: "felderheilen", ziel: ["erschoepftes Budget: der Lauf meldet offen","erschoepftes Budget: der Merker ist nicht fertig","erschoepftes Budget: noch nicht alles geheilt"], ersetze: [[HEILF, "if (!trocken && uhr() - beginn > budgetMs)", "if (false)"]] }, // stre-T-825 Budget weg
+  { satz: "felderheilen", ziel: ["die Fortsetzung schreitet voran: hoechstens drei Folgelaeufe"], ersetze: [[HEILF, "const start = (!trocken && merker.fassung === fassung && merker.weiter) || [0, \"\"]", "const start = [0, \"\"]"]] }, // stre-T-825 Fortsetzung vergessen
+  { satz: "felderheilen", ziel: ["die Fortsetzung schreitet voran: hoechstens drei Folgelaeufe"], ersetze: [[HEILF, "const ab = s === start[0] && start[1] ?", "const ab = false ?"]] }, // stre-T-825 Fortsetzung in der Sammlung vergessen
+  { satz: "felderheilen", ziel: ["geloeschtes Dokument davor: das nachgerueckte wird trotzdem geheilt"], ersetze: [[HEILF, "Math.max(0, dokumente.findIndex((d) => d?.id === start[1]))", "Math.max(0, dokumente.findIndex((d) => d?.id === start[1]) + 1)"]] }, // stre-T-825 Fortsetzung eins zu weit (W1)
+  { satz: "felderheilen", ziel: ["geloeschtes Dokument: die Fortsetzung merkt die Kennung"], ersetze: [[HEILF, "weiter = [s, dokumente[i]?.id ?? \"\"]", "weiter = [s, String(i)]"]] }, // stre-T-825 Fortsetzung als Position (W1)
+  { satz: "felderheilen", ziel: ["der Nutzer-Avatar wird schluesselfrei","der Bericht zaehlt vier Dokumente (a1, s1, p1, n1)"], ersetze: [[HEILF, "return [...weltSammlungen(), globalThis.game?.users]", "return weltSammlungen()"]] }, // stre-T-825 Nutzer fehlen (W2)
+  { satz: "felderheilen", ziel: ["der Bericht zaehlt genau die geaenderten Stellen","trocken: die Stellen werden gezaehlt"], ersetze: [[HEILF, "if (typeof teil === \"string\") return teil === quelle ? 0 : 1", "if (typeof teil === \"string\") return 1"]] }, // stre-T-825 unveraenderte Stellen gezaehlt (W4)
+  { satz: "felderheilen", ziel: ["doppelte Kennung: keine Kachelliste geschrieben","doppelte Kennung: als Fehler gezaehlt, Merker leer"], ersetze: [[HEILF, " || new Set(ids).size !== ids.length", ""]] }, // stre-T-825 doppelte Kennung durchgelassen
+  { satz: "felderheilen", ziel: ["eine werfende Sammlung haelt die uebrigen nicht auf"], ersetze: [[HEILF, "catch (_e) { bericht.fehler++; continue }", "catch (_e) { bericht.fehler++; break aussen }"]] }, // stre-T-825 werfende Sammlung bricht ab
+  { satz: "felderheilen", ziel: ["eine werfende Sammlung wird als Fehler gezaehlt"], ersetze: [[HEILF, "catch (_e) { bericht.fehler++; continue }", "catch (_e) { continue }"]] }, // stre-T-825 werfende Sammlung nicht gezaehlt
+  { satz: "felderheilen", ziel: ["der Fehler wird gezaehlt","mit Fehler bleibt der Merker ungesetzt"], ersetze: [[HEILF, "          bericht.fehler++\n          console.warn(", "          console.warn("]] }, // stre-T-825 Fehler nicht gezaehlt
+  { satz: "felderheilen", ziel: ["ein Fehler haelt die uebrigen nicht auf","die anderen Dokumente wurden geschrieben"], ersetze: [[HEILF, "          bericht.fehler++\n          console.warn(", "          bericht.fehler++\n          break aussen\n          console.warn("]] }, // stre-T-825 Fehler bricht den Lauf ab
+  { satz: "felderheilen", ziel: ["die Fehlerzeile traegt keinen Schluessel"], ersetze: [[HEILF, "nicht geschrieben`)", "nicht geschrieben ${_e?.message}`)"]] }, // stre-T-825 Fehlertext in der Zeile
+  { satz: "felderheilen", ziel: ["die Fehlerzeile nennt die Kennung"], ersetze: [[HEILF, "${doc?.documentName ?? \"Dokument\"} ${doc?.id ?? \"?\"} nicht geschrieben", "${doc?.documentName ?? \"Dokument\"} nicht geschrieben"]] }, // stre-T-825 Kennung fehlt
+  { satz: "felderheilen", ziel: ["die Zaehlzeile steht da"], ersetze: [[HEILF, "`Beneos Stream | Adressfelder${trocken", "`Beneos Stream | Felder${trocken"]] }, // stre-T-825 Zaehlzeile umbenannt
+  { satz: "felderheilen", ziel: ["keine Zeile nennt Schluessel oder Adresse"], ersetze: [[HEILF, "`Beneos Stream | Adressfelder${trocken", "`Beneos Stream | Adressfelder ${streamKey()}${trocken"]] }, // stre-T-825 Schluessel in der Zaehlzeile
   { satz: "heilung", ziel: ["Endkontrolle /l/: das Tag bleibt lokal, gezaehlt"], ersetze: [[SETTINGS, "(?:${Object.values(STREAM_RAUM_BUCHSTABE).join(\"|\")})", "[acs]"]] },
   // stre-T-208: frueher Strukturprobe in flaggen.
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register"], ersetze: [[EINSTIEG, "    await flaggenUmstellen()\n", "    void 0\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder"], ersetze: [[EINSTIEG, "    await flaggenUmstellen()\n", "    void 0\n"]] },
   // stre-T-687: das Kreaturenregister schluesselfrei (stream-register.mjs).
   { satz: "register", ziel: ["Z1: Speicher und Einstellung sind gleich","Z4: der zweite Lauf schreibt nichts","Z6: die uebrigen Felder werden geschrieben"], ersetze: [[REGIST, "        const lebend = registerLebend()\n", "        const lebend = structuredClone(registerLebend())\n"]] },
   { satz: "register", ziel: ["Z1: das Speicherobjekt ist dasselbe, nicht ersetzt","Z11: der waehrend des Schreibens angelegte Eintrag bleibt im Speicher","Z11: der Speicher ist dasselbe Objekt"], ersetze: [[REGIST, "        const lebend = registerLebend()\n", "        const lebend = structuredClone(registerLebend())\n"], [REGIST, "          bericht.felder = gesetzt\n", "          bericht.felder = gesetzt\n          if (bu()) bu().beneosTokens = lebend\n"]] },
@@ -1848,8 +1884,10 @@ const SABOTAGEN = [
   { satz: "register", ziel: ["Z12: der Bericht zaehlt nur die eigenen Felder"], ersetze: [[REGIST, "    lebend[id] = frei\n  }\n}\n", "    lebend[id] = frei\n  }\n  return 1\n}\n"], [REGIST, "          uebernehmeFremde(lebend)\n", "          gesetzt += uebernehmeFremde(lebend) ?? 0\n"]] },
   { satz: "register", ziel: ["Z1: uebrige Felder des Goblin-Eintrags bleiben","Z1: uebrige Felder des Troll-Eintrags bleiben"], ersetze: [[REGIST, "{ eintrag[t.feld] = t.neu; gesetzt++ }", "{ eintrag[t.feld] = t.neu; delete eintrag.actorName; eintrag.avatar = t.neu; gesetzt++ }"]] },
   { satz: "register", ziel: ["Z1: Speicher und Einstellung sind gleich"], ersetze: [[REGIST, "  return globalThis.BeneosUtility ?? globalThis.game?.beneos?.BeneosUtility\n", "  return globalThis.BeneosUtility\n"]] },
-  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register"], ersetze: [[EINSTIEG, "    await registerUmstellen()\n", "    void 0\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder"], ersetze: [[EINSTIEG, "    await registerUmstellen()\n", "    void 0\n"]] },
   { satz: "einbau", ziel: ["Modus aus mit Schluessel: Register-Trockenlauf ueber game.beneos.stream laeuft nur zaehlend"], ersetze: [[EINSTIEG, "    registerUmstellen: (optionen) => registerUmstellen(optionen),\n", "    registerUmstellen: () => registerUmstellen(),\n"]] },
+  { satz: "einbau", ziel: ["ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder"], ersetze: [[EINSTIEG, "    await felderHeilen()\n", "    void 0\n"]] }, // stre-T-825 Feldheilung nicht aufgerufen (W5)
+  { satz: "einbau", ziel: ["Modus aus mit Schluessel: Feldheilung-Trockenlauf ueber game.beneos.stream laeuft nur zaehlend"], ersetze: [[EINSTIEG, "    felderHeilen: (optionen) => felderHeilen(optionen),\n", "    felderHeilen: () => felderHeilen(),\n"]] }, // stre-T-825 api ohne trocken (W6)
   // ---------------------------------------------------------------- html, fremde Flags (Kalt-Review W1)
   { satz: "html", ziel: ["H16 Update mit Punktpfad: fremdes Flag bleibt"], ersetze: [[HTML, "  for (const k of Object.keys(wert)) {\n    if (fremderFlagpfad(k)) continue\n", "  for (const k of Object.keys(wert)) {\n"]] },
   { satz: "html", ziel: ["H16 Aenderung mit Punktpfad: fremdes Flag bleibt"], ersetze: [[HTML, "    for (const [k, v] of Object.entries(wert)) {\n      if (fremderFlagpfad(k)) continue\n", "    for (const [k, v] of Object.entries(wert)) {\n"]] },
@@ -3306,6 +3344,14 @@ const EIGENPROBEN = {
     "die schluesselfreie Form beginnt mit beneos://":
       "Vorbedingung des Pruefsatzes: sie liest nur, was platzhalterAdresse baut. Diese Form bewacht der Satz weiche; hier stellt sie nur fest, dass die Proben danach etwas unterscheiden.",
   },
+  felderheilen: {
+    "die Toradresse traegt den Schluessel":
+      "Vorbedingung des Pruefsatzes: sie liest nur, was assetUrl baut. Diese Form bewacht der Satz maske; hier stellt sie nur fest, dass die Proben danach etwas unterscheiden.",
+    "die Toradresse steht auf der heutigen Basis":
+      "Vorbedingung des Pruefsatzes: der Fund T-812 liegt auf der heutigen Basis, die Probe stellt fest, dass der Satz genau diese Klasse prueft. Die Basis bewacht der Satz basis.",
+    "die schluesselfreie Form beginnt mit beneos://":
+      "Vorbedingung des Pruefsatzes: sie liest nur, was platzhalterAdresse baut. Diese Form bewacht der Satz weiche.",
+  },
   fremdleser: {
     "die Toradresse traegt den Schluessel":
       "Vorbedingung des Pruefsatzes: sie liest nur, was assetUrl aus dem Ziel macht. Diese Form bewacht der Satz weiche; hier stellt sie nur fest, dass die Zaehlung danach etwas unterscheidet.",
@@ -3603,7 +3649,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

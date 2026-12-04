@@ -31,7 +31,7 @@ const { SETTING } = await import("./stream-settings.mjs")
 // Der letzte Abschnitt faehrt diesen Satz als Kindprozess mit Modus an.
 const KIND_MODUS_AN = process.env.EINBAU_KIND === "an"
 installiereFoundry({ einstellungen: { [SETTING.key]: SCHLUESSEL, [SETTING.base]: GATE, [SETTING.mode]: KIND_MODUS_AN,
-  [SETTING.fremdflaggenZurueck]: false } })
+  [SETTING.fremdflaggenZurueck]: false, [SETTING.felderGeheilt]: "" } })
 // Mit Modus an haengt der Einstieg Fensterhaken ein, die die Attrappe nicht stellt.
 if (KIND_MODUS_AN) globalThis.addEventListener ??= () => {}
 
@@ -249,7 +249,7 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
   const laufzeilen = []
   console.log = (...a) => {
     const t = a.map(String).join(" ")
-    if (/^Beneos Stream \| (Altseiten|Fremde Flags|Eigene Flags|Register)/.test(t)) laufzeilen.push(t)
+    if (/^Beneos Stream \| (Altseiten|Fremde Flags|Eigene Flags|Register|Adressfelder)/.test(t)) laufzeilen.push(t)
   }
   for (let mal = 0; mal < 2; mal++) {
     // Seit stre-T-113 ruft der Haken `weltstartStream()` und wartet nicht
@@ -267,9 +267,14 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
   try { trocken = await globalThis.game.beneos?.stream?.altseitenUmstellen?.({ trocken: true }) } catch (_) { /* gezaehlt wird die Wirkung */ }
   // stre-T-687: der Registerlauf ist ebenso von Hand erreichbar, nur zaehlend.
   // Diese Attrappe hat kein Register; geprueft wird, dass die Option ankommt.
+  // stre-T-825: die Feldheilung ebenso, nur zaehlend.
+  let felderTrocken = null
+  try { felderTrocken = await globalThis.game.beneos?.stream?.felderHeilen?.({ trocken: true }) } catch (_) { /* gezaehlt wird die Wirkung */ }
   let registerTrocken = null
   try { registerTrocken = await globalThis.game.beneos?.stream?.registerUmstellen?.({ trocken: true }) } catch (_) { /* gezaehlt wird die Wirkung */ }
   console.log = leise
+  gleich("Modus aus mit Schluessel: Feldheilung-Trockenlauf ueber game.beneos.stream laeuft nur zaehlend",
+    `${felderTrocken?.trocken}|${felderTrocken?.grund}`, "true|gelaufen")
   gleich("Modus aus mit Schluessel: Register-Trockenlauf ueber game.beneos.stream laeuft nur zaehlend",
     `${registerTrocken?.trocken}|${registerTrocken?.grund}`, "true|kein register")
   gleich("Modus aus mit Schluessel: Trockenlauf ueber game.beneos.stream zaehlt und schreibt nichts",
@@ -289,8 +294,8 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
   // Ein uebersprungener Schritt (Zeile ohne Text, F-18) steht an seiner Stelle.
   const folge = laufzeilen.filter((z) => !z.includes("(trocken)"))
     .map((z) => z.replace("Beneos Stream | ", "").split(":")[0].replace(/ uebersprungen$/, ""))
-  gleich("ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register",
-    folge.join(" > "), "Altseiten > Fremde Flags > Eigene Flags > Register")
+  gleich("ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder",
+    folge.join(" > "), "Altseiten > Fremde Flags > Eigene Flags > Register > Adressfelder")
   gleich("F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext",
     JSON.stringify(laufzeilen.filter((z) => z.startsWith("Beneos Stream | Fremde Flags"))), JSON.stringify(["Beneos Stream | Fremde Flags uebersprungen"]))
 }

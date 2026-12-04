@@ -555,6 +555,39 @@ export function installStreamLeinwand() {
    * Quelle des Dokuments: dort verlangt Foundry `updateSource`, eine Aenderung
    * der Daten wirkte nicht. Ohne Schluessel tut `schluesselfreiAdresse` nichts.
    */
+  const { netz, teilFuer } = schreibNetz()
+  // Dazu jede Art aus CONFIG: die Flags der geprueften fremden Leser koennen an
+  // jedem Dokument haengen (stre-T-686).
+  for (const art of new Set([...Object.keys(SCHREIB_FELDER), ...Object.keys(EINGEBETTET), ...artenMitKlasse()])) {
+    /*
+     * Ohne Schluessel gibt es keine schluesselfreie Form zu schreiben:
+     * `schluesselfreiAdresse` liesse jede Adresse stehen. Der fruehe Ausstieg
+     * spart das Lesen und Kopieren der Listen (dritter Kaltleser, W1). Am
+     * Schluessel und nicht am Modus, wie die Leseseite (Betreiberentscheid
+     * 16.11.2026, "Weiter laden").
+     */
+    Hooks.on(`preUpdate${art}`, (_doc, aenderung) => {
+      if (!streamKey()) return
+      netz(art, aenderung)
+    })
+    Hooks.on(`preCreate${art}`, (doc) => {
+      if (!streamKey()) return
+      try {
+        const neu = teilFuer(art, doc?._source, 0)
+        if (Object.keys(neu).length > 0) doc.updateSource(neu)
+      } catch (_) { /* das Anlegen geht vor */ }
+    })
+  }
+}
+
+/**
+ * Das Schreibnetz als reine Funktionen ueber den Feldern, die das Schema
+ * gerade fuehrt (stre-T-825). `installStreamLeinwand` haengt `netz` und
+ * `teilFuer` an die Haken; `heilRechner` rechnet mit derselben Regel die
+ * Heilung gespeicherter Dokumente im Startlauf (`stream-felderheilen.mjs`).
+ * Eine zweite Kopie der Regel gibt es damit nicht.
+ */
+function schreibNetz() {
   const felderJe = {}
   for (const art of Object.keys(SCHREIB_FELDER)) {
     const vorbereitet = felderImSchema(art, globalThis.CONFIG?.[art]?.documentClass)
@@ -651,26 +684,24 @@ export function installStreamLeinwand() {
     }
     return neu
   }
-  // Dazu jede Art aus CONFIG: die Flags der geprueften fremden Leser koennen an
-  // jedem Dokument haengen (stre-T-686).
-  for (const art of new Set([...Object.keys(SCHREIB_FELDER), ...Object.keys(EINGEBETTET), ...artenMitKlasse()])) {
-    /*
-     * Ohne Schluessel gibt es keine schluesselfreie Form zu schreiben:
-     * `schluesselfreiAdresse` liesse jede Adresse stehen. Der fruehe Ausstieg
-     * spart das Lesen und Kopieren der Listen (dritter Kaltleser, W1). Am
-     * Schluessel und nicht am Modus, wie die Leseseite (Betreiberentscheid
-     * 16.11.2026, "Weiter laden").
-     */
-    Hooks.on(`preUpdate${art}`, (_doc, aenderung) => {
-      if (!streamKey()) return
-      netz(art, aenderung)
-    })
-    Hooks.on(`preCreate${art}`, (doc) => {
-      if (!streamKey()) return
-      try {
-        const neu = teilFuer(art, doc?._source, 0)
-        if (Object.keys(neu).length > 0) doc.updateSource(neu)
-      } catch (_) { /* das Anlegen geht vor */ }
-    })
-  }
+  return { netz, teilFuer }
+}
+
+/**
+ * Ein Rechner fuer die Teilaenderung, die eine gespeicherte Quelle
+ * schluesselfrei macht: die Felder und Flags der Art, dazu je eingebettete
+ * Liste nur die geaenderten Elemente als `{_id, ...}`. Dieselbe Regel wie beim
+ * Anlegen. Einmal je Lauf gebaut, weil die Feldliste je Art aus `CONFIG`
+ * gelesen wird. Die Quelle bleibt unberuehrt.
+ *
+ * @returns {(art: string, quelle: object) => object} leer, wenn nichts zu falten ist
+ */
+export function heilRechner() {
+  const { teilFuer } = schreibNetz()
+  return (art, quelle) => teilFuer(art, quelle, 0)
+}
+
+/** Je Dokumentart die eingebetteten Felder und ihre Art, fuer Schreiber ausserhalb des Netzes. */
+export function eingebetteteFelder(art) {
+  return EINGEBETTET[art] ?? {}
 }
