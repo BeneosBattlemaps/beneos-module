@@ -23,7 +23,7 @@
  */
 import { pruefstand, installiereFoundry, haken } from "../../tools/lib/foundry-attrappe.mjs"
 
-const { gleich, ende } = pruefstand("stream-einbau, init bei Modus aus mit Schluessel")
+const { gleich, ende, struktur } = pruefstand("stream-einbau, init bei Modus aus mit Schluessel")
 
 const SCHLUESSEL = "pk_einbau_attrappe"
 const GATE = "https://gate.beneos.stream"
@@ -296,6 +296,19 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
     .map((z) => z.replace("Beneos Stream | ", "").split(":")[0].replace(/ uebersprungen$/, ""))
   gleich("ready: die Schluessellaeufe laufen je einmal, Altseiten, fremde Flags, eigene Flags, Register, Adressfelder",
     folge.join(" > "), "Altseiten > Fremde Flags > Eigene Flags > Register > Adressfelder")
+  /*
+   * stre-T-825 Nachcommit (Auftrag AY-15:14:56): der Heillauf laeuft in Scheiben
+   * bis zum Ende und kann Minuten dauern; der Weltstart stoesst ihn nur an. Als
+   * Strukturprobe, weil der ready-Haken kein Versprechen zurueckgibt und das
+   * Warten von aussen nicht zu sehen ist.
+   */
+  {
+    const quelle = (await import("node:fs")).readFileSync(new URL("./beneos-stream.mjs", import.meta.url), "utf8")
+    const von = quelle.indexOf("async function schluesselLaeufe")
+    const rumpf = quelle.slice(von, quelle.indexOf("\n}\n", von))
+    struktur("der Weltstart stoesst die Feldheilung ohne Warten an",
+      `${rumpf.includes("felderHeilenStarten()")}|${/await\s+felderHeilen/.test(rumpf)}`, "true|false")
+  }
   gleich("F-18 Schritt 3 wirft: die Zeile traegt keinen Fehlertext",
     JSON.stringify(laufzeilen.filter((z) => z.startsWith("Beneos Stream | Fremde Flags"))), JSON.stringify(["Beneos Stream | Fremde Flags uebersprungen"]))
 }

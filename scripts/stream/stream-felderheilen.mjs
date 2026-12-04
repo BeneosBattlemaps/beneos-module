@@ -35,18 +35,36 @@
  * wie in `fremdflaggenFalten` schloesse das, kostete aber jeden Weltstart
  * (stre-T-807); der Auftrag verlangt den Merker gegen Wiederholung.
  *
- * DIE LAUFZEIT IST BEGRENZT (stre-T-807). Der Weltstart wartet auf diesen Lauf.
- * Ist das Budget erschoepft, steht im Merker die Stelle, an der der naechste
- * Start fortsetzt, als Sammlung und Kennung des naechsten Dokuments (nicht
- * als Position: ein zwischen zwei Starts geloeschtes Dokument verschoebe sie,
- * Kalt-Review W1), und der Lauf meldet `offen`. Den Weltriegel des
- * Adressnachzugs nimmt er erst beim ersten Fund, unter dem Zweck des
- * Ruecklaufs, wie `flaggenUmstellen`.
+ * SCHEIBEN BIS ZUM ENDE (Auftrag AY-15:14:56). Bis dahin heilte ein Start nur,
+ * was in 3000 ms passte, und gemessen in der Pruefwelt (stre-T-807) waren das
+ * 9 bis 29 Dokumente: 27 Starts fuer 360 Dokumente, also rund n/13 Starts, und
+ * bis dahin trug jede Kopie der Welt den Schluessel. Jetzt laeuft der Lauf in
+ * Scheiben zu `BUDGET_MS` bis zum Ende der Sammlungen. Nach jeder Scheibe
+ * schreibt er die Fortsetzung in den Merker, als Sammlung und Kennung des
+ * naechsten Dokuments (nicht als Position: ein zwischen zwei Starts geloeschtes
+ * Dokument verschoebe sie, Kalt-Review W1), loest den Riegel und wartet
+ * `PAUSE_MS`. Bricht die Welt in der Pause ab, setzt der naechste Start an der
+ * Fortsetzung an. Erst am Ende setzt er die Fassung.
+ *
+ * DER WELTSTART WARTET NICHT. `felderHeilenStarten` stoesst den Lauf an und
+ * kehrt zurueck; der Streammodus danach (`ensureStreamKey`) laeuft nicht erst
+ * nach Minuten an. Innerhalb einer Scheibe gibt der Lauf den Haupt-Thread nach
+ * `FREIGABE_MS` frei, auch ohne Fund: ein Durchgang ohne Fund lief sonst ganz
+ * synchron (Start 2 der Messung: rund 3 s).
+ *
+ * DER ADRESSNACHZUG HAT VORRANG (Plan-Review P1). Den Riegel nimmt der Lauf
+ * erst beim ersten Fund einer Scheibe, unter dem Zweck des Ruecklaufs, wie
+ * `flaggenUmstellen`, und loest ihn vor jeder Pause. Ein Nachzug, der auf den
+ * Ruecklauf wartet (`nachzugRiegelNehmenNachRuecklauf`), sieht alle 2000 ms
+ * nach; die Pause ist laenger, also findet er den Riegel darin frei. Der Lauf
+ * trifft danach auf den besetzten Riegel, haelt mit `riegel` an und setzt beim
+ * naechsten Start fort.
  *
  * GRENZEN. Kompendien fasst er nicht an: sie zu laden kostet Zeit, und beim
  * Importieren faltet das Netz. HTML und das `src` einer Bildseite bleiben bei
- * `altseitenUmstellen`. Ein Fehler wird mit Art und Kennung gemeldet, nie mit
- * seinem Text; die Zaehlzeile nennt nur Zahlen.
+ * `altseitenUmstellen`. Ein Fehler wird mit Art, Kennung und maskiertem Text
+ * gemeldet (B1 der Messung: ohne Text war die Ursache nicht zu finden); jede
+ * Toradresse der Zone darin wird `-`, der Schluessel ebenso.
  *
  * KLAENGE KOENNEN EINMAL NEU STARTEN (Leseprobe Foundry 13.351, stre-T-825).
  * Der Lauf liegt NICHT vor dem ersten Abspielen. `Game#setupGame` startet
@@ -59,15 +77,32 @@
  * Spielleitung mitten in einer Sitzung neu laedt, waehrend Spieler verbunden
  * sind und ein betroffener Klang laeuft: dann setzt er einmal ab. Das geschieht
  * hoechstens einmal je Fassung und nur bei Klaengen, deren Adresse noch den
- * Schluessel traegt. Ein Echtlauf dazu steht aus (keine Instanz).
+ * Schluessel traegt. Gemessen in der Pruefwelt (stre-T-807): Startlaeufe ohne
+ * neuen Klang, ein Lauf ueber eine spielende Playlist bei gesperrtem Audio
+ * legte einen Klang neu an und meldete einen Fehler (B1, daher der Fehlertext).
+ * Seit die Scheiben bis zum Ende laufen, kann das auch Minuten nach `ready`
+ * geschehen statt in den ersten Sekunden.
  * Pruefsatz: `stream-felderheilen.test.mjs`.
  */
 import { MODULE_ID, SETTING, streamKey, weltSammlungen,
          nachzugRiegelNehmen, nachzugRiegelLoesen, RUECKLAUF_ZWECK } from "./stream-settings.mjs"
 import { heilRechner, eingebetteteFelder } from "./stream-leinwand.mjs"
+import { TOR_IM_TEXT, maskiere } from "./stream-tormaske.mjs"
 
-/** Wie lange ein Start hoechstens heilt, bevor er die Fortsetzung merkt. */
+/** Wie lange eine Scheibe hoechstens heilt, bevor sie die Fortsetzung merkt. */
 const BUDGET_MS = 3000
+/** Die Pause zwischen zwei Scheiben; laenger als der Takt des wartenden Nachzugs (2000 ms). */
+const PAUSE_MS = 2500
+export const PAUSE_FUER_PRUEFSATZ = PAUSE_MS
+/** Nach so viel synchroner Arbeit gibt die Scheibe den Haupt-Thread frei. */
+const FREIGABE_MS = 50
+/** Hoechstens so viele Fehlertexte im Bericht. */
+const FEHLERTEXTE_MAX = 20
+
+const warte = (ms) => new Promise((weiter) => setTimeout(weiter, ms))
+
+/** Laeuft in dieser Sitzung schon ein schreibender Lauf? */
+let laufend = false
 
 function fassungJetzt() {
   return String(globalThis.game?.modules?.get?.(MODULE_ID)?.version ?? "0")
@@ -118,91 +153,166 @@ function stellen(teil, quelle) {
 }
 
 /**
- * Die Feldheilung. Nur fuer die Spielleitung, nur mit Schluessel, einmal je
- * Fassung und Welt.
+ * Der Fehlertext ohne Schluessel: jede Toradresse unter einem Host der Zone
+ * wird `-` (auch auf einer frueheren Basis, Plan-Review P5), der heutige
+ * Schluessel roh und kodiert ebenso. Gekuerzt, denn er steht in einer Zeile.
+ */
+function maskierterText(fehler) {
+  let text = String(fehler?.message ?? fehler ?? "")
+  text = text.replace(TOR_IM_TEXT, (adresse) => maskiere(adresse))
+  const schluessel = String(streamKey() || "")
+  if (schluessel) {
+    for (const form of new Set([schluessel, encodeURIComponent(schluessel)])) text = text.split(form).join("-")
+  }
+  return text.slice(0, 200)
+}
+
+function fehlerMelden(bericht, art, id, fehler) {
+  bericht.fehler++
+  const text = maskierterText(fehler)
+  if (bericht.fehlerTexte.length < FEHLERTEXTE_MAX) bericht.fehlerTexte.push({ art, id, text })
+  console.warn(`Beneos Stream | Adressfelder: ${art} ${id} nicht geschrieben: ${text}`)
+}
+
+/**
+ * Eine Scheibe: ab `ab` bis das Budget erschoepft ist oder die Sammlungen zu
+ * Ende sind.
  *
- * @param {{trocken?: boolean, budgetMs?: number, uhr?: () => number}} optionen
+ * @returns {Promise<{weiter: [number, string] | null, riegelBesetzt?: boolean}>}
+ */
+async function scheibe(lauf, ab) {
+  const { sammlungen, rechne, bericht, trocken, budgetMs, uhr, freigeben, riegel } = lauf
+  const beginn = uhr()
+  let frei = beginn
+  // Jede Scheibe nimmt mindestens ein Dokument; sonst stuende ein Budget unter
+  // der Dauer eines Dokuments fuer immer an derselben Stelle.
+  let erstes = true
+  for (let s = ab[0]; s < sammlungen.length; s++) {
+    let dokumente = []
+    // Eine Sammlung, die schon beim Durchgehen wirft, haelt die uebrigen nicht auf.
+    try { dokumente = [...(sammlungen[s] ?? [])] } catch (e) { fehlerMelden(bericht, "Sammlung", s, e); continue }
+    // Die gemerkte Kennung; ist das Dokument inzwischen weg, die ganze
+    // Sammlung von vorn (Geheiltes schreibt nichts mehr).
+    const anfang = s === ab[0] && ab[1] ? Math.max(0, dokumente.findIndex((d) => d?.id === ab[1])) : 0
+    for (let i = anfang; i < dokumente.length; i++) {
+      const jetzt = uhr()
+      if (!trocken && !erstes && jetzt - beginn > budgetMs) return { weiter: [s, dokumente[i]?.id ?? ""] }
+      erstes = false
+      if (jetzt - frei > FREIGABE_MS) { await freigeben(); frei = jetzt }
+      const doc = dokumente[i]
+      try {
+        const art = doc?.documentName
+        const teil = rechne(art, doc?._source)
+        if (!Object.keys(teil).length) continue
+        bericht.dokumente++
+        bericht.stellen += stellen(teil, doc?._source)
+        if (trocken) continue
+        if (!riegel.marke) {
+          riegel.marke = await nachzugRiegelNehmen(RUECKLAUF_ZWECK)
+          if (!riegel.marke) return { weiter: [s, doc?.id ?? ""], riegelBesetzt: true }
+          bericht.riegel = true
+        }
+        const eingebettet = eingebetteteFelder(art)
+        const eigen = {}
+        for (const [k, v] of Object.entries(teil)) if (!(k in eingebettet)) eigen[k] = v
+        if (Object.keys(eigen).length) await doc.update(eigen)
+        for (const [feld, klasse] of Object.entries(eingebettet)) {
+          const teile = teil[feld]
+          if (!Array.isArray(teile) || !teile.length) continue
+          // Ohne eindeutige Kennungen kaeme die ganze Liste; die gehoert
+          // nicht in einen Startlauf, sie wartet aufs naechste Speichern
+          // (auch eine doppelte Kennung, Kalt-Review offene Frage 3).
+          const ids = teile.map((x) => x?._id)
+          if (!ids.every((id) => typeof id === "string" && id) || new Set(ids).size !== ids.length) throw new Error("ohne Kennung")
+          await doc.updateEmbeddedDocuments(klasse, teile)
+        }
+      } catch (e) {
+        fehlerMelden(bericht, doc?.documentName ?? "Dokument", doc?.id ?? "?", e)
+      }
+    }
+  }
+  return { weiter: null }
+}
+
+/**
+ * Die Feldheilung. Nur fuer die Spielleitung, nur mit Schluessel, einmal je
+ * Fassung und Welt, in Scheiben bis zum Ende.
+ *
+ * @param {{trocken?: boolean, budgetMs?: number, uhr?: () => number,
+ *   pause?: (ms: number) => Promise<void>, freigeben?: () => Promise<void>}} optionen
  *   trocken: nur zaehlen, nichts schreiben, keinen Merker setzen
  * @returns {Promise<{dokumente:number, stellen:number, fehler:number, trocken:boolean,
- *   offen:boolean, riegel:boolean, grund:string}>}
+ *   offen:boolean, riegel:boolean, grund:string, scheiben:{ms:number, dokumente:number}[],
+ *   pausen:number[], fehlerTexte:{art:string, id:string, text:string}[]}>}
  */
-export async function felderHeilen({ trocken = false, budgetMs = BUDGET_MS, uhr = () => Date.now() } = {}) {
-  const bericht = { dokumente: 0, stellen: 0, fehler: 0, trocken, offen: false, riegel: false, grund: "" }
+export async function felderHeilen({ trocken = false, budgetMs = BUDGET_MS, uhr = () => Date.now(),
+  pause = warte, freigeben = () => warte(0) } = {}) {
+  const bericht = { dokumente: 0, stellen: 0, fehler: 0, trocken, offen: false, riegel: false, grund: "",
+    scheiben: [], pausen: [], fehlerTexte: [] }
   if (!globalThis.game?.user?.isGM) { bericht.grund = "kein gm"; return bericht }
   if (!streamKey()) { bericht.grund = "ohne schluessel"; return bericht }
   const fassung = fassungJetzt()
   const merker = merkerLesen()
   if (!trocken && merker.fertig && merker.fassung === fassung) { bericht.grund = "erledigt"; return bericht }
-  const start = (!trocken && merker.fassung === fassung && merker.weiter) || [0, ""]
+  if (!trocken && laufend) { bericht.grund = "laeuft"; return bericht }
   const fehlerFrueher = !trocken && merker.fassung === fassung && merker.fehler
+  let ab = (!trocken && merker.fassung === fassung && merker.weiter) || [0, ""]
 
-  const rechne = heilRechner()
-  const sammlungen = sammlungenDesLaufs()
-  const beginn = uhr()
-  let marke = ""
-  let weiter = null
+  const lauf = { sammlungen: sammlungenDesLaufs(), rechne: heilRechner(), bericht, trocken, budgetMs, uhr,
+    freigeben, riegel: { marke: "" } }
+  if (!trocken) laufend = true
   try {
-    aussen:
-    for (let s = start[0]; s < sammlungen.length; s++) {
-      let dokumente = []
-      // Eine Sammlung, die schon beim Durchgehen wirft, haelt die uebrigen nicht auf.
-      try { dokumente = [...(sammlungen[s] ?? [])] } catch (_e) { bericht.fehler++; continue }
-      // Die gemerkte Kennung; ist das Dokument inzwischen weg, die ganze
-      // Sammlung von vorn (Geheiltes schreibt nichts mehr).
-      const ab = s === start[0] && start[1] ? Math.max(0, dokumente.findIndex((d) => d?.id === start[1])) : 0
-      for (let i = ab; i < dokumente.length; i++) {
-        if (!trocken && uhr() - beginn > budgetMs) { weiter = [s, dokumente[i]?.id ?? ""]; break aussen }
-        const doc = dokumente[i]
-        try {
-          const art = doc?.documentName
-          const teil = rechne(art, doc?._source)
-          if (!Object.keys(teil).length) continue
-          bericht.dokumente++
-          bericht.stellen += stellen(teil, doc?._source)
-          if (trocken) continue
-          if (!marke) {
-            marke = await nachzugRiegelNehmen(RUECKLAUF_ZWECK)
-            if (!marke) { bericht.grund = "riegel"; return bericht }
-            bericht.riegel = true
-          }
-          const eingebettet = eingebetteteFelder(art)
-          const eigen = {}
-          for (const [k, v] of Object.entries(teil)) if (!(k in eingebettet)) eigen[k] = v
-          if (Object.keys(eigen).length) await doc.update(eigen)
-          for (const [feld, klasse] of Object.entries(eingebettet)) {
-            const teile = teil[feld]
-            if (!Array.isArray(teile) || !teile.length) continue
-            // Ohne eindeutige Kennungen kaeme die ganze Liste; die gehoert
-            // nicht in einen Startlauf, sie wartet aufs naechste Speichern
-            // (auch eine doppelte Kennung, Kalt-Review offene Frage 3).
-            const ids = teile.map((x) => x?._id)
-            if (!ids.every((id) => typeof id === "string" && id) || new Set(ids).size !== ids.length) throw new Error("ohne Kennung")
-            await doc.updateEmbeddedDocuments(klasse, teile)
-          }
-        } catch (_e) {
-          // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
-          bericht.fehler++
-          console.warn(`Beneos Stream | Adressfelder: ${doc?.documentName ?? "Dokument"} ${doc?.id ?? "?"} nicht geschrieben`)
-        }
+    for (;;) {
+      const t0 = Date.now()
+      const vorher = bericht.dokumente
+      const ergebnis = await scheibe(lauf, ab)
+      bericht.scheiben.push({ ms: Date.now() - t0, dokumente: bericht.dokumente - vorher })
+      if (ergebnis.riegelBesetzt) {
+        // Ein anderer Lauf (der Nachzug) hat den Riegel. Die Fortsetzung vor
+        // der letzten Pause steht im Merker; im ersten Durchgang bleibt er.
+        bericht.grund = "riegel"
+        bericht.offen = bericht.scheiben.length > 1
+        return bericht
       }
+      if (!ergebnis.weiter) break
+      // Die Fortsetzung VOR der Pause: bricht die Welt darin ab, setzt der
+      // naechste Start hier an.
+      await merkerSetzen(`${fassung}|${ergebnis.weiter[0]}|${ergebnis.weiter[1]}`
+        + `${fehlerFrueher || bericht.fehler > 0 ? "|f" : ""}`, bericht)
+      if (lauf.riegel.marke) { await nachzugRiegelLoesen(lauf.riegel.marke); lauf.riegel.marke = "" }
+      const p0 = Date.now()
+      await pause(PAUSE_MS)
+      bericht.pausen.push(Date.now() - p0)
+      ab = ergebnis.weiter
     }
   } finally {
-    if (marke) await nachzugRiegelLoesen(marke)
+    if (lauf.riegel.marke) await nachzugRiegelLoesen(lauf.riegel.marke)
+    if (!trocken) laufend = false
   }
 
   if (!trocken) {
-    const fehler = fehlerFrueher || bericht.fehler > 0
-    if (weiter) {
-      bericht.offen = true
-      await merkerSetzen(`${fassung}|${weiter[0]}|${weiter[1]}${fehler ? "|f" : ""}`, bericht)
-    } else {
-      // Ein Fehler irgendwo im Durchgang: der naechste Start beginnt von vorn.
-      await merkerSetzen(fehler ? "" : fassung, bericht)
-    }
+    // Ein Fehler irgendwo im Durchgang: der naechste Start beginnt von vorn.
+    await merkerSetzen(fehlerFrueher || bericht.fehler > 0 ? "" : fassung, bericht)
   }
   bericht.grund = "gelaufen"
+  const laengste = bericht.scheiben.reduce((m, x) => Math.max(m, x.ms), 0)
   console.log(`Beneos Stream | Adressfelder${trocken ? " (trocken)" : ""}: ${bericht.dokumente} Dokumente, `
-    + `${bericht.stellen} Stellen schluesselfrei, ${bericht.fehler} Fehler`
-    + (bericht.offen ? ", Fortsetzung beim naechsten Start" : ""))
+    + `${bericht.stellen} Stellen schluesselfrei, ${bericht.fehler} Fehler, `
+    + `${bericht.scheiben.length} Scheiben, laengste ${laengste} ms`)
   return bericht
+}
+
+/**
+ * Der Startlauf: stoesst die Feldheilung an und kehrt sofort zurueck, damit
+ * der Weltstart nicht auf ihr Ende wartet. `lauf` ist das Versprechen des
+ * Laufs, fuer Pruefsatz und Konsole.
+ *
+ * @returns {{lauf: Promise<unknown>}}
+ */
+export function felderHeilenStarten(optionen) {
+  const lauf = felderHeilen(optionen).catch(() => {
+    // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
+    console.log("Beneos Stream | Adressfelder uebersprungen")
+  })
+  return { lauf }
 }

@@ -36,7 +36,7 @@ import { installHtmlNetz, altseitenUmstellen } from "./stream-html.mjs"
 import { fremdflaggenFalten, fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
 import { flaggenUmstellen } from "./stream-flaggen.mjs"
 import { registerUmstellen } from "./stream-register.mjs"
-import { felderHeilen } from "./stream-felderheilen.mjs"
+import { felderHeilen, felderHeilenStarten } from "./stream-felderheilen.mjs"
 import { installStreamKlang } from "./stream-klang.mjs"
 import { registerOfflineWindow, BeneosOfflineWindow } from "./stream-offline-window.mjs"
 import { registerUmstellungWindow, umstellungOeffnen } from "./stream-umstellung-window.mjs"
@@ -343,14 +343,11 @@ async function schluesselLaeufe() {
     console.log("Beneos Stream | Register uebersprungen")
   }
   // stre-T-825, sechster Schritt: die gespeicherten Adressfelder (Bilder,
-  // Kacheln, Klaenge) schluesselfrei. Einmal je Modulfassung, mit Zeitbudget
-  // und Fortsetzung; siehe stream-felderheilen.mjs.
-  try {
-    await felderHeilen()
-  } catch (_err) {
-    // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
-    console.log("Beneos Stream | Adressfelder uebersprungen")
-  }
+  // Kacheln, Klaenge) schluesselfrei. Einmal je Modulfassung, in Scheiben bis
+  // zum Ende; siehe stream-felderheilen.mjs. OHNE WARTEN: der Lauf kann
+  // Minuten dauern, und der Streammodus danach (`ensureStreamKey`) soll nicht
+  // auf ihn warten. Fehler faengt `felderHeilenStarten` selbst.
+  felderHeilenStarten()
 }
 
 /*

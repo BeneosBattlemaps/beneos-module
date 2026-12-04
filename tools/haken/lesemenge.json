@@ -464,6 +464,7 @@
     "scripts/stream/stream-canvas.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-export.mjs",
+    "scripts/stream/stream-felderheilen.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-flaggen.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
@@ -1406,6 +1407,7 @@
     "scripts/stream/stream-felderheilen.mjs",
     "scripts/stream/stream-leinwand.mjs",
     "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
@@ -4257,7 +4259,7 @@
    "sabotage": true
   },
   "tools/paket-grenze-bench/bench.mjs": {
-   "unbestimmt": "git write-tree im Repo"
+   "unbestimmt": "git archive im Repo; git write-tree im Repo"
   },
   "tools/pruefe-beta-zip.test.mjs": {
    "lesemenge": [
