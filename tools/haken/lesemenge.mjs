@@ -11,6 +11,9 @@
  * AUFRUFE
  *   --liste       jeder Satz, den der Haken fahren kann, mit Art (hart/weich)
  *   --schreiben   misst jeden Satz unter der Spur und schreibt lesemenge.json
+ *   --schreiben --nur <satz>...  misst nur die genannten Saetze und ersetzt
+ *                 nur deren Eintraege; auch fuer einen neuen Satz ohne
+ *                 Eintrag (MO-128). Der Haken nennt es bei Wachstum.
  *   --pruefen     misst neu, rot wenn ein Satz mehr liest als eingetragen
  *                 Beide nehmen `--zeitgrenze <ms>` (stre-T-798); ohne gilt die
  *                 Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs.
@@ -47,7 +50,7 @@
  */
 
 import { spawnSync, execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -365,8 +368,12 @@ export function vorgemerktAus(text) {
  * bei M an dieser Datei liefe er sonst nie. `x/**` deckt alles darunter, eine
  * Datei sich selbst und Pfade darunter (Abwesenheitsprobe).
  */
-export function decktLesen(menge, p) {
+export function decktLesen(menge, p, verfolgt) {
   return menge.some((m) => {
+    // Die blosse Form `x` unter `x/`: existsSync auf einen Ordner, der im
+    // Commit ganz geloescht wird (Kalt-Review W1). Ist `x` eine verfolgte
+    // Datei, ist es eine Dateilesung und damit Wachstum.
+    if (istAuflistung(m) && p === m.slice(0, -1) && verfolgt && !verfolgt.has(p)) return true
     if (istAuflistung(m)) return istAuflistung(p) && gedeckt([m], p)
     return gedeckt([alsPraefix(m)], p)
   })
@@ -442,7 +449,7 @@ export function auswahl(wurzel) {
   // Mit Status (MO-087): eine Auflistung beruehrt nur, wer einen Pfad anlegt,
   // loescht oder umbenennt. -z, damit Pfade mit Sonderzeichen nicht in
   // Anfuehrungszeichen kommen.
-  const vorgemerkt = vorgemerktAus(gitOder(wurzel, "", "diff", "--cached", "--name-status", "-z", "--no-renames", "--diff-filter=ACMRD"))
+  const vorgemerkt = vorgemerktAus(gitOder(wurzel, "", "diff", "--cached", "--name-status", "-z", "--no-renames", "--diff-filter=ACMRDT"))
   const alt = headKarte?.saetze ?? {}
   for (const { satz } of saetze(wurzel, "index")) {
     const e = indexKarte.saetze?.[satz]
@@ -476,12 +483,12 @@ export function auswahl(wurzel) {
 // ---------------------------------------------------------------- Abgleich
 
 /** Vergleicht einen gemessenen Lauf mit dem Eintrag. Liefert Befunde. */
-export function abgleich(satz, alt, neu) {
+export function abgleich(satz, alt, neu, verfolgt) {
   const b = []
   if (!alt) return [`${satz} fehlt in ${DATEI}`]
   if (!alt.unbestimmt && neu.unbestimmt) b.push(`${satz} ist jetzt unbestimmt (${neu.unbestimmt}), eingetragen ist eine Lesemenge`)
   if (!alt.unbestimmt && !neu.unbestimmt) {
-    const neuPfade = (neu.lesemenge ?? []).filter((p) => !decktLesen(alt.lesemenge ?? [], p))
+    const neuPfade = (neu.lesemenge ?? []).filter((p) => !decktLesen(alt.lesemenge ?? [], p, verfolgt))
     if (neuPfade.length) b.push(`${satz} liest mehr als eingetragen: ${neuPfade.slice(0, 8).join(", ")}${neuPfade.length > 8 ? ` (+${neuPfade.length - 8})` : ""}`)
   }
   if (neu.sabotage && !alt.sabotage) b.push(`${satz} startet jetzt einen Sabotagelaeufer`)
@@ -508,12 +515,13 @@ async function grenzeAus(argv) {
   return laufGrenze("lesemenge", i < 0 ? null : (argv[i + 1] ?? ""))
 }
 
-function alleMessen(wurzel, melde, zeit) {
+function alleMessen(wurzel, melde, zeit, nur = null) {
   const verfolgt = new Set(liste(wurzel, "index"))
   const karte = {}
   const fehler = []
   melde(`lesemenge: Grenze je Satz ${zeit} ms`)
   for (const { satz } of saetze(wurzel, "platte")) {
+    if (nur && !nur.includes(satz)) continue
     const t0 = Date.now()
     const lauf = messen(wurzel, satz, { zeit })
     const s = ((Date.now() - t0) / 1000).toFixed(1)
@@ -526,7 +534,19 @@ function alleMessen(wurzel, melde, zeit) {
     const e = karte[satz]
     melde(`${e.unbestimmt ? "unbestimmt" : "gemessen  "} ${satz} (${s} s${e.lesemenge ? `, ${e.lesemenge.length} Pfade` : ""}${e.sabotage ? ", Sabotagelaeufer" : ""})`)
   }
-  return { karte, fehler }
+  return { karte, fehler, verfolgt }
+}
+
+/** Die Saetze nach `--nur` bis zum naechsten Schalter; null ohne `--nur`. */
+function nurAus(argv) {
+  const i = argv.indexOf("--nur")
+  if (i < 0) return null
+  const aus = []
+  for (const a of argv.slice(i + 1)) {
+    if (a.startsWith("--")) break
+    aus.push(norm(a))
+  }
+  return aus
 }
 
 async function hauptprogramm(argv) {
@@ -555,26 +575,39 @@ async function hauptprogramm(argv) {
     return 0
   }
   if (was === "--schreiben") {
-    const { karte, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit)
+    const nur = nurAus(argv)
+    let alt = {}
+    if (nur) {
+      if (!nur.length) { console.error("lesemenge: --nur braucht mindestens einen Satz"); return 64 }
+      const bekannt = new Set(saetze(wurzel, "platte").map((s) => s.satz))
+      const fremd = nur.filter((s) => !bekannt.has(s))
+      if (fremd.length) { console.error(`lesemenge: kein Satz: ${fremd.join(", ")} (Liste: --liste --platte)`); return 64 }
+      const k = existsSync(path.join(wurzel, DATEI)) ? karteLesen(readFileSync(path.join(wurzel, DATEI), "utf8")) : null
+      if (!k?.saetze) { console.error(`lesemenge: --nur braucht eine lesbare ${DATEI}; ohne --nur neu schreiben`); return 1 }
+      alt = k.saetze
+    }
+    const { karte: gemessen, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit, nur)
     if (fehler.length) {
       console.error(`\nlesemenge: ${fehler.length} Satz/Saetze rot, ${DATEI} bleibt unveraendert. Eine Lesemenge eines roten Satzes ist keine.`)
       return 1
     }
+    const karte = { ...alt, ...gemessen }
     const sortiert = Object.fromEntries(Object.keys(karte).sort().map((k) => [k, karte[k]]))
     const text = JSON.stringify({
       hinweis: "Erzeugt von node tools/haken/lesemenge.mjs --schreiben (MO-086, G11). Nicht von Hand pflegen.",
       saetze: sortiert,
     }, null, 1)
     writeFileSync(path.join(wurzel, DATEI), `${text}\n`)
-    console.error(`lesemenge: ${Object.keys(karte).length} Saetze, ${zahl({ saetze: karte }, "unbestimmt")} unbestimmt, ${zahl({ saetze: karte }, "sabotage")} mit Sabotagelaeufer -> ${DATEI}`)
+    const teil = nur ? ` (${Object.keys(gemessen).length} Satz neu gemessen)` : ""
+    console.error(`lesemenge: ${Object.keys(karte).length} Saetze${teil}, ${zahl({ saetze: karte }, "unbestimmt")} unbestimmt, ${zahl({ saetze: karte }, "sabotage")} mit Sabotagelaeufer -> ${DATEI}`)
     return 0
   }
   if (was === "--pruefen") {
     const eingetragen = karteLesen(readFileSync(path.join(wurzel, DATEI), "utf8"))
     if (!eingetragen) { console.log(`ROT ${DATEI} nicht lesbar`); return 1 }
-    const { karte, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit)
+    const { karte, fehler, verfolgt } = alleMessen(wurzel, (z) => console.error(z), zeit)
     const befunde = [...fehler]
-    for (const [satz, neu] of Object.entries(karte)) befunde.push(...abgleich(satz, eingetragen.saetze?.[satz], neu))
+    for (const [satz, neu] of Object.entries(karte)) befunde.push(...abgleich(satz, eingetragen.saetze?.[satz], neu, verfolgt))
     for (const b of befunde) console.log(`ROT ${b}`)
     console.log(`lesemenge --pruefen: ${Object.keys(karte).length} Saetze gemessen, ${befunde.length} Befund(e)`)
     return befunde.length ? 1 : 0
@@ -584,6 +617,7 @@ async function hauptprogramm(argv) {
     const karte = karteLesen(gitOder(wurzel, null, "show", `:${DATEI}`))
     const verfolgt = new Set(liste(wurzel, "index"))
     const befunde = []
+    const gewachsen = []
     for (const z of readFileSync(argv[1], "utf8").split("\n").filter(Boolean)) {
       const [satz, spur, laufWurzel, rc] = z.split("\t")
       const alt = karte?.saetze?.[satz]
@@ -591,15 +625,22 @@ async function hauptprogramm(argv) {
       if (!existsSync(spur)) { befunde.push(`${satz}: Spur fehlt, die Nachmessung ist nicht gelaufen`); continue }
       const neu = eintrag(laufWurzel, satz, { rc: Number(rc), aus: "", eintraege: spurLesen(spur) }, verfolgt)
       if (neu.unbestimmt && Number(rc) === 2) continue // nicht gemessen: werte_aus meldet es schon
-      befunde.push(...abgleich(satz, alt, neu))
+      const b = abgleich(satz, alt, neu, verfolgt)
+      if (b.length) gewachsen.push(satz)
+      befunde.push(...b)
     }
+    // Zuerst das Kommando: der Haken zeigt nur die ersten Zeilen (W3).
+    if (gewachsen.length) console.log(`Nachziehen: node tools/haken/lesemenge.mjs --schreiben --nur ${gewachsen.join(" ")}`)
     for (const b of befunde) console.log(b)
     return befunde.length ? 1 : 0
   }
-  console.error("Aufruf: node tools/haken/lesemenge.mjs --liste|--schreiben|--pruefen [--zeitgrenze <ms>]|--auswahl|--nachmessen <datei>")
+  console.error("Aufruf: node tools/haken/lesemenge.mjs --liste|--schreiben [--nur <satz>...]|--pruefen [--zeitgrenze <ms>]|--auswahl|--nachmessen <datei>")
   return 64
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Echte Pfade auf beiden Seiten: ueber eine Junction lief das Werkzeug sonst
+// still nicht an (MO-128, Muster aus MO-126 in stream-sabotagen.mjs).
+const echt = (p) => { try { return realpathSync(p) } catch { return null } }
+if (process.argv[1] && echt(process.argv[1]) === echt(fileURLToPath(import.meta.url))) {
   process.exitCode = await hauptprogramm(process.argv.slice(2))
 }
