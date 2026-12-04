@@ -1397,6 +1397,17 @@ export function istFremdLeser(ns) {
 }
 
 /**
+ * Die neun Weltsammlungen, deren Dokumente Toradressen tragen koennen. Eine
+ * Liste fuer den Startlauf (`stream-fremdflaggen.mjs`) und das Neuvorbereiten
+ * nach einem Schluessel- oder Basiswechsel (`stream-leinwand.mjs`), damit
+ * beide dieselben Sammlungen kennen (stre-T-802).
+ */
+export function weltSammlungen() {
+  const g = globalThis.game
+  return [g.journal, g.actors, g.items, g.tables, g.cards, g.messages, g.scenes, g.playlists, g.macros]
+}
+
+/**
  * Die Gegenrichtung zu `leinwandAdresse`: aus einer Toradresse die
  * schluesselfreie Form, die in ein Dokument geschrieben wird (stre-T-102).
  *

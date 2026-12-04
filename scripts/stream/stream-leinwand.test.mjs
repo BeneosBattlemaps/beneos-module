@@ -685,14 +685,19 @@ console.log("Die Huelle um prepareBaseData")
   g.prepareBaseData()
   gleich("B1 Anzeige, Gegenstand: vorbereitet die Toradresse", g.img, MIT)
   gleich("B1 Anzeige, Gegenstand: _source bleibt schluesselfrei", g._source.img, OHNE)
-  const altWelt = { items: game.items, tables: game.tables, macros: game.macros, users: game.users }
+  const altWelt = { items: game.items, tables: game.tables, macros: game.macros, users: game.users,
+    journal: game.journal, cards: game.cards, messages: game.messages }
   game.scenes = []
   game.items = [new Gegenstand(OHNE)]
   game.tables = [new Gegenstand(OHNE)]
   game.macros = [new Gegenstand(OHNE)]
   game.users = [new Gegenstand(OHNE)]
+  // stre-T-802: dieselbe Liste wie der Startlauf, also auch Tagebuch, Karten, Nachrichten.
+  game.journal = [new Gegenstand(OHNE)]
+  game.cards = [new Gegenstand(OHNE)]
+  game.messages = [new Gegenstand(OHNE)]
   resets = 0; feuere(`${MODULE_ID}.${SETTING.key}`)
-  gleich("B1 Schluesselwechsel: Gegenstaende, Tabellen, Makros, Nutzer neu vorbereitet", resets, 4)
+  gleich("B1 Schluesselwechsel: Gegenstaende, Tabellen, Makros, Nutzer, Tagebuch, Karten, Nachrichten neu vorbereitet", resets, 7)
   Object.assign(game, altWelt)
 
   game.scenes = altScenes
