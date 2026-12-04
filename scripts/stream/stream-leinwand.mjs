@@ -401,6 +401,24 @@ export function installFremdLeser() {
  * Toradresse durch `medienAdresse` laufen, und die tauscht nur die Stelle.
  * Je Dokument gefangen; ein Dokument darf die anderen nicht aufhalten.
  *
+ * Dazu die synthetischen Akteure unverknuepfter Token und die geladenen
+ * Kompendiendokumente (stre-T-811), dieselben Mengen wie in `neuVorbereiten`
+ * (stre-T-808): `EINGEBETTET` kennt keinen Weg vom Token zu seinem
+ * synthetischen Akteur, und ein Kompendium steht in keiner Weltsammlung.
+ * Ohne beide zeigte das Portraet im bearbeitbaren Blatt (`img[data-edit]`,
+ * laedt der Browser direkt) nach Ablauf des alten Zeichens den leeren
+ * Platzhalter des Tores.
+ *
+ * GRENZEN. Nichts wird gebaut oder geladen. Unter Foundry 14 ist das Delta
+ * eines unverknuepften Tokens bis zum ersten Zugriff ein Getter
+ * (`TokenDocument#isLazyDelta`), und schon das Lesen von `tk.delta` baut den
+ * synthetischen Akteur samt Systemvorbereitung (Kalt-Review T-811). Ein
+ * solcher Token wird uebersprungen; sein Akteur entsteht spaeter mit dem dann
+ * gueltigen Zeichen. Ein Pack zaehlt nur mit seinen schon geladenen
+ * `contents`: kein `getDocuments`, der Takt laedt also nie ein Pack. Die Token
+ * einer Kompendiumszene bleiben aus, ihr Akteur hat keinen Weg in die
+ * Oberflaeche (Analyse stre-T-811, B2).
+ *
  * @returns {number} wie viele Felder umgeschrieben wurden
  */
 export function zeichenNachziehen() {
@@ -415,6 +433,14 @@ export function zeichenNachziehen() {
     RollTable: game.tables, Macro: game.macros, User: game.users }
   for (const [art, sammlung] of Object.entries(sammlungen)) {
     for (const doc of sammlung ?? []) besuche(art, doc)
+  }
+  for (const szene of game.scenes ?? []) {
+    for (const tk of szene?.tokens ?? []) {
+      try { if (!tk.isLinked && !tk.isLazyDelta && tk.delta?.syntheticActor) besuche("Actor", tk.delta.syntheticActor) } catch (_) { /* naechster Token */ }
+    }
+  }
+  for (const pack of game.packs ?? []) {
+    for (const d of pack?.contents ?? []) besuche(d?.documentName ?? pack?.documentName, d)
   }
   return zahl
 }
@@ -491,12 +517,15 @@ export function installStreamLeinwand() {
     }
     // Den synthetischen Akteur setzt nur `ActorDelta.reset()` zurueck. Ein
     // verknuepfter Token zeigt den Akteur aus `game.actors`, der ist schon neu.
+    // Ein noch nicht gebautes Delta (Foundry 14, `isLazyDelta`) bleibt
+    // ungebaut: der Zugriff baute es, und es entsteht spaeter ohnehin mit den
+    // neuen Einstellungen (stre-T-811, Kalt-Review).
     // Fehlschlaege werden gezaehlt und einmal gemeldet: ein reset(), das nach
     // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
     let fehler = 0
     for (const szene of game.scenes ?? []) {
       for (const t of szene?.tokens ?? []) {
-        try { if (!t.isLinked) t.delta?.reset() } catch (_) { fehler++ }
+        try { if (!t.isLinked && !t.isLazyDelta) t.delta?.reset() } catch (_) { fehler++ }
       }
     }
     // `contents` fuehrt nur, was schon geladen ist; der Index ist nicht vorbereitet.
