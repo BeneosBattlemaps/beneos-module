@@ -787,8 +787,8 @@ const SABOTAGEN = [
   { satz: "beute", ziel: ["Vorderseite: Hoehe","Symbol: quadratisch gelistet","und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    hoehe: Number.isFinite(eintrag.hoehe) ? eintrag.hoehe : null,", "    hoehe: null,"]] },
   { satz: "beute", ziel: ["ein oertlicher gespeicherter Pfad laesst den Vorrang wie er war","eine unbekannte Rolle faellt in den dritten Ausgang"], ersetze: [[KARTEN, "    src: oertlich || gespeichert || null,", "    src: gespeichert || oertlich || null,"]] },
   { satz: "beute", ziel: ["ohne oertlichen Pfad bleibt der gespeicherte"], luecke: true, ersetze: [[KARTEN, "    src: oertlich || gespeichert || null,", "    src: oertlich || null,"]] },
-  { satz: "beute", ziel: ["die Liste sagt nein, also kommt null","der oertliche Pfad springt NICHT ein","item-sheet-extender: die Liste kennt hinten nichts, also keine Rueckseite","item-companion: die Liste kennt hinten nichts, also keine Rueckseite"], ersetze: [[KARTEN, "    return { src: null, breite: null, hoehe: null }\n  }\n\n  // NICHT GEPRUEFT", "    return { src: oertlich, breite: null, hoehe: null }\n  }\n\n  // NICHT GEPRUEFT"]] },
-  { satz: "beute", ziel: ["und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    return { src: befund.src, breite: befund.breite, hoehe: befund.hoehe }", "    return { src: befund.src, breite: null, hoehe: null }"]] },
+  { satz: "beute", ziel: ["die Liste sagt nein, also kommt null","der oertliche Pfad springt NICHT ein","item-sheet-extender: die Liste kennt hinten nichts, also keine Rueckseite","item-companion: die Liste kennt hinten nichts, also keine Rueckseite"], ersetze: [[KARTEN, "    return { src: null, breite: null, hoehe: null, platzhalter: null }", "    return { src: oertlich, breite: null, hoehe: null, platzhalter: null }"]] },
+  { satz: "beute", ziel: ["und die Masse kommen aus der Liste"], ersetze: [[KARTEN, "    return { src: befund.src, breite: befund.breite, hoehe: befund.hoehe, platzhalter }", "    return { src: befund.src, breite: null, hoehe: null, platzhalter }"]] },
   { satz: "beute", ziel: ["die Oberflaeche bietet sie damit nicht an","Tor wirft: vorne der oertliche Pfad","Tor wirft: hinten der oertliche Pfad"], ersetze: [[KARTEN, "  return befund.zustand === true\n", "  return befund.zustand !== false\n"]] },
   { satz: "beute", ziel: ["vergessen heisst vergessen","und danach wird neu geholt","danach ist der Kartenmerker geleert"], ersetze: [[KARTEN, "  listen.delete(String(release))", "  listen.has(String(release))"]] },
   { satz: "beute", ziel: ["zehn gleichzeitige Aufrufe, ein zusaetzlicher Abruf","eine Abweisung am Tor","eine Antwort ohne Verbindung","eine Fehlseite als JSON","karten ist kein Objekt","gar kein JSON","ein Netzfehler ist keine Liste","ohne Schluessel keine Liste","Rueckseite: gibt es nicht","Rueckseite: keine Adresse","die Oberflaeche darf sie nicht anbieten","ohne Liste: nicht geprueft statt gibt es nicht","ein Eintrag ohne Pfad: nicht geprueft","ein Eintrag als blosse Zeichenkette: nicht geprueft","und welche Rollen liegen","und danach wird neu geholt","dafuer wurde die Liste geholt","und es wurde NICHTS geholt","item-sheet-extender: hinten die Toradresse aus der Liste","item-companion: hinten die Toradresse aus der Liste","danach ist der Kartenmerker geleert"], ersetze: [[KARTEN, "  if (release === undefined || release === null) { listen.clear(); return }", "  if (release === undefined || release === null) { return }"]] },
@@ -3221,6 +3221,18 @@ const SABOTAGEN = [
   // nicht durchlassen, ohne dass die Probe es merkt.
   { satz: "zeichen", ziel: ["Umstellung: Ziel ist beneos://", "Umstellung nach dem Netz: kein Schluessel"],
     ersetze: [[SETTINGS, "export function schluesselfreiAdresse(url) {\n  if (!streamKey()) return url\n", "export function schluesselfreiAdresse(url) {\n  return url\n"]] },
+  // stre-T-788 (MO-124): Die Art des Manifest-Fehlers (`grund`) entscheidet den
+  // Grund im Umstellfenster. Bis hierher verfaelschte keine Sabotage sie, die
+  // vier T-788-Proben im Satz rueckfall standen unbewacht (M5-Nachlauf). Die
+  // Eintraege stehen am Ende, damit die S-Nummern davor gleich bleiben.
+  { satz: "rueckfall", ziel: ["T-788 404: Kennung fehlt","T-788 410: Kennung fehlt"], ersetze: [[INSTALL, "response.status === 410 ? \"fehlt\" : \"kaputt\")", "response.status === 410 ? \"kaputt\" : \"kaputt\")"]] }, // MO-124 a
+  { satz: "rueckfall", ziel: ["T-788 500: Kennung kaputt"], ersetze: [[INSTALL, "response.status === 410 ? \"fehlt\" : \"kaputt\")", "response.status === 410 ? \"fehlt\" : \"fehlt\")"]] }, // MO-124 b
+  { satz: "rueckfall", ziel: ["T-788 abgewiesen: Kennung abgewiesen, Text gleich"], ersetze: [[INSTALL, "localize(\"BENEOS.Stream.ManifestDenied\"), \"abgewiesen\")", "localize(\"BENEOS.Stream.ManifestDenied\"), \"kaputt\")"]] }, // MO-124 c
+  { satz: "rueckfall", ziel: ["T-788 kaputtes Manifest: Kennung kaputt"], ersetze: [[INSTALL, "`stream manifest malformed for ${release}/${variant}`, \"kaputt\")", "`stream manifest malformed for ${release}/${variant}`, \"fehlt\")"]] }, // MO-124 d
+  { satz: "rueckfall", ziel: ["T-788 abgewiesen: Kennung abgewiesen, Text gleich","T-788 404: Kennung fehlt","T-788 410: Kennung fehlt","T-788 500: Kennung kaputt","T-788 kaputtes Manifest: Kennung kaputt"], ersetze: [[INSTALL, "  return Object.assign(new Error(text), { grund })", "  return new Error(text)"]] }, // MO-124 e
+  // Der 410-Arm derselben Bedingung: a und b verfaelschen nur ihr Ergebnis,
+  // der Wegfall von `|| response.status === 410` blieb gruen (Kalt-Review MO-124).
+  { satz: "rueckfall", ziel: ["T-788 410: Kennung fehlt"], ersetze: [[INSTALL, "response.status === 404 || response.status === 410 ? \"fehlt\"", "response.status === 404 ? \"fehlt\""]] }, // MO-124 f
 ];
 
 /*
