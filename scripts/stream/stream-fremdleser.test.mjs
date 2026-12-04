@@ -553,4 +553,90 @@ t.abschnitt("stre-T-810: ein vor dem Basiswechsel gezeichnetes Blatt bringt kein
   Object.assign(game, welt)
 }
 
+t.abschnitt("stre-T-811: ein neues Sitzungszeichen erreicht synthetische Akteure und geladene Kompendien")
+/*
+ * WARUM. `zeichenNachziehen` lief nur ueber die Weltsammlungen. Der
+ * synthetische Akteur eines unverknuepften Tokens und ein geladenes
+ * Kompendiumdokument behielten das alte Zeichen. Das Portraet im
+ * bearbeitbaren Blatt (`img[data-edit]`) laedt der Browser direkt, nach
+ * Ablauf des Zeichens zeigt es den leeren Platzhalter des Tores.
+ */
+{
+  const z = await import("./stream-zeichen.mjs")
+  const welt = { scenes: game.scenes, packs: game.packs, actors: game.actors }
+  const modusVorher = einstellungen[SETTING.mode]
+  const fetchVorher = globalThis.fetch
+  let ausgabe = ""
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/zeichen")) {
+      return new Response(JSON.stringify({ zeichen: ausgabe, gueltigBis: Math.floor(Date.now() / 1000) + 86400 }),
+        { status: 200, headers: { "content-type": "application/json" } })
+    }
+    return new Response("", { status: 599 })
+  }
+  // Der Erneuerungszeitgeber (12 h) darf den Lauf nicht offen halten.
+  z.uhrFuerPruefsatz({ setTimeout: () => 0, clearTimeout: () => {} })
+  const ZA = "z." + "A".repeat(66)
+  const ZB = "z." + "B".repeat(66)
+  const neuesZeichen = async (zeichen) => {
+    ausgabe = zeichen
+    await z.zeichenHolen()
+    await haken.rufe("beneosStreamZeichen", true)
+  }
+  schluessel = SCHLUESSEL
+  einstellungen[SETTING.mode] = true
+  await neuesZeichen(ZA)
+
+  const akteur = (id) => new Akteur("Actor", { _id: id, img: FREI(BILD) })
+  const weltAkteur = akteur("weltakteur00811")
+  const synth = akteur("synthetisch0811")
+  const geladen = akteur("kompendium0811")
+  // Foundry 14: bis zum ersten Zugriff ist das Delta ein Getter, und der Zugriff baut es.
+  let deltaGebaut = 0
+  const faul = { isLinked: false, isLazyDelta: true }
+  Object.defineProperty(faul, "delta", { get() { deltaGebaut++; return null }, configurable: true })
+  let packGeladen = 0
+  const ungeladen = {
+    documentName: "Actor",
+    contents: [],
+    index: [{ _id: "ungeladen000811", img: FREI(BILD) }],
+    async getDocuments() { packGeladen++; return [] },
+    async getDocument() { packGeladen++; return null },
+  }
+  game.actors = [weltAkteur]
+  game.scenes = [Object.assign(new Szene("Scene", { _id: "szene0000000811", flags: {} }), { tokens: [
+    { isLinked: false, delta: { syntheticActor: synth } },
+    // Wie Foundry 13: am verknuepften Token liefert das Delta den Weltakteur selbst.
+    { isLinked: true, delta: { syntheticActor: weltAkteur } },
+    faul,
+  ] })]
+  game.packs = [{ documentName: "Actor", contents: [geladen] }, ungeladen]
+  t.gleich("T-811 Vorbedingung: Welt, Synth und Kompendium tragen vorbereitet Zeichen A",
+    `${zaehle(weltAkteur.img, ZA)} ${zaehle(synth.img, ZA)} ${zaehle(geladen.img, ZA)}`, "1 1 1")
+  t.gleich("T-811 Vorbedingung: kein Schluessel im vorbereiteten Bild",
+    zaehle(weltAkteur.img) + zaehle(synth.img) + zaehle(geladen.img), 0)
+
+  await neuesZeichen(ZB)
+  t.gleich("T-811 Gegenprobe: der Weltakteur zieht auf das neue Zeichen nach", zaehle(weltAkteur.img, ZB), 1)
+  t.gleich("T-811 neues Zeichen: der synthetische Akteur zieht nach", zaehle(synth.img, ZB), 1)
+  t.gleich("T-811 neues Zeichen: das geladene Kompendiumdokument zieht nach", zaehle(geladen.img, ZB), 1)
+
+  // Abweisung durch das Tor: das Zeichen gilt nicht mehr, es bleibt der Schluessel.
+  z.zeichenVerwerfenFuerPruefsatz()
+  await haken.rufe("beneosStreamZeichen", false)
+  t.gleich("T-811 Abweisung: der synthetische Akteur faellt auf den Schluessel", zaehle(synth.img), 1)
+  t.gleich("T-811 Abweisung: das Kompendiumdokument faellt auf den Schluessel", zaehle(geladen.img), 1)
+  t.gleich("T-811 ein nicht geladenes Pack wird vom Zeichentakt nicht geladen", packGeladen, 0)
+  t.gleich("T-811 ein noch nicht gebautes Delta (Foundry 14) baut der Zeichentakt nicht", deltaGebaut, 0)
+
+  // Dasselbe beim Wechsel des Schluessels (neuVorbereiten, stre-T-808).
+  await haken.rufe("updateSetting", { key: `${MODULE_ID}.${SETTING.key}` })
+  t.gleich("T-811 ein noch nicht gebautes Delta baut auch das Neuvorbereiten nicht", deltaGebaut, 0)
+
+  z.zeichenVerwerfenFuerPruefsatz()
+  globalThis.fetch = fetchVorher
+  einstellungen[SETTING.mode] = modusVorher
+  Object.assign(game, welt)
+}
+
 t.ende()
