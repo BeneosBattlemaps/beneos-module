@@ -1388,12 +1388,30 @@ export function platzhalterAdresse(release, variant, path, traeger) {
  *   geschrieben ueber `setFlag`, keine Lesestelle aus `_source`.
  *
  * Jeder andere fremde Namensraum bleibt bei der Toradresse (stre-T-128).
+ *
+ * Ordner und Kaempfe setzt das Neuvorbereiten nicht zurueck, weil keiner der
+ * beiden Leser dort Flags fuehrt (stre-T-808). Ein neuer Leser, der es tut,
+ * bringt die Erweiterung von `neuVorbereiten` in `stream-leinwand.mjs` mit.
  */
 export const FREMD_LESER = Object.freeze(["monks-active-tiles", "pin-cushion"])
 
 /** Gehoert der Namensraum zu den geprueften fremden Lesern? */
 export function istFremdLeser(ns) {
   return FREMD_LESER.includes(ns)
+}
+
+/**
+ * Die neun Weltsammlungen, deren Dokumente Toradressen in Flags tragen
+ * koennen. Eine Liste fuer den Startlauf (`stream-fremdflaggen.mjs`) und das
+ * Neuvorbereiten nach einem Schluessel- oder Basiswechsel
+ * (`stream-leinwand.mjs`), damit beide dieselben Sammlungen kennen
+ * (stre-T-802). Das Neuvorbereiten nimmt selbst dazu: die Nutzer
+ * (`User.avatar`), die synthetischen Akteure unverknuepfter Token und die
+ * geladenen Kompendiendokumente (stre-T-808).
+ */
+export function weltSammlungen() {
+  const g = globalThis.game
+  return [g.journal, g.actors, g.items, g.tables, g.cards, g.messages, g.scenes, g.playlists, g.macros]
 }
 
 /**

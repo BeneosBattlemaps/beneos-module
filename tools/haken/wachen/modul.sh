@@ -101,6 +101,19 @@ then
   fahre "tools/tree-rebuild.test.mjs" "tree-rebuild.test.mjs, 11 Faelle"
 fi
 
+# Der Nachtlauf, wenn sein Skript oder dessen Satz angefasst wird (MO-094).
+#
+# Die Aufgabe startet regression-planen.ps1 -Laufen; das Skript zieht den
+# Nachtbaum nach und startet die frisch ausgecheckte Fassung genau einmal
+# neu. Ein Fehler darin zeigt sich erst nachts, als Lauf mit alter Fassung
+# oder als Schleife. Der Satz faehrt -Laufen in einem Wegwerf-Klon unter
+# Temp, ruft pwsh und git, kein Netz, keine geplante Aufgabe. Gemessen 5 s.
+if waehle "tools/regression-planen.test.mjs" tools/regression-planen.ps1 tools/regression-planen.test.mjs
+then
+  meld "pre-commit: Nachtlauf-Skript vorgemerkt, regression-planen laeuft mit"
+  fahre "tools/regression-planen.test.mjs" "regression-planen.test.mjs, 19 Proben"
+fi
+
 # Der Satz gegen die Globalen, die Foundry 15 entfernt.
 #
 # Foundry 13 hat 378 Namen in Namensraeume verschoben und den alten globalen

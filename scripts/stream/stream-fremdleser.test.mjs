@@ -76,6 +76,8 @@ class Dokument {
   // Wie DataModel._initialize: flags ist eine tiefe Kopie der Quelle.
   reset() {
     this.flags = kopie(this._source.flags ?? {})
+    // stre-T-808: ein Akteur mit Bild, wie das Leinwandfeld Actor.img.
+    if ("img" in this._source) this.img = this._source.img
     this.prepareBaseData()
   }
   prepareBaseData() {}
@@ -92,6 +94,8 @@ class Szene extends Dokument {}
 // Eine Art, die weder Leinwandfelder noch eingebettete Listen hat.
 class Region extends Dokument {}
 class Tagebuch extends Dokument {}
+class Kartenstapel extends Dokument {}
+class Nachricht extends Dokument {}
 
 globalThis.CONFIG.Tile = { documentClass: Kachel }
 globalThis.CONFIG.Note = { documentClass: Notiz }
@@ -101,6 +105,8 @@ globalThis.CONFIG.ActiveEffect = { documentClass: Effekt }
 globalThis.CONFIG.Scene = { documentClass: Szene }
 globalThis.CONFIG.Region = { documentClass: Region }
 globalThis.CONFIG.JournalEntry = { documentClass: Tagebuch }
+globalThis.CONFIG.Cards = { documentClass: Kartenstapel }
+globalThis.CONFIG.ChatMessage = { documentClass: Nachricht }
 
 installStreamLeinwand()
 installStreamExport()
@@ -264,6 +270,199 @@ t.abschnitt("F-10: der Installer schreibt unter den gepruefen Lesern schluesself
   const tief = { flags: { [MAT]: { teil: { flags: { [ANDERES]: { klang: KLANG } } } } } }
   applyStreamAddresses(tief, ziele)
   t.gleich("F-10 unter monks-active-tiles bleibt es schluesselfrei, auch tiefer", tief.flags[MAT].teil.flags[ANDERES].klang, FREI(KLANG))
+}
+
+t.abschnitt("stre-T-802: der Schluesselwechsel bereitet auch Tagebuch, Karten und Nachrichten neu vor")
+/*
+ * WARUM. Die Huelle um `prepareBaseData` sitzt an jeder Dokumentklasse aus
+ * `CONFIG`, also auch an JournalEntry, Cards und ChatMessage. Nach einer
+ * Rotation trugen deren vorbereitete Flags den alten Schluessel bis zum
+ * Neuladen: `neuVorbereiten` setzte nur sieben Sammlungen zurueck, der
+ * Startlauf liest neun. Jetzt kommen beide aus `weltSammlungen`.
+ */
+{
+  const welt = { journal: game.journal, cards: game.cards, messages: game.messages }
+  const neueWelt = () => {
+    game.journal = [new Tagebuch("JournalEntry", { _id: "tagebuch0000802", flags: matFlags(FREI(KLANG)) })]
+    game.cards = [new Kartenstapel("Cards", { _id: "karten000000802", flags: matFlags(FREI(KLANG)) })]
+    game.messages = [new Nachricht("ChatMessage", { _id: "nachricht000802", flags: matFlags(FREI(KLANG)) })]
+    return [game.journal[0], game.cards[0], game.messages[0]]
+  }
+  const wechsel = async (key) => { await haken.rufe("updateSetting", { key }) }
+  const stand = (docs, k) => docs.map((d) => zaehle(audio(d), k)).join(" ")
+
+  // Zwei Werte: der eigene Schluessel wechselt, eine fremde Einstellung wechselt.
+  let docs = neueWelt()
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  t.gleich("T-802 nach dem Wechsel: Tagebuch, Karten und Nachricht tragen den neuen Schluessel", stand(docs, NEU), "1 1 1")
+  t.gleich("T-802 nach dem Wechsel: der alte steht nicht mehr darin", stand(docs, SCHLUESSEL), "0 0 0")
+  schluessel = SCHLUESSEL
+  docs = neueWelt()
+  schluessel = NEU
+  await wechsel("core.fremdeEinstellung")
+  t.gleich("T-802 eine fremde Einstellung: nichts neu vorbereitet, der alte Schluessel bleibt", stand(docs, SCHLUESSEL), "1 1 1")
+
+  // Kein Legacy-Bruch: ohne Schluessel steht danach wieder `beneos://`.
+  schluessel = ""
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  t.gleich("T-802 ohne Schluessel: vorbereitet wieder beneos://", docs.map((d) => audio(d) === FREI(KLANG)).join(" "), "true true true")
+
+  // Kein Legacy-Bruch: im Download-Betrieb bereitet der Wechsel genauso vor.
+  schluessel = SCHLUESSEL
+  einstellungen[SETTING.mode] = false
+  docs = neueWelt()
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  einstellungen[SETTING.mode] = true
+  t.gleich("T-802 Download-Betrieb: der Wechsel bereitet genauso neu vor", stand(docs, NEU), "1 1 1")
+  schluessel = SCHLUESSEL
+  Object.assign(game, welt)
+}
+
+t.abschnitt("stre-T-808: der Wechsel bereitet auch synthetische Akteure und geladene Kompendien neu vor")
+/*
+ * WARUM. Foundry `Scene.reset()` ruft `_initialize({sceneReset: true})`, und
+ * `ActorDelta._initialize` kehrt dann zurueck (13.351 und 14.367). Den
+ * synthetischen Akteur eines unverknuepften Tokens setzt nur
+ * `ActorDelta.reset()` zurueck. Geladene Kompendiendokumente stehen in keiner
+ * Weltsammlung. Beide trugen nach einem Wechsel den alten Stand bis zum
+ * Neuladen, nach einem Basiswechsel samt Schluessel unter fremdem Host.
+ */
+{
+  const welt = { scenes: game.scenes, packs: game.packs }
+  let deltaResets = 0
+  // Ein Token wie in Foundry: `delta.reset()` gibt an den synthetischen Akteur weiter.
+  // Je synthetischem Akteur gezaehlt, damit die Menge "jeder einmal" belegt und nicht nur die Summe.
+  const jeToken = new Map()
+  const token = (isLinked, synth) => ({ isLinked, delta: { reset() {
+    deltaResets++
+    jeToken.set(synth.id, (jeToken.get(synth.id) ?? 0) + 1)
+    synth.reset()
+  } } })
+  const szeneMit = (tokens) => Object.assign(new Szene("Scene", { _id: "szene0000000808", flags: {} }), { tokens })
+  const akteur = (id) => new Akteur("Actor", { _id: id, img: FREI(BILD) })
+  const neueWelt = () => {
+    const synth = akteur("synthetisch0808")
+    const verknuepft = akteur("verknuepft00808")
+    const geladen = akteur("kompendium0808")
+    game.scenes = [szeneMit([token(false, synth), token(true, verknuepft)])]
+    game.packs = [{ contents: [geladen] }]
+    deltaResets = 0
+    return { synth, verknuepft, geladen }
+  }
+  const wechsel = async (key) => { await haken.rufe("updateSetting", { key }) }
+
+  // Zwei Werte: der eigene Schluessel wechselt, eine fremde Einstellung wechselt.
+  let w = neueWelt()
+  t.gleich("T-808 Vorbedingung: der synthetische Akteur traegt vorbereitet den Schluessel", zaehle(w.synth.img), 1)
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  t.gleich("T-808 unverknuepfter Token: der synthetische Akteur traegt den neuen Schluessel", zaehle(w.synth.img, NEU), 1)
+  t.gleich("T-808 unverknuepfter Token: der alte steht nicht mehr darin", zaehle(w.synth.img), 0)
+  t.gleich("T-808 Gegenprobe verknuepfter Token: kein Delta-Reset, nur der unverknuepfte", deltaResets, 1)
+  t.gleich("T-808 Kompendium: das geladene Dokument traegt den neuen Schluessel", zaehle(w.geladen.img, NEU), 1)
+  t.gleich("T-808 Kompendium: der alte steht nicht mehr darin", zaehle(w.geladen.img), 0)
+  schluessel = SCHLUESSEL
+  w = neueWelt()
+  schluessel = NEU
+  await wechsel("core.fremdeEinstellung")
+  t.gleich("T-808 eine fremde Einstellung: Synth und Kompendium behalten den alten Schluessel",
+    `${zaehle(w.synth.img)} ${zaehle(w.geladen.img)} ${deltaResets}`, "1 1 0")
+
+  // Kein Legacy-Bruch: ohne Schluessel steht danach wieder `beneos://`.
+  schluessel = ""
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  t.gleich("T-808 ohne Schluessel: Synth und Kompendium vorbereitet wieder beneos://",
+    `${w.synth.img === FREI(BILD)} ${w.geladen.img === FREI(BILD)}`, "true true")
+
+  // Kein Legacy-Bruch: im Download-Betrieb bereitet der Wechsel genauso vor.
+  schluessel = SCHLUESSEL
+  einstellungen[SETTING.mode] = false
+  w = neueWelt()
+  schluessel = NEU
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  einstellungen[SETTING.mode] = true
+  t.gleich("T-808 Download-Betrieb: Synth und Kompendium genauso neu vorbereitet",
+    `${zaehle(w.synth.img, NEU)} ${zaehle(w.geladen.img, NEU)}`, "1 1")
+  schluessel = SCHLUESSEL
+
+  /*
+   * DER S-WEG. Nach einem Basiswechsel laesst `schluesselfreiAdresse` eine
+   * Toradresse mit dem alten Host stehen. Schickt ein Blatt im
+   * Bearbeitungsmodus den vorbereiteten Wert zurueck, kaeme sie samt
+   * Schluessel auf die Platte. Mit dem Neuvorbereiten traegt der synthetische
+   * Akteur die neue Basis, und das Netz faltet sie.
+   *
+   * GRENZE (Kalt-Review T-808, Befund 1): nachgebildet ist ein Blatt, das nach
+   * dem Wechsel liest. Ein Blatt, das vor dem Wechsel gezeichnet wurde, haelt
+   * den alten Wert in seinem Formular und schickt ihn weiter; das deckt nur
+   * ein Netz, das jeden Host der Torzone faltet. Nicht Teil dieses Fixes.
+   */
+  const ANDERE = "https://gate2.beneos.stream"
+  w = neueWelt()
+  const altWert = w.synth.img
+  einstellungen[SETTING.base] = ANDERE
+  // Gegenprobe ohne Neuvorbereiten: der alte Wert unter dem alten Host.
+  const ohneNeu = { img: altWert }
+  await haken.rufe("preUpdateActor", w.synth, ohneNeu, {}, "nutzer")
+  t.gleich("T-808 S-Weg Gegenprobe: der alte vorbereitete Wert bleibt im Netz mit Schluessel stehen", zaehle(ohneNeu.img), 1)
+  await wechsel(`${MODULE_ID}.${SETTING.base}`)
+  t.gleich("T-808 S-Weg: nach dem Basiswechsel traegt der synthetische Akteur die neue Basis", w.synth.img.startsWith(ANDERE), true)
+  const aenderung = { img: w.synth.img }
+  await haken.rufe("preUpdateActor", w.synth, aenderung, {}, "nutzer")
+  t.gleich("T-808 S-Weg: das Netz faltet den gespeicherten Wert, kein Schluessel", zaehle(aenderung.img), 0)
+  t.gleich("T-808 S-Weg: gespeichert wird beneos://", aenderung.img, FREI(BILD))
+  einstellungen[SETTING.base] = GATE
+
+  /*
+   * DIE KOSTEN, in der Attrappe: 2000 unverknuepfte Token in 20 Szenen. Die
+   * Dauer ist ein Messwert und keine Aussage; die Akteursvorbereitung eines
+   * Systems (dnd5e) kostet im echten Foundry ein Vielfaches.
+   */
+  const szenen = []
+  for (let s = 0; s < 20; s++) {
+    const tokens = []
+    for (let i = 0; i < 100; i++) tokens.push(token(false, akteur(`menge${String(s * 100 + i).padStart(10, "0")}`)))
+    szenen.push(szeneMit(tokens))
+  }
+  game.scenes = szenen
+  game.packs = []
+  deltaResets = 0
+  jeToken.clear()
+  schluessel = NEU
+  const start = performance.now()
+  await wechsel(`${MODULE_ID}.${SETTING.key}`)
+  const dauer = performance.now() - start
+  schluessel = SCHLUESSEL
+  const genauEinmal = [...jeToken.values()].filter((n) => n === 1).length
+  t.gleich("T-808 Menge: jeder der 2000 unverknuepften Token einmal zurueckgesetzt", `${jeToken.size} ${genauEinmal}`, "2000 2000")
+  console.log(`  Messwert T-808: 2000 Delta-Resets in der Attrappe, ${dauer.toFixed(1)} ms`)
+
+  /*
+   * FEHLSCHLAEGE WERDEN GEZAEHLT (Durchsicht orch-modu-1). Ein reset(), das
+   * systematisch wirft, etwa nach einem Foundry-Update, bliebe sonst
+   * unsichtbar. Eine Warnung je Lauf mit der Zahl, keine je Element.
+   */
+  const wirft = { isLinked: false, delta: { reset() { throw new Error("pruefsatz") } } }
+  const warnungen = []
+  const warnVorher = console.warn
+  console.warn = (...a) => { warnungen.push(a.join(" ")) }
+  try {
+    game.scenes = [szeneMit([wirft, wirft, token(false, akteur("heil0000000808"))])]
+    game.packs = [{ contents: [{ reset() { throw new Error("pruefsatz") } }, akteur("heilpack000808")] }]
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    const meine = warnungen.filter((w) => w.includes("Neuvorbereiten"))
+    t.gleich("T-808 Fehlschlaege: genau eine Warnung mit der Zahl 3", `${meine.length} ${/\b3\b/.test(meine[0] ?? "")}`, "1 true")
+    warnungen.length = 0
+    game.scenes = [szeneMit([token(false, akteur("heil0000000809"))])]
+    game.packs = [{ contents: [akteur("heilpack000809")] }]
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-808 Fehlschlaege: ohne Fehlschlag keine Warnung", warnungen.filter((w) => w.includes("Neuvorbereiten")).length, 0)
+  } finally {
+    console.warn = warnVorher
+  }
+  Object.assign(game, welt)
 }
 
 t.ende()
