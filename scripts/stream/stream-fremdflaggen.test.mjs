@@ -366,6 +366,187 @@ t.abschnitt("F-11b: Tiefe, Prototyp-Token, Kompendium und Kachelvorlagen")
     zeilen.some((z) => z.includes("szene0000000002") && z.includes("Tile")), true)
 }
 
+t.abschnitt("stre-T-801: der Vorabtest beim Start ist billig")
+/*
+ * WARUM. Der Weltstart wartet auf diesen Lauf. Bis stre-T-801 klonte der
+ * Vorabtest jedes Dokument und jedes Kind (`toObject`) und baute fuer jede
+ * Zeichenkette unter den Lesern ein `URL`; gemessen 3,2 s in einer Welt mit
+ * 4490 Dokumenten ohne jeden Fund. Jetzt liest er die rohe Quelle `_source`
+ * samt eingebetteten Listen, und eine Zeichenkette ohne `:` kann keine Adresse
+ * sein. Der Schutz bleibt: jeder Fund, auch in einer Liste, startet den vollen
+ * Lauf wie bisher.
+ */
+/** Wie `welt`, dazu `_source` an jedem Dokument und Kind wie in Foundry; zaehlt die Klone. */
+function weltRoh(inhalt) {
+  const liste = welt(inhalt)
+  const zugriffe = { klone: 0 }
+  const roh = (d, q) => {
+    const urObjekt = d.toObject
+    const urKinder = d.getEmbeddedCollection
+    d._source = q
+    d.toObject = () => { zugriffe.klone++; return urObjekt() }
+    d.getEmbeddedCollection = (k) => urKinder(k).map((kind, i) => roh(kind, (q[UNTER[d.documentName]?.[k]] ?? [])[i]))
+    return d
+  }
+  for (const n of SAMMLUNGEN) (inhalt[n] ?? []).forEach(([, q], i) => roh(globalThis.game[n][i], q))
+  return { liste, zugriffe }
+}
+/** Ein Objekt `tiefe` Ebenen unter `system`, das `flags` traegt. */
+const tiefesFlag = (tiefe, flags) => {
+  let halter = { flags }
+  for (let i = 1; i < tiefe; i++) halter = { a: halter }
+  return halter
+}
+/** Wie oft waehrend `fn` ein `URL` gebaut wird. */
+async function urlBauten(fn) {
+  const Ur = globalThis.URL
+  let n = 0
+  globalThis.URL = class extends Ur { constructor(...a) { n++; super(...a) } }
+  try { await fn() } finally { globalThis.URL = Ur }
+  return n
+}
+const ruhigeSzene = (klang) => ({
+  _id: "szene0000000801",
+  flags: { [MAT]: { notiz: "sounds/szene.ogg" } },
+  tiles: ["kachel000000801", "kachel000000802"].map((_id) => ({ _id, flags: { [MAT]: { actions: [{ data: { audiofile: klang } }] } } })),
+  walls: [{ _id: "wand00000000801", flags: { [MAT]: { trigger: "sounds/tuer.ogg" } } }],
+})
+{
+  // Kosten: eine Welt ohne Fund und ohne `:` unter den Lesern. Der besetzte
+  // Riegel zeigt einen falschen Fund: der volle Lauf saehe ihn und sagte ab.
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
+  const { liste, zugriffe } = weltRoh({ scenes: [["Scene", ruhigeSzene("sounds/eigen.ogg")]] })
+  let b = null
+  const bauten = await urlBauten(async () => { b = (await mitschnitt(() => fremdflaggenFalten())).wert })
+  einstellungen[SETTING.nachzugRiegel] = ""
+  t.gleich("T-801 ohne Fund: kein Klon an Dokument und Kind", zugriffe.klone, 0)
+  t.gleich("T-801 ohne Doppelpunkt: kein URL gebaut", bauten, 0)
+  t.gleich("T-801 ohne Fund: nichts geschrieben, gelaufen", `${liste.length} ${b?.grund}`, "0 gelaufen")
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Zwei Werte: die Toradresse NUR in einer Kachel, also in einer Liste der
+  // rohen Quelle. Mit Schluessel: Fund, Riegel, gefaltet. Schluesselfrei:
+  // nichts, und ein besetzter Riegel zeigt, dass er nicht genommen wird.
+  // Den Riegel beim Schreiben bewacht W5 am selben vollen Lauf.
+  const szene = ruhigeSzene(TOR(KLANG))
+  const vorher = JSON.stringify(szene)
+  const { liste } = weltRoh({ scenes: [["Scene", szene]] })
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  const teile = liste.find(([art, , k]) => art === "Scene" && k === "Tile")?.[3] ?? []
+  t.gleich("T-801 Kachel mit Schluessel: beide Kacheln werden beneos://",
+    teile.map((x) => x[`flags.${MAT}`]?.actions?.[0]?.data?.audiofile).join(" "), `${FREI(KLANG)} ${FREI(KLANG)}`)
+  t.gleich("T-801 Kachel mit Schluessel: zwei Adressen", b.adressen, 2)
+  // Geschrieben wird nur ueber update; der Vorabtest selbst aendert die rohe
+  // Quelle (in Foundry die echten Daten) nicht.
+  t.gleich("T-801 der Vorabtest laesst die rohe Quelle unveraendert", JSON.stringify(szene), vorher)
+
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
+  const { liste: frei } = weltRoh({ scenes: [["Scene", ruhigeSzene(FREI(KLANG))]] })
+  const { wert: c } = await mitschnitt(() => fremdflaggenFalten())
+  einstellungen[SETTING.nachzugRiegel] = ""
+  t.gleich("T-801 Kachel schluesselfrei: nichts geschrieben, Riegel nicht gebraucht", `${frei.length} ${c.grund}`, "0 gelaufen")
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Die Vorbedingung ist der Doppelpunkt, nicht `://`: `new URL` liest auch
+  // `https:host/...`, und `schluesselfreiAdresse` faltet diese Form.
+  const ohneStriche = TOR(KLANG).replace("https://", "https:")
+  const { liste } = weltRoh({ scenes: [["Scene", ruhigeSzene(ohneStriche)]] })
+  await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("T-801 Toradresse ohne Schraegstriche wird gefunden und schluesselfrei",
+    JSON.stringify(liste).includes(SCHLUESSEL) || !JSON.stringify(liste).includes("beneos://"), false)
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Kalt-Review T-801, Befund 5: der Doppelpunkt ist die engste sichere
+  // Vorbedingung. `new URL` liest das Schema ohne Ruecksicht auf Gross- und
+  // Kleinschreibung, ein Test auf "http" liesse diese Form stehen.
+  const gross = TOR(KLANG).replace("https://", "HTTPS://")
+  const { liste } = weltRoh({ scenes: [["Scene", ruhigeSzene(gross)]] })
+  await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("T-801 Toradresse mit grossem Schema wird gefunden und schluesselfrei",
+    JSON.stringify(liste).includes(SCHLUESSEL) || !JSON.stringify(liste).includes("beneos://"), false)
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Kalt-Review T-801, Befund 1: die Tiefe zaehlt je Dokument neu, wie im
+  // vollen Lauf. Ein Flag 39 Ebenen tief im Gegenstand unter dem Akteur faltet
+  // der volle Lauf, also muss der Vorabtest es finden.
+  const gegenstand = { _id: "gegenstand00802", flags: {}, system: tiefesFlag(38, { [MAT]: { klang: TOR(KLANG) } }) }
+  const { liste } = weltRoh({ actors: [["Actor", { _id: "akteur000000802", flags: {}, items: [gegenstand] }]] })
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("T-801 Flag tief im Gegenstand (Tiefe 39) wird gefunden und schluesselfrei",
+    `${b.adressen} ${JSON.stringify(liste).includes(FREI(KLANG))} ${JSON.stringify(liste).includes(SCHLUESSEL)}`, "1 true false")
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Kalt-Review T-801, Befund 2: eine Adresse in einer Liste ohne Punktpfad
+  // faltet der volle Lauf nicht, sie zaehlt dort als Rest. Der Vorabtest zaehlt
+  // sie ebenso und nimmt den Riegel nicht: der besetzte Riegel zeigt es.
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
+  const makro = { _id: "makro0000000801", flags: {}, system: { liste: [{ flags: { [MAT]: { klang: TOR(KLANG) } } }] } }
+  const { liste } = weltRoh({ macros: [["Macro", makro]] })
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  einstellungen[SETTING.nachzugRiegel] = ""
+  t.gleich("T-801 Adresse in einer Liste ohne Punktpfad: Rest, kein Riegel, nichts geschrieben",
+    `${b.grund} ${b.adressen} ${b.rest} ${liste.length}`, "gelaufen 0 1 0")
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Ein Kind zaehlt genau einmal: als eigenes Dokument, nicht noch einmal in
+  // der Liste des Eltern. Ein anderer Namensraum mit Toradresse ist Rest.
+  const akteur = { _id: "akteur000000803", flags: {}, items: [{ _id: "gegenstand00803", flags: { [ANDERES]: { klang: TOR(KLANG) } }, effects: [] }] }
+  weltRoh({ actors: [["Actor", akteur]] })
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  t.gleich("T-801 ein Kind zaehlt genau einmal als Rest", `${b.grund} ${b.adressen} ${b.rest}`, "gelaufen 0 1")
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Kalt-Review T-801, Befund 6: `for in` liefert auch aufzaehlbare Schluessel
+  // vom Object.prototype, wenn ein drittes Modul dort welche setzt. Sie
+  // duerfen weder Fund noch Rest werden. Der besetzte Riegel zeigt einen
+  // falschen Fund.
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall`
+  // `grid` traegt kein eigenes `flags`, dort wirkt das geerbte. Der geerbte
+  // Wert hat keinen Prototyp, sonst erbte er selbst wieder `flags`.
+  weltRoh({ scenes: [["Scene", { ...ruhigeSzene("sounds/eigen.ogg"), grid: { size: 100 } }]] })
+  let b = null
+  const ohneProto = (o) => Object.assign(Object.create(null), o)
+  Object.defineProperty(Object.prototype, "flags", { value: ohneProto({ [MAT]: ohneProto({ klang: TOR(KLANG) }) }), enumerable: true, configurable: true, writable: true })
+  try {
+    b = (await mitschnitt(() => fremdflaggenFalten())).wert
+  } finally {
+    delete Object.prototype.flags
+    einstellungen[SETTING.nachzugRiegel] = ""
+  }
+  t.gleich("T-801 geerbte Schluessel am Object.prototype zaehlen nicht", `${b?.grund} ${b?.adressen} ${b?.rest}`, "gelaufen 0 0")
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Tiefe und fremder Schluessel: ein frueherer Schluessel im Effekt unter dem
+  // Gegenstand unter dem Akteur, nur in der rohen Quelle sichtbar als Liste.
+  const frueher = TOR(KLANG).replace(SCHLUESSEL, "pk_frueherer_schluessel_801")
+  const akteur = { _id: "akteur000000801", flags: {}, items: [{ _id: "gegenstand00801", flags: {}, effects: [{ _id: "effekt000000801", flags: { [MAT]: { klang: frueher } } }] }] }
+  const { liste } = weltRoh({ actors: [["Actor", akteur]] })
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  const effekt = liste.find(([art, , k]) => art === "Item" && k === "ActiveEffect")?.[3]?.[0] ?? {}
+  t.gleich("T-801 frueherer Schluessel im Effekt (Tiefe 3) wird beneos://", effekt[`flags.${MAT}`]?.klang, FREI(KLANG))
+  t.gleich("T-801 Tiefe 3: eine Adresse", b.adressen, 1)
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+{
+  // Kein Legacy-Bruch: der Download-Betrieb faltet wie der Streambetrieb, der
+  // Lauf haengt nur an Spielleitung und Schluessel.
+  einstellungen[SETTING.mode] = false
+  const geschrieben = altWelt()
+  const { wert: b } = await mitschnitt(() => fremdflaggenFalten())
+  einstellungen[SETTING.mode] = true
+  t.gleich("T-801 Download-Betrieb: gefaltet wie im Streambetrieb",
+    `${b.grund} ${b.adressen} ${kachelTeil(geschrieben)[`flags.${MAT}`]?.actions?.[0]?.data?.audiofile}`, `gelaufen 1 ${FREI(KLANG)}`)
+  einstellungen[SETTING.fremdflaggenZurueck] = false
+}
+
 t.abschnitt("W5: der Adressnachzug wartet auf den Ruecklauf")
 t.gleich("W5: das Abwarten ist exportiert", typeof nachzugRiegelNehmenNachRuecklauf, "function")
 if (typeof nachzugRiegelNehmenNachRuecklauf === "function") {

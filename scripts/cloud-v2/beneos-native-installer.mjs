@@ -29,6 +29,8 @@ import { packNeedsV14Migration, migrateSceneForV14, migrateActorForV14 } from ".
 import { zuInstallierendeSchluessel } from "../creature-installer/alternativen.mjs"
 import { tokenUpdatesAufteilen } from "./token-delta.mjs"
 import { routeAdresse } from "../beneos-asset-watcher.js"
+import { frischeUrteil, packStand, vermerkStand } from "./install-frische.mjs"
+import { leinwandFreigeben, wirfAusTexturCache, zeigeWieder } from "./install-textur-cache.mjs"
 import { Bahnsteuerung, runPool, retryAfterMs, entscheide429, reparaturKandidaten } from "./transfer-drossel.mjs"
 import { PACK_SOURCE_PREFIX, CLOUD_INSTALL_PREFIX, stripLeadSlash, toCloudAssetPath, installZiel } from "./install-ziel.mjs"
 
@@ -113,6 +115,40 @@ export const INSTALL_ERROR = {
 }
 
 /** Carries a classified category + optional HTTP status through the transfer layer. */
+/*
+ * DER FRISCHE KATALOG FUER DEN FRISCHEVERGLEICH (MO-103).
+ *
+ * Nur der Rueckfall braucht ihn, wenn die packInfo kein v traegt; im Streaming
+ * ist das der Normalfall. Drei Dinge, damit er die Installation nicht aufhaelt:
+ *
+ * - Frist. `listReleases` ruft fetch ohne Zeitgrenze. Haengt die Cloud-API,
+ *   stuende der Lauf vor dem Dialog bei "Loading manifest", bis der Browser
+ *   aufgibt. Nach KATALOG_FRIST_MS gilt der Abruf als gescheitert, und der
+ *   Lauf laedt, statt zu warten.
+ * - Merker. Ein Buendel mit neun Releases holte sonst neunmal den ganzen
+ *   Katalog (gemessen 1,1 bis 2,1 s und 170 KB je Abruf). Ein Abruf, der
+ *   juenger als KATALOG_MERKER_MS ist, gilt fuer alle.
+ * - Der Manager wird bei Bedarf angelegt (`ensureBeneosScenePacker`), wie an
+ *   den anderen Stellen. Wer sich nach dem Weltstart anmeldet, hat sonst keinen.
+ */
+const KATALOG_FRIST_MS  = 8000
+const KATALOG_MERKER_MS = 60000
+let _katalogMerker = null   // { zeit, liste: Promise<Array> }
+
+async function frischerKatalog() {
+  if (_katalogMerker && Date.now() - _katalogMerker.zeit < KATALOG_MERKER_MS) return _katalogMerker.liste
+  const mgr = window.BeneosScenePacker || await window.ensureBeneosScenePacker?.()
+  if (!mgr?.listReleases) throw new Error("scene packer unavailable")
+  let uhr = null
+  const frist = new Promise((_, nein) => { uhr = setTimeout(() => nein(new Error("catalog timeout")), KATALOG_FRIST_MS) })
+  const liste = Promise.race([mgr.listReleases({ refresh: true }), frist]).finally(() => clearTimeout(uhr))
+  const merker = { zeit: Date.now(), liste }
+  _katalogMerker = merker
+  // Ein gescheiterter Abruf wird nicht gemerkt; der naechste Lauf versucht es neu.
+  liste.catch(() => { if (_katalogMerker === merker) _katalogMerker = null })
+  return liste
+}
+
 class TransferError extends Error {
   constructor(message, category, status = null) {
     super(message)
@@ -806,6 +842,11 @@ export class BeneosNativeBattlemapInstaller {
     this._result = result
     this._startedAt = Date.now()
     this._importedScenes = []   // Task E: {id,name} of imported scenes
+    // Die Pfade, die dieser Lauf geschrieben hat, und die davon aus dem
+    // Textur-Cache geworfenen (MO-103 Weg 2B, siehe install-textur-cache.mjs).
+    this._ersetztePfade = new Set()
+    this._geworfenePfade = new Set()
+    this._freigegebeneSzene = null
     // Die Dokumentkennungen des Pakets, je Datei des Manifests. Sie wandern in
     // den Installationsvermerk, damit das Entfernen ohne Netz dieselbe Liste
     // hat wie mit Netz. Siehe die Begruendung an der Fuellstelle.
@@ -880,15 +921,16 @@ export class BeneosNativeBattlemapInstaller {
       const presentIds = targetSceneIds.filter(id => game.scenes?.get?.(id))
       this._allPresent  = targetSceneIds.length > 0 && presentIds.length === targetSceneIds.length
       const prior = this.#priorRecord()
-      this._stale = this.#isStale(prior)
+      this._prior = prior
+      await this.#pruefeFrische(packInfo, prior)
 
       // NICHT FRAGEN, WENN SICH NICHTS GEAENDERT HAT.
       //
       // Der Dialog warnt davor, gesetzte Tokens und Handarbeit in einer Szene
       // zu verlieren. Diese Warnung ist richtig, wenn die Szenen neu
       // geschrieben werden. Sie ist sinnlos, wenn das Release unveraendert und
-      // vollstaendig da ist, denn dann bewegt der Lauf ohnehin kein Byte:
-      // dieselbe Bedingung schaltet zwoelf Zeilen weiter unten `_skipSource`.
+      // vollstaendig da ist, denn dann ersetzt der Lauf keinen Inhalt der
+      // Szenen, sondern setzt nur die Beneos-Dokumente auf denselben Stand.
       //
       // Bis hierher fragte er trotzdem, weil er VOR der Signaturpruefung stand,
       // also bevor bekannt war, dass es nichts zu ueberschreiben gibt. Bei
@@ -896,10 +938,11 @@ export class BeneosNativeBattlemapInstaller {
       // neun Laeufe, die nichts taten. Betreiber am 02.09.2026: das stoert den
       // ganzen Installationsvorgang.
       //
-      // Die Bedingung ist dieselbe wie unten und wird deshalb hier einmal
-      // gerechnet, nicht zweimal formuliert.
-      this._unveraendert = !!prior && !this._stale && this._allPresent
-      if (this._unveraendert) this.overwrite = true
+      // Seit MO-103 entfaellt die Frage auch bei einem blossen Zweifel (Vermerk
+      // von vor MO-103, Katalog nicht erreichbar): dann werden die Dateien
+      // still neu geladen, aber nichts Neues behauptet. Die Regel steht in
+      // `frischeUrteil`.
+      if (this._frische.ohneRueckfrage) this.overwrite = true
 
       // Nur die GLEICHE Variante: #priorRecord faellt auf installs[0] zurueck,
       // und die Luecken einer anderen Variante gehoeren nicht zu diesem Lauf.
@@ -912,7 +955,7 @@ export class BeneosNativeBattlemapInstaller {
           presentCount: presentIds.length,
           totalCount:   targetSceneIds.length,
           installedAt:  prior?.installedAt || "",
-          stale:        this._stale,
+          stale:        this._frische.veraltet,
         })
         if (wahl === "abbruch") {
           this._cancelled = true
@@ -932,14 +975,14 @@ export class BeneosNativeBattlemapInstaller {
       // MO-095: fremd eingestufte Szenen erfragen, BEVOR heruntergeladen oder
       // in die Welt geschrieben wird. Ein Ja gibt sie fuer diesen Lauf frei.
       await this.#fremdeSzenenErfragen(jsons, targetSceneIds)
-      // Source-overwrite gating (user decision: release-signature gating). The
-      // source files are byte-identical when the release is unchanged, so a
-      // re-install of an up-to-date, fully-present release skips the download
-      // and only resets the documents. A stale release (newer signature or
-      // installed before the catalog's updated_date), a fresh install, or a
-      // partially-present one re-downloads everything so map updates reach the
-      // user. The verify pass re-fetches any locally-missing file regardless.
-      this._skipSource = this._unveraendert
+      // Quelldateien bleiben liegen, wenn das Release unveraendert und
+      // vollstaendig da ist; dann setzt der Lauf nur die Dokumente zurueck.
+      // Weicht der Stand aus der packInfo dieses Laufs vom Vermerk ab (MO-103),
+      // fehlt der Vermerk, fehlen Szenen oder besteht ein Zweifel, wird alles
+      // neu geladen, damit eine geaenderte Karte ankommt. Der Pruefdurchgang
+      // holt fehlende Dateien in jedem Fall.
+      this._skipSource = this._frische.ueberspringen
+      this._unveraendert = this._skipSource
 
       // Phase: pre-flight write check — fail fast + clearly if the host blocks writes
       this.#setzePhasenStatus("Checking write access")
@@ -971,6 +1014,9 @@ export class BeneosNativeBattlemapInstaller {
       // Phases: download -> import -> verify/repair (scene-scoped asset set
       // when applicable; #importDocuments reads this._sceneScope to filter).
       await this.#downloadAssets(installAssets)
+      // Vor dem Import und vor den Vorschaubildern: beide laden Texturen, und
+      // aus dem Cache kaeme sonst die alte Fassung (MO-103).
+      await this.#entladeErsetzte()
       await this.#importDocuments(jsons)
       // F1: a battlemap pack always ships scene documents. If the server
       // returned NO Scene.json at all (the entitlement gate keeps the binary
@@ -985,6 +1031,7 @@ export class BeneosNativeBattlemapInstaller {
       // sieht nur einen Teil des Pakets und naennte den Rest faelschlich.
       result.withdrawnScenes = this._sceneScope ? [] : this.#zurueckgezogeneSzenen()
       await this.#verifyAndRepair(installAssets)
+      await this.#entladeErsetzte()
       // F5: #importDocuments nulls the author-world scene.thumb path (it would
       // 404 here), so regenerate thumbnails from the now-uploaded backgrounds.
       await this.#regenerateSceneThumbs()
@@ -1004,6 +1051,7 @@ export class BeneosNativeBattlemapInstaller {
       // presence. Only on a real install (>=1 scene imported).
       this.progress.revealPhase?.("finalize", { status: "active" })
       await this.#recordInstallIfAny()
+      await this.#zeichneNeuNachErsatz()
       this.progress.revealPhase?.("finalize", { status: "done" })
 
       // Third-party upload converters (e.g. Media Optimizer) are transparent to
@@ -1056,6 +1104,8 @@ export class BeneosNativeBattlemapInstaller {
     } catch (err) {
       this.ausgang = "fehler"
       console.error("BeneosNativeBattlemapInstaller | failure", err)
+      // Eine fuer den Wurf freigegebene Szene auch nach einem Abbruch wieder zeigen.
+      await this.#zeichneNeuNachErsatz()
       this.progress.markFailed(err?.message || String(err))
       result.fatalError = String(err?.message || err)
       result.fatalCategory = result.fatalCategory || classifyTransferError(err, err?.status ?? null)
@@ -1165,25 +1215,62 @@ export class BeneosNativeBattlemapInstaller {
   }
 
   /**
-   * Is the locally-installed release older than the online version? True when
-   * the content signature changed, or the install predates the catalog's
-   * updated_date. No prior record => treat as stale (download fresh).
+   * Ist die lokale Installation aelter als die Variante online (MO-103)?
+   *
+   * Setzt `_packStand`, `_frischeSignatur` und `_frische`, das Urteil aus
+   * `frischeUrteil`: ueberspringen, ohne Rueckfrage, veraltet, Telemetrie.
+   *
+   * Bis MO-103 verglich diese Stelle `record.contentSignature`, und die kam aus
+   * dem Release-Katalog, den der Scenepacker die ganze Sitzung haelt. Nach einem
+   * Deploy stand dort alt gegen alt, und die neue Datei wurde nie geladen
+   * (bm_0119, 02.12.2026). Jetzt gilt der Stand aus der packInfo DIESES Laufs;
+   * nur ohne Merkmale wird der Katalog frisch geholt. Begruendung im Kopf von
+   * `install-frische.mjs`.
    */
-  #isStale(prior) {
-    if (!prior) return true
-    const sig = String(this.record?.contentSignature || "")
-    if (sig && prior.sourceSignature && prior.sourceSignature !== sig) {
-      // Telemetry: local install no longer matches the online signature, the
+  async #pruefeFrische(packInfo, prior) {
+    this._packStand = packStand(packInfo)
+    this._frischeSignatur = ""
+    let abrufGescheitert = false
+    if (!this._packStand && prior) {
+      try {
+        this._frischeSignatur = await this.#frischeKatalogSignatur()
+      } catch (e) {
+        abrufGescheitert = true
+        console.warn(`BeneosNativeInstaller | ${this.packageId}: fresh catalog signature unavailable, downloading instead of skipping`, e)
+      }
+    }
+    this._frische = frischeUrteil({
+      prior, allPresent: this._allPresent, packStand: this._packStand,
+      frischeSignatur: this._frischeSignatur, abrufGescheitert,
+      nachDatumVeraltet: this.#nachDatumVeraltet(prior), variante: this.record?.variant || "",
+    })
+    if (this._frische.telemetrie) {
+      // Telemetry: local install no longer matches the online release, the
       // module heals itself with a fresh download (throttled per reason).
       try { game.beneos?.analytics?.trackSelfRepair?.(this.record?.assetId || "", "signature_mismatch") } catch (_) {}
-      return true
     }
+    console.debug(`BeneosNativeInstaller | ${this.packageId}: source ${this._frische.ueberspringen ? "skipped" : "downloaded"} (${this._frische.grund})`)
+  }
+
+  /** Katalogdatum neuer als die Installation. Greift selten: der Server haelt das Datum bestehender Releases fest. */
+  #nachDatumVeraltet(prior) {
     const upd = String(this.record?.updatedDate || "")
-    if (upd && prior.installedAt) {
-      const i = Date.parse(prior.installedAt), u = Date.parse(upd)
-      if (Number.isFinite(i) && Number.isFinite(u) && i < u) return true
-    }
-    return false
+    if (!upd || !prior?.installedAt) return false
+    const i = Date.parse(prior.installedAt), u = Date.parse(upd)
+    return Number.isFinite(i) && Number.isFinite(u) && i < u
+  }
+
+  /**
+   * Die Katalog-Signatur dieses Release, frisch vom Server. Nur der Rueckfall,
+   * wenn die packInfo keine Merkmale traegt. Wirft, wenn kein Wert zu haben
+   * ist; der Aufrufer laedt dann.
+   */
+  async #frischeKatalogSignatur() {
+    const liste = await frischerKatalog()
+    const eintrag = (liste || []).find(r => r?.release_dir === this.record?.releaseDir)
+    const sig = String(eintrag?.content_signature || "")
+    if (!sig) throw new Error(`no catalog signature for ${this.record?.releaseDir}`)
+    return sig
   }
 
   /**
@@ -1652,6 +1739,13 @@ export class BeneosNativeBattlemapInstaller {
     const sceneIds = this.#eigeneImportierteSzenen().map(s => String(s.id)).filter(Boolean)
     if (!sceneIds.length) return
     try {
+      // Signatur und Stand fuer den Vermerk (MO-103). Was ein uebersprungener
+      // oder ein auf Szenen verengter Lauf vermerkt, regelt `vermerkStand`.
+      const stand = vermerkStand({
+        prior: this._prior, uebersprungen: !!this._skipSource, packStand: this._packStand,
+        frischeSignatur: this._frischeSignatur, katalogSignatur: this.record.contentSignature,
+        verengt: !!this._sceneScope,
+      })
       // Der Modus wird an der Wirkung abgelesen, nicht am Schalter.
       //
       // `_streamTargets` fuellt sich ausschliesslich im Streaming-Zweig von
@@ -1665,7 +1759,8 @@ export class BeneosNativeBattlemapInstaller {
         variant:         this.record.variant || "",
         assetId:         this.record.assetId || "",
         sceneIds,
-        sourceSignature: this.record.contentSignature || "",
+        sourceSignature: stand.sourceSignature,
+        packStand:       stand.packStand,
         sceneCount:      sceneIds.length,
         mode:            this._streamTargets?.size > 0 ? "stream" : "download",
         // Karten fuer den Rechtsklick ohne Netz, Zielpfade fuer das Entfernen
@@ -2956,6 +3051,7 @@ export class BeneosNativeBattlemapInstaller {
     const up = await this.#safeUpload(dir, new File([blob], file, { type: blob.type }))
     if (!up.ok) return { ok: false, category: up.category, error: up.error }
     this.#noteUploadRename(a, file, up.path)
+    this._ersetztePfade?.add(this.#installedPath(a))
     return { ok: true }
   }
 
@@ -2982,6 +3078,56 @@ export class BeneosNativeBattlemapInstaller {
       console.warn(`BeneosNativeInstaller | upload converted by another module: ${a.target} -> ${actual}`)
     }
     this._result.totals.convertedUploads = this._uploadRemap.size
+  }
+
+  /**
+   * Die geschriebenen Pfade aus Foundrys Textur-Cache werfen (MO-103 Weg 2B).
+   *
+   * Laeuft nach jeder Schreibphase und leert die Liste dabei, damit der zweite
+   * Aufruf nur die Nachzuegler der Reparatur sieht. Ein uebersprungener Lauf
+   * hat nichts geschrieben und wirft nichts.
+   */
+  async #entladeErsetzte() {
+    if (!this._ersetztePfade?.size) return
+    const pfade = [...this._ersetztePfade]
+    this._ersetztePfade.clear()
+    try {
+      // Zuerst die Leinwand freigeben, wenn sie eine dieser Texturen zeigt:
+      // eine geworfene Textur unter einer gezeichneten Szene bricht Foundrys
+      // naechstes Zeichnen (siehe leinwandFreigeben).
+      const frei = await leinwandFreigeben(pfade, { leinwand: globalThis.canvas, herkunft: document.baseURI })
+      if (frei) this._freigegebeneSzene = frei
+      const geworfen = await wirfAusTexturCache(pfade, { assets: globalThis.PIXI?.Assets, herkunft: document.baseURI })
+      for (const p of geworfen) this._geworfenePfade.add(p)
+      if (geworfen.length) console.debug(`Beneos Installer | ${this.packageId}: ${geworfen.length} ersetzte Textur(en) aus dem Cache geworfen`)
+    } catch (err) {
+      // Ein Cache, der sich nicht leeren laesst, darf die Installation nicht
+      // scheitern lassen. Die Karte zeigt dann bis zum Neuladen die alte Fassung.
+      console.debug(`Beneos Installer | ${this.packageId}: Textur-Cache nicht geleert`, err)
+    }
+  }
+
+  /**
+   * Die Szene wieder zeigen, die `#entladeErsetzte` fuer den Wurf freigegeben hat.
+   *
+   * Nur dann, und einmal: eine Szene ohne ersetzte Textur bleibt unberuehrt,
+   * denn ein Neuzeichnen setzt laufende Videos auf den Anfang. Laeuft auch nach
+   * einem Abbruch, sonst bliebe die Leinwand leer. Ein Video startet danach
+   * ueber `game.video.play`; vor der ersten Nutzergeste haelt Foundry es
+   * zurueck (`game.video.locked`), und ein Kunde hat bis hier mindestens auf
+   * "Install" geklickt.
+   */
+  async #zeichneNeuNachErsatz() {
+    const id = this._freigegebeneSzene
+    if (!id) return
+    this._freigegebeneSzene = null
+    try {
+      if (await zeigeWieder(id, { szenen: globalThis.game?.scenes })) {
+        console.debug(`Beneos Installer | ${this.packageId}: Szene nach Ersatz wieder gezeigt`)
+      }
+    } catch (err) {
+      console.debug(`Beneos Installer | ${this.packageId}: Neuzeichnen nach Ersatz gescheitert`, err)
+    }
   }
 
   /** Where an asset actually lives on the server (converted name when a third-party module renamed it). */
