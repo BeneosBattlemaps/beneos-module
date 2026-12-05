@@ -171,7 +171,7 @@ test("Schluessel steht in jeder Sprachdatei aus module.json, englischer Wortlaut
     const text = JSON.parse(readFileSync(new URL(path, wurzel), "utf8"))[NEU]
     assert.equal(typeof text, "string", `${lang}: Schluessel fehlt`)
     assert.ok(text.trim().length > 0, `${lang}: leer`)
-    assert.ok(!/[–—]/.test(text), `${lang}: Gedankenstrich`)
+    assert.ok(!/[\u2013\u2014]/.test(text), `${lang}: Gedankenstrich`)
   }
   const en = JSON.parse(readFileSync(new URL("lang/en.json", wurzel), "utf8"))[NEU]
   assert.equal(en, "This asset can't be downloaded right now. Please try again later.")
