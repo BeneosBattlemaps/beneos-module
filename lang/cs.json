@@ -2483,7 +2483,7 @@
   "BENEOS.Stream.Intro.What": "Vydání nainstaluje do tohoto světa své scény, deníky a dokumenty a ke každé scéně statický obrázek. Video, zvuk a velké obrázky bytostí zůstávají na našich serverech a přicházejí během hraní. Vydání, které dřív zabralo několik gigabajtů, nyní zabere jen pár megabajtů tvého světa.",
   "BENEOS.Stream.Intro.Players": "Tvoji hráči načítají video z našich serverů, ne z tvého počítače. Každý má plnou rychlost, ať je kdekoli na světě, a už nezáleží ani na tom, kde jsi ty.",
   "BENEOS.Stream.Intro.Cost": "Bez připojení se streamovaná mapa otevře jen tehdy, pokud sis ji ponechal offline, a velké obrázky stvoření, která nestojí na žádné ponechané mapě, ukazují zástupný obrázek, dokud se spojení neobnoví. Již otevřená mapa zůstává na obrazovce. Nic se neztratí a nic se nepoškodí.",
-  "BENEOS.Stream.Intro.Offline": "Hraješ někde úplně bez internetu? Právě proto drží lišta úložiště v seznamu map celé mapy na tvém disku. Platí pro mapy a pro bytosti, které na nich stojí. Tyto bytosti se do offline limitu nezapočítávají. Kliknutím na lištu si přečteš víc. Většina skupin to nikdy nepotřebuje.",
+  "BENEOS.Stream.Intro.Offline": "Hraješ někde úplně bez internetu? Právě proto drží lišta úložiště v seznamu map celé mapy na tvém disku. Kliknutím na lištu si přečteš víc. Většina skupin to nikdy nepotřebuje.",
   "BENEOS.Stream.Intro.Existing": "Nic, co už je v tomto světě nainstalováno, se nemění.",
   "BENEOS.Stream.Intro.Download.Lead": "Tvůj účet je nastaven na plné stahování.",
   "BENEOS.Stream.Intro.Download.What": "Vydání nainstaluje do tohoto světa vše včetně videa a zvuku. Na našich serverech nezůstává nic, takže se během hraní nic nestahuje.",

@@ -2483,7 +2483,7 @@
   "BENEOS.Stream.Intro.What": "A release installs its scenes, journals and documents into this world, with a still picture for every scene. The video, the sound and the large creature pictures stay on our servers and arrive while you play. A release that used to fill several gigabytes now takes a few megabytes of your world.",
   "BENEOS.Stream.Intro.Players": "Your players load the video from our servers, not from your computer. Everyone gets full speed, wherever in the world they sit, and it no longer matters where you sit either.",
   "BENEOS.Stream.Intro.Cost": "Without a connection, a streamed map only opens if you kept it offline, and the large pictures of creatures that are not on a kept map show a placeholder until the connection is back. A map that is already open stays on screen. Nothing is lost and nothing is damaged.",
-  "BENEOS.Stream.Intro.Offline": "Playing somewhere with no internet at all? The storage bar in the map list keeps whole maps on your disk for that. It covers maps and the creatures standing on them. Those creatures do not count toward your offline quota. Click the bar to read more. Most groups never need it.",
+  "BENEOS.Stream.Intro.Offline": "Playing somewhere with no internet at all? The storage bar in the map list keeps whole maps on your disk for that. Click the bar to read more. Most groups never need it.",
   "BENEOS.Stream.Intro.Existing": "Nothing already installed in this world changes.",
   "BENEOS.Stream.Intro.Download.Lead": "Your account is set to full download.",
   "BENEOS.Stream.Intro.Download.What": "A release installs everything into this world, video and sound included. Nothing stays on our servers, so nothing is fetched while you play.",

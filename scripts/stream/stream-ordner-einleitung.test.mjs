@@ -69,6 +69,31 @@ for (const [sprache, texte] of Object.entries(sprachen)) {
   gleich(`${sprache}: kein Schluessel ${CREATURES}`, CREATURES in texte, false)
 }
 
+/*
+ * AUCH DIE EINFUEHRUNG SCHWEIGT UEBER DIE KREATUREN (stre-T-870, Betreiber-
+ * entscheid 05.12.2026 18:01). BENEOS.Stream.Intro.Offline trug seit
+ * stre-T-843/T-844 zwei Saetze dazu: dass die Speicherleiste auch die
+ * Kreaturen auf den Karten haelt und dass sie nicht aufs Kontingent zaehlen.
+ * Beide fallen in allen Sprachen weg, der Rest bleibt wortgleich. Der Kern
+ * jedes weggefallenen Satzpaars steht hier, damit er nicht zurueckkommt.
+ */
+abschnitt("Die Einfuehrung nennt die Kreaturen nicht mehr")
+const INTRO = "BENEOS.Stream.Intro.Offline"
+const INTRO_KREATUREN = {
+  ca: "criatures que hi ha", cs: "bytosti, které na nich stojí", de: "die Kreaturen, die darauf stehen",
+  en: "creatures standing on them", es: "criaturas que hay en ellos", fr: "créatures qui s'y trouvent",
+  it: "creature che vi si trovano", ja: "その上にいるクリーチャー", ko: "그 위에 있는 크리처",
+  pl: "stworów, które na nich stoją", "pt-BR": "criaturas que estão neles", "pt-PT": "criaturas que estão neles",
+  ru: "существ, которые на них стоят", "zh-TW": "站在地圖上的生物",
+}
+gleich("en: Einfuehrung wortgleich ohne die beiden Saetze", sprachen.en[INTRO],
+  "Playing somewhere with no internet at all? The storage bar in the map list keeps whole maps on your disk for that. Click the bar to read more. Most groups never need it.")
+gleich("jede Sprachdatei hat einen Kern in der Liste", Object.keys(sprachen).every(s => s in INTRO_KREATUREN), true)
+for (const [sprache, texte] of Object.entries(sprachen)) {
+  gleich(`${sprache}: Einfuehrung ohne Kreaturen-Satz`, String(texte[INTRO] ?? "").includes(INTRO_KREATUREN[sprache] ?? "\u0000"), false)
+  gleich(`${sprache}: Einfuehrung vorhanden`, String(texte[INTRO] ?? "").length > 40, true)
+}
+
 abschnitt("Beide Schluessel in jeder Sprachdatei, mit Platzhalter {n}")
 gleich("es gibt Sprachdateien", Object.keys(sprachen).length >= 13, true)
 for (const [sprache, texte] of Object.entries(sprachen)) {
