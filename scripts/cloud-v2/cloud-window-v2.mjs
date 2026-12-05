@@ -28,6 +28,7 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { V2_FILTER_DEFS } from "./filter-defs.mjs"
+import { installiereNacheinander } from "./bulk-lauf.mjs"
 import { herkunftIconUrl, herkunftFarbe } from "./origin-schluessel.mjs"
 import { BeneosAnalytics } from "../beneos_analytics.js"
 import { BeneosCloudLogin } from "../beneos_cloud.js"
@@ -3262,16 +3263,12 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
       // Drawer, wo die Kreatur ungefragt mitkommt.
       const vorgang = cloud.neuerErwerbsvorgang?.() ?? ""
       const kontext = { gated: true, surface: "search", interaction: vorgang }
-      await this.#withSuppressedInfoToasts(async () => {
-        for (const key of keys) {
-          if (this._bulkInstall?.cancelled) break
-          this.notifyInstallStarted?.(key)
-          if (type === "token") await cloud.importTokenFromCloud?.(key, undefined, false, kontext)
-          else if (type === "item")  await cloud.importItemFromCloud?.(key, undefined, false, kontext)
-          else if (type === "spell") await cloud.importSpellsFromCloud?.(key, undefined, false, kontext)
-          this.#tickInstallProgress()
-        }
-      })
+      await this.#withSuppressedInfoToasts(() => installiereNacheinander({
+        keys, type, cloud, kontext,
+        abgebrochen: () => !!this._bulkInstall?.cancelled,
+        beiStart: (key) => this.notifyInstallStarted?.(key),
+        beiTick: () => this.#tickInstallProgress(),
+      }))
     } finally {
       cloud.noWorldImport = prevNoWorldImport
     }
@@ -3450,15 +3447,12 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     if (!ok) return;
     const keys = [...this.selectedKeys]
     this.#showInstallProgress(keys.length)
-    await this.#withSuppressedInfoToasts(async () => {
-      for (const k of keys) {
-        this.notifyInstallStarted(k)
-        if (type === "token") await cloud.importTokenFromCloud?.(k, undefined, false, { gated: true })
-        else if (type === "item")  await cloud.importItemFromCloud?.(k, undefined, false, { gated: true })
-        else if (type === "spell") await cloud.importSpellsFromCloud?.(k, undefined, false, { gated: true })
-        this.#tickInstallProgress()
-      }
-    })
+    await this.#withSuppressedInfoToasts(() => installiereNacheinander({
+      keys, type, cloud, kontext: { gated: true },
+      abgebrochen: () => false,
+      beiStart: (key) => this.notifyInstallStarted(key),
+      beiTick: () => this.#tickInstallProgress(),
+    }))
     this.#hideInstallProgress()
   }
 
