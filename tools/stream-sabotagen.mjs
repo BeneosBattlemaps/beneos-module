@@ -2658,6 +2658,18 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["ohne sh im PATH liefert shPfad einen PATH, in dem sh.exe liegt", "ein Handlauf mit nur Git\\cmd im PATH startet sh mit dem gelieferten PATH"], ersetze: [[REGRESSION, "  return `${path.win32.join(wurzel, \"mingw64\", \"bin\")};${usrBin};${alt}`\n", "  return `${path.win32.join(wurzel, \"mingw64\", \"bin\")};${alt}`\n"]] }, // W49 (MO-093)
   { satz: "wachen", ziel: ["hauptprogramm setzt den sh-Pfad nach der Abweisung und vor dem ersten Satz"], ersetze: [[REGRESSION, "  const mitSh = shPfad(process.env)\n", "  const mitSh = null\n"]] }, // W50 (MO-093)
   { satz: "wachen", ziel: ["Gegenwert: steht sh schon im PATH, liefert shPfad null"], ersetze: [[REGRESSION, "  if (shImPfad(alt, gibt)) return null\n", ""]] }, // W51 (MO-093)
+  // Quelle unter dem Haken (MO-130). W52: die Wurzelsuche erbt GIT_DIR des
+  // verlinkten Baums wieder, wie bis MO-130. W53: der Index des Hakens wird
+  // nicht geerbt, ein Teilcommit saehe den Standardindex. W54: gelesen wird
+  // von tools/haken aus; die Pfadangabe :(glob)tools/haken/wachen/*.sh gilt
+  // dort relativ zu tools/haken und trifft nichts. Den relativen Index loest
+  // git nach der Suche an der Wurzel auf, an ihm liegt das Rot nicht.
+  // W55: ein gesetztes GIT_WORK_TREE gilt nicht mehr als Wurzel, ein
+  // Arbeitsbaum ohne .git faellt auf die Platte.
+  { satz: "wachen", ziel: ["verlinkter Baum mit GIT_DIR des Hakens: der Satz liest den Index", "Teilcommit im verlinkten Baum: der Satz liest den Index des Commits"], ersetze: [[WACHEN_TEST, "{ encoding: \"utf8\", env: suche, stdio: [\"ignore\", \"pipe\", \"ignore\"] }", "{ encoding: \"utf8\", stdio: [\"ignore\", \"pipe\", \"ignore\"] }"]] }, // W52 (MO-130)
+  { satz: "wachen", ziel: ["Teilcommit im verlinkten Baum: der Satz liest den Index des Commits"], ersetze: [[WACHEN_TEST, "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\" })", "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\", env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== \"GIT_INDEX_FILE\")) })"]] }, // W53 (MO-130)
+  { satz: "wachen", ziel: ["Gegenprobe ohne Git-Variablen: der verlinkte Baum liest den Index", "Haupt-Klon mit relativem GIT_INDEX_FILE: der Satz liest den Index"], ersetze: [[WACHEN_TEST, "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\" })", "const g = (...a) => execFileSync(\"git\", [\"-C\", HIER, ...a], { encoding: \"utf8\" })"]] }, // W54 (MO-130)
+  { satz: "wachen", ziel: ["GIT_DIR und GIT_WORK_TREE auf einen Baum ohne .git: der Satz liest den Index"], ersetze: [[WACHEN_TEST, "  if (process.env.GIT_WORK_TREE) top = resolve(process.env.GIT_WORK_TREE)\n  else try {", "  try {"]] }, // W55 (MO-130)
   // ------------------------------------------------------------- lesemenge
   // MO-086 (G11): Auswahl nach Lesemenge, Nachmessung, Sperrklinken, Spur, G10.
   { satz: "lesemenge", ziel: ["nur fremde Datei vorgemerkt: x laeuft nicht", "alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht"], ersetze: [[HAKEN, "    lm_hat gemessen \"$w_satz\" && return 1", "    lm_hat gemessen \"$w_satz\" && return 0"]] }, // L1

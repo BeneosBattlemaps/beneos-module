@@ -47,7 +47,7 @@
  * Lauf:  node tools/haken/wachen.test.mjs
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -62,6 +62,61 @@ const ORDNER = join(HIER, "wachen")
 function nichtMessbar(grund) {
   console.log(`NICHT MESSBAR: ${grund}`)
   process.exit(2)
+}
+
+/**
+ * Kern und Wachendateien so, wie der Haken sie laedt: aus dem Index. Liefe
+ * der Satz gegen die Platte, saehe er im Haken eine andere Fassung als der
+ * Kern, und eine nur vorgemerkte Kuerzung bliebe gruen. Ist dieser Ordner
+ * nicht Teil eines Arbeitsbaums (die Sabotagekopie hat kein `.git`), gilt
+ * die Platte. Die Umgebung bleibt geerbt, samt GIT_INDEX_FILE des Hakens.
+ *
+ * Die Wurzel sucht git OHNE GIT_DIR und GIT_WORK_TREE (MO-130). Im
+ * verlinkten Baum setzt git dem Haken GIT_DIR absolut; dann hielt
+ * `git -C tools/haken rev-parse --show-toplevel` den Ordner tools/haken fuer
+ * die Wurzel, und der Satz las bis MO-130 in jedem verlinkten Baum die
+ * Platte. Nennt die Umgebung GIT_WORK_TREE, ist das die Wurzel, auch fuer
+ * einen Arbeitsbaum ohne `.git`. Gelesen wird danach mit der geerbten
+ * Umgebung: GIT_INDEX_FILE ist beim Teilcommit ein eigener Index, und ein
+ * relativer Pfad (im Haupt-Klon `.git/index`) meint die Wurzel, an der
+ * `-C top` ihn auch aufloest.
+ */
+function quelle() {
+  let top = null
+  const suche = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "GIT_DIR" && k !== "GIT_WORK_TREE"))
+  if (process.env.GIT_WORK_TREE) top = resolve(process.env.GIT_WORK_TREE)
+  else try {
+    top = execFileSync("git", ["-C", HIER, "rev-parse", "--show-toplevel"], { encoding: "utf8", env: suche, stdio: ["ignore", "pipe", "ignore"] }).trim()
+  } catch { /* kein Arbeitsbaum: Platte */ }
+  if (top && resolve(top, "tools/haken") === resolve(HIER)) {
+    const g = (...a) => execFileSync("git", ["-C", top, ...a], { encoding: "utf8" })
+    try {
+      const namen = g("ls-files", "--", ":(glob)tools/haken/wachen/*.sh").split("\n").filter(Boolean).sort()
+      return {
+        art: "Index",
+        kern: g("show", ":tools/haken/pre-commit"),
+        fragment: Object.fromEntries(namen.map((p) => [p.replace(/^.*\//, "").replace(/\.sh$/, ""), g("show", `:${p}`)])),
+      }
+    } catch (e) {
+      nichtMessbar(`Index nicht lesbar: ${String(e.message).split("\n")[0]}`)
+    }
+  }
+  const dateien = existsSync(ORDNER) ? readdirSync(ORDNER).filter((n) => n.endsWith(".sh")).sort() : []
+  return {
+    art: "Platte",
+    kern: readFileSync(KERN, "utf8"),
+    fragment: Object.fromEntries(dateien.map((n) => [n.replace(/\.sh$/, ""), readFileSync(join(ORDNER, n), "utf8")])),
+  }
+}
+const QUELLE = quelle()
+console.log(`wachen: Kern und Wachendateien aus ${QUELLE.art === "Index" ? "dem Index" : "der Platte"}`)
+// Zeigemodus fuer die Probe "Quelle unter dem Haken" (MO-130): nur die Quelle
+// ausgeben und enden, bevor der Satz ALT, die Regression oder Wegwerf-Repos anfasst.
+// Ein Argument, das Haken und Regression nie uebergeben, keine Umgebungsvariable,
+// und Austritt 3: ein Lauf ohne Proben gilt nie als gruen.
+if (process.argv.includes("--quelle-zeigen")) {
+  console.log(`QUELLE ${JSON.stringify({ art: QUELLE.art, fragment: QUELLE.fragment })}`)
+  process.exit(3)
 }
 
 // Unter `tools/stream-sabotagen.mjs` liegt dieser Satz in einer Kopie ohne
@@ -144,40 +199,6 @@ function regressionsliste(art) {
   return r.stdout.split("\n").filter(Boolean).map((z) => z.split("\t")[0])
 }
 
-/**
- * Kern und Wachendateien so, wie der Haken sie laedt: aus dem Index. Liefe
- * der Satz gegen die Platte, saehe er im Haken eine andere Fassung als der
- * Kern, und eine nur vorgemerkte Kuerzung bliebe gruen. Ist dieser Ordner
- * nicht Teil eines Arbeitsbaums (die Sabotagekopie hat kein `.git`), gilt
- * die Platte. Die Umgebung bleibt geerbt, samt GIT_INDEX_FILE des Hakens.
- */
-function quelle() {
-  let top = null
-  try {
-    top = execFileSync("git", ["-C", HIER, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
-  } catch { /* kein Arbeitsbaum: Platte */ }
-  if (top && resolve(top, "tools/haken") === resolve(HIER)) {
-    const g = (...a) => execFileSync("git", ["-C", top, ...a], { encoding: "utf8" })
-    try {
-      const namen = g("ls-files", "--", ":(glob)tools/haken/wachen/*.sh").split("\n").filter(Boolean).sort()
-      return {
-        art: "Index",
-        kern: g("show", ":tools/haken/pre-commit"),
-        fragment: Object.fromEntries(namen.map((p) => [p.replace(/^.*\//, "").replace(/\.sh$/, ""), g("show", `:${p}`)])),
-      }
-    } catch (e) {
-      nichtMessbar(`Index nicht lesbar: ${String(e.message).split("\n")[0]}`)
-    }
-  }
-  const dateien = existsSync(ORDNER) ? readdirSync(ORDNER).filter((n) => n.endsWith(".sh")).sort() : []
-  return {
-    art: "Platte",
-    kern: readFileSync(KERN, "utf8"),
-    fragment: Object.fromEntries(dateien.map((n) => [n.replace(/\.sh$/, ""), readFileSync(join(ORDNER, n), "utf8")])),
-  }
-}
-const QUELLE = quelle()
-console.log(`wachen: Kern und Wachendateien aus ${QUELLE.art === "Index" ? "dem Index" : "der Platte"}`)
 const KERNTEXT = QUELLE.kern
 const FRAGMENT = QUELLE.fragment
 const NEUTEXT = [KERNTEXT, ...Object.values(FRAGMENT)].join("\n")
@@ -467,5 +488,63 @@ p.gleich("exit 0: die Datei lief wirklich", r11.marke("exit"), true)
 p.gleich("Unterordner: die Datei darin laeuft nicht", r12.marke("unterordner") || l12.aus.includes("alt/x.sh"), false)
 p.gleich("Unterordner: die Datei daneben laeuft", l12.aus.includes("pre-commit: ok  probe-a"), true)
 if (process.env.WACHEN_ZEIG) console.log([l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12][Number(process.env.WACHEN_ZEIG) - 1]?.aus)
+
+p.abschnitt("Quelle unter dem Haken (MO-130)")
+{
+  // Gemessen am 04.12.2026: git setzt dem Haken im Haupt-Klon nur
+  // GIT_INDEX_FILE=.git/index, beim Teilcommit einen eigenen Index, im
+  // verlinkten Baum GIT_DIR und GIT_INDEX_FILE absolut. In jedem Fall muss
+  // dieser Satz die vorgemerkte Fassung lesen, nicht die Platte. Eine Kopie
+  // dieses Satzes laeuft im Wegwerf-Repo im Zeigemodus.
+  const d = mkdtempSync(join(tmpdir(), "wachen-quelle-"))
+  temp.push(d)
+  const haupt = join(d, "haupt"), baum = join(d, "baum")
+  const git = (cwd, zusatz, ...a) => execFileSync("git", ["-c", "user.name=wachen", "-c", "user.email=wachen@example.invalid",
+    "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd, env: { ...env, ...zusatz }, encoding: "utf8" }).trim()
+  const x = (wurzel) => join(wurzel, "tools/haken/wachen/x.sh")
+  mkdirSync(join(haupt, "tools/haken/wachen"), { recursive: true })
+  mkdirSync(join(haupt, "tools/lib"), { recursive: true })
+  writeFileSync(join(haupt, "tools/haken/wachen.test.mjs"), readFileSync(fileURLToPath(import.meta.url)))
+  writeFileSync(join(haupt, "tools/lib/foundry-attrappe.mjs"), readFileSync(join(HIER, "..", "lib", "foundry-attrappe.mjs")))
+  writeFileSync(join(haupt, "tools/haken/pre-commit"), KERNTEXT)
+  writeFileSync(x(haupt), "# BASIS\n")
+  git(haupt, {}, "init", "-q")
+  git(haupt, {}, "add", "tools")
+  git(haupt, {}, "commit", "-q", "--no-verify", "-m", "basis")
+  git(haupt, {}, "worktree", "add", "-q", "--detach", baum, "HEAD")
+  for (const w of [haupt, baum]) {
+    writeFileSync(x(w), "# INDEX\n")
+    git(w, {}, "add", "tools/haken/wachen/x.sh")
+    writeFileSync(x(w), "# PLATTE\n")
+  }
+  const baumGit = git(baum, {}, "rev-parse", "--absolute-git-dir")
+  // Der Teilcommit (`git commit -- <pfad>`) prueft einen eigenen Index.
+  const teilIndex = join(baumGit, "next-index-probe.lock")
+  copyFileSync(join(baumGit, "index"), teilIndex)
+  const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: baum, env, input: "# INDEX2\n", encoding: "utf8" }).trim()
+  git(baum, { GIT_INDEX_FILE: teilIndex }, "update-index", "--cacheinfo", `100644,${blob},tools/haken/wachen/x.sh`)
+
+  // Ein Arbeitsbaum ohne `.git` neben dem Repo, wie ihn GIT_DIR und
+  // GIT_WORK_TREE zusammen beschreiben; auf der Platte steht PLATTE.
+  const fremd = join(d, "fremd")
+  mkdirSync(join(fremd, "tools/haken/wachen"), { recursive: true })
+  mkdirSync(join(fremd, "tools/lib"), { recursive: true })
+  for (const f of ["tools/haken/wachen.test.mjs", "tools/lib/foundry-attrappe.mjs", "tools/haken/pre-commit"]) copyFileSync(join(haupt, f), join(fremd, f))
+  writeFileSync(x(fremd), "# PLATTE\n")
+
+  const liest = (cwd, zusatz) => {
+    const r = spawnSync(process.execPath, ["tools/haken/wachen.test.mjs", "--quelle-zeigen"],
+      { cwd, env: { ...env, ...zusatz }, encoding: "utf8", timeout: 60_000 })
+    const m = /^QUELLE (.*)$/m.exec(r.stdout ?? "")
+    if (!m) return `keine Quelle (rc ${r.status})`
+    const q = JSON.parse(m[1])
+    return `${q.art}: ${(q.fragment.x ?? "").trim()}`
+  }
+  p.gleich("Gegenprobe ohne Git-Variablen: der verlinkte Baum liest den Index", liest(baum, {}), "Index: # INDEX")
+  p.gleich("verlinkter Baum mit GIT_DIR des Hakens: der Satz liest den Index", liest(baum, { GIT_DIR: baumGit, GIT_INDEX_FILE: join(baumGit, "index") }), "Index: # INDEX")
+  p.gleich("Haupt-Klon mit relativem GIT_INDEX_FILE: der Satz liest den Index", liest(haupt, { GIT_INDEX_FILE: ".git/index" }), "Index: # INDEX")
+  p.gleich("Teilcommit im verlinkten Baum: der Satz liest den Index des Commits", liest(baum, { GIT_DIR: baumGit, GIT_INDEX_FILE: teilIndex }), "Index: # INDEX2")
+  p.gleich("GIT_DIR und GIT_WORK_TREE auf einen Baum ohne .git: der Satz liest den Index", liest(fremd, { GIT_DIR: join(haupt, ".git"), GIT_WORK_TREE: fremd }), "Index: # INDEX")
+}
 
 p.ende()

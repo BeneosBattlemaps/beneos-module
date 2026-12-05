@@ -3622,6 +3622,7 @@
     "tools/haken/wachen/basis.sh",
     "tools/haken/wachen/modul.sh",
     "tools/haken/wachen/stre.sh",
+    "tools/haken/wachen/x.sh",
     "tools/lib/foundry-attrappe.mjs",
     "tools/regression.mjs",
     "tools/stream-sabotagen.mjs"
