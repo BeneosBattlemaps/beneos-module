@@ -867,6 +867,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Ошибка при импорте заклинания из Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "Это токен верности с более раннего месяца. Он доступен только для покровителей, которые были активны в этом месяце.",
   "BENEOS.Cloud.Notification.RefusedTier": "Ваш текущий уровень подписки не включает этот ресурс.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Сейчас этот ресурс нельзя загрузить. Попробуйте позже.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Ошибка при импорте боевой карты из Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Боевая карта сохранена как {newName} (оригинал: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "Файл был переименован на .webm для обхода безопасности FoundryVTT. Это по-прежнему файл ZIP.",

@@ -8,6 +8,7 @@ import { packNeedsV14Migration, migrateActorForV14 } from "./cloud-v2/beneos-v14
 // Nicht pack.importDocument: Monk's Enhanced Journal 14.02 bricht es auf V14, siehe die Datei.
 import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
 import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
+import { nichtVeroeffentlicht } from "./cloud-v2/nicht-veroeffentlicht.mjs"
 import { anmeldungVerloren } from "./cloud-v2/anmeldung-verloren.mjs"
 import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
 import { anmeldeAnfrage, foundryManagerAnfrage } from "./cloud-v2/anmelde-anfrage.mjs"
@@ -553,6 +554,7 @@ async function _beneosRefreshOpenPackWindows(pack) {
 // is "Token" | "Item" | "Spell" and matches the ImportError* key suffix.
 function _beneosRefusalMessage(kind, data) {
   const reason = String(data?.reason || "")
+  if (nichtVeroeffentlicht(data)) return game.i18n.localize("BENEOS.Cloud.Notification.RefusedNotPublished")
   if (reason === "loyalty") return game.i18n.localize("BENEOS.Cloud.Notification.RefusedLoyalty")
   if (reason === "tier") return game.i18n.localize("BENEOS.Cloud.Notification.RefusedTier")
   return game.i18n.localize(`BENEOS.Cloud.Notification.ImportError${kind}`)
@@ -2194,8 +2196,9 @@ export class BeneosCloud {
 
   // Published-asset allowlist (filename-keyed per type), delivered by the cloud
   // get_content endpoint. Lets the search engine hide catalog entries that are
-  // not assigned to any tier yet. Stored as normalised Sets; only refreshed on
-  // a full fetch (the server sends `published: null` on delta polls).
+  // not assigned to any tier yet. Stored as normalised Sets. The server sends it
+  // with every get_content answer, full or delta; an answer without it keeps the
+  // last set.
   setPublishedSet(published) {
     if (!published || typeof published !== "object") return
     const toSet = (arr) => {
@@ -2225,8 +2228,8 @@ export class BeneosCloud {
 
   // Free allowlist (assets in any "Free" tier), delivered by get_content. The
   // single dynamic source of truth for free status: change the Free tier in the
-  // admin panel and the next full fetch reflects it. Only refreshed on a full
-  // fetch (server sends `free: null` on delta polls).
+  // admin panel and the next fetch reflects it. Sent with every get_content
+  // answer like the published allowlist; an answer without it keeps the last set.
   setFreeSet(free) {
     if (!free || typeof free !== "object") return
     const toSet = (arr) => {
@@ -2372,16 +2375,17 @@ export class BeneosCloud {
         } else {
           game.beneos.cloud.setAvailableContent(data.data)
         }
-        // Published allowlist: only present on a full fetch; kept across delta
-        // polls so the search engine can hide not-yet-published catalog entries.
+        // Published allowlist: sent with every answer, full or delta. An answer
+        // without it keeps the last set, so the search engine can still hide
+        // not-yet-published catalog entries.
         if (data.data?.published) {
           game.beneos.cloud.setPublishedSet(data.data.published)
         }
-        // Free allowlist (dynamic Free-tier membership) — same full-fetch contract.
+        // Free allowlist (dynamic Free-tier membership), same contract.
         if (data.data?.free) {
           game.beneos.cloud.setFreeSet(data.data.free)
         }
-        // Loyalty allowlist (monthly rewards without a tier link) — same contract.
+        // Loyalty allowlist (monthly rewards without a tier link), same contract.
         // Drives the reason the creature-installer shows for an unreachable token.
         if (data.data?.loyalty) {
           game.beneos.cloud.setLoyaltySet(data.data.loyalty)

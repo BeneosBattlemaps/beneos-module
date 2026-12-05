@@ -8,6 +8,7 @@ All notable changes to this module will be documented in this file.
 
 **Fixes**
 - Fixed: On Foundry v13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
+- Fixed: When the cloud refuses to deliver an asset, you now see a clear message instead of a generic import error.
 
 ### 14.4.14 # unreleased
 

@@ -867,6 +867,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Fehler beim Importieren des Zaubers aus Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "Dies ist ein Loyalty-Token aus einem früheren Monat. Es ist nur für Patrons verfügbar, die in diesem Monat aktiv waren.",
   "BENEOS.Cloud.Notification.RefusedTier": "Deine aktuelle Stufe enthält dieses Asset nicht.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Dieses Asset kann gerade nicht heruntergeladen werden. Bitte versuche es später erneut.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Fehler beim Importieren der Battlemap aus Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemap als {newName} gespeichert (Original: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "Datei wurde in .webm umbenannt, um die FoundryVTT-Sicherheitsprüfung zu umgehen. Es handelt sich weiterhin um eine ZIP-Datei.",

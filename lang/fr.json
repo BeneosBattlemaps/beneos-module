@@ -867,6 +867,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Erreur lors de l'import du sort depuis Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "Ceci est un jeton de fidélité d'un mois précédent. Il n'est disponible que pour les mécènes actifs ce mois-là.",
   "BENEOS.Cloud.Notification.RefusedTier": "Ton palier actuel ne comprend pas cet élément.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Cet élément ne peut pas être téléchargé pour le moment. Réessaie plus tard.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Erreur lors de l'import de la battlemap depuis Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemap enregistrée sous {newName} (original : {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "Le fichier a été renommé en .webm pour contourner la sécurité de FoundryVTT. Il s'agit toujours d'un fichier ZIP.",
