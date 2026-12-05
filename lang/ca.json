@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "{done} de {total} processats",
   "BENEOS.Stream.Umstellung.Reverting": "Tornant als fitxers locals…",
   "BENEOS.Stream.Umstellung.Done": "{count} entrades passades a streaming.",
+  "BENEOS.Stream.Umstellung.Stopped": "Aturat després de {count} entrades. La resta continua fent servir fitxers locals; torna a començar per continuar on s'ha aturat.",
   "BENEOS.Stream.Umstellung.Offline": "Sense connexió amb la passarel·la de Beneos. No s'ha canviat res més.",
   "BENEOS.Stream.Umstellung.Busy": "Ja hi ha un canvi en curs en aquest món.",
   "BENEOS.Stream.Umstellung.Reverted": "{count} documents retornats als fitxers locals.",

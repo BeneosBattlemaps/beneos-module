@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "Zpracováno {done} z {total}",
   "BENEOS.Stream.Umstellung.Reverting": "Návrat k místním souborům…",
   "BENEOS.Stream.Umstellung.Done": "{count} položek přepnuto na streamování.",
+  "BENEOS.Stream.Umstellung.Stopped": "Zastaveno po {count} položkách. Zbytek dál používá místní soubory; nové spuštění pokračuje tam, kde se zastavilo.",
   "BENEOS.Stream.Umstellung.Offline": "Žádné spojení s bránou Beneos. Nic dalšího se nezměnilo.",
   "BENEOS.Stream.Umstellung.Busy": "V tomto světě už probíhá přepínání.",
   "BENEOS.Stream.Umstellung.Reverted": "{count} dokumentů vráceno na místní soubory.",

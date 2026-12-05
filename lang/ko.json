@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "{total}개 중 {done}개 처리됨",
   "BENEOS.Stream.Umstellung.Reverting": "로컬 파일로 되돌리는 중…",
   "BENEOS.Stream.Umstellung.Done": "{count}개 항목을 스트리밍으로 전환했습니다.",
+  "BENEOS.Stream.Umstellung.Stopped": "{count}개 항목 후 중지했습니다. 나머지는 계속 로컬 파일을 사용합니다. 다시 시작하면 멈춘 곳부터 이어서 진행합니다.",
   "BENEOS.Stream.Umstellung.Offline": "Beneos 게이트에 연결할 수 없습니다. 더 이상 변경하지 않았습니다.",
   "BENEOS.Stream.Umstellung.Busy": "이 월드에서 이미 전환이 진행 중입니다.",
   "BENEOS.Stream.Umstellung.Reverted": "{count}개 문서를 로컬 파일로 되돌렸습니다.",

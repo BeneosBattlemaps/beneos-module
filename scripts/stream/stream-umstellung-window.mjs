@@ -346,6 +346,10 @@ export class BeneosUmstellungWindow extends HandlebarsApplicationMixin(Applicati
       this.gruende = erg.gruende || {}
       if (erg.verweigert) ui.notifications.warn(T("Busy"))
       else if (erg.offline) ui.notifications.error(T("Offline"))
+      // Nach Stop keine Erfolgszeile (stre-T-837): sie liess einen angehaltenen
+      // Lauf wie einen fertigen aussehen. Die Zahl sind die wirklich
+      // umgestellten Eintraege; ein neuer Start setzt dort fort.
+      else if (erg.abgebrochen) ui.notifications.warn(game.i18n.format("BENEOS.Stream.Umstellung.Stopped", { count: erg.umgestellt }))
       else ui.notifications.info(game.i18n.format("BENEOS.Stream.Umstellung.Done", { count: erg.umgestellt }))
     } catch (e) {
       console.error("Beneos Stream | Umstellung gescheitert:", e)

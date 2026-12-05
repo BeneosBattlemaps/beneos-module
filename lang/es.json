@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "{done} de {total} procesados",
   "BENEOS.Stream.Umstellung.Reverting": "Volviendo a los archivos locales…",
   "BENEOS.Stream.Umstellung.Done": "{count} entradas pasadas a streaming.",
+  "BENEOS.Stream.Umstellung.Stopped": "Detenido tras {count} entradas. El resto sigue usando archivos locales; vuelve a empezar para continuar donde se detuvo.",
   "BENEOS.Stream.Umstellung.Offline": "Sin conexión con la pasarela de Beneos. No se ha cambiado nada más.",
   "BENEOS.Stream.Umstellung.Busy": "Ya hay un cambio en curso en este mundo.",
   "BENEOS.Stream.Umstellung.Reverted": "{count} documentos devueltos a los archivos locales.",

@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "{done} von {total} bearbeitet",
   "BENEOS.Stream.Umstellung.Reverting": "Wird auf lokale Dateien zurückgestellt…",
   "BENEOS.Stream.Umstellung.Done": "{count} Einträge auf Streaming umgestellt.",
+  "BENEOS.Stream.Umstellung.Stopped": "Nach {count} Einträgen angehalten. Der Rest nutzt weiter lokale Dateien; ein neuer Start setzt dort fort.",
   "BENEOS.Stream.Umstellung.Offline": "Keine Verbindung zum Beneos-Tor. Es wurde nichts weiter geändert.",
   "BENEOS.Stream.Umstellung.Busy": "In dieser Welt läuft bereits eine Umstellung.",
   "BENEOS.Stream.Umstellung.Reverted": "{count} Dokumente auf lokale Dateien zurückgestellt.",

@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "Обработано {done} из {total}",
   "BENEOS.Stream.Umstellung.Reverting": "Возврат к локальным файлам…",
   "BENEOS.Stream.Umstellung.Done": "Переведено на стриминг: {count}.",
+  "BENEOS.Stream.Umstellung.Stopped": "Остановлено после {count} записей. Остальное по-прежнему использует локальные файлы; запустите снова, чтобы продолжить с места остановки.",
   "BENEOS.Stream.Umstellung.Offline": "Нет связи со шлюзом Beneos. Больше ничего не изменено.",
   "BENEOS.Stream.Umstellung.Busy": "В этом мире уже идёт переход.",
   "BENEOS.Stream.Umstellung.Reverted": "Возвращено к локальным файлам документов: {count}.",

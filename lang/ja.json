@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "{total} 件中 {done} 件を処理済み",
   "BENEOS.Stream.Umstellung.Reverting": "ローカルファイルに戻しています…",
   "BENEOS.Stream.Umstellung.Done": "{count} 件をストリーミングに切り替えました。",
+  "BENEOS.Stream.Umstellung.Stopped": "{count} 件で停止しました。残りは引き続きローカルファイルを使います。もう一度開始すると、止まったところから続けます。",
   "BENEOS.Stream.Umstellung.Offline": "Beneos ゲートに接続できません。これ以上は何も変更していません。",
   "BENEOS.Stream.Umstellung.Busy": "このワールドではすでに切り替えが実行中です。",
   "BENEOS.Stream.Umstellung.Reverted": "{count} 件のドキュメントをローカルファイルに戻しました。",

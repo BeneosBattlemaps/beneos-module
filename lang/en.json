@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "Processed {done} of {total}",
   "BENEOS.Stream.Umstellung.Reverting": "Switching back to local files…",
   "BENEOS.Stream.Umstellung.Done": "Switched {count} entries to streaming.",
+  "BENEOS.Stream.Umstellung.Stopped": "Stopped after {count} entries. The rest still uses local files; start again to continue where it stopped.",
   "BENEOS.Stream.Umstellung.Offline": "No connection to the Beneos gate. Nothing more was changed.",
   "BENEOS.Stream.Umstellung.Busy": "A switch is already running in this world.",
   "BENEOS.Stream.Umstellung.Reverted": "Restored {count} documents to local files.",

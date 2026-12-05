@@ -2704,6 +2704,7 @@
   "BENEOS.Stream.Umstellung.Progress": "Przetworzono {done} z {total}",
   "BENEOS.Stream.Umstellung.Reverting": "Przywracanie plików lokalnych…",
   "BENEOS.Stream.Umstellung.Done": "Przełączono {count} pozycji na streaming.",
+  "BENEOS.Stream.Umstellung.Stopped": "Zatrzymano po {count} pozycjach. Reszta nadal używa plików lokalnych; uruchom ponownie, aby kontynuować od miejsca zatrzymania.",
   "BENEOS.Stream.Umstellung.Offline": "Brak połączenia z bramą Beneos. Nic więcej nie zmieniono.",
   "BENEOS.Stream.Umstellung.Busy": "W tym świecie trwa już przełączanie.",
   "BENEOS.Stream.Umstellung.Reverted": "Przywrócono {count} dokumentów do plików lokalnych.",
