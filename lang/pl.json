@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Błąd podczas importowania zaklęcia z Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "To token lojalnościowy z wcześniejszego miesiąca. Jest dostępny tylko dla patronów aktywnych w tamtym miesiącu.",
   "BENEOS.Cloud.Notification.RefusedTier": "Twój obecny próg nie obejmuje tego zasobu.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Tego zasobu nie można teraz pobrać. Spróbuj ponownie później.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Błąd podczas importowania battlemapy z Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemapa zapisana jako {newName} (oryginał: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "Plik został przemianowany na .webm, aby obejść zabezpieczenia FoundryVTT. To nadal plik ZIP.",

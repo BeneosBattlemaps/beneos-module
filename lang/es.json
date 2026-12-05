@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Error al importar el hechizo desde Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "Este es un token de lealtad de un mes anterior. Solo está disponible para los mecenas que estuvieron activos ese mes.",
   "BENEOS.Cloud.Notification.RefusedTier": "Tu nivel actual no incluye este recurso.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Ahora mismo no se puede descargar este recurso. Vuelve a intentarlo más tarde.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Error al importar la battlemap desde Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemap guardada como {newName} (original: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "El archivo se renombró a .webm para sortear la seguridad de FoundryVTT. Sigue siendo un archivo ZIP.",

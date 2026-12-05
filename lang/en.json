@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Error importing spell from Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "This is a loyalty token from an earlier month. It is only available to patrons who were active in that month.",
   "BENEOS.Cloud.Notification.RefusedTier": "Your current tier does not include this asset.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "This asset can't be downloaded right now. Please try again later.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Error importing battlemap from Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemap saved as {newName} (original: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "File was renamed to .webm to bypass FoundryVTT security. It is still a ZIP file.",

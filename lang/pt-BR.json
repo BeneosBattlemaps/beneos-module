@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Erro ao importar magia do Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "Este é um token de fidelidade de um mês anterior. Só está disponível para apoiadores que estavam ativos naquele mês.",
   "BENEOS.Cloud.Notification.RefusedTier": "Seu nível atual não inclui este recurso.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Não é possível baixar este recurso agora. Tente novamente mais tarde.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Erro ao importar battlemap do Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemap salvo como {newName} (original: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "O arquivo foi renomeado para .webm para contornar a segurança do FoundryVTT. Continua sendo um arquivo ZIP.",

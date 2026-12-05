@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Chyba při importu kouzla z Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "Toto je token za věrnost z dřívějšího měsíce. Je dostupný jen podporovatelům, kteří byli v tom měsíci aktivní.",
   "BENEOS.Cloud.Notification.RefusedTier": "Tvá současná úroveň tento obsah nezahrnuje.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Tento obsah teď nelze stáhnout. Zkus to prosím později.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Chyba při importu battlemapy z Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemapa uložena jako {newName} (originál: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "Soubor byl přejmenován na .webm, aby obešel bezpečnostní kontrolu FoundryVTT. Pořád jde o ZIP soubor.",

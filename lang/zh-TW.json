@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "從 Beneos Cloud 匯入法術時發生錯誤。",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "這是先前月份的忠誠權杖。僅限當月活躍的贊助者使用。",
   "BENEOS.Cloud.Notification.RefusedTier": "您目前的層級不包含這項資源。",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "目前無法下載這項資源，請稍後再試。",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "從 Beneos Cloud 匯入戰鬥地圖時發生錯誤。",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "戰鬥地圖已儲存為 {newName}（原檔名：{oldName}）。",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "為了繞過 FoundryVTT 的安全限制，檔案已重新命名為 .webm。它仍是 ZIP 檔。",

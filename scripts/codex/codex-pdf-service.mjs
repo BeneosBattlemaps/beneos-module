@@ -11,6 +11,7 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { foundryManagerAnfrage } from "../cloud-v2/anmelde-anfrage.mjs"
+import { nichtVeroeffentlicht } from "../cloud-v2/nicht-veroeffentlicht.mjs"
 
 /** Cloud host, following the world's dev-server override like every other call. */
 function apiBase() {
@@ -65,12 +66,25 @@ export async function requestPdfUrl({ foundryId, assetKey }) {
   const { url, init } = foundryManagerAnfrage(apiBase(), { get_asset_pdf: 1, assetKey }, foundryId,
     { init: { credentials: "omit", mode: "cors" } })
   const res = await fetch(url, init)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  if (!res.ok) {
+    // MO-133: the cloud names the refusal in the body, so read it before
+    // falling back to the status. An unreadable body keeps "HTTP <status>".
+    const abgelehnt = await res.json().catch(() => null)
+    if (nichtVeroeffentlicht(abgelehnt)) throw nichtVeroeffentlichtFehler()
+    throw new Error(`HTTP ${res.status}`)
+  }
   const data = await res.json()
   if (data?.result !== "OK") {
+    if (nichtVeroeffentlicht(data)) throw nichtVeroeffentlichtFehler()
     throw new Error(data?.information ?? "Request failed")
   }
   return data.data
+}
+
+/** The refusal for an asset with `published = 0`; downloadCreaturePdf shows
+ *  the same customer text as the token, item and spell imports for it. */
+function nichtVeroeffentlichtFehler() {
+  return Object.assign(new Error("Asset not published"), { nichtVeroeffentlicht: true })
 }
 
 /** Create each folder level (idempotent — already-exists errors ignored). */
@@ -130,6 +144,10 @@ export async function downloadCreaturePdf(tokenKey) {
     return true
   } catch (err) {
     console.error("[beneos-codex] PDF install failed", err)
+    if (err?.nichtVeroeffentlicht) {
+      ui.notifications.error(`${game.i18n.localize("BENEOS.Cloud.Notification.RefusedNotPublished")} ${game.i18n.format("BENEOS.Cloud.Notification.RefusedWhich", { name: tokenKey })}`)
+      return false
+    }
     ui.notifications.error(game.i18n.format(
       "BENEOS.CreatureCodex.Warning.PdfFailed",
       { reason: err.message ?? "unknown" }
