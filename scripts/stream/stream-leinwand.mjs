@@ -32,7 +32,7 @@
  * `VERBOTEN` in `stream-bilder.mjs` (OP-PRJ-177) bleibt unberuehrt.
  */
 
-import { schluesselfreiAdresse, leinwandAdresse, streamKey, MODULE_ID, SETTING, FREMD_LESER, weltSammlungen } from "./stream-settings.mjs"
+import { schluesselfreiAdresse, leinwandAdresse, streamKey, MODULE_ID, SETTING, FREMD_LESER, weltSammlungen, istPlatzhalter, erlaubteBasis } from "./stream-settings.mjs"
 import { medienAdresse } from "./stream-zeichen.mjs"
 
 /**
@@ -445,6 +445,139 @@ export function zeichenNachziehen() {
   return zahl
 }
 
+/**
+ * Ob ein Quellwert eine Adresse ist, die eine der zwei Huellen um
+ * `prepareBaseData` umschreiben kann: die schluesselfreie Form oder ein Host
+ * der Zone, heute oder unter einer frueheren Basis. Alles andere haben die
+ * Huellen nie veraendert.
+ */
+function istAdresse(wert) {
+  if (typeof wert !== "string" || !wert) return false
+  if (istPlatzhalter(wert)) return true
+  let host = ""
+  try { host = new URL(wert).host } catch (_) { return false }
+  return !!host && !!erlaubteBasis(`https://${host}`)
+}
+
+/** Die Felder je Dokumentklasse, einmal ermittelt (`felderImSchema`). */
+const FELDER_JE_KLASSE = new WeakMap()
+
+/** Die tiefe Kopie, die Foundry beim Vorbereiten von `_source.flags` zieht. */
+function tiefeKopie(wert) {
+  const deepClone = globalThis.foundry?.utils?.deepClone
+  return typeof deepClone === "function" ? deepClone(wert) : structuredClone(wert)
+}
+
+/**
+ * Leitet die Adressen eines vorbereiteten Dokuments neu ab, samt seiner
+ * eingebetteten Dokumente, ohne `reset()` (stre-T-834).
+ *
+ * WARUM NICHT `reset()`. Das ist eine volle Vorbereitung samt System. Gemessen
+ * am 05.12.2026 in der Pruefwelt 30003 mit 4.961 geladenen
+ * Kompendiendokumenten: 13,8 bis 16,2 s je Wechsel von Basis oder Schluessel,
+ * synchron auf jedem Client; davon 9,4 s im `reset()` der Pack-Akteure, 2,7 s
+ * in dem der Pack-Gegenstaende und 1,4 s in dem der Weltakteure.
+ *
+ * WIE. Gebraucht wird nur das erneute Laufen der zwei Huellen, und beide sind
+ * rein: `leinwandFelder` und `fremdLeserVorbereiten`. Ihr Eingang ist der
+ * Quellwert, also wird er aus `_source` wiederhergestellt, und danach laufen
+ * genau sie. Das Ergebnis ist dasselbe wie nach `reset()`; der Pruefsatz
+ * vergleicht jede Quellform mit einem Zwilling, der `reset()` bekommt.
+ *
+ * - Ein Leinwandfeld wird nur wiederhergestellt, wenn sein Quellwert eine
+ *   Adresse ist und der vorbereitete Wert auch (oder gleich der Quelle). Einen
+ *   anderen Quellwert hat die Huelle nie umgeschrieben, und ein vorbereiteter
+ *   Wert ohne Adresse stammt von System oder Effekt; beides bleibt stehen.
+ * - TRAEGT EIN FELD EINE ADRESSE, DIE NICHT AUS SEINER QUELLE STAMMT, bekommt
+ *   dieses eine Dokument wie bisher `reset()` (Kalt-Review T-834). Foundry
+ *   leitet solche Felder aus anderen vorbereiteten Adressen ab:
+ *   `Token.ring.subject.texture` aus `texture.src`, `User.avatar` aus
+ *   `character.img`, `TableResult.img` aus dem Zieldokument. Neu ableiten
+ *   kann das nur die Vorbereitung selbst; es sind wenige Dokumente.
+ * - Ein Namensraum der fremden Leser wird als tiefe Kopie der Quelle neu
+ *   gesetzt, wie `_initialize` es tut. Teilt er sich das Objekt schon mit der
+ *   Quelle, bleibt er stehen (siehe `fremdLeserVorbereiten`).
+ * - Eingebettet wird ueber `metadata.embedded` der Klasse gestiegen, also in
+ *   jede Liste, die `reset()` des Elterndokuments neu vorbereitet haette, auch
+ *   in Regionen oder Seiten mit fremden Flags; ohne Metadaten ueber
+ *   `EINGEBETTET`.
+ *
+ * @returns {number} wie viele Dokumente geworfen haben
+ */
+function neuAbleiten(doc, art = doc?.documentName, tiefe = 0) {
+  if (tiefe > EBENEN) return 0
+  // Ohne Quelle gibt es nichts abzuleiten; das ist kein Dokument und zaehlt als Fehlschlag.
+  if (!doc || typeof doc !== "object" || !doc._source || typeof doc._source !== "object") return 1
+  let fehler = 0
+  try {
+    const klasse = doc.constructor
+    let felder = LEINWAND_FELDER[art] ? FELDER_JE_KLASSE.get(klasse) : undefined
+    if (LEINWAND_FELDER[art] && !felder) {
+      felder = felderImSchema(art, klasse)
+      FELDER_JE_KLASSE.set(klasse, felder)
+    }
+    const quelle = doc._source
+    let abgeleitet = false
+    for (const pfad of felder ?? []) {
+      const teile = pfad.split(".")
+      const letztes = teile.pop()
+      let q = quelle
+      let ziel = doc
+      for (const t of teile) { q = q?.[t]; ziel = ziel?.[t] }
+      if (typeof ziel !== "object" || ziel === null) continue
+      const vorbereitet = ziel[letztes]
+      if (!istAdresse(q?.[letztes])) {
+        if (istAdresse(vorbereitet)) abgeleitet = true
+        continue
+      }
+      if (vorbereitet !== q[letztes] && !istAdresse(vorbereitet)) continue
+      ziel[letztes] = q[letztes]
+    }
+    // Eine abgeleitete Adresse: die Vorbereitung selbst, nur fuer dieses
+    // Dokument; sie bereitet auch seine eingebetteten Dokumente neu vor.
+    // Nicht bei einem noch nicht gebauten Delta (Foundry 14): `Token#prepareData`
+    // liest `this.actor` und baute es samt synthetischem Akteur (Kalt-Review
+    // T-834, Zusage von stre-T-811). Beim spaeteren Bau ruft Foundry selbst
+    // `token.reset()` (`_onDeltaMaterialized`), dann mit den neuen Einstellungen.
+    if (abgeleitet && doc.isLazyDelta !== true) {
+      doc.reset()
+      return 0
+    }
+    if (felder?.length) leinwandFelder(art, doc, felder)
+    const flaggen = doc.flags
+    let fremd = false
+    for (const ns of FREMD_LESER) {
+      if (!quelle?.flags || !Object.hasOwn(quelle.flags, ns) || !flaggen || typeof flaggen !== "object") continue
+      if (flaggen[ns] === quelle.flags[ns]) continue
+      flaggen[ns] = tiefeKopie(quelle.flags[ns])
+      fremd = true
+    }
+    if (fremd) fremdLeserVorbereiten(doc)
+  } catch (_) { return 1 }
+  // Der Abstieg ist ebenso gefangen: ein Wurf darf die Sammlungen, Token und
+  // Packs danach nicht aufhalten (Kalt-Review T-834).
+  try {
+    const eingebettet = doc.constructor?.metadata?.embedded
+    const listen = eingebettet && typeof eingebettet === "object"
+      ? Object.entries(eingebettet).map(([unterart, feld]) => [feld, unterart])
+      : Object.entries(EINGEBETTET[art] ?? {})
+    for (const [feld, unterart] of listen) {
+      // `TokenDocument` nennt sein `ActorDelta` als einzelnes eingebettetes
+      // Dokument. VOR dem Zugriff ausgelassen: unter Foundry 14 baut schon das
+      // Lesen von `token.delta` ein noch nicht gebautes Delta samt synthetischem
+      // Akteur (`ActorDeltaField`, Kalt-Review T-834; Zusage von stre-T-811).
+      // `Scene.reset()` laesst es ebenso aus (`sceneReset`); den synthetischen
+      // Akteur behandelt die Tokenschleife in `neuVorbereiten`.
+      if (unterart === "ActorDelta") continue
+      // Sonst nur Listen.
+      const kinder = doc[feld]
+      if (!kinder || typeof kinder[Symbol.iterator] !== "function" || typeof kinder === "string") continue
+      for (const kind of kinder) fehler += neuAbleiten(kind, kind?.documentName ?? unterart, tiefe + 1)
+    }
+  } catch (_) { fehler++ }
+  return fehler
+}
+
 /** Die Einstellungen, aus denen `leinwandAdresse` die Toradresse baut. */
 const EINSTELLUNGEN = new Set([SETTING.key, SETTING.base, SETTING.mode].map((s) => `${MODULE_ID}.${s}`))
 let hakenGesetzt = false
@@ -486,8 +619,10 @@ export function installStreamLeinwand() {
    * DER SCHLUESSEL KANN SPAETER KOMMEN ODER WECHSELN, und die Basis auch. Eine
    * Welt, die ihn erst im `ready` bekommt, hat ihre Dokumente ohne ihn
    * vorbereitet, und nach einer Rotation tragen die vorbereiteten Felder den
-   * alten. Beides heilt ein erneutes Vorbereiten, und `reset()` tut genau das.
-   * Die Basis gehoert dazu: `schluesselfreiAdresse` laesst einen fremden Host
+   * alten. Beides heilt ein erneutes Laufen der zwei Huellen. Seit stre-T-834
+   * leitet `neuAbleiten` dafuer nur die Adressen aus `_source` neu ab; ein
+   * `reset()` je Dokument kostete mit 4.961 geladenen Kompendiendokumenten
+   * rund 14 s je Wechsel. Die Basis gehoert dazu: `schluesselfreiAdresse` laesst einen fremden Host
    * stehen, und ein vorbereitetes Feld mit der alten Basis kaeme an einer
    * Schreibstelle samt Schluessel auf die Platte. Die Haken nur einmal.
    *
@@ -509,20 +644,22 @@ export function installStreamLeinwand() {
   if (hakenGesetzt) return
   hakenGesetzt = true
   const neuVorbereiten = (setting) => {
+    // Fehlschlaege werden gezaehlt und einmal gemeldet: ein Weg, der nach
+    // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
+    // stre-T-834: Adressen neu ableiten statt `reset()`, siehe `neuAbleiten`.
+    // `neuAbleiten` faengt je Dokument selbst; ein Dokument darf die anderen nicht aufhalten.
+    let fehler = 0
     if (!EINSTELLUNGEN.has(setting?.key)) return
     for (const sammlung of [...weltSammlungen(), game.users]) {
-      for (const d of sammlung ?? []) {
-        try { d.reset() } catch (_) { /* ein Dokument darf die anderen nicht aufhalten */ }
-      }
+      for (const d of sammlung ?? []) fehler += neuAbleiten(d)
     }
     // Den synthetischen Akteur setzt nur `ActorDelta.reset()` zurueck. Ein
     // verknuepfter Token zeigt den Akteur aus `game.actors`, der ist schon neu.
     // Ein noch nicht gebautes Delta (Foundry 14, `isLazyDelta`) bleibt
     // ungebaut: der Zugriff baute es, und es entsteht spaeter ohnehin mit den
     // neuen Einstellungen (stre-T-811, Kalt-Review).
-    // Fehlschlaege werden gezaehlt und einmal gemeldet: ein reset(), das nach
-    // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
-    let fehler = 0
+    // Hier bleibt `reset()`: gemessen 0,28 s fuer 65 Deltas (stre-T-834), und
+    // `ActorDelta.reset()` baut den synthetischen Akteur aus Basis und Delta neu.
     for (const szene of game.scenes ?? []) {
       for (const t of szene?.tokens ?? []) {
         try { if (!t.isLinked && !t.isLazyDelta) t.delta?.reset() } catch (_) { fehler++ }
@@ -530,11 +667,9 @@ export function installStreamLeinwand() {
     }
     // `contents` fuehrt nur, was schon geladen ist; der Index ist nicht vorbereitet.
     for (const pack of game.packs ?? []) {
-      for (const d of pack?.contents ?? []) {
-        try { d.reset() } catch (_) { fehler++ }
-      }
+      for (const d of pack?.contents ?? []) fehler += neuAbleiten(d, d?.documentName ?? pack?.documentName)
     }
-    if (fehler > 0) console.warn(`Beneos Stream | Neuvorbereiten: ${fehler} Token oder Kompendiumdokumente nicht zurueckgesetzt`)
+    if (fehler > 0) console.warn(`Beneos Stream | Neuvorbereiten: ${fehler} Dokumente oder Token nicht neu vorbereitet`)
   }
   Hooks.on("createSetting", neuVorbereiten)
   Hooks.on("updateSetting", neuVorbereiten)
