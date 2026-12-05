@@ -1036,6 +1036,81 @@ t.abschnitt("stre-T-834: der Wechsel leitet die Adressen neu ab, ohne reset()")
     t.gleich("T-854 Token mit Effekt: das Bild bleibt der Effektwert", effektSzene.tokens[0].texture.src, FREI(EFFEKTBILD))
     globalThis.CONFIG.Token = configToken
     schluessel = SCHLUESSEL
+
+    /*
+     * stre-T-855: DIE EFFEKTHUELLE. Foundry wendet Effekte nach
+     * `prepareBaseData` an (13: `actor.mjs:416`; 14: zweimal, Phase `initial`
+     * und `final`), also nach der Huelle `beneosLeinwand`. Ein Effektwert
+     * `beneos://...` blieb deshalb roh, und der Kunde sah ein Bild, das nicht
+     * laedt. Die Attrappe setzt Wert und `overrides` wie Foundry; eine
+     * Aenderung ohne Phase wirkt in der ersten, `overrides` sammelt ueber beide.
+     */
+    const setzePfad = (ziel, pfad, wert) => {
+      const teile = pfad.split(".")
+      const letztes = teile.pop()
+      for (const s of teile) ziel = ziel[s] ??= {}
+      ziel[letztes] = wert
+    }
+    class EffektAkteur extends Akteur {
+      reset() {
+        this.flags = kopie(this._source.flags ?? {})
+        this.img = this._source.img
+        this.system = { hp: 0 }
+        this.overrides = {}
+        this.prepareBaseData()
+        for (const phase of this._source.phasen ?? [undefined]) this.applyActiveEffects(phase)
+      }
+      applyActiveEffects(phase) {
+        const erste = (this._source.phasen ?? [undefined])[0]
+        for (const c of this._source.effekte ?? []) {
+          if ((c.phase ?? erste) !== phase) continue
+          setzePfad(this, c.key, c.value)
+          setzePfad(this.overrides, c.key, c.value)
+        }
+      }
+    }
+    const configActor = globalThis.CONFIG.Actor
+    globalThis.CONFIG.Actor = { documentClass: EffektAkteur }
+    installStreamLeinwand()
+    schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE
+    const effektQuelle = { _id: "effekthuel0855a", img: FREI(BILD), effekte: [{ key: "img", value: FREI(EFFEKTBILD) }] }
+    const huelle = new EffektAkteur("Actor", kopie(effektQuelle))
+    t.gleich("T-855 Effekthuelle: ein Effekt mit Platzhalter auf img traegt vorbereitet die Toradresse",
+      huelle.img === TOR(EFFEKTBILD), true)
+    t.gleich("T-855 Effekthuelle: die Quelle des Effekts bleibt der Platzhalter", huelle._source.effekte[0].value, FREI(EFFEKTBILD))
+    const hp = new EffektAkteur("Actor", { _id: "effekthuel0855b", img: FREI(BILD), effekte: [{ key: "system.hp", value: 7 }] })
+    t.gleich("T-855 Gegenprobe: ein Effekt auf system.hp, das Bild aus der Quelle bleibt vorbereitet",
+      `${hp.img === TOR(BILD)} ${hp.system.hp}`, "true 7")
+    const lokalEffekt = new EffektAkteur("Actor", { _id: "effekthuel0855c", img: FREI(BILD),
+      effekte: [{ key: "img", value: "icons/pruef/verwandelt.webp" }] })
+    t.gleich("T-855 Gegenprobe: ein Effektwert ohne Adresse bleibt bytegleich", lokalEffekt.img, "icons/pruef/verwandelt.webp")
+    // Zwei Phasen, die Aenderung nur in der ersten: die zweite trifft den schon
+    // umgeschriebenen Wert in `overrides` noch einmal, und er bleibt gleich.
+    const phasen = new EffektAkteur("Actor", { ...kopie(effektQuelle), _id: "effekthuel0855d", phasen: ["initial", "final"] })
+    t.gleich("T-855 zwei Phasen wie Foundry 14: die zweite laesst die Toradresse stehen", phasen.img === TOR(EFFEKTBILD), true)
+    for (const [name, aendern, einstellung] of [
+      ["Schluessel A nach B", () => { schluessel = NEU }, SETTING.key],
+      ["Basis gate nach gate2", () => { einstellungen[SETTING.base] = ANDERE }, SETTING.base],
+      ["Schluessel entfernt", () => { schluessel = "" }, SETTING.key],
+    ]) {
+      schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE
+      const w = new EffektAkteur("Actor", kopie(effektQuelle))
+      const p = new EffektAkteur("Actor", kopie(effektQuelle))
+      game.actors = [w]; game.scenes = []; game.users = []; game.packs = [{ documentName: "Actor", contents: [p] }]
+      aendern()
+      await wechsel(`${MODULE_ID}.${einstellung}`)
+      const zwilling = new EffektAkteur("Actor", kopie(effektQuelle))
+      t.gleich(`T-855 Gleichwert ${name}: Effekt-Platzhalter in Welt und Kompendium wie nach reset()`,
+        `${w.img === zwilling.img} ${p.img === zwilling.img}`, "true true")
+    }
+    schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE
+    const nachWechsel = new EffektAkteur("Actor", kopie(effektQuelle))
+    game.actors = [nachWechsel]; game.scenes = []; game.users = []; game.packs = []
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-855 Schluessel A nach B: der Effektwert traegt den neuen Schluessel", zaehle(nachWechsel.img, NEU), 1)
+    globalThis.CONFIG.Actor = configActor
+    schluessel = SCHLUESSEL
   } finally {
     Dokument.prototype.reset = resetVorher
     schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE; einstellungen[SETTING.mode] = true

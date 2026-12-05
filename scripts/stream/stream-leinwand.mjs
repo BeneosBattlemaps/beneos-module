@@ -320,6 +320,55 @@ export function falteWerte(art, daten) {
 }
 
 /**
+ * DIE ZIELE EINER EFFEKTAENDERUNG, deren Wert das Netz faltet (stre-T-855):
+ * die Leinwandfelder der Arten, auf die ein Effekt wirkt. Nur ein Wert, den
+ * danach eine Huelle wieder ladbar macht (`beneosLeinwandEffekt` in
+ * `installStreamLeinwand`); ein Wert auf einem anderen Feld behaelt die
+ * Toradresse wie jedes nicht vorbereitete Feld (stre-T-128). Darum
+ * `LEINWAND_FELDER` und nicht `SCHREIB_FELDER`: den Prototyp eines Akteurs
+ * bereitet keine Huelle vor, ein gefalteter Effektwert darauf luede nicht
+ * (Kalt-Review stre-T-855). Ein Token-Ziel traegt im Effekt den Praefix
+ * `token.`; Foundry 14 nimmt ihn ab und gibt die Aenderung an das Token
+ * (`client/documents/actor.mjs:248`). Ohne Praefix waere `texture.src` ein
+ * Feld des Akteurs, und das gibt es nicht.
+ */
+const EFFEKT_ZIELE = Object.freeze([...new Set([
+  ...(LEINWAND_FELDER.Actor ?? []), ...(LEINWAND_FELDER.Item ?? []),
+  ...(LEINWAND_FELDER.Token ?? []).map((pfad) => `token.${pfad}`),
+])])
+
+/**
+ * Faltet an Ort und Stelle den Wert jeder Effektaenderung, deren Ziel in
+ * `EFFEKT_ZIELE` steht (stre-T-855). Foundry 13 fuehrt die Liste als
+ * `changes`, Foundry 14 als `system.changes` (`common/documents/
+ * active-effect.mjs`, Migration und Shim); beide Formen, auch flach und als
+ * Operator. Rein, ohne Foundry.
+ *
+ * Ein Zeichen statt des Schluessels hat das Zeichennetz vorher schon zur
+ * Schluesselform gemacht (`ohneZeichen`, eingebaut vor diesem Netz in
+ * `beneos-stream.mjs`); gemessen am 05.12.2026 in der Pruefwelt 30003 kam ein
+ * vorbereiteter Bildwert so mit Schluessel in `preUpdateActiveEffect` an.
+ *
+ * @returns {number} wie viele Werte umgeschrieben wurden
+ */
+export function schreibEffektWerte(daten) {
+  let zahl = 0
+  try {
+    for (const roh of [daten?.changes, operatorWert(daten?.system)?.changes, daten?.["system.changes"]]) {
+      const liste = operatorWert(roh)
+      if (!Array.isArray(liste)) continue
+      for (const aenderung of liste) {
+        if (!aenderung || typeof aenderung !== "object") continue
+        if (!EFFEKT_ZIELE.includes(operatorWert(aenderung.key))) continue
+        if (typeof operatorWert(aenderung.value) !== "string") continue
+        zahl += falteAlles(aenderung, "value", 0)
+      }
+    }
+  } catch (_) { /* das Speichern geht vor */ }
+  return zahl
+}
+
+/**
  * Setzt in den VORBEREITETEN Flags der geprueften fremden Leser die Toradresse
  * mit dem Schluessel von heute ein (stre-T-686). Nur ganze Werte: was
  * `leinwandAdresse(schluesselfreiAdresse(wert))` aendert, also die
@@ -569,6 +618,8 @@ function effektAufLeinwand(doc, art) {
  *   ein Leinwandfeld mit Adresse in `overrides`, bekommt das Dokument deshalb
  *   `reset()`. Ein verzauberter Gegenstand zaehlt beim Akteur, weil dnd5e die
  *   Verzauberung nur in dessen `reset()` neu anwendet (`EFFEKT_DURCH_ELTERN`).
+ *   Im `reset()` laeuft die Effekthuelle (`beneosLeinwandEffekt`, stre-T-855)
+ *   mit, ein Effektwert mit Adresse traegt danach die Toradresse von heute.
  * - Ein Namensraum der fremden Leser wird als tiefe Kopie der Quelle neu
  *   gesetzt, wie `_initialize` es tut. Teilt er sich das Objekt schon mit der
  *   Quelle, bleibt er stehen (siehe `fremdLeserVorbereiten`).
@@ -661,6 +712,16 @@ let hakenGesetzt = false
 
 /** Markiert einen Prototyp, damit ein zweiter Einbau nicht doppelt wickelt. */
 const MARKE = Symbol.for("beneos.stream.leinwand")
+/** Dasselbe fuer die Effekthuelle (stre-T-855). */
+const MARKE_EFFEKT = Symbol.for("beneos.stream.leinwand.effekt")
+
+/** Die Leinwandfelder, die ein Effekt gesetzt hat, noch einmal durch `leinwandFelder` (stre-T-855). */
+function effektFelder(art, doc, felder) {
+  const ueber = doc?.overrides
+  if (!ueber || typeof ueber !== "object") return 0
+  const getroffen = (felder ?? []).filter((pfad) => anPfad(ueber, pfad) !== undefined)
+  return getroffen.length ? leinwandFelder(art, doc, getroffen) : 0
+}
 
 /**
  * Wickelt `prepareBaseData` der Dokumentklassen aus `CONFIG`.
@@ -680,14 +741,36 @@ export function installStreamLeinwand() {
   for (const art of Object.keys(LEINWAND_FELDER)) {
     const klasse = globalThis.CONFIG?.[art]?.documentClass
     const proto = klasse?.prototype
-    if (!proto || Object.hasOwn(proto, MARKE)) continue
-    const vorher = proto.prepareBaseData
+    if (!proto) continue
     const felder = felderImSchema(art, klasse)
-    Object.defineProperty(proto, MARKE, { value: true })
-    proto.prepareBaseData = function beneosLeinwand(...args) {
-      const r = vorher?.apply(this, args)
-      try { leinwandFelder(art, this, felder) } catch (_) { /* ein Feld darf die Vorbereitung nicht aufhalten */ }
-      return r
+    if (!Object.hasOwn(proto, MARKE)) {
+      const vorher = proto.prepareBaseData
+      Object.defineProperty(proto, MARKE, { value: true })
+      proto.prepareBaseData = function beneosLeinwand(...args) {
+        const r = vorher?.apply(this, args)
+        try { leinwandFelder(art, this, felder) } catch (_) { /* ein Feld darf die Vorbereitung nicht aufhalten */ }
+        return r
+      }
+    }
+    /*
+     * DIE EFFEKTHUELLE (stre-T-855). Foundry wendet Effekte nach
+     * `prepareBaseData` an (13: `Actor#prepareEmbeddedDocuments`; 14 zweimal,
+     * Phase `initial` und `final`, auch am Token; dnd5e `Item5e`). Ein
+     * Effektwert `beneos://...` bliebe roh, und das Bild luede nicht. Nach dem
+     * Original laufen deshalb genau die Leinwandfelder, die in `overrides`
+     * stehen, noch einmal durch `leinwandFelder`. Ohne Effekt auf einem
+     * Bildfeld ist das ein Objektzugriff je Feld. Ein zweiter Lauf trifft den
+     * schon umgeschriebenen Wert und laesst ihn stehen (`leinwandAdresse`
+     * schreibt nur einen Platzhalter um, `zeichenAdresse` ist idempotent).
+     */
+    if (typeof proto.applyActiveEffects === "function" && !Object.hasOwn(proto, MARKE_EFFEKT)) {
+      const effekteVorher = proto.applyActiveEffects
+      Object.defineProperty(proto, MARKE_EFFEKT, { value: true })
+      proto.applyActiveEffects = function beneosLeinwandEffekt(...args) {
+        const r = effekteVorher.apply(this, args)
+        try { effektFelder(art, this, felder) } catch (_) { /* ein Feld darf die Vorbereitung nicht aufhalten */ }
+        return r
+      }
     }
   }
   installFremdLeser()
@@ -799,7 +882,7 @@ export function installStreamLeinwand() {
  * Heilung gespeicherter Dokumente im Startlauf (`stream-felderheilen.mjs`).
  * Eine zweite Kopie der Regel gibt es damit nicht.
  */
-function schreibNetz() {
+function schreibNetz({ effektWerte = true } = {}) {
   const felderJe = {}
   for (const art of Object.keys(SCHREIB_FELDER)) {
     const vorbereitet = felderImSchema(art, globalThis.CONFIG?.[art]?.documentClass)
@@ -829,7 +912,21 @@ function schreibNetz() {
     // Die eigenen Flags (stre-T-122 B) und die der geprueften fremden Leser
     // (stre-T-686); andere fremde bleiben, siehe FLAGGEN_FELDER.
     try { zahl += schreibFlaggen(daten, art) } catch (_) { /* das Speichern geht vor */ }
+    // Der Wert einer Effektaenderung (stre-T-855).
+    if (effektWerte && art === "ActiveEffect") zahl += schreibEffektWerte(daten)
     return zahl
+  }
+  /*
+   * Die Effektaenderungen einer Quelle als ganzes Feld, gefaltet in einer
+   * Kopie; nur wenn sich ein Wert aendert. Ein ArrayField wird ganz ersetzt,
+   * unter dem Pfad, den die Quelle fuehrt (Foundry 14 `system.changes`).
+   */
+  const effektTeil = (quelle) => {
+    const pfad = Array.isArray(quelle?.system?.changes) ? "system.changes" : "changes"
+    const liste = pfad === "changes" ? quelle?.changes : quelle.system.changes
+    if (!Array.isArray(liste)) return {}
+    const kopie = JSON.parse(JSON.stringify(liste))
+    return schreibEffektWerte({ changes: kopie }) > 0 ? { [pfad]: kopie } : {}
   }
   // Die Elemente eines eingebetteten Feldes, jedes mit den Feldern seiner Art.
   const eingebettet = (art, daten, tiefe) => {
@@ -873,6 +970,9 @@ function schreibNetz() {
    */
   const teilFuer = (art, quelle, tiefe) => {
     const neu = { ...geaendert(quelle, felderJe[art] ?? []), ...falteWerte(art, quelle) }
+    if (effektWerte && art === "ActiveEffect") {
+      try { Object.assign(neu, effektTeil(quelle)) } catch (_) { /* das Anlegen geht vor */ }
+    }
     /*
      * Die eingebetteten Listen: `updateSource` gleicht Elemente ueber ihre
      * `_id` ab und laesst die uebrigen stehen, gemessen am 16.11.2026 in
@@ -906,10 +1006,16 @@ function schreibNetz() {
  * Anlegen. Einmal je Lauf gebaut, weil die Feldliste je Art aus `CONFIG`
  * gelesen wird. Die Quelle bleibt unberuehrt.
  *
+ * AUSGENOMMEN SIND DIE WERTE VON EFFEKTAENDERUNGEN (stre-T-855). Das Netz
+ * faltet sie beim Aendern und Anlegen; gespeicherte Werte umzuschreiben waere
+ * eine Migration, und die verlangt einen Entscheid statt eines stillen
+ * Startlaufs (Auftrag stre-T-855, Bedarf an orch gemeldet). Ein gespeicherter
+ * Platzhalter laedt ohnehin, die Effekthuelle bereitet ihn vor.
+ *
  * @returns {(art: string, quelle: object) => object} leer, wenn nichts zu falten ist
  */
 export function heilRechner() {
-  const { teilFuer } = schreibNetz()
+  const { teilFuer } = schreibNetz({ effektWerte: false })
   return (art, quelle) => teilFuer(art, quelle, 0)
 }
 
