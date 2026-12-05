@@ -1248,6 +1248,8 @@ export class BeneosUtility {
   /********************************************************************************** */
   /* V14: the Level the scene opens on (initialLevel), so reading and writing  */
   /* always hit the same Level. V13 has no levels and keeps it on the scene.    */
+  /* Deliberately not every Level: a question any Level can answer (asset      */
+  /* prefix) uses sceneBackgroundSrcs instead (stre-T-850).                     */
   static getSceneBackgroundSrc(scene) {
     const main = sceneMainLevel(scene);
     if (main) return main.background?.src;
