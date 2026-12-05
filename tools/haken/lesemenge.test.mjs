@@ -19,6 +19,13 @@
  *   Deckung. Datei- und Ordnerform beruehren sich beidseitig, `tools/a`
  *     beruehrt `tools/ab` nicht. `git rev-parse <rev>:<pfad>` und `:0:<pfad>`
  *     zaehlen als Lesestelle, `git show HEAD` ohne Pfad macht unbestimmt.
+ *   Status (MO-087). Eine Auflistung (`x/` aus readdir oder `git ls-files`)
+ *     loest bei A, D, R, C und T aus, bei M nicht: der Inhalt einer Datei
+ *     aendert keine Auflistung. Eine Inhaltslesung (`x/**` aus einer
+ *     Ordnerkopie, `ls-files -s`, `ls-tree` ohne `--name-only`, `rev-parse`
+ *     mit Ordnerpfad, `cat-file --batch`) loest bei jedem Status aus. Die
+ *     Nachmessung zaehlt eine neue Dateilesung unter einer Auflistung als
+ *     Wachstum.
  *   Neuer Satz. Ohne Eintrag laeuft er und der Haken ist rot.
  *   Sperrklinken. Ein zusaetzlicher unbestimmter Satz und ein zusaetzlicher
  *     Satz mit Sabotagelaeufer machen den Haken rot und nennen den Satz;
@@ -38,7 +45,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -116,6 +123,10 @@ function bauRepo() {
   git(r, "commit", "-q", "--no-verify", "-m", "basis")
   // Unverfolgt, aber von x gelesen: steht in der Lesemenge (Kalt-Review MO-086).
   schreib(r, "lokal.txt", "lokal\n")
+  return { r, ...karteSchreiben(r) }
+}
+/** Misst die Karte im Wegwerf-Repo und committet sie. */
+function karteSchreiben(r) {
   // Unter einer aeusseren Spur, wie im Haken: lesemenge.mjs setzt fuer jeden
   // gemessenen Satz eine eigene Spurdatei, und die aeussere darf sie nicht
   // ueberschreiben (sonst bliebe jede Lesemenge leer).
@@ -126,7 +137,7 @@ function bauRepo() {
   rmSync(path.join(r, "..", `${path.basename(r)}-aussen.jsonl`), { force: true })
   git(r, "add", "--", "tools/haken/lesemenge.json")
   git(r, "commit", "-q", "--no-verify", "-m", "karte")
-  return { r, schreibRc: s.status, schreibAus: `${s.stdout}${s.stderr}` }
+  return { schreibRc: s.status, schreibAus: `${s.stdout}${s.stderr}` }
 }
 
 /** Faehrt den Kern im Repo und setzt danach Index und Platte auf HEAD zurueck. */
@@ -173,6 +184,19 @@ try {
   const h3 = haken(r)
   t.gleich("alter Ausloeser des unbestimmten u vorgemerkt: u laeuft", h3.aus.includes("pre-commit: ok  satz-u"), true)
   t.gleich("alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht", h3.aus.includes("satz-x"), false)
+  // Nachpruefung B2: der Haken waehlt auch bei T (Typwechsel) am Ausloeser.
+  const ublob = git(r, "hash-object", "-w", "--", "daten/a.txt").trim()
+  git(r, "update-index", "--cacheinfo", `120000,${ublob},daten/u.txt`)
+  const hT = haken(r)
+  t.gleich("T am alten Ausloeser daten/u.txt: u laeuft", hT.aus.includes("pre-commit: ok  satz-u"), true)
+
+  // Nachpruefung B4: fehlt nur die Spur, nennt das Werkzeug kein Wachstum.
+  const liste = path.join(wegwerf("nachmessen"), "nachmessen.txt")
+  writeFileSync(liste, `tools/x.test.mjs\t${path.join(r, "gibt-es-nicht.jsonl")}\t${r}\t0\n`)
+  const nm = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--nachmessen", liste], { cwd: r, env, encoding: "utf8" })
+  const nmAus = `${nm.stdout ?? ""}${nm.stderr ?? ""}`
+  t.gleich("--nachmessen ohne Spur: Austritt 1 mit 'Spur fehlt'", nm.status === 1 && nmAus.includes("Spur fehlt"), true)
+  t.gleich("--nachmessen ohne Spur: kein 'Lesemenge gewachsen'", nmAus.includes("Lesemenge gewachsen"), false)
 
   t.abschnitt("Unverfolgte gelesene Datei")
   git(r, "add", "--", "lokal.txt")
@@ -199,6 +223,18 @@ try {
   t.gleich("x ohne neue Lesestelle geaendert (liest weiter lokal.txt): der Haken ist gruen", h5.rc, 0)
   t.gleich("x ohne neue Lesestelle geaendert: x lief", h5.aus.includes("pre-commit: ok  satz-x"), true)
 
+  // Nachpruefung 2, Befund 1: fehlt die Spur, nennt der Haken kein Wachstum.
+  schreib(r, "tools/x.test.mjs", `import { existsSync, readFileSync, rmSync } from "node:fs"
+process.on("exit", () => rmSync(process.env.LESESPUR_AUS, { force: true }))
+readFileSync("daten/a.txt", "utf8")
+if (existsSync("lokal.txt")) readFileSync("lokal.txt", "utf8")
+`)
+  git(r, "add", "--", "tools/x.test.mjs")
+  const hS = haken(r)
+  t.gleich("Haken ohne Spur: rot mit Kopfzeile 'Nachmessung der Lesemenge' und 'Spur fehlt'",
+    hS.rc === 1 && hS.aus.includes("pre-commit: ROT  Nachmessung der Lesemenge:") && hS.aus.includes("Spur fehlt") ? 0 : hS.aus.slice(-400), 0)
+  t.gleich("Haken ohne Spur: kein 'Lesemenge gewachsen'", hS.aus.includes("Lesemenge gewachsen"), false)
+
   t.abschnitt("Neuer Satz")
   schreib(r, "tools/y.test.mjs", `console.log("y")\n`)
   schreib(r, "tools/haken/wachen/probe.sh", `${WACHE}if waehle "tools/y.test.mjs"; then\n  fahre "tools/y.test.mjs" "satz-y"\nfi\n`)
@@ -207,6 +243,8 @@ try {
   t.gleich("neuer Satz ohne Eintrag: der Haken ist rot", h6.rc, 1)
   t.gleich("neuer Satz ohne Eintrag: er laeuft und die Meldung nennt ihn",
     h6.aus.includes("pre-commit: ok  satz-y") && h6.aus.includes("tools/y.test.mjs fehlt in tools/haken/lesemenge.json"), true)
+  t.gleich("neuer Satz ohne Eintrag: die Meldung nennt --schreiben --nur mit diesem Satz",
+    h6.aus.includes("node tools/haken/lesemenge.mjs --schreiben --nur tools/y.test.mjs"), true)
 
   t.abschnitt("Sperrklinken")
   karteMit(r, "tools/x.test.mjs", () => ({ unbestimmt: "von Hand, Probe" }))
@@ -241,6 +279,178 @@ try {
   t.gleich("Kern ohne waehle: die Meldung nennt ihn", h13.aus.includes("Kern ohne waehle"), true)
 } catch (e) {
   t.gleich("Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// ------------------------------------------------- Status (MO-087) --
+// Bis MO-087 zaehlte ein Ordnereintrag bei jedem Status als Praefix: der Satz
+// wachen.test (Eintrag `scripts/`) lief bei jeder geaenderten Datei unter
+// scripts/, rund 50 s je Commit, obwohl er dort nur auflistet.
+//   tools/l.test.mjs   listet liste/ und liest daten/eigen.txt
+//   tools/k.test.mjs   kopiert den Ordner kopie/ (liest dessen Inhalt)
+//   tools/w.test.mjs   laeuft walk/ durch und liest jede Datei darin
+//   tools/o.test.mjs   prueft per existsSync, ob der Ordner opt/ da ist
+//   tools/t.test.mjs   liest daten/t.txt (Ziel des Typwechsels)
+t.abschnitt("Status: Auflistung und Inhalt durch den echten Kern (MO-087)")
+try {
+  const r = wegwerf("status")
+  git(r, "init", "-q", "-b", "stream-beta")
+  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs"]) schreib(r, p, ausIndex(p))
+  const WACHE_STATUS = `${WAECHTER}${["l", "k", "w", "o", "t"].map((n) => `if waehle "tools/${n}.test.mjs"; then
+  fahre "tools/${n}.test.mjs" "satz-${n}"
+fi
+`).join("")}`
+  schreib(r, "tools/haken/wachen/probe.sh", WACHE_STATUS)
+  schreib(r, "tools/l.test.mjs", `import { readdirSync, readFileSync } from "node:fs"\nreaddirSync("liste")\nreadFileSync("daten/eigen.txt", "utf8")\n`)
+  schreib(r, "tools/w.test.mjs", `import { readdirSync, readFileSync } from "node:fs"\nfor (const n of readdirSync("walk").sort()) readFileSync(\`walk/\${n}\`, "utf8")\n`)
+  schreib(r, "tools/o.test.mjs", `import { existsSync } from "node:fs"\nexistsSync("opt")\n`)
+  schreib(r, "tools/t.test.mjs", `import { readFileSync } from "node:fs"\nreadFileSync("daten/t.txt", "utf8")\n`)
+  schreib(r, "walk/a.txt", "a\n")
+  schreib(r, "opt/x.txt", "x\n")
+  schreib(r, "opt/y.txt", "y\n")
+  schreib(r, "daten/t.txt", "t\n")
+  schreib(r, "tools/k.test.mjs", `import { cpSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+const ziel = mkdtempSync(path.join(tmpdir(), "lm-kopie-"))
+cpSync("kopie", path.join(ziel, "k"), { recursive: true })
+rmSync(ziel, { recursive: true, force: true })
+`)
+  schreib(r, "liste/a.txt", "a\n")
+  schreib(r, "liste/b.txt", "b\n") // haelt den Ordner, wenn a.txt geloescht wird
+  schreib(r, "kopie/a.txt", "a\n")
+  schreib(r, "daten/eigen.txt", "e\n")
+  git(r, "add", "--", "tools", "liste", "kopie", "daten", "walk", "opt")
+  git(r, "commit", "-q", "--no-verify", "-m", "basis")
+  const { schreibRc, schreibAus } = karteSchreiben(r)
+  const karte = JSON.parse(lies(r, "tools/haken/lesemenge.json")).saetze
+  t.gleich("Status: --schreiben endet mit 0", schreibRc === 0 ? 0 : `${schreibRc}: ${schreibAus.slice(-300)}`, 0)
+  t.gleich("l traegt die Auflistung liste/ und daten/eigen.txt", JSON.stringify(karte["tools/l.test.mjs"]?.lesemenge), JSON.stringify(["daten/eigen.txt", "liste/"]))
+  t.gleich("k traegt die Inhaltsform kopie/**", JSON.stringify(karte["tools/k.test.mjs"]?.lesemenge), JSON.stringify(["kopie/**"]))
+  t.gleich("o traegt die Auflistung opt/ (existsSync auf einen Ordner)", JSON.stringify(karte["tools/o.test.mjs"]?.lesemenge), JSON.stringify(["opt/"]))
+
+  const commit = (aendern) => { aendern(); return haken(r) }
+  const m = commit(() => { schreib(r, "liste/a.txt", "a2\n"); git(r, "add", "--", "liste/a.txt") })
+  t.gleich("M an liste/a.txt: l laeuft nicht", m.aus.includes("satz-l") || m.rc !== 0, false)
+  const eigen = commit(() => { schreib(r, "daten/eigen.txt", "e2\n"); git(r, "add", "--", "daten/eigen.txt") })
+  t.gleich("Gegenwert: M an daten/eigen.txt (Dateiform): l laeuft", eigen.aus.includes("pre-commit: ok  satz-l"), true)
+  const a = commit(() => { schreib(r, "liste/neu.txt", "n\n"); git(r, "add", "--", "liste/neu.txt") })
+  t.gleich("A liste/neu.txt: l laeuft", a.aus.includes("pre-commit: ok  satz-l"), true)
+  t.gleich("A liste/neu.txt: der Haken ist gruen (kein Wachstum)", a.rc, 0)
+  const d = commit(() => git(r, "rm", "-q", "--", "liste/a.txt"))
+  t.gleich("D liste/a.txt: l laeuft", d.aus.includes("pre-commit: ok  satz-l"), true)
+  const k = commit(() => { schreib(r, "kopie/a.txt", "a2\n"); git(r, "add", "--", "kopie/a.txt") })
+  t.gleich("M an kopie/a.txt (Inhaltsform): k laeuft", k.aus.includes("pre-commit: ok  satz-k"), true)
+  t.gleich("Gegenwert: M an kopie/a.txt: l laeuft nicht", k.aus.includes("satz-l"), false)
+
+  // Kalt-Review W1: Wer einen Ordner per existsSync prueft, liest nach dem
+  // Loeschen des ganzen Ordners die blosse Form `opt`; sie ist keine
+  // verfolgte Datei, also deckt die Auflistung `opt/` sie.
+  const weg = commit(() => git(r, "rm", "-q", "-r", "--", "opt"))
+  t.gleich("D des ganzen Ordners opt: o laeuft", weg.aus.includes("pre-commit: ok  satz-o"), true)
+  t.gleich("D des ganzen Ordners opt: der Haken ist gruen (kein Wachstum)", weg.rc === 0 ? 0 : weg.aus.slice(-400), 0)
+  // Nachpruefung B1: --pruefen urteilt mit derselben Deckung wie der Haken.
+  git(r, "rm", "-q", "-r", "--", "opt")
+  const pw = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--pruefen", "--zeitgrenze", "60000"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
+  git(r, "reset", "-q", "--hard", "HEAD")
+  t.gleich("--pruefen nach D des ganzen Ordners opt: kein Befund", pw.status === 0 ? 0 : `${pw.stdout ?? ""}${pw.stderr ?? ""}`.slice(-400), 0)
+
+  // Kalt-Review W2: ein Typwechsel (T) kommt in die Auswahl.
+  const blob = git(r, "hash-object", "-w", "--", "daten/eigen.txt").trim()
+  const typ = commit(() => git(r, "update-index", "--cacheinfo", `120000,${blob},daten/t.txt`))
+  t.gleich("T an daten/t.txt (Typwechsel): t laeuft", typ.aus.includes("pre-commit: ok  satz-t"), true)
+
+  // Kalt-Review W3: eine neue Datei in einem durchlaufenen Ordner ist gewollt
+  // rot, und der Haken nennt das Kommando, das nur diesen Satz nachmisst.
+  const nur = (...saetze) => {
+    const s = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben", "--nur", ...saetze], { cwd: r, env, encoding: "utf8", timeout: 120000 })
+    return { rc: s.status, aus: `${s.stdout ?? ""}${s.stderr ?? ""}`, karte: lies(r, "tools/haken/lesemenge.json") }
+  }
+  const neuInWalk = () => { schreib(r, "walk/neu.txt", "n\n"); git(r, "add", "--", "walk/neu.txt") }
+  const w3 = commit(neuInWalk)
+  t.gleich("A walk/neu.txt: der Haken ist rot (Lesemenge gewachsen)", w3.rc, 1)
+  t.gleich("A walk/neu.txt: die Meldung nennt den Satz und die neue Datei", w3.aus.includes("tools/w.test.mjs liest mehr als eingetragen: walk/neu.txt"), true)
+  t.gleich("A walk/neu.txt: der Haken nennt --schreiben --nur mit genau diesem Satz",
+    w3.aus.includes("node tools/haken/lesemenge.mjs --schreiben --nur tools/w.test.mjs\n"), true)
+
+  const vorher = JSON.parse(lies(r, "tools/haken/lesemenge.json")).saetze
+  neuInWalk()
+  const nw = nur("tools/w.test.mjs")
+  const nachher = JSON.parse(nw.karte).saetze
+  t.gleich("--schreiben --nur tools/w.test.mjs: Austritt 0 und w traegt walk/neu.txt",
+    nw.rc === 0 && nachher["tools/w.test.mjs"]?.lesemenge?.includes("walk/neu.txt") ? 0 : nw.aus.slice(-300), 0)
+  t.gleich("--nur: die Eintraege der anderen Saetze bleiben gleich",
+    JSON.stringify({ ...nachher, "tools/w.test.mjs": null }), JSON.stringify({ ...vorher, "tools/w.test.mjs": null }))
+  t.gleich("--nur: die Meldung nennt einen gemessenen Satz", nw.aus.includes("1 Satz neu gemessen"), true)
+  const nz = nur("tools/w.test.mjs", "--zeitgrenze", "30000")
+  t.gleich("--nur mit --zeitgrenze dahinter: Austritt 0 unter der Grenze 30000 ms", nz.rc === 0 && nz.aus.includes("Grenze je Satz 30000 ms"), true)
+  git(r, "add", "--", "tools/haken/lesemenge.json")
+  const nachgezogen = haken(r)
+  t.gleich("nach --nur: A walk/neu.txt mit Karte, der Haken ist gruen", nachgezogen.rc === 0 ? 0 : nachgezogen.aus.slice(-400), 0)
+
+  const fremd = nur("tools/gibt-es-nicht.test.mjs")
+  t.gleich("--nur mit unbekanntem Satz: Austritt 64 mit Meldung", fremd.rc === 64 && fremd.aus.includes("kein Satz: tools/gibt-es-nicht.test.mjs"), true)
+  const leer = nur()
+  t.gleich("--nur ohne Satz: Austritt 64", leer.rc, 64)
+  rmSync(path.join(r, "tools/haken/lesemenge.json"))
+  const ohneKarte = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben", "--nur", "tools/w.test.mjs"], { cwd: r, env, encoding: "utf8", timeout: 120000 })
+  t.gleich("--nur ohne Karte: Austritt 1 mit Meldung", ohneKarte.status === 1 && `${ohneKarte.stderr}`.includes("--nur braucht eine lesbare"), true)
+  git(r, "reset", "-q", "--hard", "HEAD")
+
+  // Nachpruefung B5: gemessen wird die Platte, der Commit traegt den Index.
+  const karteHead = lies(r, "tools/haken/lesemenge.json")
+  rmSync(path.join(r, "walk/a.txt"))
+  const abw = nur("tools/w.test.mjs")
+  t.gleich("--nur bei unvorgemerktem Loeschen unter walk/: Austritt 1 mit Meldung",
+    abw.rc === 1 && abw.aus.includes("Platte weicht vom Index ab: walk/a.txt") && abw.karte === karteHead ? 0 : abw.aus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  schreib(r, "liste/a.txt", "a-unvorgemerkt\n")
+  const mOk = nur("tools/l.test.mjs")
+  t.gleich("Gegenwert: unvorgemerkte M an liste/a.txt bei --nur tools/l.test.mjs: Austritt 0", mOk.rc === 0 ? 0 : mOk.aus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  // Nachpruefung 2, Befund 2: auch ohne --nur, und die Satzdatei selbst zaehlt.
+  const satzNurPlatte = () => schreib(r, "tools/w.test.mjs", `// nur auf der Platte\n${lies(r, "tools/w.test.mjs")}`)
+  satzNurPlatte()
+  const vollAbw = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
+  const vollAus = `${vollAbw.stdout ?? ""}${vollAbw.stderr ?? ""}`
+  t.gleich("volles --schreiben bei Satzdatei nur auf der Platte geaendert: Austritt 1, Karte unveraendert",
+    vollAbw.status === 1 && vollAus.includes("Platte weicht vom Index ab: tools/w.test.mjs") && lies(r, "tools/haken/lesemenge.json") === karteHead ? 0 : vollAus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  satzNurPlatte()
+  const satzAbw = nur("tools/w.test.mjs")
+  t.gleich("--nur bei Satzdatei nur auf der Platte geaendert: Austritt 1 mit Meldung",
+    satzAbw.rc === 1 && satzAbw.aus.includes("Platte weicht vom Index ab: tools/w.test.mjs") && satzAbw.karte === karteHead ? 0 : satzAbw.aus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  const pn = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--pruefen", "--nur", "tools/w.test.mjs"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
+  t.gleich("--pruefen --nur: Austritt 64", pn.status, 64)
+
+  // MO-128: Anlauf fuer einen neuen Satz ohne Eintrag. Bis hier verlangte
+  // --schreiben alle Saetze gruen, und vorhaken.test war rot, solange der neue
+  // Satz fehlte; --nur misst ihn allein und traegt ihn ein.
+  schreib(r, "tools/n.test.mjs", `import { readFileSync } from "node:fs"\nreadFileSync("daten/eigen.txt", "utf8")\n`)
+  schreib(r, "tools/haken/wachen/probe.sh", `${WACHE_STATUS}if waehle "tools/n.test.mjs"; then\n  fahre "tools/n.test.mjs" "satz-n"\nfi\n`)
+  const nn = nur("tools/n.test.mjs")
+  t.gleich("--nur fuer den neuen Satz n: Austritt 0", nn.rc === 0 ? 0 : nn.aus.slice(-300), 0)
+  t.gleich("--nur fuer den neuen Satz n: Eintrag daten/eigen.txt", JSON.stringify(JSON.parse(nn.karte).saetze["tools/n.test.mjs"]?.lesemenge), JSON.stringify(["daten/eigen.txt"]))
+  git(r, "reset", "-q", "--hard", "HEAD")
+  rmSync(path.join(r, "tools/n.test.mjs"), { force: true })
+
+  // MO-128: Die Hauptprogramm-Weiche vergleicht echte Pfade. Ueber eine
+  // Junction lief das Werkzeug bis hier still nicht an (Austritt 0).
+  const tor = path.join(wegwerf("weiche"), "tor")
+  symlinkSync(path.join(r, "tools", "haken"), tor, "junction")
+  const echt = spawnSync(process.execPath, [path.join(r, "tools/haken/lesemenge.mjs")], { cwd: r, env, encoding: "utf8" })
+  const ueberTor = spawnSync(process.execPath, [path.join(tor, "lesemenge.mjs")], { cwd: r, env, encoding: "utf8" })
+  unlinkSync(tor) // vor dem Aufraeumen: rmSync soll nie durch die Junction ins Repo greifen
+  t.gleich("ohne Aufruf ueber den echten Pfad: Austritt 64", echt.status, 64)
+  t.gleich("ohne Aufruf ueber eine Junction: Austritt 64 wie ueber den echten Pfad", ueberTor.status, 64)
+} catch (e) {
+  t.gleich("Status: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// Nachpruefung B1: tools/regression.mjs urteilt mit derselben Deckung.
+{
+  const aufrufe = [...ausIndex("tools/regression.mjs").matchAll(/\babgleich\(([^()]+)\)/g)].map((m) => m[1].split(",").length)
+  t.struktur("jeder abgleich-Aufruf in tools/regression.mjs reicht verfolgt durch (vier Argumente)", aufrufe.length > 0 && aufrufe.every((n) => n === 4), true)
 }
 
 // ------------------------------------------------------- Zeitgrenze --
@@ -293,6 +503,7 @@ t.abschnitt("Spur: unabhaengige Gegenprobe")
   git(o, "init", "-q")
   for (const [p, text] of [["a.txt", "a"], ["b.txt", "b"], ["d/eins.txt", "1"], ["e.txt", "e"], ["g.txt", "g"],
     ["h.txt", "h"], ["i.txt", "i"], ["j.txt", "j"],
+    ["kr/eins.txt", "1"], ["ks/eins.txt", "1"], ["c.txt", "c"], ["or/eins.txt", "1"],
     ["code.js", `process.getBuiltinModule("node:fs").readFileSync("e.txt", "utf8")`]]) schreib(o, p, text)
   git(o, "add", "--", ".")
   schreib(o, "probe.mjs", `import { readFileSync, readdirSync, stat, realpathSync } from "node:fs"
@@ -308,6 +519,15 @@ await fs.promises.readFile("b.txt", "utf8")
 readdirSync("d")
 new Function(readFileSync("code.js", "utf8"))()
 execFileSync("git", ["show", ":g.txt"])
+// MO-087: Ordnerkopie synchron und mit Rueckruf, Dateikopie und opendir mit Rueckruf.
+import { tmpdir } from "node:os"
+import path from "node:path"
+const ziel = fs.mkdtempSync(path.join(tmpdir(), "lm-spur-kopie-"))
+fs.cpSync("ks", path.join(ziel, "ks"), { recursive: true })
+await new Promise((fertig) => fs.cp("kr", path.join(ziel, "kr"), { recursive: true }, fertig))
+await new Promise((fertig) => fs.copyFile("c.txt", path.join(ziel, "c.txt"), fertig))
+await new Promise((fertig) => fs.opendir("or", (f, d) => { d?.closeSync(); fertig(f) }))
+fs.rmSync(ziel, { recursive: true, force: true })
 `)
   // Die Kopie heisst lesespur.mjs: laeuft dieser Satz selbst unter der Spur
   // des Hakens, haengt die sonst ihre eigene Fassung an (mitSpur erkennt die
@@ -339,6 +559,11 @@ execFileSync("git", ["show", ":g.txt"])
     ["stat mit Rueckruf", "h.txt"], ["realpathSync.native", "i.txt"], ["fs.promises.realpath", "j.txt"]]) {
     t.gleich(`die Spur sieht ${weg} (${p})`, menge.includes(p), true)
   }
+  for (const [weg, p] of [["cpSync eines Ordners als Inhalt", "ks/**"], ["fs.cp mit Rueckruf als Inhalt", "kr/**"],
+    ["fs.copyFile mit Rueckruf", "c.txt"], ["fs.opendir mit Rueckruf", "or/"]]) {
+    t.gleich(`die Spur sieht ${weg} (${p})`, menge.includes(p), true)
+  }
+  t.gleich("Gegenwert: eine Ordnerkopie ist keine Auflistung (ks/ fehlt)", menge.includes("ks/"), false)
   const SYNC = "module.syncBuiltinESMExports()"
   t.struktur("die Spur gleicht die ESM-Exporte ab", spurText.includes(SYNC), true)
   const ohne = spurMit(spurText.replace(SYNC, "void 0"))
@@ -366,6 +591,80 @@ t.abschnitt("Deckung und git-Formen")
   t.gleich("git show HEAD ohne Pfad macht unbestimmt", b.unbestimmt.some((g) => /git show HEAD/.test(g)), true)
   const c = lm.auswerten([k(["show", "0123456789abcdef0123456789abcdef01234567"])], w, new Set())
   t.gleich("Gegenwert: git show <fester Stand> bleibt bestimmt", c.unbestimmt.length, 0)
+
+}
+// MO-087: Status. Ein String ist ein Pfad mit unbekanntem Status (deckt wie bisher).
+t.abschnitt("Status, Einordnung und Nachmessung (MO-087)")
+try {
+  const lm = await import(pathToFileURL(path.join(WURZEL, "tools/haken/lesemenge.mjs")).href)
+  const w = path.join(tmpdir(), "lm-deckung")
+  const k = (args) => ({ art: "kind", cwd: w, befehl: "git", args, node: false })
+  const v = (pfad, status) => ({ pfad, status })
+  const ber = (menge, status) => lm.beruehrt(menge, [v("d/x.txt", status)])
+  t.gleich("Auflistung d/, M an d/x.txt: beruehrt nicht", ber(["d/"], "M"), null)
+  t.gleich("Auflistung d/, A d/x.txt: beruehrt", ber(["d/"], "A"), "d/x.txt")
+  t.gleich("Auflistung d/, D d/x.txt: beruehrt", ber(["d/"], "D"), "d/x.txt")
+  t.gleich("Auflistung d/, T d/x.txt (Typwechsel): beruehrt", ber(["d/"], "T"), "d/x.txt")
+  t.gleich("Wurzelauflistung, M: beruehrt nicht", ber([""], "M"), null)
+  t.gleich("Gegenwert: Inhalt d/**, M: beruehrt", ber(["d/**"], "M"), "d/x.txt")
+  t.gleich("Gegenwert: Inhalt **, M: beruehrt", ber(["**"], "M"), "d/x.txt")
+  t.gleich("Gegenwert: Dateiform d/x.txt, M: beruehrt", ber(["d/x.txt"], "M"), "d/x.txt")
+  t.gleich("Gegenwert: Status unbekannt (String): Auflistung beruehrt", lm.beruehrt(["d/"], ["d/x.txt"]), "d/x.txt")
+  t.gleich("Inhalt d/** deckt dd/x.txt nicht", lm.beruehrt(["d/**"], [v("dd/x.txt", "M")]), null)
+
+  const z = (...teile) => `${teile.join("\0")}\0`
+  t.gleich("vorgemerktAus: A, M, D", JSON.stringify(lm.vorgemerktAus(z("A", "n.txt", "M", "m.txt", "D", "d.txt"))),
+    JSON.stringify([v("n.txt", "A"), v("m.txt", "M"), v("d.txt", "D")]))
+  t.gleich("vorgemerktAus: R bringt den alten Pfad als D und den neuen als A", JSON.stringify(lm.vorgemerktAus(z("R100", "alt.txt", "neu.txt"))),
+    JSON.stringify([v("alt.txt", "D"), v("neu.txt", "A")]))
+  t.gleich("vorgemerktAus: C bringt nur den neuen Pfad als A", JSON.stringify(lm.vorgemerktAus(z("C075", "q.txt", "k.txt"))),
+    JSON.stringify([v("k.txt", "A")]))
+  t.gleich("vorgemerktAus: leerer Text und Status ohne Pfad", JSON.stringify([...lm.vorgemerktAus(""), ...lm.vorgemerktAus("A\0")]), "[]")
+
+  // Einordnung der git-Aufrufe: Namen sind Auflistung, Inhalt ist `x/**`.
+  const form = (args, verfolgt = new Set()) => JSON.stringify(lm.auswerten([k(args)], w, verfolgt).lesemenge)
+  t.gleich("ls-files -s ohne Pfad: Inhalt **", form(["ls-files", "-s", "-z"]), JSON.stringify(["**"]))
+  t.gleich("ls-files -s -- x/: Inhalt x/**", form(["ls-files", "-s", "--", "x/"]), JSON.stringify(["x/**"]))
+  t.gleich("Gegenwert: ls-files -- x/: Auflistung x/", form(["ls-files", "--", "x/"]), JSON.stringify(["x/"]))
+  t.gleich("ls-files -- p.json (verfolgt): Auflistung p.json/", form(["ls-files", "--", "p.json"], new Set(["p.json"])), JSON.stringify(["p.json/"]))
+  t.gleich("ls-files --others --exclude-standard: Inhalt **", form(["ls-files", "--others", "--exclude-standard"]), JSON.stringify(["**"]))
+  t.gleich("ls-tree HEAD -- x/ ohne --name-only: Inhalt x/**", form(["ls-tree", "HEAD", "--", "x/"]), JSON.stringify(["x/**"]))
+  t.gleich("Gegenwert: ls-tree --name-only HEAD -- x/: Auflistung x/", form(["ls-tree", "--name-only", "HEAD", "--", "x/"]), JSON.stringify(["x/"]))
+  t.gleich("rev-parse HEAD:x/: Inhalt x/**", form(["rev-parse", "HEAD:x/"]), JSON.stringify(["x/**"]))
+  t.gleich("cat-file -p HEAD:x/: Inhalt x/**", form(["cat-file", "-p", "HEAD:x/"]), JSON.stringify(["x/**"]))
+  t.gleich("Gegenwert: show HEAD:x/ bleibt Auflistung x/", form(["show", "HEAD:x/"]), JSON.stringify(["x/"]))
+  t.gleich("cat-file --batch ohne Pfad: Inhalt **", form(["cat-file", "--batch"]), JSON.stringify(["**"]))
+
+  // Ein verfolgter Ordner ohne `/` (existsSync, statSync, HEAD:x). Unter dem
+  // Haken liest wachen.test so `tools/haken/wachen`; als Dateiform meldete die
+  // Nachmessung Wachstum gegen die Auflistung `tools/haken/wachen/`.
+  const ord = new Set(["x/a.sh", "x/u/b.sh", "y.txt"])
+  const liesOrd = (rel) => JSON.stringify(lm.auswerten([{ art: "lies", pfad: path.join(w, rel) }], w, ord).lesemenge)
+  t.gleich("existsSync auf verfolgten Ordner x: Auflistung x/", liesOrd("x"), JSON.stringify(["x/"]))
+  t.gleich("existsSync auf verfolgten Unterordner x/u: Auflistung x/u/", liesOrd("x/u"), JSON.stringify(["x/u/"]))
+  t.gleich("Gegenwert: Lesen einer verfolgten Datei y.txt bleibt Dateiform", liesOrd("y.txt"), JSON.stringify(["y.txt"]))
+  t.gleich("Gegenwert: Abwesenheitsprobe auf x/a bleibt Dateiform", liesOrd("x/a"), JSON.stringify(["x/a"]))
+  t.gleich("rev-parse HEAD:x (verfolgter Ordner ohne /): Inhalt x/**", form(["rev-parse", "HEAD:x"], ord), JSON.stringify(["x/**"]))
+  t.gleich("Gegenwert: show HEAD:x (verfolgter Ordner ohne /): Auflistung x/", form(["show", "HEAD:x"], ord), JSON.stringify(["x/"]))
+  t.gleich("Gegenwert: rev-parse HEAD:y.txt bleibt Dateiform", form(["rev-parse", "HEAD:y.txt"], ord), JSON.stringify(["y.txt"]))
+
+  // Nachmessung: eine Auflistung deckt keine neue Dateilesung darunter.
+  t.gleich("abgleich: Auflistung d/, neu gelesen d/a.txt: Wachstum", lm.abgleich("s", { lesemenge: ["d/"] }, { lesemenge: ["d/", "d/a.txt"] }).length, 1)
+  t.gleich("Gegenwert: abgleich: Inhalt d/** deckt d/a.txt", lm.abgleich("s", { lesemenge: ["d/**"] }, { lesemenge: ["d/a.txt"] }).length, 0)
+  t.gleich("Gegenwert: abgleich: Auflistung d/ deckt die Auflistung d/sub/", lm.abgleich("s", { lesemenge: ["d/"] }, { lesemenge: ["d/sub/"] }).length, 0)
+  t.gleich("abgleich: Auflistung d/, neu Inhalt d/sub/**: Wachstum", lm.abgleich("s", { lesemenge: ["d/"] }, { lesemenge: ["d/sub/**"] }).length, 1)
+  // Kalt-Review W1: die blosse Form eines Ordners (existsSync nach dem Loeschen).
+  t.gleich("abgleich: Auflistung opt/ deckt die blosse Form opt, die keine verfolgte Datei ist",
+    lm.abgleich("s", { lesemenge: ["opt/"] }, { lesemenge: ["opt"] }, new Set(["a.txt"])).length, 0)
+  t.gleich("Gegenwert: abgleich: opt ist eine verfolgte Datei: Wachstum",
+    lm.abgleich("s", { lesemenge: ["opt/"] }, { lesemenge: ["opt"] }, new Set(["opt"])).length, 1)
+  t.gleich("Gegenwert: abgleich: Wurzelauflistung deckt keine Datei a.txt",
+    lm.abgleich("s", { lesemenge: [""] }, { lesemenge: ["a.txt"] }, new Set()).length, 1)
+  t.gleich("Gegenwert: abgleich: opt/ deckt die Dateilesung opt/z.txt nicht",
+    lm.abgleich("s", { lesemenge: ["opt/"] }, { lesemenge: ["opt/z.txt"] }, new Set()).length, 1)
+  t.gleich("Gegenwert: abgleich: Dateiform tools/kommt-noch deckt tools/kommt-noch/x.mjs", lm.abgleich("s", { lesemenge: ["tools/kommt-noch"] }, { lesemenge: ["tools/kommt-noch/x.mjs"] }).length, 0)
+} catch (e) {
+  t.gleich("Status: reine Proben laufen ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
 }
 
 // -------------------------------------------------------------------- G10 --

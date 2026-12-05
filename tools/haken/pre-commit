@@ -335,7 +335,7 @@ waehle() {
     lm_hat unbestimmt "$w_satz" || return 0
   fi
   [ "$#" -eq 0 ] && return 0
-  git diff --cached --name-only --diff-filter=ACMRD -- "$@" | grep -q .
+  git diff --cached --name-only --diff-filter=ACMRDT -- "$@" | grep -q .
 }
 
 # lm_lauf <wurzel> <satz> <datei> [<kopie>]: faehrt `node <datei>` nach
@@ -464,11 +464,13 @@ done 3< "$TMP/wachen-index"
 # Jeder gemessene Satz, der hier lief, lief unter der Spur. Liest er mehr als
 # sein Eintrag, ist die Lesemenge gewachsen, und die Auswahl haette ihn bei
 # einem Commit an der neuen Datei nicht gestartet. Das ist rot, bis der
-# Eintrag mit `node tools/haken/lesemenge.mjs --schreiben` nachgezogen ist.
+# Eintrag mit `node tools/haken/lesemenge.mjs --schreiben --nur <satz>`
+# nachgezogen ist. Die Zeilen darunter kommen vom Werkzeug: Wachstum mit dem
+# Kommando, oder warum die Nachmessung nicht lief.
 if [ "$LM_AN" -eq 1 ] && [ -s "$TMP/nachmessen" ]; then
   if ! node "$TMP/lm/lesemenge.mjs" --nachmessen "$LM_ORT/nachmessen" > "$TMP/befund" 2>&1; then
     meld ""
-    meld "pre-commit: ROT  Lesemenge gewachsen: node tools/haken/lesemenge.mjs --schreiben"
+    meld "pre-commit: ROT  Nachmessung der Lesemenge:"
     sed -n '1,12p' "$TMP/befund" >&2
     ROT=$((ROT + 1))
   else

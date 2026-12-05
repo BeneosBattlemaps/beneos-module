@@ -208,7 +208,7 @@ function hauptprogramm(argv) {
       if (rc === 0 || rc === 2) {
         const neu = eintrag(WURZEL, satz, lauf, verfolgt)
         const alt = karte.saetze?.[satz]
-        if (!(rc === 2 && neu.unbestimmt && alt?.unbestimmt)) befunde = abgleich(satz, alt, neu)
+        if (!(rc === 2 && neu.unbestimmt && alt?.unbestimmt)) befunde = abgleich(satz, alt, neu, verfolgt)
       }
     }
     const u = urteil(art, rc, aus)

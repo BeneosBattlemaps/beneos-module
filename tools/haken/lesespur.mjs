@@ -17,9 +17,13 @@
  *   - `lies`: jeder Pfad an `readFile`, `exists`, `stat`, `lstat`, `access`,
  *     `open`, `realpath` (auch `.native`) und `readlink`, je synchron, mit
  *     Rueckruf und unter `fs.promises`, dazu `createReadStream` und die
- *     Quelle von `cpSync` und `copyFileSync`.
- *   - `verzeichnis`: jeder Pfad an `readdirSync`, `readdir`, `opendirSync` und
- *     die Quelle eines kopierten Ordners. Ein Verzeichnis gilt als Praefix.
+ *     Quelle einer kopierten Datei (`cp`, `copyFile`, je synchron, mit
+ *     Rueckruf und unter `fs.promises`).
+ *   - `verzeichnis`: jeder Pfad an `readdir` und `opendir` in allen drei
+ *     Formen. Er wird zur Auflistung `x/`, die im Haken nur bei A, D, R, C
+ *     und T ausloest (MO-087).
+ *   - `kopie`: die Quelle eines kopierten Ordners. Eine Kopie liest den
+ *     Inhalt; sie wird zu `x/**` und loest bei jedem Status aus (MO-087).
  *   - `kind`: jeder Kindprozess mit Befehl, Argumenten, Arbeitsverzeichnis
  *     und ob er `node` ist. Ein `worker_threads.Worker` zaehlt als Kind, das
  *     kein `node` ist: die Haken der Spur gelten nur im eigenen Thread, also
@@ -96,16 +100,18 @@ if (AUS) {
   }
   for (const n of ["realpath", "realpathSync"]) wickel(fs[n], "native", (a) => lies(a[0]))
   wickel(fs, "createReadStream", (a) => lies(a[0]))
-  for (const n of ["readdirSync", "readdir", "opendirSync"]) wickel(fs, n, (a) => verzeichnis(a[0]))
+  for (const n of ["readdirSync", "readdir", "opendirSync", "opendir"]) wickel(fs, n, (a) => verzeichnis(a[0]))
+  // Eine Kopie liest den Inhalt: ein kopierter Ordner ist `kopie`, keine
+  // Auflistung (MO-087). Eine Auflistung loest im Haken bei M nicht aus, ein
+  // geaenderter Inhalt der Quelle muss den Satz aber starten.
   const quelle = (a) => {
     const p = pfadVon(a[0])
     if (!p) return
     let ordner = false
     try { ordner = fs.lstatSync.call(fs, p).isDirectory() } catch { /* fehlt: als Datei gemerkt */ }
-    schreib(ordner ? "verzeichnis" : "lies", { pfad: p })
+    schreib(ordner ? "kopie" : "lies", { pfad: p })
   }
-  wickel(fs, "cpSync", quelle)
-  wickel(fs, "copyFileSync", quelle)
+  for (const n of ["cpSync", "cp", "copyFileSync", "copyFile"]) wickel(fs, n, quelle)
   for (const n of ["readFile", "stat", "lstat", "access", "open", "realpath", "readlink"]) wickel(fs.promises, n, (a) => lies(a[0]))
   for (const n of ["readdir", "opendir"]) wickel(fs.promises, n, (a) => verzeichnis(a[0]))
   wickel(fs.promises, "cp", quelle)
