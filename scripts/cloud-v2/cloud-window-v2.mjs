@@ -834,10 +834,10 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     return null
   }
 
-  // Tier-3 self-heal trigger. Called from #buildCards when too many
-  // cards land in the Out-of-Sync catch-all. Resets the delta cursor
-  // and re-fetches a full catalog. Debounced (30s) so a server that
-  // keeps returning a partial list can't trap us in a render-fetch loop.
+  // Self-heal trigger. Called from #buildCards when too many cards land in
+  // the Out-of-Sync catch-all. Re-fetches the full catalog. Debounced (30s)
+  // so a server that keeps returning a partial list can't trap us in a
+  // render-fetch loop.
   _triggerAutoHealCatalog(count) {
     const now = Date.now()
     if (this._lastAutoHealAt && (now - this._lastAutoHealAt) < 30000) return
@@ -845,7 +845,6 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     console.warn(`[Beneos Cloud] ${count} out-of-sync cards detected → forcing full catalog re-sync`)
     setTimeout(async () => {
       try {
-        await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", 0)
         await game.beneos.cloud.checkAvailableContent()
         try { this.render({ parts: ["results"] }) } catch (e) { /* render skipped */ }
       } catch (err) {
@@ -1139,12 +1138,10 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
         groupBulkKeys.view.push(card.key)
       }
     }
-    // Tier-3 self-heal: when too many cards land in the Out-of-Sync
-    // catch-all the cloud catalog is almost certainly stale (delta
-    // cursor stuck on a non-zero value). Reset the cursor and force a
-    // full re-fetch in the background; the next render picks up the
-    // fresh list. Debounced so it can't loop on a server that keeps
-    // returning a partial response.
+    // Self-heal: when too many cards land in the Out-of-Sync catch-all the
+    // cloud catalog is almost certainly stale. Force a full re-fetch in the
+    // background; the next render picks up the fresh list. Debounced so it
+    // can't loop on a server that keeps returning a partial response.
     if (outOfSyncCount > 5) this._triggerAutoHealCatalog(outOfSyncCount)
     // Wave B-8k-1: the "entire backlog" option scans the FULL unfiltered
     // raw dataset (already enriched-with-installed-flags by the early
@@ -5730,15 +5727,11 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
   }
 
   // Manual escape hatch when the cloud catalog looks lopsided (Out-of-Sync
-  // pills everywhere, missing categories, etc.). Resets the Tier-3 delta
-  // cursor to zero, re-fetches the full content list, and re-renders the
-  // results area. Same effect as the auto-heal in #buildCards, just user-
-  // triggered.
+  // pills everywhere, missing categories, etc.). Re-fetches the full content
+  // list and re-renders the results area. Same effect as the auto-heal in
+  // #buildCards, just user-triggered.
   static async _onResyncCatalog(event, _target) {
     event.preventDefault()
-    try {
-      await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", 0)
-    } catch (e) { /* setting not registered yet */ }
     try {
       ui.notifications?.info?.(game.i18n.localize("BENEOS.Cloud.Filter.ResyncStarted")
         || "Beneos: re-syncing the cloud catalog…")

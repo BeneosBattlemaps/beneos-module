@@ -1001,14 +1001,6 @@ Hooks.once("ready", () => {
       console.warn(`Beneos | fromDropData libWrapper register failed for ${docName}:`, e)
     }
   }
-  // Tier-3 delta-cursor safety net: every world-open starts with a
-  // fresh cursor so the first checkAvailableContent fetches the full
-  // catalog. Prevents a stale cursor from a previous session leaving
-  // the available-content map in a partial state and tripping the
-  // Out-of-Sync pill on every card.
-  try {
-    game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", 0)
-  } catch (e) { /* setting not registered yet — module init order */ }
 })
 /********************************************************************************** */
 // Warlock Pact-Magic prompt for the manual compendium → actor drop. The cloud

@@ -1630,6 +1630,9 @@ export class BeneosCloud {
     this.refreshCloudBrowseSession()
     // Fix #B-5d / Issue #A5: no full GUI reload. Clear the available-content map,
     // surface a notification, and re-render the V2 window if it's open.
+    // MO-139: a catalog fetch still in flight must not refill the map with the
+    // account just signed out, so every fetch started before this point is void.
+    this._katalogAngewandt = (this._katalogLauf || 0) + 1
     this.availableContent = { tokens: [], items: [], spells: [] }
     ui.notifications.info(game.i18n.localize("BENEOS.Cloud.Notification.Disconnected"))
     const v2 = game.beneos?.cloudWindowV2
@@ -2014,55 +2017,10 @@ export class BeneosCloud {
 
   setLoginStatus(status) {
     this.cloudConnected = status
-    // Reset Tier-3 delta cursor on every auth-status change so the next
-    // checkAvailableContent fetches a full catalog. Logins and logouts
-    // both signal that the user's Patreon entitlements may have shifted
-    // since the last sync — a stale delta cursor would leave the catalog
-    // with gaps and trigger Out-of-Sync pills on every card.
-    try {
-      game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", 0)
-    } catch (e) { /* setting not registered yet during module init */ }
   }
 
   setAvailableContent(content) {
     this.availableContent = content
-  }
-
-  // Delta-merge: when checkAvailableContent fetched with a `since` cursor,
-  // the server's payload contains only the assets updated since that
-  // cursor. Replacing this.availableContent wholesale would shrink the
-  // catalog to those few entries, so we merge: existing assets keep
-  // their place, updated/added assets overwrite by `key`. Fully
-  // backwards-compatible with the full-listing path (delta=false) by
-  // delegating to setAvailableContent there.
-  mergeAvailableContent(deltaContent) {
-    if (!deltaContent || typeof deltaContent !== "object") return
-    const mergeList = (existing, incoming) => {
-      const out = Array.isArray(existing) ? existing.slice() : []
-      if (!Array.isArray(incoming) || !incoming.length) return out
-      const indexByKey = new Map()
-      for (let i = 0; i < out.length; i++) {
-        const k = out[i]?.key
-        if (typeof k === "string") indexByKey.set(k.toLowerCase().replaceAll("-", "_"), i)
-      }
-      for (const entry of incoming) {
-        const k = entry?.key
-        if (typeof k !== "string") continue
-        const nk = k.toLowerCase().replaceAll("-", "_")
-        if (indexByKey.has(nk)) {
-          out[indexByKey.get(nk)] = entry
-        } else {
-          out.push(entry)
-          indexByKey.set(nk, out.length - 1)
-        }
-      }
-      return out
-    }
-    this.availableContent = {
-      tokens: mergeList(this.availableContent?.tokens, deltaContent.tokens),
-      items:  mergeList(this.availableContent?.items,  deltaContent.items),
-      spells: mergeList(this.availableContent?.spells, deltaContent.spells)
-    }
   }
 
   getTokenTS(key) {
@@ -2200,8 +2158,7 @@ export class BeneosCloud {
   // Published-asset allowlist (filename-keyed per type), delivered by the cloud
   // get_content endpoint. Lets the search engine hide catalog entries that are
   // not assigned to any tier yet. Stored as normalised Sets. The server sends it
-  // with every get_content answer, full or delta; an answer without it keeps the
-  // last set.
+  // with every get_content answer; an answer without it keeps the last set.
   setPublishedSet(published) {
     if (!published || typeof published !== "object") return
     const toSet = (arr) => {
@@ -2335,32 +2292,19 @@ export class BeneosCloud {
   // function still no-ops gracefully on network/server errors; callers are not
   // forced to handle them. In-dubio-pro-reo: a UI that wants to be optimistic
   // can simply not await and render with the empty initial shape from #B1.
+  //
+  // MO-139: every call fetches the FULL catalog, which replaces the old one. A
+  // delta (`since`) can only add, never remove, so an asset the account lost
+  // stayed in the catalog. Calls overlap (login, e-mail sign-in, auto-heal,
+  // resync), so each call takes a run number when it STARTS, and an answer is
+  // applied only if no later-started call was applied before it. Otherwise an
+  // older answer arriving last would bring back an outdated entitlement state.
+  // A failed later call applies nothing, so the older answer still counts.
   async checkAvailableContent() {
+    const lauf = this._katalogLauf = (this._katalogLauf || 0) + 1
     let userId = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-foundry-id")
-    // Tier 3 delta-fetch: include the previously stored server-time cursor
-    // so the API can return only assets updated since the last visit.
-    // First-run / never-fetched yields cursor=0, which the server treats
-    // as "send full catalog". `since` is intentionally an absolute server-
-    // time value (not the local clock) — see beneos-cloud-last-content-
-    // fetch-server-time setting registration in beneos_utility.js.
-    // Tier-3 delta only works as an INCREMENT on an already-populated in-memory
-    // catalog. availableContent is a per-session field (resets to empty on every
-    // Foundry reload) while the cursor is PERSISTED in settings, so the first
-    // fetch of a fresh session must be FULL: otherwise the server returns only a
-    // delta and mergeAvailableContent merges it into an empty list, leaving almost
-    // every asset falsely reading as "out of sync" until an auto-resync fires.
-    // Force a full fetch until the catalog is populated this session.
-    let sinceTs = 0
-    const ac = this.availableContent
-    const populated = !!(ac && ((ac.tokens?.length || 0) + (ac.items?.length || 0) + (ac.spells?.length || 0)) > 0)
-    if (populated) {
-      try {
-        const v = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time")
-        if (typeof v === "number" && v > 0) sinceTs = v
-      } catch (e) { /* setting not registered yet */ }
-    }
     const { url, init } = foundryManagerAnfrage(BeneosUtility.cloudBase(),
-      { get_content: 1, since: sinceTs > 0 ? sinceTs : undefined }, userId, { init: { credentials: 'same-origin' } })
+      { get_content: 1 }, userId, { init: { credentials: 'same-origin' } })
     try {
       const response = await fetch(url, init)
       // Stage 9: classify reachability before parsing the body.
@@ -2368,17 +2312,12 @@ export class BeneosCloud {
       const data = await response.json()
       BeneosUtility.debugMessage("BENEOS Cloud available content", data)
       if (data.result == 'OK') {
+        // A later-started call was applied already: this answer is older.
+        if (lauf < (this._katalogAngewandt || 0)) return data
+        this._katalogAngewandt = lauf
         BeneosUtility.debugMessage("Available content: ", data.data)
-        // Delta vs full: on a delta response we merge into the existing
-        // catalog so the search-engine UI keeps the assets that didn't
-        // change. On a full response (no `since` or pre-Tier3 server) we
-        // replace as before.
-        if (data.data?.delta === true) {
-          game.beneos.cloud.mergeAvailableContent(data.data)
-        } else {
-          game.beneos.cloud.setAvailableContent(data.data)
-        }
-        // Published allowlist: sent with every answer, full or delta. An answer
+        game.beneos.cloud.setAvailableContent(data.data)
+        // Published allowlist: sent with every answer. An answer
         // without it keeps the last set, so the search engine can still hide
         // not-yet-published catalog entries.
         if (data.data?.published) {
@@ -2392,16 +2331,6 @@ export class BeneosCloud {
         // Drives the reason the creature-installer shows for an unreachable token.
         if (data.data?.loyalty) {
           game.beneos.cloud.setLoyaltySet(data.data.loyalty)
-        }
-        // Lock the cursor to the server's clock so the next fetch is
-        // resistant to local-clock drift. If the server (pre-Tier3) did
-        // not echo serverTime we leave the cursor untouched, which means
-        // the next call also asks for a full listing — safe fallback.
-        const serverTime = data.data?.serverTime
-        if (typeof serverTime === "number" && serverTime > 0) {
-          try {
-            game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", serverTime)
-          } catch (e) { /* setting not registered yet */ }
         }
       }
       return data
