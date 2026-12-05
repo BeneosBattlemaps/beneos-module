@@ -3603,7 +3603,7 @@ const dauern = new Map();
 async function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
   const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder });
   if (!dauern.has(datei)) dauern.set(datei, []);
-  dauern.get(datei).push(r);
+  dauern.get(datei).push({ ms: r.ms, getoetet: r.getoetet });
   return r;
 }
 

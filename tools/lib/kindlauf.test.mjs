@@ -52,11 +52,20 @@ const TEMPKIND = (ende) => 'import { mkdtempSync, writeFileSync, existsSync } fr
   '  TMPDIR: process.env.TMPDIR ?? null, marke: existsSync(tmpdir() + ".besitzer") }))\n' + ende
 const TEMPHAENGT = skript("temphaengt.mjs", TEMPKIND("setInterval(() => {}, 1000)\n"))
 const TEMPSAUBER = skript("tempsauber.mjs", TEMPKIND('console.log("  ok   eins")\n'))
-// Ein Enkel wie git oder sh unter einem Haken: er haelt das Kind-Temp als
-// Arbeitsverzeichnis offen, solange er lebt.
+// Ein Halter wie im echten Fall (Kalt-Review MO-132): das Kind startet eine
+// Shell, die Shell ein natives Programm. Stirbt das Kind, stirbt die Shell mit
+// ihm (Job-Objekt von libuv), das Programm lebt als Waise weiter und haelt das
+// Kind-Temp als Arbeitsverzeichnis. Ein Node-Enkel taugt dafuer nicht: er
+// stirbt ueber das Job-Objekt mit, die Probe waere auch ohne Baumkill gruen.
+const HALTER_ZEICHEN = "-w 1327"
 const ENKEL = skript("enkel.mjs", 'import { spawn } from "node:child_process"\nimport { writeFileSync } from "node:fs"\nimport { tmpdir } from "node:os"\n' +
-  'const e = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: tmpdir(), stdio: "ignore" })\n' +
-  'writeFileSync(process.argv[2], JSON.stringify({ enkel: e.pid, tmp: tmpdir() }))\nsetInterval(() => {}, 1000)\n')
+  `const e = spawn("cmd.exe", ["/c", "ping -n 40 ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
+  '  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))) })\n' +
+  'writeFileSync(process.argv[2], JSON.stringify({ shell: e.pid, tmp: tmpdir() }))\nsetInterval(() => {}, 1000)\n')
+// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile.
+const halter = () => String(spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN}*' } | ForEach-Object { $_.ProcessId }`],
+  { cwd: tmpdir(), env: baustein?.ohneGit?.() ?? process.env, encoding: "utf8", windowsHide: true }).stdout).split(/\s+/).filter(Boolean).map(Number)
 
 const fahre = (datei, zeitgrenze) => baustein
   ? baustein.fahreKind(ordner, datei, zeitgrenze ? { zeitgrenze } : {})
@@ -165,16 +174,21 @@ try {
   p.gleich("Temp: sauberes Kind endet sauber", ts && art(ts), "sauber")
   p.gleich("Temp: sauberes Kind, sein Ordner liegt danach nicht mehr da", bs ? existsSync(bs.d) : null, false)
   if (bs && existsSync(bs.d)) rmSync(bs.d, { recursive: true, force: true })
-  // Die Frist beendet den ganzen Baum: der Enkel lebt danach nicht mehr, und
-  // das Temp, das er als Arbeitsverzeichnis hielt, ist abgeraeumt.
-  const lebtNoch = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === "EPERM" } }
-  const te = await (baustein ? baustein.fahreKind(ordner, ENKEL, { zeitgrenze: 6000, args: [join(ordner, "enkel.json")] }) : null)
-  const be = bericht("enkel.json")
-  p.gleich("Baum: das Kind startete seinen Enkel", Number.isInteger(be?.enkel), true)
-  p.gleich("Baum: das Kind wurde an der Frist getoetet", te?.getoetet, true)
-  p.gleich("Baum: der Enkel lebt nach der Frist nicht mehr", be ? lebtNoch(be.enkel) : null, false)
-  p.gleich("Baum: das Temp, in dem der Enkel stand, ist abgeraeumt", be ? existsSync(be.tmp) : null, false)
-  if (be && lebtNoch(be.enkel)) process.kill(be.enkel)
+  // Die Frist beendet den ganzen Baum: der Halter lebt danach nicht mehr, und
+  // das Temp, das er als Arbeitsverzeichnis hielt, ist samt Marke abgeraeumt.
+  // Nur unter Windows: dort entsteht die Waise, unter POSIX endet die Gruppe.
+  if (process.platform === "win32") {
+    const vorher = halter()
+    const te = await (baustein ? baustein.fahreKind(ordner, ENKEL, { zeitgrenze: 6000, args: [join(ordner, "enkel.json")] }) : null)
+    const be = bericht("enkel.json")
+    const uebrig = halter().filter((h) => !vorher.includes(h))
+    p.gleich("Baum: das Kind startete seine Shell", Number.isInteger(be?.shell), true)
+    p.gleich("Baum: das Kind wurde an der Frist getoetet", te?.getoetet, true)
+    p.gleich("Baum: der Halter lebt nach der Frist nicht mehr", uebrig.length, 0)
+    p.gleich("Baum: das Temp, in dem der Halter stand, ist samt Marke abgeraeumt",
+      be ? existsSync(be.tmp) || existsSync(`${be.tmp}.besitzer`) : null, false)
+    for (const h of uebrig) { try { process.kill(h) } catch { /* schon weg */ } }
+  }
 
   // Nachlese: ein Laeufer, der selbst getoetet wurde, laesst Kopien und
   // Temps mit seiner Marke liegen. Der naechste raeumt nur Ordner ab, deren

@@ -715,7 +715,7 @@ async function fahre(verzeichnis, bench, extra = {}) {
     ...extra,
   })
   if (!dauern.has(bench)) dauern.set(bench, [])
-  dauern.get(bench).push(r)
+  dauern.get(bench).push({ ms: r.ms, getoetet: r.getoetet })
   return r
 }
 
