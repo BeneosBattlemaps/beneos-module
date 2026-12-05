@@ -1,0 +1,103 @@
+/**
+ * DER VORHAKEN ZAEHLT DIE ANKER DER SABOTAGEBAENKE (MO-126).
+ *
+ * Jede Sabotage in `tools/stream-sabotagen.mjs` und `tools/bench-sabotagen.mjs`
+ * sucht ihren Anker im Quelltext und ersetzt ihn. Steht der Anker nicht genau
+ * so oft da wie verlangt, prueft die Sabotage nichts, und das sah bis hierher
+ * erst der naechste volle Bankdurchlauf (Minuten bis Stunden). So brachen S352
+ * und S353 still: 03da2f8b gab `karteFuerBlatt` ein Feld mehr, und erst der
+ * M5-Nachlauf meldete "NICHT PRUEFBAR" (behoben in MO-124).
+ *
+ * Dieser Satz zaehlt jeden Anker beider Tabellen mit `ankerBefunde` aus
+ * `tools/lib/ersetze.mjs`, also mit genau dem Zaehler der Baenke, in unter
+ * einer Sekunde. Der Vorhaken faehrt ihn ueber `waehle`, sobald ein Commit
+ * eine Datei seiner Lesemenge beruehrt: beide Tabellen und jede geankerte
+ * Datei.
+ *
+ * WARUM IMPORT UND KEIN KINDPROZESS. Ein Kind, dessen Aufruf auf
+ * `sabotagen.mjs` endet, zaehlt in `tools/haken/lesemenge.mjs` als Satz mit
+ * Sabotagelaeufer, und deren Zahl darf nur sinken.
+ *
+ * WARUM DER ARBEITSBAUM UND NICHT DER INDEX. Eine Indexkopie kostet gemessen
+ * rund 0,8 s, und `git cat-file --batch` liest Pfade, die die Lesespur nicht
+ * sieht. Die Grenze: eine fremde, nicht vorgemerkte Aenderung an einer
+ * geankerten Datei kann einen Commit rot machen. Faelschlich gruen macht sie
+ * ihn nur, wenn sie einen im Index gebrochenen Anker auf der Platte wieder
+ * herstellt; das faengt die Regression.
+ *
+ *   node tools/haken/sabotage-anker.test.mjs
+ *
+ * Sabotagen: `tools/stream-sabotagen.mjs --satz ankerbank`.
+ */
+import { readFileSync, existsSync } from "node:fs"
+import { join, dirname } from "node:path"
+import { fileURLToPath } from "node:url"
+import { pruefstand } from "../lib/foundry-attrappe.mjs"
+import { ankerBefunde } from "../lib/ersetze.mjs"
+
+const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
+// Die Umgebung des Laufs (laufumgebung in der Bank) biegt console.log um;
+// bleibt es gleich, lief sie beim Import nicht. Ihr zweiter Teil, git
+// rev-parse, ist von hier nicht unterscheidbar: in der Bank erbt dieser Satz
+// VORHAKEN_GIT_DIR schon vom Laeufer.
+const logVorher = console.log
+const stream = await import("../stream-sabotagen.mjs")
+const bench = await import("../bench-sabotagen.mjs")
+const logNachher = console.log
+
+const p = pruefstand("sabotage-anker: jeder Anker beider Sabotagebaenke trifft genau so oft wie verlangt (MO-126)")
+
+// ------------------------------------------------------------ die echten Tabellen
+
+const texte = new Map()
+const lies = (datei) => {
+  if (!texte.has(datei)) texte.set(datei, readFileSync(join(WURZEL, datei), "utf8"))
+  return texte.get(datei)
+}
+const liegt = (datei) => existsSync(join(WURZEL, datei))
+const zeile = (vor) => (b) => `${vor}${b.nr}: ${b.fehler}`
+
+const streamBefunde = ankerBefunde(stream.SABOTAGEN.map((s) => s.ersetze), lies, liegt).map(zeile("S"))
+const benchBefunde = [
+  ...ankerBefunde(bench.SABOTAGEN.map((s) => s.ersetze), lies, liegt).map(zeile("S")),
+  ...ankerBefunde(bench.AUFRUFPROBEN.map((a) => a.gegen ?? []), lies, liegt).map(zeile("A")),
+]
+const dauer = Math.round(performance.now())
+
+p.abschnitt(`Die Tabellen: Stream ${stream.SABOTAGEN.length}, Bench ${bench.SABOTAGEN.length} Sabotagen und ${bench.AUFRUFPROBEN.length} Aufrufproben`)
+p.gleich("Stream-Bank: kein Anker mit falscher Trefferzahl", streamBefunde.join(" | "), "")
+p.gleich("Bench-Bank: kein Anker mit falscher Trefferzahl", benchBefunde.join(" | "), "")
+p.gleich("die Pruefung beider Tabellen endet unter 1000 ms seit dem Start", dauer < 1000, true)
+console.log(`       gemessen ${dauer} ms seit dem Start, ${texte.size} Dateien gelesen`)
+
+// ------------------------------------------------------------ der Zaehler
+
+p.abschnitt("Der Zaehler: Werte, die er melden muss, und einer, den er nicht melden darf")
+
+// Der Anker von S352 vor MO-124, gegen das heutige stream-karten.mjs. Die
+// Eintraege davor sind leer, damit die Nummer allein an der Stelle haengt.
+const KARTEN = "scripts/stream/stream-karten.mjs"
+const ALT_S352 = [[KARTEN,
+  "    return { src: null, breite: null, hoehe: null }\n  }\n\n  // NICHT GEPRUEFT",
+  "    return { src: oertlich, breite: null, hoehe: null }\n  }\n\n  // NICHT GEPRUEFT"]]
+const alt = ankerBefunde([...Array.from({ length: 351 }, () => []), ALT_S352], lies, liegt)
+p.gleich("alter S352-Anker gegen das heutige stream-karten.mjs meldet genau S352", alt.map((b) => b.nr).join(","), "352")
+p.gleich("und der Befund nennt die Trefferzahl 0", /Anker 0x statt 1x/.test(alt[0]?.fehler ?? ""), true)
+
+const attrappe = (text) => () => text
+const nie = () => false
+p.gleich("doppelter Anker meldet einen Befund",
+  ankerBefunde([[["x.mjs", "ab", "c"]]], attrappe("ab ab"), nie).length, 1)
+p.gleich("Gegenwert: anzahl 2 bei zwei Treffern ist kein Befund",
+  ankerBefunde([[["x.mjs", "ab", "c", 2]]], attrappe("ab ab"), nie).length, 0)
+p.gleich("Neuanlage auf eine liegende Datei meldet einen Befund",
+  ankerBefunde([[["x.mjs", null, "neu"]]], attrappe(""), () => true).length, 1)
+p.gleich("eine nicht lesbare Datei meldet einen Befund statt abzubrechen",
+  ankerBefunde([[["fehlt.mjs", "a", "b"]]], () => { throw new Error("ENOENT fehlt.mjs") }, nie).length, 1)
+
+// ------------------------------------------------------------ der Import
+
+p.abschnitt("Der Import der Stream-Bank startet keinen Lauf")
+p.gleich("der Import laesst console.log unveraendert", logNachher === logVorher, true)
+
+p.ende()

@@ -230,7 +230,7 @@
  * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
-import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, readdirSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -240,29 +240,35 @@ import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, l
 import { ersetze } from "./lib/ersetze.mjs";
 
 // Jede Ausgabe dieses Laeufers geht durch die Maske (stre-T-126). Proben- und
-// Zielnamen kommen aus stdout der Saetze und aus SABOTAGEN, und einige tragen
-// einen Attrappenschluessel woertlich. An der Ausgabe maskiert, nicht beim
-// Einlesen: sonst passten die Ziele nicht mehr auf die Probennamen.
-const rohLog = console.log;
-console.log = (...teile) => rohLog(...teile.map((t) => (typeof t === "string" ? maskiere(t) : t)));
-
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BASIS = "75555bb";
 
-// Der Satz `doppelwache` faehrt den Vorhaken gegen einen eigenen Index und
-// braucht dafuer das Repositorium; die Wegwerfkopie traegt kein `.git`. Die
-// Kinder erben die Umgebung (execFile in `tools/lib/kindlauf.mjs`).
-try {
-  process.env.VORHAKEN_GIT_DIR = execFileSync("git", ["-C", WURZEL, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" }).trim();
-} catch {
-  // Ohne Repositorium meldet der Satz selbst NICHT MESSBAR.
-}
-// Aus demselben Grund findet ein Satz in der Kopie den Programmierordner nicht
-// selbst (Hub, Nachbarklone; MO-101). Er wird hier aus dem Repositorium
-// bestimmt und vererbt, ausser er ist schon gesetzt.
-if (!process.env.BENEOS_PROGRAMMING) {
-  const ordner = programmierordner(WURZEL);
-  if (ordner) process.env.BENEOS_PROGRAMMING = ordner;
+// DIE UMGEBUNG DES LAUFS (seit MO-126 erst im Hauptprogramm). Der Satz
+// `tools/haken/sabotage-anker.test.mjs` importiert diese Datei fuer die
+// Tabelle; beim Import darf weder console.log umgebogen noch git gestartet
+// werden.
+function laufumgebung() {
+  // Zielnamen kommen aus stdout der Saetze und aus SABOTAGEN, und einige tragen
+  // einen Attrappenschluessel woertlich. An der Ausgabe maskiert, nicht beim
+  // Einlesen: sonst passten die Ziele nicht mehr auf die Probennamen.
+  const rohLog = console.log;
+  console.log = (...teile) => rohLog(...teile.map((t) => (typeof t === "string" ? maskiere(t) : t)));
+
+  // Der Satz `doppelwache` faehrt den Vorhaken gegen einen eigenen Index und
+  // braucht dafuer das Repositorium; die Wegwerfkopie traegt kein `.git`. Die
+  // Kinder erben die Umgebung (execFile in `tools/lib/kindlauf.mjs`).
+  try {
+    process.env.VORHAKEN_GIT_DIR = execFileSync("git", ["-C", WURZEL, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" }).trim();
+  } catch {
+    // Ohne Repositorium meldet der Satz selbst NICHT MESSBAR.
+  }
+  // Aus demselben Grund findet ein Satz in der Kopie den Programmierordner nicht
+  // selbst (Hub, Nachbarklone; MO-101). Er wird hier aus dem Repositorium
+  // bestimmt und vererbt, ausser er ist schon gesetzt.
+  if (!process.env.BENEOS_PROGRAMMING) {
+    const ordner = programmierordner(WURZEL);
+    if (ordner) process.env.BENEOS_PROGRAMMING = ordner;
+  }
 }
 // The limit of every run of a set comes from `grundGrenze` (base run) and
 // `laufGrenze` (sabotage run) in `tools/lib/kindlauf.mjs`, together with the
@@ -286,6 +292,8 @@ const SATZ_AUSSERHALB = {
   // Unter scripts/stream, aber unter anderem Namen: der Satz heisst nach dem
   // Melder, die Datei nach dem Modul `stream-report.mjs` (stre-T-781).
   melder: "scripts/stream/stream-report.test.mjs",
+  // Die Ankerpruefung des Vorhakens ueber beide Baenke (MO-126).
+  ankerbank: "tools/haken/sabotage-anker.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -352,6 +360,8 @@ const HAKEN = "tools/haken/pre-commit";
 const WACHE_BASIS = "tools/haken/wachen/basis.sh";
 const WACHE_MODUL = "tools/haken/wachen/modul.sh";
 const WACHE_STRE = "tools/haken/wachen/stre.sh";
+const ERSETZE_LIB = "tools/lib/ersetze.mjs";
+const BANK_SELBST = "tools/stream-sabotagen.mjs";
 const WACHEN_TEST = "tools/haken/wachen.test.mjs";
 const REGRESSION = "tools/regression.mjs";
 const LESEMENGE = "tools/haken/lesemenge.mjs";
@@ -2592,7 +2602,7 @@ const SABOTAGEN = [
   // W1 bis W3: je Domaene verliert ihre Datei eine Wache. W4 bis W6: der Lader im Kern.
   { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "basis.sh faehrt mindestens 3 Saetze"], ersetze: [[WACHE_BASIS, "fahre \"tools/v14-import-bench/unit.mjs\"", ": fahre \"tools/v14-import-bench/unit.mjs\""]] }, // W1
   { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "modul.sh faehrt mindestens 8 Saetze"], ersetze: [[WACHE_MODUL, "  fahre \"tools/paket-grenze-bench/bench.mjs\" \"paket-grenze-bench\"", "  : fahre \"tools/paket-grenze-bench/bench.mjs\" \"paket-grenze-bench\""]] }, // W2
-  { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "stre.sh faehrt mindestens 15 Saetze"], ersetze: [[WACHE_STRE, "  fahre \"tools/waisen-adressform-bench/bench.mjs\" \"waisen-adressform-bench\"", "  : fahre \"tools/waisen-adressform-bench/bench.mjs\" \"waisen-adressform-bench\""]] }, // W3
+  { satz: "wachen", ziel: ["jeder alte Satz steht in Kern oder Wachendatei", "stre.sh faehrt mindestens 16 Saetze"], ersetze: [[WACHE_STRE, "  fahre \"tools/waisen-adressform-bench/bench.mjs\" \"waisen-adressform-bench\"", "  : fahre \"tools/waisen-adressform-bench/bench.mjs\" \"waisen-adressform-bench\""]] }, // W3
   { satz: "wachen", ziel: ["Syntaxfehler: die Meldung nennt die Datei", "Syntaxfehler: nichts aus der Datei laeuft an"], ersetze: [[HAKEN, "  if ! sh -n \"$wache_ziel\" 2>\"$TMP/fehler\"; then", "  if false; then"]] }, // W4
   { satz: "wachen", ziel: ["alle Wachendateien laufen", "rote Wache in einer Wachendatei: Haken endet rot"], ersetze: [[HAKEN, "git ls-files -- ':(glob)tools/haken/wachen/*.sh'", "git ls-files -- ':(glob)tools/haken/wachen/basis.sh'"]] }, // W5
   { satz: "wachen", ziel: ["HEAD kennt die Wachendatei, der Index nicht: Haken endet rot", "HEAD kennt, Index nicht: die Meldung nennt die Datei"], ersetze: [[HAKEN, "  if ! grep -qxF \"$wache_pfad\" \"$TMP/wachen-index\"; then", "  if false; then"]] }, // W6
@@ -3354,6 +3364,19 @@ const SABOTAGEN = [
   // Der 410-Arm derselben Bedingung: a und b verfaelschen nur ihr Ergebnis,
   // der Wegfall von `|| response.status === 410` blieb gruen (Kalt-Review MO-124).
   { satz: "rueckfall", ziel: ["T-788 410: Kennung fehlt"], ersetze: [[INSTALL, "response.status === 404 || response.status === 410 ? \"fehlt\"", "response.status === 404 ? \"fehlt\""]] }, // MO-124 f
+  // MO-126: der Vorhaken zaehlt die Anker beider Baenke (tools/haken/sabotage-anker.test.mjs).
+  // a bis d sabotieren den Zaehler, e den Fall selbst (wie 03da2f8b), f den
+  // Import ohne Lauf, g die Wache im Haken.
+  { satz: "ankerbank", ziel: ["alter S352-Anker gegen das heutige stream-karten.mjs meldet genau S352", "und der Befund nennt die Trefferzahl 0", "doppelter Anker meldet einen Befund", "Neuanlage auf eine liegende Datei meldet einen Befund", "eine nicht lesbare Datei meldet einen Befund statt abzubrechen"], ersetze: [[ERSETZE_LIB, "    if (r.fehler) befunde.push({ nr: i + 1, fehler: r.fehler })", "    if (false) befunde.push({ nr: i + 1, fehler: r.fehler })"]] }, // MO-126 a
+  { satz: "ankerbank", ziel: ["alter S352-Anker gegen das heutige stream-karten.mjs meldet genau S352"], ersetze: [[ERSETZE_LIB, "befunde.push({ nr: i + 1,", "befunde.push({ nr: i,"]] }, // MO-126 b
+  { satz: "ankerbank", ziel: ["doppelter Anker meldet einen Befund"], ersetze: [[ERSETZE_LIB, "    if (stellen.length !== anzahl) {", "    if (stellen.length < anzahl) {"]] }, // MO-126 c
+  { satz: "ankerbank", ziel: ["Neuanlage auf eine liegende Datei meldet einen Befund"], ersetze: [[ERSETZE_LIB, "      if (liegt(datei)) return { fehler:", "      if (false) return { fehler:"]] }, // MO-126 d
+  { satz: "ankerbank", ziel: ["Stream-Bank: kein Anker mit falscher Trefferzahl"], ersetze: [[KARTEN, "    return { src: null, breite: null, hoehe: null, platzhalter: null }", "    return { src: null, breite: null, hoehe: null, platzhalter: undefined }"]] }, // MO-126 e
+  { satz: "ankerbank", ziel: ["der Import laesst console.log unveraendert"], ersetze: [[BANK_SELBST, "export { SABOTAGEN };\n", "export { SABOTAGEN };\nlaufumgebung();\n"]] }, // MO-126 f
+  { satz: "wachen", ziel: ["stre.sh faehrt mindestens 16 Saetze"], ersetze: [[WACHE_STRE, "  fahre \"tools/haken/sabotage-anker.test.mjs\" \"sabotage-anker.test.mjs\"", "  : fahre \"tools/haken/sabotage-anker.test.mjs\" \"sabotage-anker.test.mjs\""]] }, // MO-126 g
+  { satz: "ankerbank", ziel: ["Bench-Bank: kein Anker mit falscher Trefferzahl"], ersetze: [[CLOUD, "return zerlegeAdresse(adresse) ? \"tor\" : \"oertlich\"", "return zerlegeAdresse(adresse) ? \"tor\" : \"ortlich\""]] }, // MO-126 h: Produktcode bricht einen Bench-Anker
+  { satz: "ankerbank", ziel: ["die Pruefung beider Tabellen endet unter 1000 ms seit dem Start"], ersetze: [[ERSETZE_LIB, "      r = ersetze(lies, liste, liegt)", "      r = ersetze(lies, liste, liegt); const t = Date.now(); while (Date.now() - t < 1) { /* langsam */ }"]] }, // MO-126 i: der Zaehler wird langsam
+  { satz: "ankerbank", ziel: ["Gegenwert: anzahl 2 bei zwei Treffern ist kein Befund"], ersetze: [[ERSETZE_LIB, "    if (stellen.length !== anzahl) {", "    if (stellen.length !== 1) {"]] }, // MO-126 j: anzahl ignoriert
 ];
 
 /*
@@ -3689,6 +3712,34 @@ const EIGENPROBEN = {
     "Aussage ueber git ohne Haken, nicht ueber den Riegel: keine Sabotage am Modul kann sie rot machen. Sie haelt den Sollwert der Riegelprobe daneben fest; aendert git sein Verhalten, wird sie hier rot."])),
 };
 
+// ------------------------------------------------------------- Hauptprogramm
+
+/*
+ * DIE TABELLE IST IMPORTIERBAR (MO-126). Der Vorhaken zaehlt ihre Anker in
+ * `tools/haken/sabotage-anker.test.mjs`, ohne einen Kindprozess: ein Kind mit
+ * diesem Dateinamen zaehlte als Satz mit Sabotagelaeufer, und deren Zahl darf
+ * nur sinken (lesemenge.mjs). Alles ab hier laeuft deshalb nur, wenn diese
+ * Datei selbst gestartet wird, wie in `tools/bench-sabotagen.mjs`.
+ *
+ * Die Weiche vergleicht beide Seiten nach realpath: Node startet das
+ * Hauptmodul unter seinem echten Pfad, argv[1] behaelt einen Junction- oder
+ * Linkpfad. Ein reiner Pfadvergleich liefe dann still mit Austritt 0 durch,
+ * und regression.mjs werte das als gruen (Kalt-Review MO-126).
+ *
+ * Der Rumpf von `hauptlauf` ist bewusst nicht eingerueckt:
+ * `tools/regression.mjs` liest `const NUR_AUF_ZURUF` per Muster am
+ * Zeilenanfang aus diesem Quelltext.
+ */
+export { SABOTAGEN };
+
+const echt = (p) => { try { return realpathSync(p); } catch { return null; } };
+if (process.argv[1] && echt(process.argv[1]) === echt(fileURLToPath(import.meta.url))) {
+  await hauptlauf();
+}
+
+async function hauptlauf() {
+laufumgebung();
+
 // ------------------------------------------------------------- Werkzeug
 
 const arg = (name) => {
@@ -3754,7 +3805,9 @@ function kopiere(ziel) {
   for (const teil of ["scripts", "lang", "ui", "tools", "templates", "css"]) {
     cpSync(join(WURZEL, teil), join(ziel, teil), { recursive: true });
   }
-  for (const datei of ["module.json", "package.json"]) {
+  // .gitattributes seit MO-126: der Satz ankerbank zaehlt auch die Anker der
+  // Bench-Bank, und die ankert dort.
+  for (const datei of ["module.json", "package.json", ".gitattributes"]) {
     if (existsSync(join(WURZEL, datei))) cpSync(join(WURZEL, datei), join(ziel, datei));
   }
 }
@@ -3816,7 +3869,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
@@ -4074,3 +4127,4 @@ lauf: try {
 
 console.log(`\n${((Date.now() - t0) / 1000).toFixed(1)} s, Befunde ${befund}, nicht pruefbar ${nichtPruefbar}`);
 process.exit(nichtPruefbar > 0 ? 2 : (befund > 0 ? 1 : 0));
+}

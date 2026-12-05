@@ -50,3 +50,31 @@ export function ersetze(lies, liste, liegt) {
   }
   return { neu }
 }
+
+/**
+ * DIE ANKER EINER GANZEN TABELLE, OHNE LAUF (MO-126).
+ *
+ * S352 und S353 brachen still: ein Commit aenderte die geankerte Stelle, und
+ * erst der naechste volle Bankdurchlauf meldete sie als nicht pruefbar. Diese
+ * Schleife fragt je Eintrag `ersetze()` und nichts sonst, damit Vorhaken und
+ * Bank einen Anker gleich zaehlen. Eine Datei, die nicht lesbar ist, ist ein
+ * Befund wie ein Anker mit falscher Trefferzahl.
+ *
+ * `eintraege` ist eine Liste von Ersetzungslisten wie oben, `nr` im Befund
+ * die Stelle ab 1, also die S-Nummer der Bank.
+ *
+ * @returns {Array<{nr: number, fehler: string}>}
+ */
+export function ankerBefunde(eintraege, lies, liegt) {
+  const befunde = []
+  eintraege.forEach((liste, i) => {
+    let r
+    try {
+      r = ersetze(lies, liste, liegt)
+    } catch (e) {
+      r = { fehler: String(e?.message || e).split("\n")[0] }
+    }
+    if (r.fehler) befunde.push({ nr: i + 1, fehler: r.fehler })
+  })
+  return befunde
+}
