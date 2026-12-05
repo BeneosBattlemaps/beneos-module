@@ -122,10 +122,11 @@ function ensureStyle() {
 
     /* Die Vorschau vor dem Ordnergriff. Bewusst schmucklos: sie hat genau eine
        Aufgabe, naemlich eine Zahl zu zeigen, bevor Gigabyte fliessen.
-       Grund und Schrift setzt sie selbst (stre-T-857): Foundry legt unter
-       jeden V1-Dialog Pergament mit dunkler Schrift, und die Token unten sind
-       fuer dunklen Grund gemacht. Ohne diese Regel erbte der Kartenname das
-       Foundry-Schwarz und verschwand auf der dunklen geraden Zeile. */
+       Grund und Schrift setzt sie selbst (stre-T-857): die Token unten sind
+       fuer dunklen Grund gemacht, und unter einem V1-Dialog erbte der
+       Kartenname Foundrys Schwarz auf Pergament. Seit dem Wechsel auf den
+       Beneos-Bestaetigungsdialog bleibt die Regel, damit die Vorschau in
+       keinem Fenster vom Grund des Fensters abhaengt. */
     .beneos-offline-vorschau {
       background: var(--bc-bg-panel); color: var(--bc-text);
       padding: var(--bc-space-2) var(--bc-space-3); border-radius: var(--bc-edge);
@@ -134,7 +135,9 @@ function ensureStyle() {
       list-style: none; margin: 6px 0; padding: 0;
       max-height: 220px; overflow-y: auto;
       scrollbar-width: thin; scrollbar-color: var(--bc-border-control) transparent;
-      border: 1px solid var(--bc-border); border-radius: var(--bc-edge);
+      /* Der Rahmen eines Scrollbereichs ist Nicht-Text und braucht 3:1
+         (stre-T-857); die Haarlinie --bc-border hatte 1.2:1. */
+      border: 1px solid var(--bc-border-control); border-radius: var(--bc-edge);
     }
     .beneos-offline-vorschau .bo-liste li {
       display: flex; justify-content: space-between; gap: 12px;
@@ -220,6 +223,14 @@ function markiere(html) {
  * Knopf gesperrt: der Spielleiter soll sehen, ob eine einzige Freigabe genuegt
  * oder ob er umplanen muss.
  */
+/*
+ * Die Ordnerdialoge laufen im Beneos-Bestaetigungsdialog (stre-T-857): Rahmen,
+ * Kopf und Knopfleiste kommen aus `.beneos-confirm` in css/beneos-cloud.css,
+ * die Hauptaktion in Gold. Foundrys V1-Dialog brachte grauen Denim-Rahmen und
+ * graue Knoepfe ("nicht Windows-grau", Betreiberurteil zum Bild von b57a2a31).
+ */
+const BESTAETIGUNG = ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"]
+
 async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
   const v = await szenenVorschau(szenen)
   if (!v.karten.length) {
@@ -266,11 +277,12 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
         "This does not fit your offline quota. Remove other maps first.")}</p>`}
     </div>`
 
-  const bestaetigt = await Dialog.confirm({
-    title: localize(titelSchluessel || "BENEOS.Stream.Offline.FolderTitle",
-      titelErsatz || "Keep this folder offline?"),
+  const bestaetigt = await foundry.applications.api.DialogV2.confirm({
+    window: { title: localize(titelSchluessel || "BENEOS.Stream.Offline.FolderTitle",
+      titelErsatz || "Keep this folder offline?") },
+    classes: BESTAETIGUNG,
     content: inhalt,
-    yes: () => true, no: () => false, defaultYes: false,
+    yes: { default: false }, no: { default: true },
   })
   if (!bestaetigt) return
   if (!v.passt) return   // Der Knopf laesst sich klicken, die Grenze bleibt.
@@ -307,13 +319,14 @@ async function ordnerFreigeben(szenen, { titelSchluessel, titelErsatz } = {}) {
   if (!dran.length) return
 
   const bytes = dran.reduce((s, k) => s + (Number(k.bytes) || 0), 0)
-  const bestaetigt = await Dialog.confirm({
-    title: localize(titelSchluessel || "BENEOS.Stream.Offline.ReleaseFolderTitle",
-      titelErsatz || "Remove offline data?"),
-    content: `<p>${formatiere("BENEOS.Stream.Offline.ReleaseFolderBody",
+  const bestaetigt = await foundry.applications.api.DialogV2.confirm({
+    window: { title: localize(titelSchluessel || "BENEOS.Stream.Offline.ReleaseFolderTitle",
+      titelErsatz || "Remove offline data?") },
+    classes: BESTAETIGUNG,
+    content: `<div class="beneos-offline-vorschau"><p>${formatiere("BENEOS.Stream.Offline.ReleaseFolderBody",
       { n: dran.length, size: menge(bytes) },
-      "{n} maps ({size}) will be removed from this browser. They keep streaming as before.")}</p>`,
-    yes: () => true, no: () => false, defaultYes: false,
+      "{n} maps ({size}) will be removed from this browser. They keep streaming as before.")}</p></div>`,
+    yes: { default: false }, no: { default: true },
   })
   if (!bestaetigt) return
 

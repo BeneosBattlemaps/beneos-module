@@ -1960,6 +1960,7 @@
   "scripts/stream/stream-offline-vorschau-stil.test.mjs": {
    "lesemenge": [
     "css/beneos-cloud-tokens.css",
+    "css/beneos-cloud.css",
     "scripts/stream/stream-scene-ui.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]

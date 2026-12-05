@@ -100,4 +100,60 @@ for (const [name, fg, bg] of stellen) {
   gleich(`${name}: ${fg ?? "Foundry"} auf ${bg ?? "Pergament"} ${Number.isNaN(k) ? "unbestimmt" : k.toFixed(2)}:1 >= 4.5`, k >= 4.5, true)
 }
 
+/*
+ * DER RAHMEN (stre-T-857, Betreiberurteil zum Bild von b57a2a31: "der Rahmen
+ * sollte aber ebenfalls CI-konform sein und nicht Windows-grau"). Die Linie um
+ * die Kartenliste grenzt einen Scrollbereich ab und braucht als Nicht-Text
+ * mindestens 3:1 (WCAG 1.4.11, Standard COL-10), gegen den Grund aussen und
+ * gegen die dunklere gerade Zeile innen. Die Haarlinie --bc-border (1.2:1)
+ * verschwand auf dem Grund.
+ */
+abschnitt("Der Rahmen der Kartenliste hat mindestens 3:1 (WCAG 1.4.11)")
+const rahmen = aufloesen(/solid\s+(var\(--bc-[\w-]+\))/.exec(regeln[`${W} .bo-liste`]?.border ?? "")?.[1])
+gleich("der Rahmen ist ein Beneos-Token", Boolean(rahmen), true)
+for (const [name, bg] of [["gegen den Grund der Vorschau", behaelter.bg], ["gegen die gerade Zeile", zeileGerade.bg], ["gegen die ungerade Zeile", zeileUngerade.bg]]) {
+  const k = kontrast(rahmen, bg)
+  gleich(`Rahmen ${rahmen ?? "unbestimmt"} ${name} ${bg ?? "unbestimmt"} ${Number.isNaN(k) ? "unbestimmt" : k.toFixed(2)}:1 >= 3`, k >= 3, true)
+}
+
+/*
+ * DER DIALOG SELBST. Foundrys V1-Dialog bringt grauen Denim-Rahmen, Pergament
+ * und graue Knoepfe. Das Modul hat dafuer den Beneos-Bestaetigungsdialog
+ * (DialogV2 mit `.beneos-confirm`, css/beneos-cloud.css): Rahmen, Kopf und
+ * Knopfleiste aus den Token, die Hauptaktion in Gold. Beide Ordnerdialoge
+ * benutzen ihn; ein V1-`Dialog.confirm` bleibt nicht zurueck.
+ */
+abschnitt("Die Ordnerdialoge laufen im Beneos-Bestaetigungsdialog")
+const cloudCss = readFileSync(`${wurzel}css/beneos-cloud.css`, "utf8")
+gleich("kein V1-Dialog.confirm mehr in stream-scene-ui.mjs", /(^|[^.\w])Dialog\.confirm\(/m.test(quelle), false)
+const aufrufe = [...quelle.matchAll(/DialogV2\.confirm\(\{([\s\S]*?)\n  \}\)/g)].map(m => m[1])
+gleich("zwei Ordnerdialoge rufen DialogV2.confirm", aufrufe.length, 2)
+const klassen = /const BESTAETIGUNG = (\[[^\]]*\])/.exec(quelle)?.[1] ?? ""
+gleich("die Klassenliste traegt beneos-cloud-app und beneos-confirm", /"beneos-cloud-app"[^\]]*"beneos-confirm"/.test(klassen), true)
+gleich("beide tragen die Klassen des Beneos-Bestaetigungsdialogs",
+  aufrufe.length > 0 && aufrufe.every(a => /classes:\s*BESTAETIGUNG\b/.test(a)), true)
+gleich("beide lassen Nein den Standard sein", aufrufe.every(a => /no:\s*\{\s*default:\s*true\s*\}/.test(a)), true)
+
+const cssRegel = sel => {
+  const decl = {}
+  const kern = cloudCss.replace(/\/\*[\s\S]*?\*\//g, "")
+  for (const [, s, rumpf] of kern.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!s.split(",").map(x => x.trim().replace(/\s+/g, " ")).includes(sel)) continue
+    for (const [, k, v] of rumpf.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)) decl[k.trim()] = v.replace(/!important/, "").trim()
+  }
+  return decl
+}
+const D = ".application.beneos-cloud-app.beneos-confirm"
+const tokenAus = wert => aufloesen(/var\(--bc-[\w-]+\)/.exec(wert ?? "")?.[0])
+const fenster = cssRegel(D)
+gleich("der Fensterrand ist der kraeftige Rahmen der Palette", /solid\s+var\(--bc-border-strong\)/.test(fenster.border ?? ""), true)
+gleich("die Fensterkante ist 0 oder 2px", fenster["border-radius"], "var(--bc-edge)")
+gleich("die Fensterflaeche ist ein Beneos-Grund", Boolean(tokenAus(fenster.background)), true)
+const knopf = cssRegel(`${D} .form-footer > button[data-action]`)
+const ja = cssRegel(`${D} .form-footer > button[data-action="yes"]`)
+const kKnopf = kontrast(tokenAus(knopf.border), tokenAus(knopf.background))
+gleich(`Knopfrand gegen Knopfflaeche ${Number.isNaN(kKnopf) ? "unbestimmt" : kKnopf.toFixed(2)}:1 >= 3`, kKnopf >= 3, true)
+const kJa = kontrast(tokenAus(ja.color), tokenAus(ja.background))
+gleich(`Beschriftung der Hauptaktion auf Gold ${Number.isNaN(kJa) ? "unbestimmt" : kJa.toFixed(2)}:1 >= 4.5`, kJa >= 4.5, true)
+
 ende()
