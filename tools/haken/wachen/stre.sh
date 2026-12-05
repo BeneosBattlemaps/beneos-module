@@ -88,7 +88,7 @@ fi
 # der alten Liste. Der Ausloeser ist deshalb `scripts` als Ganzes, dazu
 # `lang`, `tools/lib` und, was stream-ersatzbild liest, `ui` und der Erzeuger
 # `tools/ersatzbilder.py`. Geloeschte und umbenannte Dateien zaehlen mit
-# (Filter ACMRD): eine geloeschte Datei der Importkette bricht posen und beute
+# (Filter ACMRDT): eine geloeschte Datei der Importkette bricht posen und beute
 # beim Laden.
 #
 # DER PREIS, gemessen am 15.11.2026: die zwoelf Saetze nacheinander rund 8 s
@@ -277,13 +277,11 @@ fi
 # Pruefung dort. Eine halb vorgemerkte Sprachdatei wird also so geprueft, wie
 # sie committet wird.
 #
-# DIE ROT-ZEILEN ZUERST. `werte_aus` zeigt bei Rot das Ende der Ausgabe, und
-# das ist das TAP von node:test ohne einen Dateinamen. Die Pruefung schreibt
-# vorher je Abweichung eine Zeile "  ROT  <datei>: ...", zuerst eine
-# Uebersicht je roter Datei; die ersten 20 davon kommen hier dazu. `$TMP/lauf`
-# teilen sich alle Saetze, und `fahre_weich` kann rot werden, ohne die Datei
-# zu schreiben (Pruefung fehlt im Index, Indexkopie unvollstaendig). Deshalb
-# wird sie vorher geleert, sonst stuenden hier die Zeilen des vorigen Satzes.
+# DIE ROT-ZEILEN ZUERST. Das Ende der Ausgabe ist das TAP von node:test ohne
+# einen Dateinamen. Die Pruefung schreibt vorher je Abweichung eine Zeile
+# "  ROT  <datei>: ...", zuerst eine Uebersicht je roter Datei. Die ersten 20
+# davon nennt seit MO-125 der Kern selbst (`rote_proben` in `werte_aus`), vor
+# dem Ende der Ausgabe und fuer jeden Satz; der eigene Block hier entfiel.
 #
 # Sie kostet gemessen rund eine Sekunde, kein Netz, kein Foundry.
 #
@@ -292,12 +290,7 @@ fi
 if waehle "tools/sprachschluessel.test.mjs" lang tools/sprachschluessel.test.mjs
 then
   meld "pre-commit: Sprachdateien vorgemerkt, die Schluesselpruefung laeuft mit"
-  ROT_VORHER=$ROT
-  rm -f "$TMP/lauf"
   fahre_weich "tools/sprachschluessel.test.mjs" "sprachschluessel.test.mjs" lang
-  if [ "$ROT" -gt "$ROT_VORHER" ] && [ -f "$TMP/lauf" ]; then
-    grep '^  ROT  ' "$TMP/lauf" | head -n 20 >&2
-  fi
 fi
 
 # Der Satzprozess des Sabotagelaeufers (stre-T-126), wenn er oder der Laeufer
@@ -423,7 +416,12 @@ fi
 # stre-T-158. Austritt 2 sperrt nicht, wie bei `fahre_weich`. Der Satz faehrt
 # diesen Haken in einer Wegwerfkopie, in der jeder hier gefahrene Satz, auch
 # dieser, ein Stub ist; er ruft sich darum nicht selbst wieder auf.
-if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs
+#
+# Seit MO-125 liest der Satz die Rotformen aus tools/lib/kindlauf.mjs und
+# tools/bench-sabotagen.mjs (mit dessen Import tools/lib/ersetze.mjs). In der
+# Lesemenge ist er unbestimmt, also waehlt nur diese Zeile. Eine Strukturprobe
+# in vorhaken.test haelt fest, dass jede Datei seiner Importhuelle hier steht.
+if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/bench-sabotagen.mjs
 then
   meld "pre-commit: Vorhaken oder seine Benches vorgemerkt, sein Satz laeuft mit"
   spur_node "tools/haken/vorhaken.test.mjs" "vorhaken.test.mjs"
@@ -465,7 +463,7 @@ fi
 # eine Wachendatei oder dieser Satz angefasst, faehrt er mit: keine Wache ist
 # beim Umzug verloren, der Code jedes alten Blocks steht zeichengleich in der
 # Datei seiner Domaene, und der Lader laedt nur die vorgemerkte, syntaktisch
-# heile Fassung. Geloeschte und umbenannte Dateien zaehlen mit (Filter ACMRD),
+# heile Fassung. Geloeschte und umbenannte Dateien zaehlen mit (Filter ACMRDT),
 # denn das Entfernen einer Wachendatei ist genau der Fall, den er faengt.
 # Austritt 2 heisst nicht messbar (kein git oder sh, oder cf5ddc5 fehlt im
 # Klon, etwa einem flachen) und sperrt nicht. Rund 15 s, deshalb nur bei

@@ -39,10 +39,12 @@
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, posix, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFile, execFileSync } from "node:child_process"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
+import { ROT_PRAEFIXE } from "../lib/kindlauf.mjs"
+import { BENCHES } from "../bench-sabotagen.mjs"
 
 const HIER = dirname(fileURLToPath(import.meta.url))
 const WURZEL = resolve(HIER, "../..")
@@ -343,6 +345,27 @@ const [eFalsch, eZwei] = await Promise.all([
   // faellt auf, wenn die Bench der Reihenfolge des Dateisystems folgt.
   eslintWeg(speicher({ a: "10.13.0", B: "10.13.0" })),
 ])
+
+// MO-125: Bei einem roten Satz zeigte der Haken nur das Ende der Ausgabe, eine
+// fruehe rote Probe verschwand darin. Ein Satz ueber fahre (anker.test) und
+// einer ueber werte_aus (vorhaken.test per spur_node) geben zuerst rote
+// Zeilen aus, danach 40 ok-Zeilen, und enden mit 1.
+async function hakenSatz(satz, inhalt) {
+  const b = baum()
+  merkeBenches(b)
+  writeFileSync(join(b.wt, satz), inhalt)
+  merke(b, satz, inhalt)
+  return fahreHaken(b)
+}
+const roterSatz = (kopf) => `${kopf.map((z) => `console.log(${JSON.stringify(z)})`).join("\n")}
+for (let i = 1; i <= 40; i++) console.log(\`  ok   gruen \${String(i).padStart(2, "0")}\`)
+process.exit(1)
+`
+const VIELE = Array.from({ length: 22 }, (_, i) => `  ROT  viele ${String(i + 1).padStart(2, "0")}`)
+const [rFahre, rWerte] = await Promise.all([
+  hakenSatz("scripts/creature-installer/anker.test.mjs", roterSatz(["  ROT  frueh-fahre"])),
+  hakenSatz("tools/haken/vorhaken.test.mjs", roterSatz(["  FAIL frueh-werte", "FAIL bench-form", ...VIELE])),
+])
 const struktur = baum()
 const menge = (r) => r.aus.split("\n").map((z) => z.trim()).filter(Boolean)
 
@@ -466,5 +489,40 @@ p.gleich("ein Doppelname bleibt rot", bDoppel.rc, 1)
 p.gleich("Doppelname neben Parserfehler bleibt rot", bBeides.rc, 1)
 p.gleich("Doppelname neben Parserfehler zaehlt genau einen", /Doppelnamen: 1, erlaubt 0/.test(bBeides.aus), true)
 p.gleich("Doppelname neben Parserfehler nennt die nicht gelesene Datei", /nicht gelesen: scripts[\\/]kaputt\.mjs:1/.test(bBeides.aus), true)
+
+p.abschnitt("MO-125 rote Proben vor dem Ende der Ausgabe")
+p.gleich("Vorbedingung: der Haken faehrt anker.test ueber fahre und endet rot", rFahre.rc !== 0 && rFahre.aus.includes("pre-commit: ROT  anker.test.mjs, 22 Saetze"), true)
+p.gleich("Vorbedingung: der Haken faehrt vorhaken.test ueber werte_aus und endet rot", rWerte.rc !== 0 && rWerte.aus.includes("pre-commit: ROT  vorhaken.test.mjs"), true)
+p.gleich("fahre: die fruehe rote Probe vor 40 ok-Zeilen wird genannt", rFahre.aus.includes("pre-commit:   rot:   ROT  frueh-fahre"), true)
+p.gleich("Gegenwert: fahre: keine ok-Zeile wird als rot genannt", rFahre.aus.includes("rot:   ok   "), false)
+p.gleich("werte_aus: FAIL mit Einzug (Bench-Form) wird genannt", rWerte.aus.includes("pre-commit:   rot:   FAIL frueh-werte"), true)
+p.gleich("werte_aus: FAIL ohne Einzug (scene-merge-token) wird genannt", rWerte.aus.includes("pre-commit:   rot: FAIL bench-form"), true)
+p.gleich("werte_aus: hoechstens 20 rote Zeilen, der Rest wird gezaehlt",
+  rWerte.aus.includes("rot:   ROT  viele 18") && !rWerte.aus.includes("rot:   ROT  viele 19") && rWerte.aus.includes("pre-commit:   ... und 4 weitere"), true)
+p.gleich("Gegenwert: fahre: eine rote Zeile, keine Restzahl", rFahre.aus.includes("pre-commit:   ... und"), false)
+// vorhaken.test ist in lesemenge.json unbestimmt, also waehlt ihn nur seine
+// Handzeile in wachen/stre.sh. Jede Datei, die er ueber relative Importe laedt
+// (transitiv), muss dort gedeckt sein, sonst laeuft eine Aenderung an ihr ohne
+// diesen Satz durch den Haken (Kalt-Review MO-125, B1).
+function importHuelle(start) {
+  const gesehen = new Set()
+  const offen = [start]
+  while (offen.length > 0) {
+    const f = offen.pop()
+    if (gesehen.has(f)) continue
+    gesehen.add(f)
+    const text = readFileSync(join(WURZEL, f), "utf8")
+    for (const m of text.matchAll(/^import\s[^"']*["'](\.{1,2}\/[^"']+)["']/gm)) offen.push(posix.normalize(posix.join(posix.dirname(f), m[1])))
+  }
+  return [...gesehen]
+}
+const AUSLOESER = (HAKENTEXT.match(/^if waehle "tools\/haken\/vorhaken\.test\.mjs"((?: \S+)+)$/m)?.[1] ?? "").trim().split(" ").filter(Boolean)
+const UNGEDECKT = importHuelle("tools/haken/vorhaken.test.mjs").filter((f) => !AUSLOESER.some((a) => f === a || f.startsWith(`${a}/`)))
+p.struktur("jede Datei der Importhuelle von vorhaken.test steht in seinem Ausloeser", AUSLOESER.length > 0 ? UNGEDECKT.join(", ") : "keine Ausloeserzeile", "")
+// Gegen Drift: das Muster des Hakens ist genau die Menge der Rotformen von
+// tools/lib/kindlauf.mjs und der rot-Listen in tools/bench-sabotagen.mjs.
+const ROT_SHELL = (HAKENTEXT.match(/^ROT_MUSTER='\^\((.*)\)'$/m)?.[1] ?? "").split("|").filter(Boolean).sort()
+const ROT_JS = [...new Set([...ROT_PRAEFIXE, ...Object.values(BENCHES).flatMap((b) => b.rot ?? [])])].sort()
+p.struktur("das Rotmuster des Hakens ist genau ROT_PRAEFIXE und die rot-Listen der Benches", JSON.stringify(ROT_SHELL), JSON.stringify(ROT_JS))
 
 p.ende()
