@@ -36,6 +36,7 @@ import { installHtmlNetz, altseitenUmstellen } from "./stream-html.mjs"
 import { fremdflaggenFalten, fremdflaggenZurueck } from "./stream-fremdflaggen.mjs"
 import { flaggenUmstellen } from "./stream-flaggen.mjs"
 import { registerUmstellen } from "./stream-register.mjs"
+import { felderHeilen, felderHeilenStarten } from "./stream-felderheilen.mjs"
 import { installStreamKlang } from "./stream-klang.mjs"
 import { registerOfflineWindow, BeneosOfflineWindow } from "./stream-offline-window.mjs"
 import { registerUmstellungWindow, umstellungOeffnen } from "./stream-umstellung-window.mjs"
@@ -47,7 +48,7 @@ import { beimWeltstart, meldeFehlendenVorrat, meldeVerfall, karteZusagen, karteL
          istZugesagt, alleKarten, vorratsstand, verfallsstand, pruefeVorrat, VERFALL_TAGE,
          karteZuSzene, szenenzustand, zustandAusCache, warmeZustaende, ziehZustandNach,
          schalteKarte, verwaisteLoesen, geteilteLuecken, geteilteWaisen, geteilterStand, indexVergessen,
-         vorratHeilen, warnungGezaehlt } from "./stream-offline.mjs"
+         vorratHeilen, warnungGezaehlt, kreaturenNachziehen, sollNachziehen } from "./stream-offline.mjs"
 
 Hooks.once("init", () => {
   registerStreamSettings()
@@ -168,6 +169,19 @@ Hooks.once("init", () => {
     for (const haken of ["createScene", "updateScene", "deleteScene"]) {
       Hooks.on(haken, () => indexVergessen())
     }
+
+    // KREATUREN EINER GEHALTENEN KARTE (stre-T-839). Wird nach der Zusage
+    // eine Kreatur auf die Karte gesetzt oder ihre Ansicht geschaltet, holt
+    // `kreaturenNachziehen` deren Bilder in den Vorrat. Wer nachzieht, sagt
+    // `sollNachziehen`. Ohne Rueckmeldung und ohne `await`, das Setzen darf
+    // nie warten.
+    const nachziehen = (token, aenderung, userId) => {
+      if (!sollNachziehen(token, aenderung, userId)) return
+      kreaturenNachziehen(token.parent).catch((e) =>
+        console.warn("Beneos Stream | Kreaturen der Karte nicht nachgezogen", e?.message))
+    }
+    Hooks.on("createToken", (token, _optionen, userId) => nachziehen(token, null, userId))
+    Hooks.on("updateToken", (token, aenderung, _optionen, userId) => nachziehen(token, aenderung, userId))
   }
   // Nach der Leinwand und wie sie am Schluessel, nicht am Modus: ihr Haken
   // bereitet die Felder neu vor, dieser baut danach gescheiterte
@@ -278,6 +292,8 @@ Hooks.once("init", () => {
     flaggenUmstellen: (optionen) => flaggenUmstellen(optionen),
     // stre-T-687: Kreaturenregister schluesselfrei. `{ trocken: true }` zaehlt nur.
     registerUmstellen: (optionen) => registerUmstellen(optionen),
+    // stre-T-825: gespeicherte Adressfelder schluesselfrei. { trocken: true } zaehlt nur.
+    felderHeilen: (optionen) => felderHeilen(optionen),
     pinStills: () => pinStillsEnabled(),
   }
   globalThis.BeneosStream = api
@@ -339,6 +355,12 @@ async function schluesselLaeufe() {
     // Ohne Fehlertext: der kann eine Adresse mit Schluessel tragen.
     console.log("Beneos Stream | Register uebersprungen")
   }
+  // stre-T-825, sechster Schritt: die gespeicherten Adressfelder (Bilder,
+  // Kacheln, Klaenge) schluesselfrei. Einmal je Modulfassung, in Scheiben bis
+  // zum Ende; siehe stream-felderheilen.mjs. OHNE WARTEN: der Lauf kann
+  // Minuten dauern, und der Streammodus danach (`ensureStreamKey`) soll nicht
+  // auf ihn warten. Fehler faengt `felderHeilenStarten` selbst.
+  felderHeilenStarten()
 }
 
 /*

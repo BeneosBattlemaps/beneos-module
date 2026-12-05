@@ -179,6 +179,21 @@ function stelleIn(obj, teile) {
  * Schreibt in einem Aenderungsobjekt jede Toradresse der Feldliste in die
  * schluesselfreie Form um. Rein, ohne Foundry.
  *
+ * JEDER HOST DER ZONE, NICHT NUR DER HEUTIGE (stre-T-810). Ein Blatt, das vor
+ * einem Basiswechsel gezeichnet wurde, schickt beim naechsten Absenden den
+ * alten vorbereiteten Wert, alter Host samt Schluessel (Foundry
+ * `FormDataExtended` liest jedes `img[data-edit]`). Das Neuvorbereiten
+ * erreicht dieses Formular nicht. Darum `{ zone: true }` hier und in
+ * `falteAlles`, sonst nirgends; `falteAlles` laeuft auch in `falteWerte`,
+ * also beim Anlegen und in der einmaligen Umstellung eigener Flags
+ * (`stream-flaggen.mjs`). Der Startlauf der fremden Flags
+ * (`stream-fremdflaggen.mjs`) bleibt beim heutigen Host.
+ *
+ * Das HTML-Netz macht aus einer frueheren Basis dagegen die Maske, tot statt
+ * undicht (stre-T-153, Betreiberentscheid 19.11.2026), und dabei bleibt es.
+ * Ein Feld traegt genau eine Adresse, deren freie Form unter der heutigen
+ * Basis wieder laedt; das Bild bleibt also sichtbar.
+ *
  * @returns {number} wie viele Felder umgeschrieben wurden
  */
 export function schreibFelder(aenderung, felder) {
@@ -189,7 +204,7 @@ export function schreibFelder(aenderung, felder) {
       if (!stelle) continue
       const [behaelter, k] = stelle
       const vorher = behaelter[k]
-      const nachher = schluesselfreiAdresse(vorher)
+      const nachher = schluesselfreiAdresse(vorher, { zone: true })
       if (nachher !== vorher) {
         behaelter[k] = nachher
         zahl++
@@ -237,7 +252,8 @@ function falteAlles(behaelter, k, tiefe) {
   const roh = behaelter[k]
   const wert = operatorWert(roh)
   if (typeof wert === "string") {
-    const neu = schluesselfreiAdresse(wert)
+    // Jeder Host der Zone, wie in `schreibFelder` (stre-T-810).
+    const neu = schluesselfreiAdresse(wert, { zone: true })
     if (neu === wert) return 0
     if (wert === roh) behaelter[k] = neu
     else globalThis.foundry.data.operators.DataFieldOperator.set(roh, neu)
@@ -385,6 +401,24 @@ export function installFremdLeser() {
  * Toradresse durch `medienAdresse` laufen, und die tauscht nur die Stelle.
  * Je Dokument gefangen; ein Dokument darf die anderen nicht aufhalten.
  *
+ * Dazu die synthetischen Akteure unverknuepfter Token und die geladenen
+ * Kompendiendokumente (stre-T-811), dieselben Mengen wie in `neuVorbereiten`
+ * (stre-T-808): `EINGEBETTET` kennt keinen Weg vom Token zu seinem
+ * synthetischen Akteur, und ein Kompendium steht in keiner Weltsammlung.
+ * Ohne beide zeigte das Portraet im bearbeitbaren Blatt (`img[data-edit]`,
+ * laedt der Browser direkt) nach Ablauf des alten Zeichens den leeren
+ * Platzhalter des Tores.
+ *
+ * GRENZEN. Nichts wird gebaut oder geladen. Unter Foundry 14 ist das Delta
+ * eines unverknuepften Tokens bis zum ersten Zugriff ein Getter
+ * (`TokenDocument#isLazyDelta`), und schon das Lesen von `tk.delta` baut den
+ * synthetischen Akteur samt Systemvorbereitung (Kalt-Review T-811). Ein
+ * solcher Token wird uebersprungen; sein Akteur entsteht spaeter mit dem dann
+ * gueltigen Zeichen. Ein Pack zaehlt nur mit seinen schon geladenen
+ * `contents`: kein `getDocuments`, der Takt laedt also nie ein Pack. Die Token
+ * einer Kompendiumszene bleiben aus, ihr Akteur hat keinen Weg in die
+ * Oberflaeche (Analyse stre-T-811, B2).
+ *
  * @returns {number} wie viele Felder umgeschrieben wurden
  */
 export function zeichenNachziehen() {
@@ -399,6 +433,14 @@ export function zeichenNachziehen() {
     RollTable: game.tables, Macro: game.macros, User: game.users }
   for (const [art, sammlung] of Object.entries(sammlungen)) {
     for (const doc of sammlung ?? []) besuche(art, doc)
+  }
+  for (const szene of game.scenes ?? []) {
+    for (const tk of szene?.tokens ?? []) {
+      try { if (!tk.isLinked && !tk.isLazyDelta && tk.delta?.syntheticActor) besuche("Actor", tk.delta.syntheticActor) } catch (_) { /* naechster Token */ }
+    }
+  }
+  for (const pack of game.packs ?? []) {
+    for (const d of pack?.contents ?? []) besuche(d?.documentName ?? pack?.documentName, d)
   }
   return zahl
 }
@@ -459,9 +501,10 @@ export function installStreamLeinwand() {
    * aus (`sceneReset`, Foundry 13.351 und 14.367), und ein Kompendium steht
    * in keiner Weltsammlung. Ohne beides zeigte ein NPC-Blatt den alten Stand,
    * und nach einem Basiswechsel speicherte es den alten Host samt Schluessel,
-   * weil `schluesselfreiAdresse` einen fremden Host stehen laesst. Das gilt
-   * fuer ein Blatt, das nach dem Wechsel gezeichnet wird; ein schon offenes
-   * Blatt haelt den alten Wert in seinem Formular (Kalt-Review T-808).
+   * weil `schluesselfreiAdresse` ohne `zone` einen fremden Host stehen laesst.
+   * Ein schon offenes Blatt haelt den alten Wert in seinem Formular
+   * (Kalt-Review T-808); den faltet seit stre-T-810 das Schreibnetz, das
+   * jeden Host der Zone nimmt.
    */
   if (hakenGesetzt) return
   hakenGesetzt = true
@@ -474,12 +517,15 @@ export function installStreamLeinwand() {
     }
     // Den synthetischen Akteur setzt nur `ActorDelta.reset()` zurueck. Ein
     // verknuepfter Token zeigt den Akteur aus `game.actors`, der ist schon neu.
+    // Ein noch nicht gebautes Delta (Foundry 14, `isLazyDelta`) bleibt
+    // ungebaut: der Zugriff baute es, und es entsteht spaeter ohnehin mit den
+    // neuen Einstellungen (stre-T-811, Kalt-Review).
     // Fehlschlaege werden gezaehlt und einmal gemeldet: ein reset(), das nach
     // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
     let fehler = 0
     for (const szene of game.scenes ?? []) {
       for (const t of szene?.tokens ?? []) {
-        try { if (!t.isLinked) t.delta?.reset() } catch (_) { fehler++ }
+        try { if (!t.isLinked && !t.isLazyDelta) t.delta?.reset() } catch (_) { fehler++ }
       }
     }
     // `contents` fuehrt nur, was schon geladen ist; der Index ist nicht vorbereitet.
@@ -509,6 +555,39 @@ export function installStreamLeinwand() {
    * Quelle des Dokuments: dort verlangt Foundry `updateSource`, eine Aenderung
    * der Daten wirkte nicht. Ohne Schluessel tut `schluesselfreiAdresse` nichts.
    */
+  const { netz, teilFuer } = schreibNetz()
+  // Dazu jede Art aus CONFIG: die Flags der geprueften fremden Leser koennen an
+  // jedem Dokument haengen (stre-T-686).
+  for (const art of new Set([...Object.keys(SCHREIB_FELDER), ...Object.keys(EINGEBETTET), ...artenMitKlasse()])) {
+    /*
+     * Ohne Schluessel gibt es keine schluesselfreie Form zu schreiben:
+     * `schluesselfreiAdresse` liesse jede Adresse stehen. Der fruehe Ausstieg
+     * spart das Lesen und Kopieren der Listen (dritter Kaltleser, W1). Am
+     * Schluessel und nicht am Modus, wie die Leseseite (Betreiberentscheid
+     * 16.11.2026, "Weiter laden").
+     */
+    Hooks.on(`preUpdate${art}`, (_doc, aenderung) => {
+      if (!streamKey()) return
+      netz(art, aenderung)
+    })
+    Hooks.on(`preCreate${art}`, (doc) => {
+      if (!streamKey()) return
+      try {
+        const neu = teilFuer(art, doc?._source, 0)
+        if (Object.keys(neu).length > 0) doc.updateSource(neu)
+      } catch (_) { /* das Anlegen geht vor */ }
+    })
+  }
+}
+
+/**
+ * Das Schreibnetz als reine Funktionen ueber den Feldern, die das Schema
+ * gerade fuehrt (stre-T-825). `installStreamLeinwand` haengt `netz` und
+ * `teilFuer` an die Haken; `heilRechner` rechnet mit derselben Regel die
+ * Heilung gespeicherter Dokumente im Startlauf (`stream-felderheilen.mjs`).
+ * Eine zweite Kopie der Regel gibt es damit nicht.
+ */
+function schreibNetz() {
   const felderJe = {}
   for (const art of Object.keys(SCHREIB_FELDER)) {
     const vorbereitet = felderImSchema(art, globalThis.CONFIG?.[art]?.documentClass)
@@ -605,26 +684,24 @@ export function installStreamLeinwand() {
     }
     return neu
   }
-  // Dazu jede Art aus CONFIG: die Flags der geprueften fremden Leser koennen an
-  // jedem Dokument haengen (stre-T-686).
-  for (const art of new Set([...Object.keys(SCHREIB_FELDER), ...Object.keys(EINGEBETTET), ...artenMitKlasse()])) {
-    /*
-     * Ohne Schluessel gibt es keine schluesselfreie Form zu schreiben:
-     * `schluesselfreiAdresse` liesse jede Adresse stehen. Der fruehe Ausstieg
-     * spart das Lesen und Kopieren der Listen (dritter Kaltleser, W1). Am
-     * Schluessel und nicht am Modus, wie die Leseseite (Betreiberentscheid
-     * 16.11.2026, "Weiter laden").
-     */
-    Hooks.on(`preUpdate${art}`, (_doc, aenderung) => {
-      if (!streamKey()) return
-      netz(art, aenderung)
-    })
-    Hooks.on(`preCreate${art}`, (doc) => {
-      if (!streamKey()) return
-      try {
-        const neu = teilFuer(art, doc?._source, 0)
-        if (Object.keys(neu).length > 0) doc.updateSource(neu)
-      } catch (_) { /* das Anlegen geht vor */ }
-    })
-  }
+  return { netz, teilFuer }
+}
+
+/**
+ * Ein Rechner fuer die Teilaenderung, die eine gespeicherte Quelle
+ * schluesselfrei macht: die Felder und Flags der Art, dazu je eingebettete
+ * Liste nur die geaenderten Elemente als `{_id, ...}`. Dieselbe Regel wie beim
+ * Anlegen. Einmal je Lauf gebaut, weil die Feldliste je Art aus `CONFIG`
+ * gelesen wird. Die Quelle bleibt unberuehrt.
+ *
+ * @returns {(art: string, quelle: object) => object} leer, wenn nichts zu falten ist
+ */
+export function heilRechner() {
+  const { teilFuer } = schreibNetz()
+  return (art, quelle) => teilFuer(art, quelle, 0)
+}
+
+/** Je Dokumentart die eingebetteten Felder und ihre Art, fuer Schreiber ausserhalb des Netzes. */
+export function eingebetteteFelder(art) {
+  return EINGEBETTET[art] ?? {}
 }

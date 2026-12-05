@@ -87,7 +87,6 @@
       {
         "id": "monks-active-tiles",
         "type": "module",
-        "manifest": "https://github.com/ironmonk88/monks-active-tiles/releases/latest/download/module.json",
         "compatibility": {}
       },
       {
@@ -99,7 +98,6 @@
       {
         "id": "fxmaster",
         "type": "module",
-        "manifest": "https://github.com/gambit07/fxmaster/releases/latest/download/module.json",
         "compatibility": {}
       },
       {
@@ -119,7 +117,6 @@
       {
         "id": "tokenmagic",
         "type": "module",
-        "manifest": "https://github.com/Feu-Secret/Tokenmagic/releases/latest/download/module.json",
         "compatibility": {},
         "reason": "Token Magic FX draws the death icon on tokens that drop to 0 HP. Beneos runs without it, but that icon stays off."
       }

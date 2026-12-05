@@ -60,6 +60,10 @@ export const SETTING = {
   // Ob die eigenen Flags dieser Welt schon schluesselfrei umgestellt sind
   // (stre-T-122 E). Siehe `stream-flaggen.mjs`.
   flaggenGefaltet: "beneos-stream-flaggen-gefaltet",
+  // Unter welcher Modulfassung die gespeicherten Adressfelder dieser Welt
+  // fehlerfrei schluesselfrei geheilt wurden, oder wo der Lauf fortsetzt
+  // (stre-T-825). Siehe `stream-felderheilen.mjs`.
+  felderGeheilt: "beneos-stream-felder-geheilt",
   // Die Umstellung einer Bestandswelt auf das Tor, stre-T-064: Fortschritt
   // (erledigte Einheiten, lokale Registerwerte von vorher) und ihr Riegel.
   // Siehe stream-umstellung.mjs.
@@ -279,6 +283,13 @@ export function registerStreamSettings() {
   // Grund je Welt und erst nach einem Lauf ohne Fehlschlag gesetzt.
   game.settings.register(MODULE_ID, SETTING.flaggenGefaltet, {
     ...world, type: Boolean, default: false,
+  })
+
+  // Der Merker der Feldheilung (stre-T-825): die Modulfassung nach einem
+  // fehlerfreien Lauf, oder `<fassung>|<sammlung>|<index>` als Fortsetzung.
+  // Je Welt, damit ein zweiter Browser den Lauf nicht wiederholt.
+  game.settings.register(MODULE_ID, SETTING.felderGeheilt, {
+    ...world, type: String, default: "",
   })
 
   // Die Umstellung einer Bestandswelt, stre-T-064. Der Fortschritt steht als
@@ -1430,8 +1441,20 @@ export function weltSammlungen() {
  * Adresse, deren Pfad zufaellig wie unserer aussieht
  * (`https://fremd.example/c/x/y.webp`), darf nicht in `beneos://` umgedeutet
  * werden, sonst zeigt das Dokument danach auf unser Tor statt auf ihre Datei.
- * Eine Toradresse unter einer frueheren Basis bleibt deshalb ebenfalls
- * stehen: unveraendert ist hier die sichere Richtung.
+ * Ohne `zone` bleibt eine Toradresse unter einer frueheren Basis deshalb
+ * ebenfalls stehen: unveraendert ist hier die sichere Richtung.
+ *
+ * MIT `{ zone: true }` FAELLT AUCH EINE FRUEHERE BASIS DER ZONE (stre-T-810).
+ * Gesetzt nur in `schreibFelder` und `falteAlles` (`stream-leinwand.mjs`),
+ * also im Schreibnetz beim Aendern und Anlegen und in der einmaligen
+ * Umstellung eigener Flags (`stream-flaggen.mjs` ueber `falteWerte`): ein
+ * Blatt, das vor einem Basiswechsel gezeichnet wurde, schickt den alten Host
+ * samt Schluessel zurueck. Der Zweck der strengen Pruefung bleibt, denn
+ * `erlaubteBasis` laesst nur die Zone selbst oder einen Host mit der Endung
+ * `.beneos.stream` zu; fremde Hosts, The Forge, das Heimnetz, ein Name wie
+ * `beneos.stream.fremd.example` und ein Nachbar ohne Punkt bleiben stehen.
+ * Geprueft wird nur der Host: das Schema der Eingabe zaehlt nicht, wie beim
+ * heutigen Host, und eine `http://`-Adresse der Zone faellt also mit.
  *
  * OHNE SCHLUESSEL BLEIBT ALLES STEHEN (Kalt-Review 16.11.2026). Ohne
  * Schluessel setzt `leinwandAdresse` nichts ein. Eine hier geschriebene
@@ -1444,12 +1467,12 @@ export function weltSammlungen() {
  * ein Schreiber, der den vorbereiteten Wert zurueckschickt, den Schluessel auf
  * die Platte.
  */
-export function schluesselfreiAdresse(url) {
+export function schluesselfreiAdresse(url, { zone = false } = {}) {
   if (!streamKey()) return url
   if (typeof url !== "string" || istPlatzhalter(url)) return url
   let host = ""
   try { host = new URL(url).host } catch (_) { return url }
-  if (!host || host !== streamHost()) return url
+  if (!host || (host !== streamHost() && !(zone && erlaubteBasis(`https://${host}`)))) return url
   const t = zerlegeAdresse(url)
   if (!t) return url
   /*

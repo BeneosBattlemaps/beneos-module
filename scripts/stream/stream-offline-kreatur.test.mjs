@@ -1,0 +1,347 @@
+/**
+ * stream-offline-kreatur.test.mjs: kommen die Kreaturen einer Karte beim
+ * Offline-Halten mit? Seit stre-T-839.
+ *
+ * Betreiberentscheid 04.12.2026: wer eine Karte offline haelt, bekommt die
+ * Token-Bilder der Kreaturen, die auf ihren Szenen stehen, beide Ansichten.
+ * Eine Kreatur ohne Karte wird nie zugesagt.
+ *
+ * Geprueft wird am echten `karteZusagen`, `kreaturenNachziehen`,
+ * `karteLoesen` und `pruefeVorrat`, das Tor ist eine Attrappe. Die
+ * Zwei-Werte-Kernprobe: ein Token mit Toradresse wird gehalten, ein Token mit
+ * oertlichem Bild nicht.
+ *
+ * Aufruf: node scripts/stream/stream-offline-kreatur.test.mjs
+ */
+import { pruefstand, installiereFoundry, netz, nimmAbrufe } from "../../tools/lib/foundry-attrappe.mjs"
+
+const { gleich, abschnitt, ende } = pruefstand("stream-offline-kreatur, Kreaturen einer Karte offline")
+
+const BASIS = "https://gate.beneos.stream"
+const SCHLUESSEL = "k-attrappe-0839"
+installiereFoundry({
+  einstellungen: {
+    "beneos-stream-mode": true,
+    "beneos-stream-key": SCHLUESSEL,
+    "beneos-stream-base": BASIS,
+    "beneos-stream-local-cache": true,
+    "beneos-stream-offline-held": {},
+    "beneos-stream-offline-shared": {},
+  },
+})
+
+// Ein Cache Storage im Speicher, wie in stream-zusage.test.mjs.
+const ablage = new Map()
+{
+  const schl = (anfrage, ohneSuche) => {
+    const u = new URL(typeof anfrage === "string" ? anfrage : anfrage.url)
+    if (ohneSuche) u.search = ""
+    return u.href
+  }
+  const store = {
+    async match(anfrage, opt) {
+      const k = schl(anfrage, opt?.ignoreSearch)
+      for (const [s, r] of ablage) if (schl(s, opt?.ignoreSearch) === k) return r.clone()
+      return undefined
+    },
+    async put(anfrage, antwort) { ablage.set(schl(anfrage, false), antwort.clone()) },
+    async delete(anfrage, opt) {
+      const k = schl(anfrage, opt?.ignoreSearch)
+      let weg = false
+      for (const s of [...ablage.keys()]) if (schl(s, opt?.ignoreSearch) === k) { ablage.delete(s); weg = true }
+      return weg
+    },
+    async keys() { return [...ablage.keys()].map((s) => new Request(s)) },
+  }
+  globalThis.caches = { async open() { return store }, async delete() { ablage.clear(); return true } }
+}
+
+const R1 = "beneos_bm_0001", R2 = "beneos_bm_0002"
+const kartenDatei = (r, name) => `${BASIS}/a/${SCHLUESSEL}/${r}/4k/${name}`
+const BM = kartenDatei(R1, "k1-bm.webm")
+const SC = kartenDatei(R1, "k1-sc.webm")
+const BM2 = kartenDatei(R2, "k2-bm.webm")
+const kreatur = (key, ansicht) => `beneos://c/beneos_ct_${key}/${key}-1-${ansicht}.webp`
+const kennung = (key, ansicht) => `beneos_ct_${key}||${key}-1-${ansicht}.webp`
+
+/** Groessen je Kreaturdatei, damit die Bytes je Datei unterscheidbar sind. */
+const GROESSE = { "wolf-1-token.webp": 1234, "wolf-1-top.webp": 5678, "baer-1-token.webp": 2000,
+  "baer-1-top.webp": 3000, "luchs-1-token.webp": 700, "luchs-1-top.webp": 800, "reh-1-token.webp": 50, "reh-1-top.webp": 60,
+  "fuchs-1-token.webp": 40, "fuchs-1-top.webp": 30, "dachs-1-token.webp": 90, "marder-1-token.webp": 80 }
+
+const json = (status, wert) => new Response(JSON.stringify(wert), { status, headers: { "content-type": "application/json" } })
+// Haelt den Abruf einer Kreaturdatei an, bis `halt.frei()` faellt: so liegt
+// ein Nachziehen verlaesslich mitten in einer laufenden Zusage.
+const halt = { datei: "", warte: null, frei: () => {}, erreicht: () => {}, angekommen: null }
+// Die Manifeste der vier Releases, damit `szenenzustand` und `szenenVorschau`
+// die Karte einer Szene finden (stre-T-844).
+const platz = (id, dateien) => ({
+  entries: dateien.map(([key, bytes]) => ({ key, bytes })),
+  places: [{ id, name: id.toUpperCase(), files: dateien.map(([key]) => key) }],
+})
+const MANIFESTE = {
+  [R1]: platz("k1", [["k1-bm.webm", 100], ["k1-sc.webm", 200]]),
+  [R2]: platz("k2", [["k2-bm.webm", 300]]),
+  beneos_bm_0003: platz("k3", [["k3-bm.webm", 400]]),
+  beneos_bm_0004: platz("k4", [["k4-bm.webm", 500]]),
+}
+netz(async (adresse) => {
+  if (adresse.startsWith(`${BASIS}/offline/`)) return json(200, { ok: true })
+  if (adresse.includes("/stream-manifest.json")) {
+    const m = MANIFESTE[adresse.split("/a/")[1]?.split("/")[1]]
+    return m ? json(200, m) : json(404, {})
+  }
+  if (adresse.startsWith(`${BASIS}/a/`)) return new Response("karte", { status: 200, headers: { "content-length": "5" } })
+  if (adresse.startsWith(`${BASIS}/c/`)) {
+    const datei = adresse.split("?")[0].split("/").pop()
+    if (halt.datei && datei === halt.datei) { halt.datei = ""; halt.erreicht(); await halt.warte }
+    const n = GROESSE[datei] || 1
+    return new Response("x".repeat(n), { status: 200, headers: { "content-length": String(n), "content-type": "image/webp" } })
+  }
+  return undefined
+})
+
+const szene = (id, hintergrund, tokens) => ({
+  id, _source: { background: { src: hintergrund } }, tiles: [], notes: [],
+  tokens: tokens.map((src) => ({ texture: { src } })),
+})
+const S1 = szene("s1", BM, [kreatur("wolf", "token"), "tokens/eigenes.webp"])
+// Ein Token mit Ring: der Rahmen ist oertlich, das Bild im Ring kommt vom Tor.
+S1.tokens.push({ texture: { src: "tokens/ring-rahmen.webp" },
+  ring: { enabled: true, subject: { texture: kreatur("fuchs", "token") } } })
+const S2 = szene("s2", SC, [])
+const S3 = szene("s3", BM2, [kreatur("wolf", "token")])
+const S4 = szene("s4", kartenDatei("beneos_bm_0003", "k3-bm.webm"), [kreatur("reh", "token")])
+// Eine Karte, auf der nur ein oertliches Token-Bild steht (stre-T-844).
+const S5 = szene("s5", kartenDatei("beneos_bm_0004", "k4-bm.webm"), ["tokens/eigenes.webp"])
+globalThis.game.scenes = [S1, S2, S3, S4, S5]
+
+const o = await import("./stream-offline.mjs")
+const { karteZusagen, karteLoesen, pruefeVorrat, kreaturenNachziehen, indexVergessen } = o
+const { streamAdressenVon } = await import("./stream-online.mjs")
+const { offlineGehalten } = await import("./stream-fetch.mjs")
+
+const geteilt = () => game.settings.get("beneos-module", "beneos-stream-offline-shared") || {}
+const torAdresse = (key, ansicht) => `${BASIS}/c/${SCHLUESSEL}/beneos_ct_${key}/${key}-1-${ansicht}.webp`
+const gehalten = async (key, ansicht) => offlineGehalten([torAdresse(key, ansicht)])
+const ID1 = `${R1}|4k|k1`, ID2 = `${R2}|4k|k2`
+
+async function versuche(fn) {
+  try { return await fn() } catch (f) { return { wurf: String(f?.message || f).slice(0, 160) } }
+}
+
+// stre-T-844: Kreaturen stehen in der Vorschau, getrennt und ohne Kontingent.
+// Betreiberentscheid 04.12.2026: Kreaturen zaehlen offline nicht aufs Kontingent.
+const KB = 1024
+const KREATUR_TOKEN = 185 * KB, KREATUR_TOP = 406 * KB
+
+abschnitt("Vorschau: die Kreaturen einer Karte stehen darin, ohne Kontingent")
+{
+  const v = await versuche(() => o.szenenVorschau([S1]))
+  // Wolf und Fuchs der Szene, je Token und Draufsicht, noch nicht gehalten.
+  gleich("die Vorschau nennt die Kreaturbytes, geschaetzt", v?.kreaturBytes, 2 * (KREATUR_TOKEN + KREATUR_TOP))
+  gleich("und die Zahl der Kreaturdateien", v?.kreaturDateien, 4)
+  gleich("die Kontingentsumme bleibt die der Karte", v?.bytes, 300)
+  const ohne = await versuche(() => o.szenenVorschau([S5]))
+  gleich("eine Karte mit nur oertlichem Token: keine Kreaturbytes", ohne?.kreaturBytes, 0)
+  gleich("ihre Kontingentsumme ist die der Karte", ohne?.bytes, 500)
+  gleich("der Zustand einer Szene fuehrt ihre Kreaturen",
+    (await versuche(async () => (await o.szenenzustand(S1))?.kreaturen?.length)), 4)
+  gleich("Schaetzwert einer Draufsicht", (await versuche(async () => o.kreaturKosten([`${BASIS}/c/${SCHLUESSEL}/beneos_ct_x/x-1-top.webp`]).bytes)), KREATUR_TOP)
+  gleich("Schaetzwert eines Token-Bilds", (await versuche(async () => o.kreaturKosten([`${BASIS}/c/${SCHLUESSEL}/beneos_ct_x/x-1-token.webp`]).bytes)), KREATUR_TOKEN)
+}
+
+abschnitt("Zwei Werte: ein gestreamter Token kommt mit, ein oertlicher nicht")
+{
+  // Die Schwesterszene bekommt ihre Kreatur erst NACH dem ersten Lesen der
+  // Welt, wie ein Spielleiter, der nach dem Weltstart Kreaturen setzt.
+  indexVergessen()
+  S2.tokens.push({ texture: { src: kreatur("baer", "token") } })
+  nimmAbrufe()
+  const r = await versuche(() => karteZusagen({ release: R1, variant: "4k", karte: "k1", name: "K1",
+    urls: [BM, SC], bytes: 10, geteilt: [] }))
+  const abrufe = nimmAbrufe().map((a) => a.adresse)
+  gleich("die Zusage gelingt", r?.ok, true)
+  gleich("die Kreatur der Szene ist gehalten", await gehalten("wolf", "token"), true)
+  gleich("die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer",
+    JSON.stringify(geteilt()[kennung("wolf", "token")]?.karten), JSON.stringify([ID1]))
+  gleich("das Bild im Ring ist gehalten", await gehalten("fuchs", "token"), true)
+  gleich("das oertliche Token-Bild wird nie abgerufen", abrufe.some((a) => a.includes("eigenes.webp")), false)
+  gleich("kein Eintrag fuer das oertliche Bild",
+    Object.keys(geteilt()).some((k) => k.includes("eigenes")), false)
+  // Direkt an der Liste: `offlineHalten` ruft eine oertliche Adresse ohnehin
+  // nicht ab, die beiden Proben davor saehen einen fehlenden Filter also nicht.
+  gleich("die Kreaturliste der Szene nennt nur Toradressen",
+    (await versuche(async () => o.kreaturAdressenVon(S1).every((a) => a.startsWith(`${BASIS}/c/`)))), true)
+}
+
+abschnitt("Die Gegenansicht kommt mit, damit die Werkzeugleiste offline umschalten kann")
+{
+  gleich("die Draufsicht der Kreatur ist gehalten", await gehalten("wolf", "top"), true)
+  gleich("die Draufsicht steht mit Besitzer im Vorrat",
+    JSON.stringify(geteilt()[kennung("wolf", "top")]?.karten), JSON.stringify([ID1]))
+}
+
+abschnitt("Die Schwesterszene derselben Karte bringt ihre Kreaturen mit")
+{
+  gleich("die Kreatur der Szenerie ist gehalten", await gehalten("baer", "token"), true)
+  gleich("ihre Draufsicht ebenso", await gehalten("baer", "top"), true)
+}
+
+abschnitt("Bytes je Datei, nicht als Summe")
+{
+  gleich("Wolf Token 1234", geteilt()[kennung("wolf", "token")]?.bytes, 1234)
+  gleich("Wolf Draufsicht 5678", geteilt()[kennung("wolf", "top")]?.bytes, 5678)
+  gleich("Baer Token 2000", geteilt()[kennung("baer", "token")]?.bytes, 2000)
+}
+
+abschnitt("Vorschau und Balken nach der Zusage: gehaltene Kreaturen kosten nichts")
+{
+  // K2 ist noch nicht gehalten, ihr Wolf liegt aber schon mit K1.
+  const v = await versuche(() => o.szenenVorschau([S3]))
+  gleich("eine schon gehaltene Kreatur kostet in der Vorschau 0", v?.kreaturBytes, 0)
+  gleich("und zaehlt keine Datei", v?.kreaturDateien, 0)
+  const summe = Object.entries(geteilt()).filter(([k]) => k.includes("beneos_ct_"))
+    .reduce((s, [, e]) => s + (Number(e?.bytes) || 0), 0)
+  const stand = await versuche(async () => o.vorratsstand())
+  gleich("der Vorrat fuehrt die Kreaturbytes getrennt", stand?.kreaturBytes, summe)
+  gleich("die Kontingentzahl des Vorrats enthaelt keine Kreatur", stand?.bytes, 10)
+  // Ein Fehlvermerk mit bekannter Groesse kostet diese Groesse, nicht die Schaetzung.
+  const vorher = geteilt()
+  const wolf = kennung("wolf", "token")
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared",
+    { ...vorher, [wolf]: { ...vorher[wolf], fehlt: true } })
+  try {
+    gleich("ein Fehlvermerk kostet seine bekannten Bytes",
+      (await versuche(async () => o.kreaturKosten([torAdresse("wolf", "token")]).bytes)), 1234)
+  } finally {
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", vorher)
+  }
+}
+
+abschnitt("Die Szenenwache sieht keine Token-Adressen")
+{
+  gleich("streamAdressenVon fuehrt keine Kreatur",
+    streamAdressenVon(S1).some((a) => a.includes("beneos_ct_")), false)
+}
+
+abschnitt("Ein spaeter gesetzter Token: kein Fehlalarm, Nachziehen haelt ihn")
+{
+  S1.tokens.push({ texture: { src: kreatur("luchs", "token") } })
+  indexVergessen()
+  const p = await versuche(() => pruefeVorrat())
+  gleich("pruefeVorrat meldet die Karte weiter vollstaendig", p?.fehlend?.length, 0)
+  const n = await versuche(() => kreaturenNachziehen(S1))
+  gleich("Nachziehen haelt die neue Kreatur", await gehalten("luchs", "token"), true)
+  gleich("mit Besitzer", JSON.stringify(geteilt()[kennung("luchs", "token")]?.karten), JSON.stringify([ID1]))
+  gleich("und Bytes", geteilt()[kennung("luchs", "token")]?.bytes, 700)
+  gleich("Nachziehen meldet die geholten Dateien", n?.geholt, 2)
+}
+
+abschnitt("Eine Szene ohne zugesagte Karte: Nachziehen haelt nichts")
+{
+  const n = await versuche(() => kreaturenNachziehen(S4))
+  gleich("die Kreatur einer nicht gehaltenen Karte bleibt ungehalten", await gehalten("reh", "token"), false)
+  gleich("kein Eintrag im Vorrat", Boolean(geteilt()[kennung("reh", "token")]), false)
+  gleich("Nachziehen nennt den Grund", n?.grund, "nicht-zugesagt")
+}
+
+abschnitt("Dieselbe Kreatur auf zwei Karten: erst die letzte Freigabe gibt sie frei")
+{
+  const r = await versuche(() => karteZusagen({ release: R2, variant: "4k", karte: "k2", name: "K2",
+    urls: [BM2], bytes: 10, geteilt: [] }))
+  gleich("die zweite Zusage gelingt", r?.ok, true)
+  gleich("der Wolf hat zwei Besitzer",
+    JSON.stringify([...(geteilt()[kennung("wolf", "token")]?.karten || [])].sort()), JSON.stringify([ID1, ID2].sort()))
+  await versuche(() => karteLoesen(R1, "4k", "k1"))
+  gleich("nach der ersten Freigabe liegt der Wolf noch", await gehalten("wolf", "token"), true)
+  gleich("der Baer der ersten Karte ist frei", await gehalten("baer", "token"), false)
+  await versuche(() => karteLoesen(R2, "4k", "k2"))
+  gleich("nach der zweiten Freigabe ist der Wolf frei", await gehalten("wolf", "token"), false)
+  gleich("der Vorrat ist leer", Object.keys(geteilt()).length, 0)
+}
+
+// Ab hier Befunde des Kalt-Reviews (stre-T-839).
+const istGehalten = (key) => gehalten(key, "token")
+const abrufeVon = (abrufe, datei) => abrufe.filter((a) => a.adresse.includes(datei)).length
+
+abschnitt("Nachziehen waehrend einer Zusage geht nicht verloren")
+{
+  await versuche(() => karteZusagen({ release: R1, variant: "4k", karte: "k1", name: "K1", urls: [BM, SC], bytes: 10, geteilt: [] }))
+  S1.tokens.push({ texture: { src: kreatur("dachs", "token") } })
+  // Die Zusage von K2 holt den Wolf; dieser Abruf wartet, bis das Nachziehen
+  // seinen Eintrag geschrieben hat.
+  S3.tokens.push({ texture: { src: kreatur("otter", "token") } })
+  halt.datei = "otter-1-token.webp"
+  halt.warte = new Promise((r) => { halt.frei = r })
+  halt.angekommen = new Promise((r) => { halt.erreicht = r })
+  const zusage = versuche(() => karteZusagen({ release: R2, variant: "4k", karte: "k2", name: "K2", urls: [BM2], bytes: 10, geteilt: [] }))
+  const angehalten = await Promise.race([halt.angekommen.then(() => true), zusage.then(() => false)])
+  gleich("Vorbedingung: die Zusage steht mitten im Abruf", angehalten, true)
+  await versuche(() => kreaturenNachziehen(S1))
+  gleich("Vorbedingung: der Dachs steht vor dem Ende der Zusage im Vorrat",
+    Boolean(geteilt()[kennung("dachs", "token")]), true)
+  halt.frei()
+  await zusage
+  gleich("der nachgezogene Dachs steht nach der Zusage im Vorrat",
+    JSON.stringify(geteilt()[kennung("dachs", "token")]?.karten), JSON.stringify([ID1]))
+  gleich("der Wolf der zweiten Karte auch", (geteilt()[kennung("wolf", "token")]?.karten || []).includes(ID2), true)
+}
+
+abschnitt("Zwei Nachziehen zugleich holen jede Datei einmal")
+{
+  S1.tokens.push({ texture: { src: kreatur("marder", "token") } })
+  nimmAbrufe()
+  const [a, b] = await Promise.all([versuche(() => kreaturenNachziehen(S1)), versuche(() => kreaturenNachziehen(S1))])
+  const abrufe = nimmAbrufe()
+  gleich("zusammen zwei Dateien gemeldet", (a?.geholt || 0) + (b?.geholt || 0), 2)
+  gleich("der Marder wurde einmal abgerufen", abrufeVon(abrufe, "marder-1-token.webp"), 1)
+}
+
+abschnitt("Ohne Aenderung wird die Welteinstellung nicht geschrieben")
+{
+  const set = game.settings.set
+  let geschrieben = 0
+  game.settings.set = async (m, k, v) => { if (k === "beneos-stream-offline-shared") geschrieben++; return set.call(game.settings, m, k, v) }
+  try {
+    S1.tokens.push({ texture: { src: "tokens/spieler.webp" } })
+    await versuche(() => kreaturenNachziehen(S1))
+    gleich("ein oertlicher Token schreibt nichts", geschrieben, 0)
+  } finally { game.settings.set = set }
+}
+
+abschnitt("Nachziehen nimmt einen Fehlvermerk zurueck")
+{
+  const v = geteilt()
+  if (v[kennung("dachs", "token")]) v[kennung("dachs", "token")].fehlt = true
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", v)
+  for (const s of [...ablage.keys()]) if (s.includes("dachs-1-token")) ablage.delete(s)
+  gleich("Vorbedingung: der Dachs liegt nicht mehr", await istGehalten("dachs"), false)
+  await versuche(() => kreaturenNachziehen(S1))
+  gleich("der Dachs liegt wieder", await istGehalten("dachs"), true)
+  gleich("der Fehlvermerk ist weg", geteilt()[kennung("dachs", "token")]?.fehlt, undefined)
+}
+
+abschnitt("Wer nachzieht: der setzende Spielleiter, beim Spieler der aktive")
+{
+  const { sollNachziehen } = o
+  const user = game.user, users = game.users
+  const tok = { parent: S1 }
+  const leute = { ich: { id: "ich", isGM: true }, gm2: { id: "gm2", isGM: true }, spieler: { id: "spieler", isGM: false } }
+  game.user = leute.ich
+  game.users = { get: (id) => leute[id], activeGM: leute.ich }
+  try {
+    gleich("eigener Token: ja", sollNachziehen(tok, null, "ich"), true)
+    gleich("Token eines anderen Spielleiters: nein", sollNachziehen(tok, null, "gm2"), false)
+    gleich("Spielertoken beim aktiven Spielleiter: ja", sollNachziehen(tok, null, "spieler"), true)
+    game.users = { get: (id) => leute[id], activeGM: leute.gm2 }
+    gleich("Spielertoken bei einem nicht aktiven Spielleiter: nein", sollNachziehen(tok, null, "spieler"), false)
+    gleich("verschobener Token: nein", sollNachziehen(tok, { x: 100 }, "ich"), false)
+    gleich("neues Bild: ja", sollNachziehen(tok, { texture: { src: "x" } }, "ich"), true)
+    gleich("neuer Ring: ja", sollNachziehen(tok, { ring: { enabled: true } }, "ich"), true)
+    game.user = leute.spieler
+    gleich("ein Spieler zieht nie nach", sollNachziehen(tok, null, "spieler"), false)
+  } finally { game.user = user; game.users = users }
+}
+
+ende()
