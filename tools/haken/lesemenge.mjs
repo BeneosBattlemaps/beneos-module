@@ -377,17 +377,20 @@ async function grenzeAus(argv) {
   return laufGrenze("lesemenge", i < 0 ? null : (argv[i + 1] ?? ""))
 }
 
-function alleMessen(wurzel, melde, zeit) {
+function alleMessen(wurzel, melde, zeit, nur = null) {
   const verfolgt = new Set(liste(wurzel, "index"))
   const karte = {}
   const fehler = []
-  melde(`lesemenge: Grenze je Satz ${zeit} ms`)
+  const rot = []
+  if (!nur) melde(`lesemenge: Grenze je Satz ${zeit} ms`)
   for (const { satz } of saetze(wurzel, "platte")) {
+    if (nur && !nur.includes(satz)) continue
     const t0 = Date.now()
     const lauf = messen(wurzel, satz, { zeit })
     const s = ((Date.now() - t0) / 1000).toFixed(1)
     if (lauf.rc !== 0 && lauf.rc !== 2) {
       fehler.push(`${satz}: Austritt ${lauf.rc}`)
+      rot.push(satz)
       melde(`ROT       ${satz} (${s} s, Austritt ${lauf.rc})\n${lauf.aus.trim().split("\n").slice(-12).join("\n")}`)
       continue
     }
@@ -395,6 +398,72 @@ function alleMessen(wurzel, melde, zeit) {
     const e = karte[satz]
     melde(`${e.unbestimmt ? "unbestimmt" : "gemessen  "} ${satz} (${s} s${e.lesemenge ? `, ${e.lesemenge.length} Pfade` : ""}${e.sabotage ? ", Sabotagelaeufer" : ""})`)
   }
+  return { karte, fehler, rot }
+}
+
+const kartenText = (karte) => `${JSON.stringify({
+  hinweis: "Erzeugt von node tools/haken/lesemenge.mjs --schreiben (MO-086, G11). Nicht von Hand pflegen.",
+  saetze: Object.fromEntries(Object.keys(karte).sort().map((k) => [k, karte[k]])),
+}, null, 1)}\n`
+
+/** Setzt die Karte auf einen Text zurueck; `null` heisst, es gab keine. */
+function zurueck(datei, text) {
+  if (text === null) rmSync(datei, { force: true })
+  else writeFileSync(datei, text)
+}
+
+/**
+ * --schreiben (stre-T-852: mit zweitem Durchgang). Ein Satz, der die Karte
+ * selbst liest, ist rot, solange ein neuer Satz darin fehlt: vorhaken.test
+ * faehrt den echten Haken, und der meldet einen Satz ohne Eintrag als ROT.
+ * Ohne zweiten Durchgang konnte so kein neuer Satz in die Karte kommen.
+ *
+ * Darum misst ein zweiter Durchgang jeden roten Satz noch einmal, gegen eine
+ * Zwischenkarte auf der Platte (alte Karte, darueber jeder gruene Satz des
+ * ersten Durchgangs). Geschrieben wird nur, wenn danach jeder Satz gruen ist;
+ * sonst steht die alte Karte bytegleich wieder da, nach einer Ausnahme sofort,
+ * nach einem harten Abbruch beim naechsten --schreiben.
+ */
+function schreiben(wurzel, melde, zeit) {
+  const datei = path.join(wurzel, DATEI)
+  // Die Saetze lesen die Karte unter ihrem echten Pfad, also steht die
+  // Zwischenkarte dort. `finally` raeumt nach jeder Ausnahme auf. Gegen einen
+  // harten Abbruch (Strg-C, TerminateProcess, Frist eines Aufrufers) liegt die
+  // alte Karte vorher in einer Sicherung im git-Ordner, und der naechste Lauf
+  // stellt sie zuerst wieder her (Kalt-Review stre-T-852).
+  const sicherung = path.join(execFileSync("git", ["-C", wurzel, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" }).trim(), "beneos-lesemenge-sicherung.json")
+  if (existsSync(sicherung)) {
+    zurueck(datei, JSON.parse(readFileSync(sicherung, "utf8")).alt ?? null)
+    rmSync(sicherung, { force: true })
+    melde(`lesemenge: eine Zwischenkarte aus einem abgebrochenen Lauf lag in ${DATEI}, die alte Karte steht wieder da`)
+  }
+  const altText = existsSync(datei) ? readFileSync(datei, "utf8") : null
+  const erst = alleMessen(wurzel, melde, zeit)
+  let karte = erst.karte
+  let fehler = erst.fehler
+  if (erst.rot.length) {
+    melde(`\nlesemenge: zweiter Durchgang gegen die Zwischenkarte fuer ${erst.rot.join(", ")}`)
+    let fertig = false
+    writeFileSync(sicherung, JSON.stringify({ alt: altText }))
+    try {
+      writeFileSync(datei, kartenText({ ...(karteLesen(altText)?.saetze ?? {}), ...erst.karte }))
+      const zweit = alleMessen(wurzel, melde, zeit, erst.rot)
+      // Jeder rote Satz muss im zweiten Durchgang gemessen sein; aendert sich
+      // die Satzliste dazwischen, fiele er sonst still aus der Karte.
+      const ungemessen = erst.rot.filter((s) => !(s in zweit.karte) && !zweit.rot.includes(s))
+      karte = { ...erst.karte, ...zweit.karte }
+      fehler = [...zweit.fehler, ...ungemessen.map((s) => `${s}: im zweiten Durchgang nicht gemessen`)]
+      fertig = fehler.length === 0
+    } finally {
+      if (!fertig) {
+        zurueck(datei, altText)
+        rmSync(sicherung, { force: true })
+      }
+    }
+  }
+  if (fehler.length) return { karte, fehler }
+  writeFileSync(datei, kartenText(karte))
+  rmSync(sicherung, { force: true })
   return { karte, fehler }
 }
 
@@ -424,17 +493,11 @@ async function hauptprogramm(argv) {
     return 0
   }
   if (was === "--schreiben") {
-    const { karte, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit)
+    const { karte, fehler } = schreiben(wurzel, (z) => console.error(z), zeit)
     if (fehler.length) {
       console.error(`\nlesemenge: ${fehler.length} Satz/Saetze rot, ${DATEI} bleibt unveraendert. Eine Lesemenge eines roten Satzes ist keine.`)
       return 1
     }
-    const sortiert = Object.fromEntries(Object.keys(karte).sort().map((k) => [k, karte[k]]))
-    const text = JSON.stringify({
-      hinweis: "Erzeugt von node tools/haken/lesemenge.mjs --schreiben (MO-086, G11). Nicht von Hand pflegen.",
-      saetze: sortiert,
-    }, null, 1)
-    writeFileSync(path.join(wurzel, DATEI), `${text}\n`)
     console.error(`lesemenge: ${Object.keys(karte).length} Saetze, ${zahl({ saetze: karte }, "unbestimmt")} unbestimmt, ${zahl({ saetze: karte }, "sabotage")} mit Sabotagelaeufer -> ${DATEI}`)
     return 0
   }

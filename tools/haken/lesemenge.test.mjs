@@ -286,6 +286,78 @@ try {
   t.gleich("Zeitgrenze: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
 }
 
+// ------------------------------------------------------- Zwischenkarte --
+// stre-T-852: ein Satz, der die Karte selbst liest (vorhaken.test faehrt den
+// echten Haken, und der ist rot, solange ein neuer Satz in der Karte fehlt),
+// konnte einen neuen Satz nie aufnehmen: --schreiben schrieb nur bei lauter
+// gruenen Saetzen. Jetzt misst ein zweiter Durchgang die roten Saetze gegen
+// eine Zwischenkarte; bleibt einer rot, steht die alte Karte bytegleich da.
+t.abschnitt("Zwischenkarte von --schreiben")
+try {
+  const r = wegwerf("zwischen")
+  git(r, "init", "-q", "-b", "stream-beta")
+  for (const p of ["tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs"]) schreib(r, p, ausIndex(p))
+  schreib(r, "tools/haken/wachen/probe.sh", [
+    `if waehle "tools/neu.test.mjs"; then\n  fahre "tools/neu.test.mjs" "satz-neu"\nfi\n`,
+    `if waehle "tools/karte.test.mjs"; then\n  fahre "tools/karte.test.mjs" "satz-karte"\nfi\n`,
+  ].join(""))
+  schreib(r, "tools/neu.test.mjs", `import { readFileSync } from "node:fs"\nreadFileSync("daten/n.txt", "utf8")\n`)
+  // Rot, solange die Karte auf der Platte keinen Eintrag fuer neu fuehrt.
+  schreib(r, "tools/karte.test.mjs", `import { existsSync, readFileSync } from "node:fs"
+const k = existsSync("tools/haken/lesemenge.json") ? JSON.parse(readFileSync("tools/haken/lesemenge.json", "utf8")) : {}
+process.exit(k.saetze?.["tools/neu.test.mjs"] ? 0 : 1)
+`)
+  schreib(r, "daten/n.txt", "n\n")
+  git(r, "add", "--", "tools", "daten")
+  git(r, "commit", "-q", "--no-verify", "-m", "basis")
+  const KARTE = path.join(r, "tools/haken/lesemenge.json")
+  const schreiben = () => {
+    const s = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben"], { cwd: r, env, encoding: "utf8", timeout: 120000 })
+    return { rc: s.status, aus: `${s.stdout ?? ""}${s.stderr ?? ""}` }
+  }
+
+  const a = schreiben()
+  const k = existsSync(KARTE) ? JSON.parse(readFileSync(KARTE, "utf8")).saetze : {}
+  t.gleich("ein Satz, der die Karte liest, nimmt einen neuen Satz auf: Austritt 0", a.rc === 0 ? 0 : `${a.rc}: ${a.aus.slice(-300)}`, 0)
+  t.gleich("die Karte fuehrt beide Saetze gemessen", Array.isArray(k["tools/neu.test.mjs"]?.lesemenge) && Array.isArray(k["tools/karte.test.mjs"]?.lesemenge), true)
+  // Zeilenweise: der Satzname steht auch in der ROT-Zeile des ersten Durchgangs.
+  t.gleich("der zweite Durchgang nennt den Satz, den er nachmisst", a.aus.split("\n").some((z) => z.includes("zweiter Durchgang") && z.includes("tools/karte.test.mjs")), true)
+  t.gleich("nach dem Schreiben liegt keine Sicherung im git-Ordner", existsSync(path.join(r, ".git", "beneos-lesemenge-sicherung.json")), false)
+
+  // Gegenwert: ein Satz, der auch gegen die Zwischenkarte rot bleibt. neu
+  // liest jetzt eine Datei mehr, damit sich die Zwischenkarte von der alten
+  // Karte unterscheidet; sonst saehe eine liegengebliebene Zwischenkarte
+  // bytegleich aus.
+  const vorher = existsSync(KARTE) ? readFileSync(KARTE, "utf8") : null
+  schreib(r, "tools/haken/wachen/rot.sh", `if waehle "tools/immer.test.mjs"; then\n  fahre "tools/immer.test.mjs" "satz-immer"\nfi\n`)
+  schreib(r, "tools/immer.test.mjs", `process.exit(1)\n`)
+  schreib(r, "tools/neu.test.mjs", `import { readFileSync } from "node:fs"\nreadFileSync("daten/n.txt", "utf8")\nreadFileSync("daten/m.txt", "utf8")\n`)
+  schreib(r, "daten/m.txt", "m\n")
+  git(r, "add", "--", "tools/haken/wachen/rot.sh", "tools/immer.test.mjs", "tools/neu.test.mjs", "daten/m.txt")
+  const b = schreiben()
+  t.gleich("ein Satz, der rot bleibt: Austritt 1", b.rc, 1)
+  t.gleich("ein Satz, der rot bleibt: die alte Karte steht bytegleich da", vorher !== null && existsSync(KARTE) && readFileSync(KARTE, "utf8") === vorher, true)
+  t.gleich("ein Satz, der rot bleibt: beide Durchgaenge melden ihn rot", b.aus.split("ROT       tools/immer.test.mjs").length - 1, 2)
+  t.gleich("ein Satz, der rot bleibt: keine Sicherung bleibt liegen", existsSync(path.join(r, ".git", "beneos-lesemenge-sicherung.json")), false)
+
+  // Ein harter Abbruch im zweiten Durchgang hinterlaesst Zwischenkarte und
+  // Sicherung; der naechste Lauf stellt zuerst die alte Karte her.
+  const SICHERUNG = path.join(r, ".git", "beneos-lesemenge-sicherung.json")
+  writeFileSync(SICHERUNG, JSON.stringify({ alt: vorher }))
+  writeFileSync(KARTE, "{ halb geschrieben\n")
+  const c = schreiben()
+  t.gleich("nach einem harten Abbruch: die alte Karte steht wieder da", existsSync(KARTE) && readFileSync(KARTE, "utf8") === vorher, true)
+  t.gleich("nach einem harten Abbruch: die Meldung nennt den abgebrochenen Lauf", c.aus.includes("eine Zwischenkarte aus einem abgebrochenen Lauf lag in"), true)
+
+  // Ohne alte Karte, und ein Satz bleibt rot: danach liegt keine Karte da.
+  rmSync(KARTE, { force: true })
+  const d = schreiben()
+  t.gleich("ohne alte Karte und ein Satz bleibt rot: Austritt 1", d.rc, 1)
+  t.gleich("ohne alte Karte und ein Satz bleibt rot: keine Karte liegt da", existsSync(KARTE), false)
+} catch (e) {
+  t.gleich("Zwischenkarte: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
 // ------------------------------------------------------------------- Spur --
 t.abschnitt("Spur: unabhaengige Gegenprobe")
 {

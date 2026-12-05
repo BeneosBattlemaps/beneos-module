@@ -232,7 +232,7 @@
 
 import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
@@ -283,6 +283,7 @@ const SATZ_AUSSERHALB = {
   betreffkennung: "tools/haken/commit-msg.test.mjs",
   wachen: "tools/haken/wachen.test.mjs",
   lesemenge: "tools/haken/lesemenge.test.mjs",
+  sabotageanker: "tools/sabotage-anker.test.mjs",
   // Unter scripts/stream, aber unter anderem Namen: der Satz heisst nach dem
   // Melder, die Datei nach dem Modul `stream-report.mjs` (stre-T-781).
   melder: "scripts/stream/stream-report.test.mjs",
@@ -356,6 +357,11 @@ const WACHEN_TEST = "tools/haken/wachen.test.mjs";
 const REGRESSION = "tools/regression.mjs";
 const LESEMENGE = "tools/haken/lesemenge.mjs";
 const LESESPUR = "tools/haken/lesespur.mjs";
+// Die Ankerzaehlung am Commit (stre-T-852) und was sie liest.
+const ANKERSATZ = "tools/sabotage-anker.test.mjs";
+const ERSETZE = "tools/lib/ersetze.mjs";
+const BENCHLAEUFER = "tools/bench-sabotagen.mjs";
+const DIESER = "tools/stream-sabotagen.mjs";
 const COMMITMSG = "tools/haken/commit-msg";
 const HINWEIS = "scripts/stream/stream-hinweis.mjs";
 const SPEICHER = "scripts/stream/stream-ersatz-speicher.mjs";
@@ -419,7 +425,9 @@ const VA_ANGENOMMEN = (r) => ["schlichter Name", ...VA_NAMEN].flatMap((n) => [`/
 const VA_PFAD = (namen) => ["", "/c/ ", "/l/ "].flatMap((r) => namen.map((n) => `${r}${n}: der Spiegel bekommt genau diesen Pfad`))
   .concat(namen.map((n) => `/s/ ${n}: der Spiegel bekommt genau diesen Namen`));
 const VA_S_FLACH = VA_NAMEN.filter((n) => n !== "Unterordner");
-const SABOTAGEN = [
+// Exportiert seit stre-T-852: `tools/sabotage-anker.test.mjs` zaehlt jeden
+// Anker dieser Tabelle am Commit, ohne einen Satz zu fahren.
+export const SABOTAGEN = [
   // ---------------------------------------------------------------- maske
   { satz: "maske", ziel: ["Kartenroute, nackte Adresse","Kreaturenroute","die gemessene Zeile des Kerns","Abfragezeichenkette dahinter bleibt","zwei Adressen in einer Zeile, beide maskiert","in Anfuehrungszeichen, der Schluessel endet am Zeichen","in spitzen Klammern","im Text: zweimal maskieren aendert nichts mehr","Schluessel direkt vor dem Anfuehrungszeichen, das Zeichen bleibt","Schluessel direkt vor der spitzen Klammer, die Klammer bleibt","Beute, nackte Adresse","Beute, die gemessene Zeile des Kerns","geteilt, nackte Adresse","geteilt, die gemessene Zeile des Kerns","alle vier Raeume in einer Zeile","Raum karte (/a/): der Schluessel steht nicht mehr darin","Raum karte (/a/): der Buchstabe steht noch darin","Raum kreatur (/c/): der Schluessel steht nicht mehr darin","Raum kreatur (/c/): der Buchstabe steht noch darin","Raum beute (/l/): der Schluessel steht nicht mehr darin","Raum beute (/l/): der Buchstabe steht noch darin","Raum geteilt (/s/): der Schluessel steht nicht mehr darin","Raum geteilt (/s/): der Buchstabe steht noch darin","Fliesstext an ohneSchluessel: der Schluessel faellt (Textmaske)","Fliesstext an ohneSchluessel: der Rest bleibt stehen"], ersetze: [[REPORT, "  return s.replace(maskeCache.muster, (_, raum) => `${basis}/${raum}/-`)", "  return s"]] },
   { satz: "maske", ziel: ["Schluessel direkt vor dem Anfuehrungszeichen, das Zeichen bleibt","Schluessel direkt vor der spitzen Klammer, die Klammer bleibt"], ersetze: [[REPORT, '"\'<>]+`, "g")', ']+`, "g")']] },
@@ -2707,6 +2715,30 @@ const SABOTAGEN = [
   { satz: "lesemenge", ziel: ["--zeitgrenze 30000: der 6-s-Satz ist gruen und die Karte steht"], ersetze: [[LESEMENGE, "    const lauf = messen(wurzel, satz, { zeit })", "    const lauf = messen(wurzel, satz, { zeit: Math.min(zeit, 5000) })"]] }, // L48 Grenze still gekappt
   { satz: "lesemenge", ziel: ["--zeitgrenze 1.5: kein Satz gemessen, keine Karte"], ersetze: [[LESEMENGE, "i < 0 ? null : (argv[i + 1] ?? \"\"))", "i < 0 ? null : (argv[i + 1] === undefined ? \"\" : String(Math.round(Number(argv[i + 1])))))"]] }, // L49 Bruch gerundet statt abgewiesen
   { satz: "lesemenge", ziel: ["--zeitgrenze 0: kein Satz gemessen, keine Karte"], ersetze: [[LESEMENGE, "i < 0 ? null : (argv[i + 1] ?? \"\"))", "i < 0 ? null : (argv[i + 1] === \"0\" ? \"1\" : (argv[i + 1] ?? \"\")))"]] }, // L50 Null auf 1 gehoben statt abgewiesen
+  // stre-T-852: der zweite Durchgang von --schreiben gegen die Zwischenkarte.
+  { satz: "lesemenge", ziel: ["ein Satz, der die Karte liest, nimmt einen neuen Satz auf: Austritt 0", "die Karte fuehrt beide Saetze gemessen", "der zweite Durchgang nennt den Satz, den er nachmisst", "ein Satz, der rot bleibt: beide Durchgaenge melden ihn rot"], ersetze: [[LESEMENGE, "  if (erst.rot.length) {", "  if (false) {"]] }, // L51 ohne zweiten Durchgang
+  { satz: "lesemenge", ziel: ["ein Satz, der die Karte liest, nimmt einen neuen Satz auf: Austritt 0", "die Karte fuehrt beide Saetze gemessen"], ersetze: [[LESEMENGE, "      writeFileSync(datei, kartenText({ ...(karteLesen(altText)?.saetze ?? {}), ...erst.karte }))\n", ""]] }, // L52 keine Zwischenkarte
+  { satz: "lesemenge", ziel: ["ein Satz, der die Karte liest, nimmt einen neuen Satz auf: Austritt 0", "die Karte fuehrt beide Saetze gemessen", "ein Satz, der rot bleibt: beide Durchgaenge melden ihn rot"], ersetze: [[LESEMENGE, "alleMessen(wurzel, melde, zeit, erst.rot)", "alleMessen(wurzel, melde, zeit, [])"]] }, // L53 zweiter Durchgang misst nichts, die Pruefung auf Ungemessene faengt es
+  { satz: "lesemenge", ziel: ["die Karte fuehrt beide Saetze gemessen", "ein Satz, der rot bleibt: Austritt 1", "ein Satz, der rot bleibt: die alte Karte steht bytegleich da", "ein Satz, der rot bleibt: beide Durchgaenge melden ihn rot", "ohne alte Karte und ein Satz bleibt rot: Austritt 1"], ersetze: [[LESEMENGE, "alleMessen(wurzel, melde, zeit, erst.rot)", "alleMessen(wurzel, melde, zeit, [])"], [LESEMENGE, "      fehler = [...zweit.fehler, ...ungemessen.map((s) => `${s}: im zweiten Durchgang nicht gemessen`)]", "      fehler = zweit.fehler"]] }, // L60 dazu ohne Pruefung auf Ungemessene
+  { satz: "lesemenge", ziel: ["ein Satz, der rot bleibt: die alte Karte steht bytegleich da"], ersetze: [[LESEMENGE, "      if (!fertig) {", "      if (false) {"]] }, // L54 Zwischenkarte bleibt liegen
+  { satz: "lesemenge", ziel: ["der zweite Durchgang nennt den Satz, den er nachmisst"], ersetze: [[LESEMENGE, "zweiter Durchgang gegen die Zwischenkarte fuer ${erst.rot.join(\", \")}`)", "zweiter Durchgang gegen die Zwischenkarte fuer`)"]] }, // L55
+  { satz: "lesemenge", ziel: ["nach einem harten Abbruch: die alte Karte steht wieder da", "nach einem harten Abbruch: die Meldung nennt den abgebrochenen Lauf"], ersetze: [[LESEMENGE, "  if (existsSync(sicherung)) {", "  if (false) {"]] }, // L56 Sicherung wird nicht eingelesen
+  { satz: "lesemenge", ziel: ["nach dem Schreiben liegt keine Sicherung im git-Ordner"], ersetze: [[LESEMENGE, "  rmSync(sicherung, { force: true })\n  return { karte, fehler }", "  return { karte, fehler }"]] }, // L57
+  { satz: "lesemenge", ziel: ["ein Satz, der rot bleibt: keine Sicherung bleibt liegen"], ersetze: [[LESEMENGE, "        zurueck(datei, altText)\n        rmSync(sicherung, { force: true })\n", "        zurueck(datei, altText)\n"]] }, // L58
+  { satz: "lesemenge", ziel: ["ohne alte Karte und ein Satz bleibt rot: keine Karte liegt da"], ersetze: [[LESEMENGE, "  if (text === null) rmSync(datei, { force: true })\n  else writeFileSync(datei, text)", "  if (text !== null) writeFileSync(datei, text)"]] }, // L59
+  // ---------------------------------------------------------------- sabotageanker
+  // stre-T-852: die Ankerzaehlung am Commit. A die echten Tabellen, B die
+  // Nachstellung von 24b21385.
+  { satz: "sabotageanker", ziel: ["[Struktur] tools/stream-sabotagen.mjs liefert SABOTAGEN, ohne seinen Lauf zu starten","stream-sabotagen: mindestens 2400 Eintraege gezaehlt","[Struktur] der Eintrag von geteilt an der Importzeile traegt den Anker von bc33f6dc"], ersetze: [[DIESER, "export const SABOTAGEN = [\n", "const SABOTAGEN = [\n"]] }, // A1 Tabelle nicht exportiert
+  { satz: "sabotageanker", ziel: ["stream-sabotagen: mindestens 2400 Eintraege gezaehlt","[Struktur] der Eintrag von geteilt an der Importzeile traegt den Anker von bc33f6dc"], ersetze: [[DIESER, "export const SABOTAGEN = [\n", "export const SABOTAGEN = [].slice(0, 0) || [\n"]] }, // A2 leere Tabelle
+  { satz: "sabotageanker", ziel: ["[Struktur] tools/bench-sabotagen.mjs liefert SABOTAGEN","bench-sabotagen: mindestens 150 Eintraege gezaehlt"], ersetze: [[BENCHLAEUFER, "export const SABOTAGEN = [\n", "const SABOTAGEN = [\n"]] }, // A3
+  { satz: "sabotageanker", ziel: ["stream-sabotagen: kein Anker mit falscher Zahl"], ersetze: [[OFFLINE, "istGeteilteDatei, leinwandAdresse } from \"./stream-settings.mjs\"", "leinwandAdresse, istGeteilteDatei } from \"./stream-settings.mjs\""]] }, // A4 der Fall 24b21385 an der echten Datei
+  { satz: "sabotageanker", ziel: ["bench-sabotagen: kein Anker mit falscher Zahl"], ersetze: [[CLOUD, "function _beneosUsingTheForge() {", "function _beneosUsingTheForge () {"]] }, // A5
+  { satz: "sabotageanker", ziel: ["der alte Anker von S071 auf der Zeile von 24b21385: ein Befund","der Befund nennt S071","der Befund nennt 0x statt 1x"], ersetze: [[ERSETZE, "if (stellen.length !== anzahl) {", "if (stellen.length > anzahl) {"]] }, // B1 kein Treffer gilt als gut
+  { satz: "sabotageanker", ziel: ["ein doppelter Treffer ist ein Befund"], ersetze: [[ERSETZE, "if (stellen.length !== anzahl) {", "if (stellen.length < anzahl) {"]] }, // B2
+  { satz: "sabotageanker", ziel: ["Gegenwert: der Anker von bc33f6dc auf derselben Zeile ist kein Befund"], ersetze: [[ERSETZE, "if (stellen.length !== anzahl) {", "if (stellen.length !== anzahl + 1) {"]] }, // B3
+  { satz: "sabotageanker", ziel: ["ein neu anzulegender Pfad, der schon liegt, ist ein Befund"], ersetze: [[ERSETZE, "if (liegt(datei)) return { fehler", "if (false) return { fehler"]] }, // B4
+  { satz: "sabotageanker", ziel: ["eine fehlende Zieldatei ist ein Befund, kein Absturz"], ersetze: [[ANKERSATZ, "} catch (f) { r = { fehler: `nicht lesbar: ${String(f?.message || f).split(\"\\n\")[0]}` } }", "} catch (f) { r = {} }"]] }, // B5
   // ---------------------------------------------------------------- hinweis
   // stre-T-165/T-166: Meldestelle, Kartenschild, Anschlussstellen und Sprachen.
   { satz: "hinweis", ziel: ["zweite Abweisung derselben Sitzung: keine weitere","zweimal offline: keine weitere"], ersetze: [[HINWEIS, "  if (gemeldet.has(grund)) return false\n", "\n"]] },
@@ -3691,6 +3723,16 @@ const EIGENPROBEN = {
 
 // ------------------------------------------------------------- Werkzeug
 
+/*
+ * DER LAUF STARTET NUR, WENN DIESE DATEI SELBST GESTARTET WIRD (stre-T-852).
+ * `tools/sabotage-anker.test.mjs` importiert SABOTAGEN; bis dahin startete ein
+ * Import den ganzen Lauf samt Kopien. Der Rumpf von `hauptlauf` ist bewusst
+ * NICHT neu eingerueckt: ein Umbruch ueber rund 380 Zeilen haette jede
+ * parallele Arbeit an dieser Datei in einen Konflikt gezogen und `git blame`
+ * entwertet. Keiner seiner Namen wird oberhalb benutzt (gemessen am 05.12.2026).
+ */
+async function hauptlauf() {
+
 const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : null;
@@ -3754,7 +3796,9 @@ function kopiere(ziel) {
   for (const teil of ["scripts", "lang", "ui", "tools", "templates", "css"]) {
     cpSync(join(WURZEL, teil), join(ziel, teil), { recursive: true });
   }
-  for (const datei of ["module.json", "package.json"]) {
+  // .gitattributes seit stre-T-852: Ziel einer Bench-Sabotage, und der Satz
+  // sabotageanker zaehlt jeden Anker auch in der Kopie.
+  for (const datei of ["module.json", "package.json", ".gitattributes"]) {
     if (existsSync(join(WURZEL, datei))) cpSync(join(WURZEL, datei), join(ziel, datei));
   }
 }
@@ -3816,7 +3860,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "sabotageanker", "zeichen", "klappkarten", "melder"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
@@ -4074,3 +4118,8 @@ lauf: try {
 
 console.log(`\n${((Date.now() - t0) / 1000).toFixed(1)} s, Befunde ${befund}, nicht pruefbar ${nichtPruefbar}`);
 process.exit(nichtPruefbar > 0 ? 2 : (befund > 0 ? 1 : 0));
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await hauptlauf();
+}

@@ -320,6 +320,19 @@ then
   fahre "tools/bench-sabotagen.test.mjs" "bench-sabotagen.test.mjs"
 fi
 
+# DIE ANKER BEIDER LAEUFER WERDEN AM COMMIT GEZAEHLT (stre-T-852). 24b21385
+# brach den Anker von S071, indem es eine Importzeile in stream-offline.mjs
+# verlaengerte; der Haken fuhr geteilt, aber keine Sabotage, und der Bruch
+# kam erst in der M7a-Regression ans Licht. Der Satz zaehlt nur Text, rund
+# 1 s, und seine Lesemenge enthaelt jede Zieldatei beider Tabellen: er laeuft
+# genau dann, wenn ein Commit einen Anker brechen kann. Die Pfade dahinter
+# gelten nur, solange er unbestimmt ist.
+if waehle "tools/sabotage-anker.test.mjs" tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/lib/ersetze.mjs tools/sabotage-anker.test.mjs scripts lang templates css tools .gitattributes module.json
+then
+  meld "pre-commit: Zieldatei oder Tabelle einer Sabotage vorgemerkt, die Ankerzaehlung laeuft mit"
+  fahre "tools/sabotage-anker.test.mjs" "sabotage-anker.test.mjs"
+fi
+
 # Die Dateipruefung des Kreaturen-Installers, wenn sie angefasst wird.
 #
 # WARUM SIE DAZUKOMMEN MUSSTE, am 08.11.2026 mit `OP-PRJ-170`.
