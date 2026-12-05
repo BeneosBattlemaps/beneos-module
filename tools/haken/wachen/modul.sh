@@ -107,11 +107,14 @@ fi
 # Nachtbaum nach und startet die frisch ausgecheckte Fassung genau einmal
 # neu. Ein Fehler darin zeigt sich erst nachts, als Lauf mit alter Fassung
 # oder als Schleife. Der Satz faehrt -Laufen in einem Wegwerf-Klon unter
-# Temp, ruft pwsh und git, kein Netz, keine geplante Aufgabe. Gemessen 5 s.
-if waehle "tools/regression-planen.test.mjs" tools/regression-planen.ps1 tools/regression-planen.test.mjs
+# Temp, ruft pwsh und git, kein Netz, keine geplante Aufgabe. Gemessen 10 bis
+# 16 s (04.12.2026: 12,2 s und 10,5 s, im MO-094-Review 15,3 s und 16,0 s).
+# Die Rueckfallliste nennt dieselben Dateien wie die gemessene Lesemenge
+# (Kalt-Review MO-094, W5), denn ohne Lesemenge entscheidet sie allein.
+if waehle "tools/regression-planen.test.mjs" tools/regression-planen.ps1 tools/regression-planen.test.mjs tools/lib/foundry-attrappe.mjs
 then
   meld "pre-commit: Nachtlauf-Skript vorgemerkt, regression-planen laeuft mit"
-  fahre "tools/regression-planen.test.mjs" "regression-planen.test.mjs, 19 Proben"
+  fahre "tools/regression-planen.test.mjs" "regression-planen.test.mjs, 20 Proben"
 fi
 
 # Der Satz gegen die Globalen, die Foundry 15 entfernt.

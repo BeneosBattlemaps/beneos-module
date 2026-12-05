@@ -47,7 +47,7 @@
 
 import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, existsSync, mkdirSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, dirname, resolve } from "node:path"
+import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFileSync } from "node:child_process"
 import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS } from "./lib/kindlauf.mjs"
@@ -974,7 +974,11 @@ async function main() {
   return nichtPruefbar > 0 ? 2 : (befund > 0 ? 1 : 0)
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Beide Seiten nach realpath: Node startet das Hauptmodul unter seinem echten
+// Pfad, argv[1] behaelt einen Junction- oder Linkpfad. Ein reiner Vergleich
+// liefe dann still mit Austritt 0 durch (Kalt-Review MO-126, MO-129).
+const echt = (p) => { try { return realpathSync(p) } catch { return null } }
+if (process.argv[1] && echt(process.argv[1]) === echt(fileURLToPath(import.meta.url))) {
   process.exit(await main().catch((e) => {
     log(`NICHT PRUEFBAR: Werkzeugfehler, ${String(e?.message || e).split("\n")[0]}`)
     return 2

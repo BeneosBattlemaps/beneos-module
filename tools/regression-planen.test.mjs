@@ -21,7 +21,9 @@
  * Binden der Parameter; die Ursache muss im Protokoll stehen, denn die
  * Konsole des Laufs verwirft die Aufgabenplanung (Kalt-Review MO-094, W1).
  *
- * PLANEN_PS1 setzt eine andere ps1 unter Pruefung ein (Sabotagelaeufer).
+ * Die Sabotagen stehen im Satz `planen` der Stream-Bank
+ * (`node tools/stream-sabotagen.mjs --satz planen`). PLANEN_PS1 setzt von
+ * Hand eine andere ps1 unter Pruefung ein, etwa eine einzelne Kopie.
  *
  * Lauf:  node tools/regression-planen.test.mjs
  */
@@ -62,6 +64,20 @@ function schreibe(datei, text) {
 const ANKER = "$ErrorActionPreference = 'Stop'"
 // Die Parameterzeile, die ein Revert von MO-094 entfernte.
 const PARAMETERZEILE = /^[ \t]*\[Parameter\(ParameterSetName = 'lauf'\)\]\[switch\]\$Nachgezogen,\r?\n/m
+
+// Zaehlzeile und Notbremse fuer die ps1 auf B, in jedem Szenario. Ohne Bremse
+// startete eine Fassung, die sich ohne Schalter neu aufruft, endlos Kinder:
+// ein Lauf des Satzes planen hinterliess so ueber 1800 verwaiste pwsh-Prozesse
+// (Kalt-Review MO-129).
+const BREMSE = [
+  ANKER,
+  "Add-Content -LiteralPath $env:PLANEN_PROBE_ZAEHLER -Value \"B $([string]::Join(',', [string[]]$PSBoundParameters.Keys))\"",
+  "if (@(Get-Content -LiteralPath $env:PLANEN_PROBE_ZAEHLER).Count -gt 3) { exit 99 }",
+].join("\n")
+
+// Unter der Grenze der Bank je Sabotage (ZEITGRENZE_MS, 120 s) und fuer beide
+// Szenarien zusammen: so laeuft das finally von fahre, bevor die Bank toetet.
+const FRIST_MS = 50_000
 
 /*
  * Baut den Wegwerf-Klon und startet -Laufen im Nachtbaum auf A, mit
@@ -114,7 +130,7 @@ function fahre(ps1B, stubB) {
     const ergebnis = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-File", join(nachtbaum, "tools", "regression-planen.ps1"), "-Laufen"], {
       cwd: nachtbaum,
       encoding: "utf8",
-      timeout: 180_000,
+      timeout: FRIST_MS,
       env: { ...UMGEBUNG, PLANEN_PROBE_ZAEHLER: zaehler, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: leereHaken },
     })
     lauf.status = ergebnis.status
@@ -142,14 +158,9 @@ p.struktur("die ps1 traegt die Parameterzeile von -Nachgezogen", PARAMETERZEILE.
 p.abschnitt("Lauf im Nachtbaum auf A, origin/stream-beta auf B")
 {
   // B: dieselbe ps1 mit Zaehlzeile und Notbremse gegen eine Schleife, Stub mit rc 7.
-  const zaehlzeilen = [
-    ANKER,
-    "Add-Content -LiteralPath $env:PLANEN_PROBE_ZAEHLER -Value \"B $([string]::Join(',', [string[]]$PSBoundParameters.Keys))\"",
-    "if (@(Get-Content -LiteralPath $env:PLANEN_PROBE_ZAEHLER).Count -gt 3) { exit 99 }",
-  ].join("\n")
   let lauf = null
   try {
-    lauf = fahre(ps1.replace(ANKER, zaehlzeilen), 'console.log("STUB-REGRESSION " + process.argv.slice(2).join(" ")); process.exit(7)\n')
+    lauf = fahre(ps1.replace(ANKER, BREMSE),'console.log("STUB-REGRESSION " + process.argv.slice(2).join(" ")); process.exit(7)\n')
     const { protokoll, zeilenB } = lauf
     p.gleich("vor dem Lauf kennt haupt nur A", lauf.haupt, lauf.kopfA)
     p.gleich("der Nachtbaum steht danach auf B", lauf.nachtbaumKopf, lauf.kopfB)
@@ -175,13 +186,17 @@ p.abschnitt("Die Fassung auf B kennt -Nachgezogen nicht")
 {
   let lauf = null
   try {
-    lauf = fahre(ps1.replace(PARAMETERZEILE, ""), 'console.log("STUB-REGRESSION " + process.argv.slice(2).join(" ")); process.exit(7)\n')
+    lauf = fahre(ps1.replace(PARAMETERZEILE, "").replace(ANKER, BREMSE),'console.log("STUB-REGRESSION " + process.argv.slice(2).join(" ")); process.exit(7)\n')
     const nachNeustart = lauf.protokoll.split(/Neustart mit der Fassung [0-9a-f]{12}/)[1] ?? ""
     p.gleich("der Lauf endet nicht mit 0", lauf.status !== 0 && lauf.status !== null, true)
     p.gleich("die Regression lief nicht", lauf.protokoll.includes("STUB-REGRESSION"), false)
     // Die Meldung von pwsh ist je nach Systemsprache verschieden, der Name
     // des Parameters steht in jeder.
     p.gleich("das Protokoll nennt nach dem Neustart die Ursache", /Nachgezogen/.test(nachNeustart), true)
+    // Der innere Lauf kam nicht in Gang und schreibt kein "== Ende rc". Ohne
+    // diese Zeile stuende der Exitcode nur in der Aufgabenplanung (Kalt-Review
+    // MO-094, W3).
+    p.gleich("das Protokoll nennt den Neustart mit rc", /== Neustart rc [1-9]/.test(nachNeustart), true)
   } catch (fehler) {
     p.gleich(`Aufbau oder Lauf ohne Ausnahme (${String(fehler.message).split("\n")[0]})`, true, false)
   } finally {
@@ -203,16 +218,18 @@ p.abschnitt("Der Satz selbst")
     execFileSync("git", ["init", "-q"], { cwd: koeder, stdio: "ignore", env: UMGEBUNG })
     writeFileSync(join(koeder, "koeder.txt"), "koeder\n")
     execFileSync("git", ["-C", koeder, "add", "koeder.txt"], { cwd: koeder, stdio: "ignore", env: UMGEBUNG })
-    const geerbt = { ...UMGEBUNG, GIT_DIR: join(koeder, ".git"), GIT_INDEX_FILE: join(koeder, ".git", "index"), GIT_WORK_TREE: koeder }
-
-    spawnSync("git", ["-C", ziel, "init", "-q", "--bare"], { cwd: ziel, windowsHide: true, env: ohneHakenumgebung(geerbt) })
+    // Je Probe genau eine geerbte Variable. Mit GIT_WORK_TREE daneben brach
+    // `init --bare` ab, bevor es GIT_DIR anfasste, und die Indexprobe an der
+    // Pfadangabe: beide blieben gruen, auch wenn ohneHakenumgebung nichts
+    // entfernte (Kalt-Review MO-094, W1; Sabotage im Satz planen der Bank).
+    spawnSync("git", ["-C", ziel, "init", "-q", "--bare"], { cwd: ziel, windowsHide: true, env: ohneHakenumgebung({ ...UMGEBUNG, GIT_DIR: join(koeder, ".git") }) })
     const bare = execFileSync("git", ["-C", koeder, "config", "--get", "core.bare"], { cwd: koeder, encoding: "utf8", env: UMGEBUNG }).trim()
     p.gleich("eine geerbte GIT_DIR erreicht das echte Repositorium nicht", bare, "false")
 
     execFileSync("git", ["init", "-q"], { cwd: zielIndex, stdio: "ignore", env: UMGEBUNG })
     writeFileSync(join(zielIndex, "ziel.txt"), "ziel\n")
     const vorher = indexHash()
-    spawnSync("git", ["-C", zielIndex, "add", "ziel.txt"], { cwd: zielIndex, windowsHide: true, env: ohneHakenumgebung(geerbt) })
+    spawnSync("git", ["-C", zielIndex, "add", "ziel.txt"], { cwd: zielIndex, windowsHide: true, env: ohneHakenumgebung({ ...UMGEBUNG, GIT_INDEX_FILE: join(koeder, ".git", "index") }) })
     p.gleich("ein geerbter GIT_INDEX_FILE erreicht den echten Index nicht", indexHash(), vorher)
     // Gegenprobe: ohne Bereinigung schreibt derselbe Aufruf in den Koeder.
     // Bleibt der Index auch hier gleich, misst die Probe darueber nichts.

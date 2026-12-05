@@ -3596,6 +3596,8 @@
     "tools/lib/programmierordner.mjs",
     "tools/paket-grenze-bench/bench.mjs",
     "tools/pruefe-beta-zip.mjs",
+    "tools/regression-planen.ps1",
+    "tools/regression-planen.test.mjs",
     "tools/regression.mjs",
     "tools/scene-merge-token-bench/unit.mjs",
     "tools/stream-sabotagen.mjs",
