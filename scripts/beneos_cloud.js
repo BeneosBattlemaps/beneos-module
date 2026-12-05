@@ -9,7 +9,7 @@ import { packNeedsV14Migration, migrateActorForV14 } from "./cloud-v2/beneos-v14
 import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
 import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
 import { nichtVeroeffentlicht } from "./cloud-v2/nicht-veroeffentlicht.mjs"
-import { anmeldungVerloren } from "./cloud-v2/anmeldung-verloren.mjs"
+import { anmeldungVerloren, anmeldungUnbekannt } from "./cloud-v2/anmeldung-verloren.mjs"
 import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
 import { anmeldeAnfrage, foundryManagerAnfrage } from "./cloud-v2/anmelde-anfrage.mjs"
 import { inDerKette, entsperre, sperre, sperreNach, wartetAufNutzer } from "./kompendium-riegel.mjs"
@@ -1494,10 +1494,28 @@ export class BeneosCloud {
    * The Foundry ID itself is kept. A fresh sign-in reuses it and rebinds the
    * same identity, which keeps the world's install history meaningful.
    *
+   * MO-142: the catalog goes too (verwirfKatalog), also for a player, because
+   * it is session state and not a world setting. Two callers that lose the
+   * binding at the same time (a catalog fetch and an import) share one run,
+   * so the GM reads one notice. The window is redrawn last, after the patron
+   * flags and the browse caches are cleared, so it never shows the old state.
+   *
    * @param {string} serverInformation  the server's own wording, for the log
+   * @returns {Promise<void>}
    */
-  async clearStaleEntitlement(serverInformation = "") {
+  clearStaleEntitlement(serverInformation = "") {
+    if (this._entzugLaeuft) return this._entzugLaeuft
+    this._entzugLaeuft = this._entziehe(serverInformation).finally(() => {
+      this._entzugLaeuft = null
+      game.beneos?.cloudWindowV2?.render?.({ parts: ["home", "sidebar", "results", "footer"] })
+    })
+    return this._entzugLaeuft
+  }
+
+  // The body of clearStaleEntitlement; call that one, it guards against re-entry.
+  async _entziehe(serverInformation) {
     this.setLoginStatus(false)
+    this.verwirfKatalog()
     this.lastLoginPayload = null
     if (!game.user?.isGM) return          // world settings are GM-writable only
 
@@ -1540,6 +1558,7 @@ export class BeneosCloud {
     } catch (e) {
       console.warn("BENEOS Cloud | could not remember the sign-in notice", e)
     }
+    this._verlustGemeldet = true
     ui.notifications?.warn?.(game.i18n.localize(hinweis === "patron" ? "BENEOS.Cloud.SessionExpired" : "BENEOS.Cloud.SignInLost"))
   }
 
@@ -1616,6 +1635,54 @@ export class BeneosCloud {
     if (hinweis) ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.AccountRebound"))
   }
 
+  /**
+   * Empties the catalog and voids every catalog fetch started before this
+   * point (MO-139 run numbers), so a fetch still in flight cannot refill it
+   * with the access this world just lost. Used by disconnect and
+   * clearStaleEntitlement; both redraw the window themselves.
+   */
+  verwirfKatalog() {
+    this._katalogAngewandt = (this._katalogLauf || 0) + 1
+    this.availableContent = { tokens: [], items: [], spells: [] }
+  }
+
+  /**
+   * MO-142: a request answered "User not found" during a session. That answer
+   * may be old (sent before a fresh sign-in) or passing, so it decides nothing
+   * by itself. A fresh check=1, the same authority as at world start, does:
+   * only its "User not found" withdraws the sign-in and empties the catalog.
+   * Any other answer, an HTTP error or a network failure changes nothing.
+   *
+   * @returns {Promise<boolean>} true when the binding is confirmed lost
+   */
+  async bindungPruefen() {
+    const userId = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-foundry-id")
+    if (!userId) return false
+    // Confirmed and reported in this session, no sign-in since: a loop over
+    // many keys costs one check, one withdrawal and one redraw, not one per key.
+    if (this._verlustGemeldet && !this.isLoggedIn()) return true
+    const epoche = this._anmeldeEpoche || 0
+    const { url, init } = foundryManagerAnfrage(BeneosUtility.cloudBase(), { check: 1 }, userId, { init: { credentials: 'same-origin' } })
+    try {
+      const response = await fetch(url, init)
+      if (!response.ok) return false
+      if (!anmeldungUnbekannt(await response.json())) return false
+    } catch (err) {
+      console.warn("BENEOS Cloud | could not re-check the binding", err)
+      return false
+    }
+    // A sign-in while the check was on its way wins over the check's answer.
+    if ((this._anmeldeEpoche || 0) !== epoche) return false
+    await this.clearStaleEntitlement("User not found")
+    // Every caller that gets true stays silent, so the session is told here
+    // when clearStaleEntitlement was not (a player, or a world told before).
+    if (!this._verlustGemeldet) {
+      this._verlustGemeldet = true
+      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.SignInLost"))
+    }
+    return true
+  }
+
   async disconnect() {
     this.setLoginStatus(false)
     await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-foundry-id", "")
@@ -1630,10 +1697,7 @@ export class BeneosCloud {
     this.refreshCloudBrowseSession()
     // Fix #B-5d / Issue #A5: no full GUI reload. Clear the available-content map,
     // surface a notification, and re-render the V2 window if it's open.
-    // MO-139: a catalog fetch still in flight must not refill the map with the
-    // account just signed out, so every fetch started before this point is void.
-    this._katalogAngewandt = (this._katalogLauf || 0) + 1
-    this.availableContent = { tokens: [], items: [], spells: [] }
+    this.verwirfKatalog()
     ui.notifications.info(game.i18n.localize("BENEOS.Cloud.Notification.Disconnected"))
     const v2 = game.beneos?.cloudWindowV2
     if (v2) {
@@ -2016,6 +2080,12 @@ export class BeneosCloud {
   }
 
   setLoginStatus(status) {
+    // MO-142: a sign-in starts a new epoch. A binding check sent before it
+    // cannot sign the world out, and a later loss is reported again.
+    if (status) {
+      this._anmeldeEpoche = (this._anmeldeEpoche || 0) + 1
+      this._verlustGemeldet = false
+    }
     this.cloudConnected = status
   }
 
@@ -2332,6 +2402,10 @@ export class BeneosCloud {
         if (data.data?.loyalty) {
           game.beneos.cloud.setLoyaltySet(data.data.loyalty)
         }
+      } else if (anmeldungUnbekannt(data)) {
+        // MO-142: the binding may be gone. A fresh check=1 decides, not this
+        // answer, so no run-number test is needed here.
+        await this.bindungPruefen()
       }
       return data
     } catch (err) {
@@ -4406,7 +4480,10 @@ export class BeneosCloud {
           await game.beneos.cloud.importTokenToCompendium({ [`${cloudKey}`]: data.data.token }, event, isBatch)
         } else {
           console.warn("[Beneos Cloud] Error in importing Token from BeneosCloud", data, tokenKey)
-          ui.notifications.error(_beneosRefusalMessage("Token", data))
+          // MO-142: a confirmed lost binding already told the GM to sign in again.
+          if (!(anmeldungUnbekannt(data) && await game.beneos.cloud.bindungPruefen())) {
+            ui.notifications.error(_beneosRefusalMessage("Token", data))
+          }
           BeneosAnalytics.trackAssetRefused?.("token", tokenKey, data?.reason)
           // Fix #B-1d: drop any pending canvas drops on server reject; user
           // already saw the error notification, no second one needed.
@@ -4454,7 +4531,10 @@ export class BeneosCloud {
           await game.beneos.cloud.importItemToCompendium({ [`${itemKey}`]: data.data.item }, event, isBatch)
         } else {
           console.warn("[Beneos Cloud] Error in importing Item from BeneosCloud", data, itemKey)
-          ui.notifications.error(_beneosRefusalMessage("Item", data))
+          // MO-142: a confirmed lost binding already told the GM to sign in again.
+          if (!(anmeldungUnbekannt(data) && await game.beneos.cloud.bindungPruefen())) {
+            ui.notifications.error(_beneosRefusalMessage("Item", data))
+          }
           BeneosAnalytics.trackAssetRefused?.("item", itemKey, data?.reason)
           // Wave B-9-fix-41: clear any pending actor-sheet drops for this key
           // so they don't dangle waiting for an install that never happened.
@@ -4496,7 +4576,10 @@ export class BeneosCloud {
           await game.beneos.cloud.importSpellToCompendium({ [`${spellKey}`]: data.data.spell }, event, isBatch)
         } else {
           console.warn("[Beneos Cloud] Error in importing Spell from BeneosCloud", data, spellKey)
-          ui.notifications.error(_beneosRefusalMessage("Spell", data))
+          // MO-142: a confirmed lost binding already told the GM to sign in again.
+          if (!(anmeldungUnbekannt(data) && await game.beneos.cloud.bindungPruefen())) {
+            ui.notifications.error(_beneosRefusalMessage("Spell", data))
+          }
           BeneosAnalytics.trackAssetRefused?.("spell", spellKey, data?.reason)
           // Wave B-9-fix-41: drop pending actor-sheet drops on failure.
           game.beneos.cloud.discardPendingItemDrops?.(spellKey)

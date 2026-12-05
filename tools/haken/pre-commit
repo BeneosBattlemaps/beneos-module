@@ -212,6 +212,9 @@ fahre "tools/v14-import-bench/unit.mjs"           "v14-import unit.mjs, 53 Saetz
 unset BILDFORM_CLOUD
 NACH_GEGENSTAND="scripts/cloud-v2/anmelde-anfrage.test.mjs
 scripts/cloud-v2/anmeldung-verloren.test.mjs
+scripts/cloud-v2/bindung-verloren.test.mjs
+scripts/cloud-v2/katalog-abruf.test.mjs
+scripts/cloud-v2/nicht-ladbar.test.mjs
 scripts/cloud-v2/eingabeart.test.mjs
 scripts/cloud-v2/filter-zaehler.test.mjs
 scripts/cloud-v2/install-ausgang.test.mjs
