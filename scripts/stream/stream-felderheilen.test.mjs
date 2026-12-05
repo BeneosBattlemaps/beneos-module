@@ -603,6 +603,41 @@ if (typeof felderHeilen === "function") {
     const { wert: b } = await mitschnitt(() => felderHeilen({ uhr: uhrJe1000(), budgetMs: 1e9, freigeben: async () => { frei++ } }))
     t.gleich("ohne Fund gibt die Scheibe den Thread frei", `${b.dokumente}|${frei > 0}`, "0|true")
   }
+  {
+    // stre-T-866: die Wartezeit der Freigabe zaehlt weder in die naechste
+    // Freigabe noch ins Budget der Scheibe. 300 geheilte Akteure, die Uhr
+    // geht je Lesen 1 ms, jede Freigabe dauert 100 ms. Gegenwert: dieselbe
+    // Welt mit 20 ms Arbeit je Akteur erschoepft das Budget wie bisher.
+    const geheilteAkteure = () => {
+      const protokoll = []
+      globalThis.game.actors = Array.from({ length: 300 }, (_, i) =>
+        dokument("Actor", { _id: `g${i}`, img: FREI(BILD) }, protokoll))
+      globalThis.game.scenes = []
+      globalThis.game.playlists = []
+      globalThis.game.users = []
+      globalThis.game.items = []
+    }
+    const fahre = async (jeLesen, jeFreigabe) => {
+      zuruecksetzen()
+      geheilteAkteure()
+      let jetzt = 0
+      let frei = 0
+      const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 500,
+        uhr: () => (jetzt += jeLesen), freigeben: async () => { frei++; jetzt += jeFreigabe },
+        pause: endlichePause() })))
+      return { b, frei }
+    }
+    const langsam = await fahre(1, 100)
+    t.gleich("T-866 Freigabe 100 ms: die naechste Freigabe misst ab ihrem Ende (hoechstens 10 bei 300 Akteuren)",
+      langsam.frei > 0 && langsam.frei <= 10, true)
+    t.gleich("T-866 Freigabe 100 ms: die Wartezeit zaehlt nicht ins Budget, eine Scheibe",
+      `${langsam.b.grund}|${langsam.b.scheiben?.length}`, "gelaufen|1")
+    const schnell = await fahre(1, 0)
+    t.gleich("T-866 Freigabe ohne Dauer: ebenfalls eine Scheibe", `${schnell.b.grund}|${schnell.b.scheiben?.length}`, "gelaufen|1")
+    const arbeit = await fahre(20, 100)
+    t.gleich("T-866 Gegenwert: 20 ms Arbeit je Akteur erschoepft das Budget, mehrere Scheiben",
+      `${arbeit.b.grund}|${arbeit.b.scheiben?.length > 1}`, "gelaufen|true")
+  }
 
   t.abschnitt("Fehler")
   {
