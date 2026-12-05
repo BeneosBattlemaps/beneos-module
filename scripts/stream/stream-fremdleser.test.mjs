@@ -854,6 +854,188 @@ t.abschnitt("stre-T-834: der Wechsel leitet die Adressen neu ab, ohne reset()")
     await wechsel(`${MODULE_ID}.${SETTING.key}`)
     t.gleich("T-834 abgeleitet: ein Feld ohne Adresse in der Quelle bleibt bytegleich", abgeleitet.img, "systems/pruef/abgeleitet.webp")
     schluessel = SCHLUESSEL
+
+    /*
+     * stre-T-854: EIN EFFEKT SETZT EINE ADRESSE (Kalt-Review T-834). Foundry
+     * wendet Effekte nach `prepareBaseData` an, also nach der Huelle
+     * (`Actor#prepareEmbeddedDocuments` ruft `applyActiveEffects`, und der
+     * setzt ein Schemafeld wie `img` per `applyField`). Nach `reset()` steht
+     * deshalb der Effektwert im Feld. Ist er selbst eine Adresse, durfte das
+     * Neuableiten ihn nicht mit der Quelle ueberschreiben. Die Attrappe setzt
+     * Wert und `overrides` wie Foundry. Bei dnd5e wirkt eine Verzauberung
+     * eines eingebetteten Gegenstands nur im `reset()` des Akteurs
+     * (`Item5e#prepareEmbeddedDocuments`: nur bei `actor._embeddedPreparation`).
+     */
+    const EFFEKTBILD = "beneos_assets/cloud/maps/pruef/pruef-verwandelt.webp"
+    class AkteurMitEffekt extends Akteur {
+      reset() {
+        super.reset()
+        this.overrides = {}
+        if (this._source.effektImg) { this.img = this._source.effektImg; this.overrides = { img: this._source.effektImg } }
+      }
+    }
+    class VerzauberterGegenstand extends Gegenstand {
+      reset() {
+        super.reset()
+        this.overrides = {}
+        if (this.eltern?._embeddedPreparation && this._source.zauberImg) {
+          this.img = this._source.zauberImg; this.overrides = { img: this._source.zauberImg }
+        }
+      }
+    }
+    class AkteurMitVerzaubertem extends Akteur {
+      static metadata = { embedded: { Item: "items" } }
+      reset() {
+        super.reset()
+        this._embeddedPreparation = true
+        this.items = (this._source.items ?? []).map((q) => {
+          const g = new VerzauberterGegenstand("Item", q)
+          g.eltern = this
+          g.reset()
+          return g
+        })
+        delete this._embeddedPreparation
+      }
+    }
+    for (const [name, aendern, einstellung] of [
+      ["Schluessel A nach B", () => { schluessel = NEU }, SETTING.key],
+      ["Basis gate nach gate2", () => { einstellungen[SETTING.base] = ANDERE }, SETTING.base],
+      ["Schluessel entfernt", () => { schluessel = "" }, SETTING.key],
+    ]) {
+      for (const [form, wert] of [["frei", FREI(EFFEKTBILD)], ["altSchluessel", MIT(ALTER, EFFEKTBILD)]]) {
+        schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE
+        const quelle = { _id: "effektadr000854", img: FREI(BILD), effektImg: wert }
+        const a = new AkteurMitEffekt("Actor", kopie(quelle))
+        const gQuelle = { _id: "verzaubert00854", img: "", items: [{ _id: "zaubergegen0854", img: FREI(BILD), zauberImg: wert }] }
+        const v = new AkteurMitVerzaubertem("Actor", kopie(gQuelle))
+        game.actors = [a]; game.scenes = []; game.users = []
+        game.packs = [{ documentName: "Actor", contents: [v] }]
+        aendern()
+        await wechsel(`${MODULE_ID}.${einstellung}`)
+        const zwilling = new AkteurMitEffekt("Actor", kopie(quelle))
+        const gZwilling = new AkteurMitVerzaubertem("Actor", kopie(gQuelle))
+        t.gleich(`T-854 Effektadresse ${form}, ${name}: der Akteur gleicht dem reset()-Zwilling`, a.img === zwilling.img, true)
+        t.gleich(`T-854 Verzauberung ${form}, ${name}: der eingebettete Gegenstand gleicht dem reset()-Zwilling`,
+          v.items[0]?.img === gZwilling.items[0]?.img, true)
+      }
+    }
+    schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE
+
+    // Gegenwert: ein Effekt auf einem anderen Feld setzt nichts zurueck.
+    class AkteurMitFremdemEffekt extends Akteur {
+      reset() { super.reset(); this.overrides = { system: { hp: 1 } } }
+    }
+    const fremdEffekt = new AkteurMitFremdemEffekt("Actor", { _id: "fremdeffekt0854", img: FREI(BILD) })
+    game.actors = [fremdEffekt]; game.scenes = []; game.packs = []; game.users = []
+    schluessel = NEU
+    resets = 0
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-854 Gegenwert: ein Effekt auf einem Feld ohne Leinwand fuehrt nicht in reset()", resets, 0)
+    t.gleich("T-854 Gegenwert: das Bild traegt trotzdem den neuen Schluessel", zaehle(fremdEffekt.img, NEU), 1)
+    schluessel = SCHLUESSEL
+
+    // Gegenwert wie in der Pruefwelt gemessen: eine Verzauberung ohne Adresse
+    // auf beiden Seiten fuehrt nicht in reset() (27 Faelle in 19 Packakteuren).
+    const ohneAdresse = new AkteurMitVerzaubertem("Actor", { _id: "ohneadress00854", img: "",
+      items: [{ _id: "ohneadrgeg00854", img: "icons/pruef/schwert.webp", zauberImg: "icons/pruef/flammenschwert.webp" }] })
+    game.actors = []; game.scenes = []; game.users = []; game.packs = [{ documentName: "Actor", contents: [ohneAdresse] }]
+    schluessel = NEU
+    resets = 0
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-854 Gegenwert: eine Verzauberung ohne Adresse fuehrt nicht in reset()", resets, 0)
+    t.gleich("T-854 Gegenwert: die Verzauberung ohne Adresse bleibt stehen", ohneAdresse.items[0].img, "icons/pruef/flammenschwert.webp")
+    schluessel = SCHLUESSEL
+
+    // Lokale Quelle, die Verzauberung setzt eine Adresse: auch das zaehlt beim
+    // Akteur. Sonst bekaeme ueber die abgeleitete Adresse nur der Gegenstand
+    // reset(), und dnd5e liesse die Verzauberung dabei fallen (Kalt-Review T-854).
+    const lokalQuelle = { _id: "lokalverz00854a", img: "",
+      items: [{ _id: "lokalverz00854b", img: "icons/pruef/schwert.webp", zauberImg: FREI(EFFEKTBILD) }] }
+    const lokal = new AkteurMitVerzaubertem("Actor", kopie(lokalQuelle))
+    game.actors = []; game.scenes = []; game.users = []; game.packs = [{ documentName: "Actor", contents: [lokal] }]
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    const lokalZwilling = new AkteurMitVerzaubertem("Actor", kopie(lokalQuelle))
+    t.gleich("T-854 lokale Quelle, Verzauberung mit Adresse: der Gegenstand gleicht dem reset()-Zwilling",
+      `${lokal.items[0]?.img === lokalZwilling.items[0]?.img} ${lokal.items[0]?.img === FREI(EFFEKTBILD)}`, "true true")
+    schluessel = SCHLUESSEL
+
+    // Ein Wurf beim Lesen von `overrides` zaehlt als Effekt: genau ein reset(),
+    // und das Ergebnis gleicht dem Zwilling.
+    class AkteurMitWurf extends Akteur {
+      get overrides() { throw new Error("pruefsatz") }
+      set overrides(_) { /* die Attrappe haelt keine */ }
+    }
+    const wurfQuelle = { _id: "wurfakteur00854", img: FREI(BILD) }
+    const wurf = new AkteurMitWurf("Actor", kopie(wurfQuelle))
+    game.actors = [wurf]; game.scenes = []; game.packs = []; game.users = []
+    schluessel = NEU
+    resets = 0
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    const wurfResets = resets
+    const wurfZwilling = new AkteurMitWurf("Actor", kopie(wurfQuelle))
+    t.gleich("T-854 Wurf beim Lesen von overrides: genau ein reset(), gleich dem Zwilling",
+      `${wurfResets} ${wurf.img === wurfZwilling.img}`, "1 true")
+    schluessel = SCHLUESSEL
+
+    // Ein noch nicht gebautes Delta mit Effekt auf einem Leinwandfeld bekommt kein reset() (stre-T-811).
+    class FaulerEffekt extends Akteur {
+      get isLazyDelta() { return true }
+      reset() { super.reset(); this.overrides = { img: FREI(EFFEKTBILD) } }
+    }
+    const faulerEffekt = new FaulerEffekt("Actor", { _id: "faulereff00854a", img: FREI(BILD) })
+    game.actors = [faulerEffekt]; game.scenes = []; game.packs = []; game.users = []
+    schluessel = NEU
+    resets = 0
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-854 faules Delta mit Effekt auf img: kein reset()", resets, 0)
+    schluessel = SCHLUESSEL
+
+    /*
+     * Ein Token mit Effekt auf seinem Bild (Foundry 14: `TokenDocument` fuehrt
+     * `overrides`): nur das Token bekommt reset(), nicht die Szene. Sonst
+     * bereitete die Szene jedes Token neu vor und baute das faule Delta des
+     * Nachbarn (Kalt-Review T-854).
+     */
+    let szenenResets = 0
+    let tokenResets = 0
+    class EffektToken extends Dokument {
+      static metadata = { embedded: { ActorDelta: "delta" } }
+      get isLinked() { return false }
+      // Gebaut, also kein `gebaut++`: die Tokenschleife darf dieses Delta lesen.
+      get delta() { return { reset() {} } }
+      reset() {
+        tokenResets++
+        this.flags = kopie(this._source.flags ?? {})
+        this.texture = { src: this._source.texture.src }
+        this.prepareBaseData()
+        this.texture.src = this._source.effektSrc
+        this.overrides = { texture: { src: this._source.effektSrc } }
+      }
+    }
+    class SzeneMitEffektToken extends Szene {
+      static metadata = { embedded: { Token: "tokens" } }
+      reset() {
+        szenenResets++
+        super.reset()
+        this.tokens = [new EffektToken("Token", kopie(this._source.effektToken)), new FaulesToken("Token", kopie(this._source.faulesToken))]
+      }
+    }
+    const configToken = globalThis.CONFIG.Token
+    globalThis.CONFIG.Token = { documentClass: EffektToken }
+    installStreamLeinwand()
+    const effektSzene = new SzeneMitEffektToken("Scene", { _id: "effektszen00854", flags: {},
+      effektToken: { _id: "effekttoke00854", flags: {}, texture: { src: FREI(BILD) }, effektSrc: FREI(EFFEKTBILD) },
+      faulesToken: { _id: "faulestoke00854", flags: {} } })
+    game.actors = []; game.scenes = [effektSzene]; game.packs = []; game.users = []
+    szenenResets = 0; tokenResets = 0; gebaut = 0
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-854 Token mit Effekt: die Szene bekommt kein reset(), nur das Token, und kein faules Delta wird gebaut",
+      `${szenenResets} ${tokenResets} ${gebaut}`, "0 1 0")
+    t.gleich("T-854 Token mit Effekt: das Bild bleibt der Effektwert", effektSzene.tokens[0].texture.src, FREI(EFFEKTBILD))
+    globalThis.CONFIG.Token = configToken
+    schluessel = SCHLUESSEL
   } finally {
     Dokument.prototype.reset = resetVorher
     schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE; einstellungen[SETTING.mode] = true
