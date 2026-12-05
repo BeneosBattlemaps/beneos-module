@@ -28,7 +28,7 @@ Everything from the customer line up to 14.4.14 is now in the beta.
 - Fixed: On Foundry v13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
 - Fixed: Portraits of unlinked tokens and of opened compendium entries no longer turn into an empty placeholder after a while.
 - Fixed: Saving a sheet after the streaming address changed no longer stores the old address together with your stream key.
-- Fixed: When the cloud refuses to deliver an asset, you now see a clear message instead of a generic import error.
+- Fixed: When Beneos Cloud cannot deliver a creature, item, spell or creature PDF right now, you now see a clear message instead of a generic error.
 
 ### 14.4.14 # unreleased
 
