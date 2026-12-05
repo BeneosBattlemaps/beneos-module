@@ -1957,6 +1957,13 @@
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
+  "scripts/stream/stream-offline-vorschau-stil.test.mjs": {
+   "lesemenge": [
+    "css/beneos-cloud-tokens.css",
+    "scripts/stream/stream-scene-ui.mjs",
+    "tools/lib/foundry-attrappe.mjs"
+   ]
+  },
   "scripts/stream/stream-platzhalter.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-settings.mjs"
@@ -2823,6 +2830,7 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-offline-geteilt.test.mjs",
     "scripts/stream/stream-offline-kreatur.test.mjs",
+    "scripts/stream/stream-offline-vorschau-stil.test.mjs",
     "scripts/stream/stream-offline-window.mjs",
     "scripts/stream/stream-offline.mjs",
     "scripts/stream/stream-online.mjs",
@@ -3407,6 +3415,7 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-offline-geteilt.test.mjs",
     "scripts/stream/stream-offline-kreatur.test.mjs",
+    "scripts/stream/stream-offline-vorschau-stil.test.mjs",
     "scripts/stream/stream-offline-window.mjs",
     "scripts/stream/stream-offline.mjs",
     "scripts/stream/stream-online.mjs",
@@ -3947,6 +3956,7 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-offline-geteilt.test.mjs",
     "scripts/stream/stream-offline-kreatur.test.mjs",
+    "scripts/stream/stream-offline-vorschau-stil.test.mjs",
     "scripts/stream/stream-offline-window.mjs",
     "scripts/stream/stream-offline.mjs",
     "scripts/stream/stream-online.mjs",
@@ -4619,6 +4629,7 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-offline-geteilt.test.mjs",
     "scripts/stream/stream-offline-kreatur.test.mjs",
+    "scripts/stream/stream-offline-vorschau-stil.test.mjs",
     "scripts/stream/stream-offline-window.mjs",
     "scripts/stream/stream-offline.mjs",
     "scripts/stream/stream-online.mjs",
@@ -5093,6 +5104,7 @@
     "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-offline-geteilt.test.mjs",
     "scripts/stream/stream-offline-kreatur.test.mjs",
+    "scripts/stream/stream-offline-vorschau-stil.test.mjs",
     "scripts/stream/stream-offline-window.mjs",
     "scripts/stream/stream-offline.mjs",
     "scripts/stream/stream-online.mjs",

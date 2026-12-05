@@ -121,7 +121,15 @@ function ensureStyle() {
     }
 
     /* Die Vorschau vor dem Ordnergriff. Bewusst schmucklos: sie hat genau eine
-       Aufgabe, naemlich eine Zahl zu zeigen, bevor Gigabyte fliessen. */
+       Aufgabe, naemlich eine Zahl zu zeigen, bevor Gigabyte fliessen.
+       Grund und Schrift setzt sie selbst (stre-T-857): Foundry legt unter
+       jeden V1-Dialog Pergament mit dunkler Schrift, und die Token unten sind
+       fuer dunklen Grund gemacht. Ohne diese Regel erbte der Kartenname das
+       Foundry-Schwarz und verschwand auf der dunklen geraden Zeile. */
+    .beneos-offline-vorschau {
+      background: var(--bc-bg-panel); color: var(--bc-text);
+      padding: var(--bc-space-2) var(--bc-space-3); border-radius: var(--bc-edge);
+    }
     .beneos-offline-vorschau .bo-liste {
       list-style: none; margin: 6px 0; padding: 0;
       max-height: 220px; overflow-y: auto;
