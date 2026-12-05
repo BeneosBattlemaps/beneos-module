@@ -4706,6 +4706,20 @@ button.beneos-icon-logo {
   border-color: var(--bc-text) !important;
   color: var(--bc-text-on-accent) !important;
 }
+/* Gesperrter Knopf (stre-T-857): kein Gold, kein Hover, sichtbar nicht
+   klickbar. Steht nach den Ja-Regeln und traegt :hover mit, damit er beide
+   bei gleicher Spezifitaet schlaegt. */
+.application.beneos-cloud-app.beneos-confirm .form-footer > button:disabled,
+.application.beneos-cloud-app.beneos-confirm .form-footer > button:disabled:hover,
+.application.beneos-cloud-app.beneos-confirm .dialog-buttons > button:disabled,
+.application.beneos-cloud-app.beneos-confirm .dialog-buttons > button:disabled:hover,
+.application.beneos-cloud-app.beneos-confirm menu > button:disabled,
+.application.beneos-cloud-app.beneos-confirm menu > button:disabled:hover {
+  background: var(--bc-card) !important;
+  border-color: var(--bc-border) !important;
+  color: var(--bc-text-dim) !important;
+  cursor: not-allowed !important;
+}
 
 /* ============================================================
  * Cloud-V2 Settings modal (BeneosCloudSettingsV2)

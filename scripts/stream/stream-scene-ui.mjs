@@ -209,6 +209,14 @@ function markiere(html) {
   }
 }
 
+/*
+ * Die Ordnerdialoge laufen im Beneos-Bestaetigungsdialog (stre-T-857): Rahmen,
+ * Kopf und Knopfleiste kommen aus `.beneos-confirm` in css/beneos-cloud.css,
+ * die Hauptaktion in Gold. Foundrys V1-Dialog brachte grauen Denim-Rahmen und
+ * graue Knoepfe ("nicht Windows-grau", Betreiberurteil zum Bild von b57a2a31).
+ */
+const BESTAETIGUNG = ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"]
+
 /**
  * Der Ordner, mit Vorschau vor dem Zugriff.
  *
@@ -223,15 +231,10 @@ function markiere(html) {
  * Knopf gesperrt: der Spielleiter soll sehen, ob eine einzige Freigabe genuegt
  * oder ob er umplanen muss.
  */
-/*
- * Die Ordnerdialoge laufen im Beneos-Bestaetigungsdialog (stre-T-857): Rahmen,
- * Kopf und Knopfleiste kommen aus `.beneos-confirm` in css/beneos-cloud.css,
- * die Hauptaktion in Gold. Foundrys V1-Dialog brachte grauen Denim-Rahmen und
- * graue Knoepfe ("nicht Windows-grau", Betreiberurteil zum Bild von b57a2a31).
- */
-const BESTAETIGUNG = ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"]
-
 async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
+  // Der Bestaetigungsdialog nimmt dem Inhalt jeden Abstand; Grund, Abstand und
+  // Listenstil kommen nur aus diesem Stil, also vor dem Oeffnen einhaengen.
+  ensureStyle()
   const v = await szenenVorschau(szenen)
   if (!v.karten.length) {
     ui.notifications?.info(localize("BENEOS.Stream.Offline.FolderEmpty",
@@ -282,7 +285,9 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
       titelErsatz || "Keep this folder offline?") },
     classes: BESTAETIGUNG,
     content: inhalt,
-    yes: { default: false }, no: { default: true },
+    // Passt der Ordner nicht ins Kontingent, ist Ja gesperrt (Kopfkommentar);
+    // die Wache unten bleibt fuer den Fall, dass Foundry die Sperre nicht kennt.
+    yes: { default: false, disabled: !v.passt }, no: { default: true },
   })
   if (!bestaetigt) return
   if (!v.passt) return   // Der Knopf laesst sich klicken, die Grenze bleibt.
@@ -317,6 +322,7 @@ async function ordnerFreigeben(szenen, { titelSchluessel, titelErsatz } = {}) {
   const v = await szenenVorschau(szenen)
   const dran = v.karten.filter(k => k.zugesagt)
   if (!dran.length) return
+  ensureStyle()
 
   const bytes = dran.reduce((s, k) => s + (Number(k.bytes) || 0), 0)
   const bestaetigt = await foundry.applications.api.DialogV2.confirm({

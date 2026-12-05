@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { pruefstand } from "../../tools/lib/foundry-attrappe.mjs"
 
-const { gleich, abschnitt, ende } = pruefstand("stream-offline-vorschau-stil, Kontrast der Ordnervorschau")
+const { gleich, struktur, abschnitt, ende } = pruefstand("stream-offline-vorschau-stil, Kontrast der Ordnervorschau")
 
 const wurzel = fileURLToPath(new URL("../../", import.meta.url))
 const quelle = readFileSync(`${wurzel}scripts/stream/stream-scene-ui.mjs`, "utf8")
@@ -125,14 +125,31 @@ for (const [name, bg] of [["gegen den Grund der Vorschau", behaelter.bg], ["gege
  */
 abschnitt("Die Ordnerdialoge laufen im Beneos-Bestaetigungsdialog")
 const cloudCss = readFileSync(`${wurzel}css/beneos-cloud.css`, "utf8")
-gleich("kein V1-Dialog.confirm mehr in stream-scene-ui.mjs", /(^|[^.\w])Dialog\.confirm\(/m.test(quelle), false)
+struktur("kein V1-Dialog.confirm mehr in stream-scene-ui.mjs", /(^|[^.\w])Dialog\.confirm\(/m.test(quelle), false)
 const aufrufe = [...quelle.matchAll(/DialogV2\.confirm\(\{([\s\S]*?)\n  \}\)/g)].map(m => m[1])
-gleich("zwei Ordnerdialoge rufen DialogV2.confirm", aufrufe.length, 2)
+struktur("zwei Ordnerdialoge rufen DialogV2.confirm", aufrufe.length, 2)
 const klassen = /const BESTAETIGUNG = (\[[^\]]*\])/.exec(quelle)?.[1] ?? ""
-gleich("die Klassenliste traegt beneos-cloud-app und beneos-confirm", /"beneos-cloud-app"[^\]]*"beneos-confirm"/.test(klassen), true)
-gleich("beide tragen die Klassen des Beneos-Bestaetigungsdialogs",
+struktur("die Klassenliste traegt beneos-cloud-app und beneos-confirm", /"beneos-cloud-app"[^\]]*"beneos-confirm"/.test(klassen), true)
+struktur("beide tragen die Klassen des Beneos-Bestaetigungsdialogs",
   aufrufe.length > 0 && aufrufe.every(a => /classes:\s*BESTAETIGUNG\b/.test(a)), true)
-gleich("beide lassen Nein den Standard sein", aufrufe.every(a => /no:\s*\{\s*default:\s*true\s*\}/.test(a)), true)
+struktur("beide lassen Nein den Standard sein",
+  aufrufe.length > 0 && aufrufe.every(a => /no:\s*\{\s*default:\s*true\s*\}/.test(a)), true)
+struktur("bei beiden ist Ja nicht der Standard",
+  aufrufe.length > 0 && aufrufe.every(a => /yes:\s*\{\s*default:\s*false\b/.test(a)), true)
+/*
+ * Passt der Ordner nicht ins Kontingent, ist Ja gesperrt (Kopfkommentar von
+ * ordnerDialog). Ohne Sperre bliebe der goldene Knopf klickbar und kehrte
+ * still zurueck. Beide Dialoge haengen vor dem Oeffnen den eigenen Stil ein,
+ * denn ohne ihn hat die Vorschau weder Grund noch Abstand.
+ */
+const rumpf = name => new RegExp(`async function ${name}\\([\\s\\S]*?\\r?\\n}\\r?\\n`).exec(quelle)?.[0] ?? ""
+const dialogRumpf = rumpf("ordnerDialog"), freigabeRumpf = rumpf("ordnerFreigeben")
+struktur("der Offline-Dialog sperrt Ja, wenn der Ordner nicht passt",
+  /yes:\s*\{[^}]*disabled:\s*!v\.passt\b/.test(dialogRumpf), true)
+for (const [name, r] of [["ordnerDialog", dialogRumpf], ["ordnerFreigeben", freigabeRumpf]]) {
+  const stil = r.indexOf("ensureStyle()"), auf = r.indexOf("DialogV2.confirm(")
+  struktur(`${name} haengt den Stil vor dem Oeffnen ein`, stil >= 0 && auf > stil, true)
+}
 
 const cssRegel = sel => {
   const decl = {}
@@ -155,5 +172,12 @@ const kKnopf = kontrast(tokenAus(knopf.border), tokenAus(knopf.background))
 gleich(`Knopfrand gegen Knopfflaeche ${Number.isNaN(kKnopf) ? "unbestimmt" : kKnopf.toFixed(2)}:1 >= 3`, kKnopf >= 3, true)
 const kJa = kontrast(tokenAus(ja.color), tokenAus(ja.background))
 gleich(`Beschriftung der Hauptaktion auf Gold ${Number.isNaN(kJa) ? "unbestimmt" : kJa.toFixed(2)}:1 >= 4.5`, kJa >= 4.5, true)
+/* Ein gesperrter Ja-Knopf darf nicht nach Hauptaktion aussehen: kein Gold, auch
+   nicht im Hover, und der Zeiger sagt "nicht klickbar". */
+for (const sel of [`${D} .form-footer > button:disabled`, `${D} .form-footer > button:disabled:hover`]) {
+  const r = cssRegel(sel)
+  gleich(`${sel.slice(D.length + 1)}: Flaeche ist ein Grund, kein Gold`, Boolean(tokenAus(r.background)) && !/--bc-accent\b/.test(r.background ?? ""), true)
+  gleich(`${sel.slice(D.length + 1)}: Zeiger not-allowed`, r.cursor, "not-allowed")
+}
 
 ende()
