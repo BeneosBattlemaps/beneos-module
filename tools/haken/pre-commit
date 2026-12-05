@@ -166,6 +166,23 @@ done < "$TMP/vorgemerkt"
 [ "$ANZ_SYNTAX" -gt 0 ] && meld "pre-commit: node --check ueber $ANZ_SYNTAX vorgemerkte Datei(en)"
 
 # ------------------------------------------------------------- Pruefungen ----
+# DIE ROTEN PROBEN ZUERST (MO-125). Bei Rot zeigt der Haken das Ende der
+# Ausgabe (tail); eine fruehe rote Probe verschwand darin, sichtbar blieb nur
+# die Summenzeile. rote_proben nennt vorher bis zu 20 rote Zeilen aus
+# $TMP/lauf, den Rest als Zahl. Das Muster haelt die Rotformen von
+# tools/lib/kindlauf.mjs (ROT_PRAEFIXE) und die rot-Listen der Benches in
+# tools/bench-sabotagen.mjs zusammen; eine Strukturprobe in
+# tools/haken/vorhaken.test.mjs haelt es gleich.
+ROT_MUSTER='^(  ROT  |  FAIL |FAIL )'
+rote_proben() {
+  [ -f "$TMP/lauf" ] || return 0
+  rot_n=$(grep -cE "$ROT_MUSTER" "$TMP/lauf")
+  [ "$rot_n" -gt 0 ] || return 0
+  grep -E "$ROT_MUSTER" "$TMP/lauf" | sed -n '1,20p' | sed 's/^/pre-commit:   rot: /' >&2
+  [ "$rot_n" -gt 20 ] && meld "pre-commit:   ... und $((rot_n - 20)) weitere"
+  return 0
+}
+
 fahre() {
   datei=$1
   name=$2
@@ -182,6 +199,7 @@ fahre() {
   else
     meld ""
     meld "pre-commit: ROT  $name"
+    rote_proben
     tail -n 25 "$TMP/lauf" >&2
     ROT=$((ROT + 1))
   fi
@@ -246,6 +264,7 @@ werte_aus() {
   else
     meld ""
     meld "pre-commit: ROT  $name"
+    rote_proben
     tail -n 25 "$TMP/lauf" >&2
     ROT=$((ROT + 1))
   fi
