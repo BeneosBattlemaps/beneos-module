@@ -7,7 +7,7 @@ All notable changes to this module will be documented in this file.
 ### 14.4.15 # unreleased
 
 **Fixes**
-- Fixed: On Foundry v13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
+- Fixed: On Foundry V13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
 
 ### 14.4.14 # unreleased
 
