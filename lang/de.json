@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos: {count} Offline-Karte(n) sind nach {days} Tagen ohne Mitgliedschaftsprüfung verfallen. Öffne diese Welt online, um sie beim nächsten Mal zu behalten.",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos: Deine Offline-Karten verfallen in {days} Tag(en). Öffne diese Welt online, um sie zu erneuern.",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos: Der Speicher deines Browsers ist gerade nicht verfügbar. Deine Offline-Karten lassen sich weder prüfen noch laden.",
+  "BENEOS.Stream.Offline.BarLabel": "Offline",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos: Es fehlen Offline-Karten, aber es besteht gerade keine Verbindung, um sie zu laden.",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos: Es fehlen Offline-Karten und dein Offline-Speicher ist voll. Gib Platz frei, um sie erneut zu laden.",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos: {done} Offline-Karte(n) wiederhergestellt.",

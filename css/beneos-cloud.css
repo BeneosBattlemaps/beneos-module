@@ -6660,7 +6660,9 @@ button.beneos-icon-logo {
   outline: 2px solid var(--bc-accent);
   outline-offset: -2px;
 }
-.beneos-cloud-app .bc-offline-bar > i { font-size: 12px; flex: none; }
+/* Das Wort "Offline" vor der Zahl (stre-T-873) erbt Schrift und Farbe des
+   Knopfs; die Zahl bleibt in der Datenschrift. */
+.beneos-cloud-app .bc-offline-wort { flex: none; }
 .beneos-cloud-app .bc-offline-zahlen {
   flex: none;
   font-family: var(--bc-font-data);

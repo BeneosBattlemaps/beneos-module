@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos: メンバーシップの確認がないまま {days} 日が過ぎたため、オフラインマップ {count} 枚が期限切れになりました。次回も保持するには、オンラインでこのワールドを開いてください。",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos: オフラインマップはあと {days} 日で期限切れになります。オンラインでこのワールドを開いて更新してください。",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos: 現在ブラウザのストレージを利用できないため、オフラインマップの確認も取得もできません。",
+  "BENEOS.Stream.Offline.BarLabel": "オフライン",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos: 一部のオフラインマップがありませんが、現在は取得するための接続がありません。",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos: 一部のオフラインマップがなく、オフラインストレージがいっぱいです。空き容量を作ってから再取得してください。",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos: オフラインマップを {done} 件復元しました。",

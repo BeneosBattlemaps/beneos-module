@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos：由於 {days} 天未進行會員驗證，{count} 張離線地圖已過期。請在連線狀態下開啟此世界，下次即可保留。",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos：你的離線地圖將在 {days} 天後過期。請在連線狀態下開啟此世界以更新。",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos：目前無法使用瀏覽器儲存空間，因此無法檢查或下載你的離線地圖。",
+  "BENEOS.Stream.Offline.BarLabel": "離線",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos：有部分離線地圖遺失，但目前沒有連線可以下載。",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos：有部分離線地圖遺失，而你的離線儲存空間已滿。請釋出空間後再重新下載。",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos：已還原 {done} 張離線地圖。",

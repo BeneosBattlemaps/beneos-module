@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos: 멤버십 확인 없이 {days}일이 지나 오프라인 맵 {count}개가 만료되었습니다. 다음에도 보관하려면 온라인 상태로 이 월드를 여세요.",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos: 오프라인 맵이 {days}일 후 만료됩니다. 온라인 상태로 이 월드를 열어 갱신하세요.",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos: 지금은 브라우저 저장소를 사용할 수 없어 오프라인 맵을 확인하거나 내려받을 수 없습니다.",
+  "BENEOS.Stream.Offline.BarLabel": "오프라인",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos: 일부 오프라인 맵이 없지만 지금은 내려받을 연결이 없습니다.",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos: 일부 오프라인 맵이 없고 오프라인 저장 공간이 가득 찼습니다. 공간을 확보한 뒤 다시 내려받으세요.",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos: 오프라인 맵 {done}개를 복구했습니다.",

@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos: офлайн-карт просрочено: {count}. Подписка не проверялась {days} дн. Откройте этот мир с подключением, чтобы в следующий раз они сохранились.",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos: срок ваших офлайн-карт истекает через {days} дн. Откройте этот мир с подключением, чтобы продлить его.",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos: хранилище браузера сейчас недоступно, поэтому проверить или загрузить офлайн-карты невозможно.",
+  "BENEOS.Stream.Offline.BarLabel": "Офлайн",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos: часть офлайн-карт отсутствует, но сейчас нет подключения, чтобы их загрузить.",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos: часть офлайн-карт отсутствует, а офлайн-хранилище заполнено. Освободите место, чтобы загрузить их снова.",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos: восстановлено офлайн-карт: {done}.",

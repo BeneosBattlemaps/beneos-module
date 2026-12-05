@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos: {count} offline map vypršelo po {days} dnech bez ověření členství. Otevři tento svět online, aby ti příště zůstaly.",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos: tvé offline mapy vyprší za {days} dní. Otevři tento svět online a obnov je.",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos: úložiště tvého prohlížeče je právě nedostupné, takže offline mapy nelze zkontrolovat ani stáhnout.",
+  "BENEOS.Stream.Offline.BarLabel": "Offline",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos: některé offline mapy chybí, ale právě není připojení, aby se daly stáhnout.",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos: některé offline mapy chybí a tvé offline úložiště je plné. Uvolni místo a stáhni je znovu.",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos: obnoveno {done} offline map.",

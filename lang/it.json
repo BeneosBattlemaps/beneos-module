@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos: {count} mappa/e offline sono scadute dopo {days} giorni senza verifica dell'abbonamento. Apri questo mondo online per conservarle la prossima volta.",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos: le tue mappe offline scadono tra {days} giorno/i. Apri questo mondo online per rinnovarle.",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos: l'archiviazione del browser non è disponibile in questo momento, quindi le tue mappe offline non possono essere verificate né scaricate.",
+  "BENEOS.Stream.Offline.BarLabel": "Offline",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos: mancano alcune mappe offline, ma al momento non c'è connessione per scaricarle.",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos: mancano alcune mappe offline e la tua archiviazione offline è piena. Libera spazio per scaricarle di nuovo.",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos: ripristinate {done} mappe offline.",

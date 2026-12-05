@@ -2472,6 +2472,7 @@
   "BENEOS.Stream.Offline.Expired": "Beneos: {count} mapa(s) offline expiraram após {days} dias sem verificação de subscrição. Abre este mundo online para os manter da próxima vez.",
   "BENEOS.Stream.Offline.FristKnapp": "Beneos: os teus mapas offline expiram dentro de {days} dia(s). Abre este mundo online para os renovar.",
   "BENEOS.Stream.Offline.BlockedStorage": "Beneos: o armazenamento do teu navegador está indisponível neste momento, por isso os teus mapas offline não podem ser verificados nem transferidos.",
+  "BENEOS.Stream.Offline.BarLabel": "Offline",
   "BENEOS.Stream.Offline.BlockedOffline": "Beneos: faltam alguns mapas offline, mas não há ligação para os transferir neste momento.",
   "BENEOS.Stream.Offline.BlockedQuota": "Beneos: faltam alguns mapas offline e o teu armazenamento offline está cheio. Liberta espaço para os transferires novamente.",
   "BENEOS.Stream.Offline.RestoredAll": "Beneos: {done} mapa(s) offline restaurado(s).",
