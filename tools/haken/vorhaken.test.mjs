@@ -39,7 +39,7 @@
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, posix, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFile, execFileSync } from "node:child_process"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
@@ -499,6 +499,26 @@ p.gleich("werte_aus: FAIL mit Einzug (Bench-Form) wird genannt", rWerte.aus.incl
 p.gleich("werte_aus: FAIL ohne Einzug (scene-merge-token) wird genannt", rWerte.aus.includes("pre-commit:   rot: FAIL bench-form"), true)
 p.gleich("werte_aus: hoechstens 20 rote Zeilen, der Rest wird gezaehlt",
   rWerte.aus.includes("rot:   ROT  viele 18") && !rWerte.aus.includes("rot:   ROT  viele 19") && rWerte.aus.includes("pre-commit:   ... und 4 weitere"), true)
+p.gleich("Gegenwert: fahre: eine rote Zeile, keine Restzahl", rFahre.aus.includes("pre-commit:   ... und"), false)
+// vorhaken.test ist in lesemenge.json unbestimmt, also waehlt ihn nur seine
+// Handzeile in wachen/stre.sh. Jede Datei, die er ueber relative Importe laedt
+// (transitiv), muss dort gedeckt sein, sonst laeuft eine Aenderung an ihr ohne
+// diesen Satz durch den Haken (Kalt-Review MO-125, B1).
+function importHuelle(start) {
+  const gesehen = new Set()
+  const offen = [start]
+  while (offen.length > 0) {
+    const f = offen.pop()
+    if (gesehen.has(f)) continue
+    gesehen.add(f)
+    const text = readFileSync(join(WURZEL, f), "utf8")
+    for (const m of text.matchAll(/^import\s[^"']*["'](\.{1,2}\/[^"']+)["']/gm)) offen.push(posix.normalize(posix.join(posix.dirname(f), m[1])))
+  }
+  return [...gesehen]
+}
+const AUSLOESER = (HAKENTEXT.match(/^if waehle "tools\/haken\/vorhaken\.test\.mjs"((?: \S+)+)$/m)?.[1] ?? "").trim().split(" ").filter(Boolean)
+const UNGEDECKT = importHuelle("tools/haken/vorhaken.test.mjs").filter((f) => !AUSLOESER.some((a) => f === a || f.startsWith(`${a}/`)))
+p.struktur("jede Datei der Importhuelle von vorhaken.test steht in seinem Ausloeser", AUSLOESER.length > 0 ? UNGEDECKT.join(", ") : "keine Ausloeserzeile", "")
 // Gegen Drift: das Muster des Hakens ist genau die Menge der Rotformen von
 // tools/lib/kindlauf.mjs und der rot-Listen in tools/bench-sabotagen.mjs.
 const ROT_SHELL = (HAKENTEXT.match(/^ROT_MUSTER='\^\((.*)\)'$/m)?.[1] ?? "").split("|").filter(Boolean).sort()

@@ -406,7 +406,12 @@ fi
 # stre-T-158. Austritt 2 sperrt nicht, wie bei `fahre_weich`. Der Satz faehrt
 # diesen Haken in einer Wegwerfkopie, in der jeder hier gefahrene Satz, auch
 # dieser, ein Stub ist; er ruft sich darum nicht selbst wieder auf.
-if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs
+#
+# Seit MO-125 liest der Satz die Rotformen aus tools/lib/kindlauf.mjs und
+# tools/bench-sabotagen.mjs (mit dessen Import tools/lib/ersetze.mjs). In der
+# Lesemenge ist er unbestimmt, also waehlt nur diese Zeile. Eine Strukturprobe
+# in vorhaken.test haelt fest, dass jede Datei seiner Importhuelle hier steht.
+if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/bench-sabotagen.mjs
 then
   meld "pre-commit: Vorhaken oder seine Benches vorgemerkt, sein Satz laeuft mit"
   spur_node "tools/haken/vorhaken.test.mjs" "vorhaken.test.mjs"

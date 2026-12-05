@@ -2473,6 +2473,8 @@ const SABOTAGEN = [
   { satz: "doppelwache", ziel: ["sauberer Index: Haken endet gruen"], ersetze: [[HAKEN, "    meld \"pre-commit: ok  $name\"\n  elif", "    meld \"pre-commit: ok  $name\"; ROT=$((ROT + 1))\n  elif"]] },
   { satz: "doppelwache", ziel: ["Doppelname nur im Index sperrt", "Doppelname im Index und auf der Platte sperrt", "Globale nur im Index sperrt", "Globale im Index und auf der Platte sperrt"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben", "    meld \"pre-commit: ok  $name\"\n    rote_proben", 2, 2]] },
   // MO-125: die roten Proben vor dem Ende der Ausgabe.
+  { satz: "doppelwache", ziel: ["Gegenwert: fahre: eine rote Zeile, keine Restzahl"], ersetze: [[HAKEN, "  [ \"$rot_n\" -gt 20 ] &&", "  [ \"$rot_n\" -gt 0 ] &&"]] },
+  { satz: "doppelwache", ziel: ["[Struktur] jede Datei der Importhuelle von vorhaken.test steht in seinem Ausloeser"], ersetze: [[WACHE_STRE, " tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/bench-sabotagen.mjs\n", " tools/lib/kindlauf.mjs tools/bench-sabotagen.mjs\n"]] },
   { satz: "doppelwache", ziel: ["Vorbedingung: der Haken faehrt anker.test ueber fahre und endet rot"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben", "    meld \"pre-commit: rot $name\"\n    rote_proben", 2, 1]] },
   { satz: "doppelwache", ziel: ["Vorbedingung: der Haken faehrt vorhaken.test ueber werte_aus und endet rot"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben", "    meld \"pre-commit: rot $name\"\n    rote_proben", 2, 2]] },
   { satz: "doppelwache", ziel: ["fahre: die fruehe rote Probe vor 40 ok-Zeilen wird genannt"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben\n", "    meld \"pre-commit: ROT  $name\"\n", 2, 1]] },
