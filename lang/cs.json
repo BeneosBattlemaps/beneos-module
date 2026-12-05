@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "Stáhne se {n} map pro offline použití.",
   "BENEOS.Stream.Offline.FolderFree": "z {free} volných",
   "BENEOS.Stream.Offline.FolderAlready": "{n} z nich už je offline a nic navíc nestojí.",
-  "BENEOS.Stream.Offline.FolderCreatures": "K tomu přibude asi {size} za bytosti na těchto mapách. Do offline limitu se nezapočítávají.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} scén nejsou streamované mapy Beneos a zůstávají nedotčené.",
   "BENEOS.Stream.Offline.FolderTooBig": "To se do offline limitu nevejde. Odstraň nejdřív jiné mapy.",
   "BENEOS.Stream.Offline.FolderEmpty": "V této složce nejsou žádné streamované mapy Beneos.",

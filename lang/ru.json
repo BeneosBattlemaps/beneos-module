@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "Для офлайн-игры будет загружено карт: {n}.",
   "BENEOS.Stream.Offline.FolderFree": "из {free} свободно",
   "BENEOS.Stream.Offline.FolderAlready": "Из них уже офлайн: {n}. Дополнительного места они не займут.",
-  "BENEOS.Stream.Offline.FolderCreatures": "К этому добавится около {size} на существ этих карт. Они не учитываются в вашей офлайн-квоте.",
   "BENEOS.Stream.Offline.FolderSkipped": "Сцен, которые не являются транслируемыми картами Beneos: {n}. Они останутся без изменений.",
   "BENEOS.Stream.Offline.FolderTooBig": "Это не помещается в ваше офлайн-хранилище. Сначала удалите другие карты.",
   "BENEOS.Stream.Offline.FolderEmpty": "В этой папке нет транслируемых карт Beneos.",

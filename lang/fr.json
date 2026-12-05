@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "{n} cartes seront téléchargées pour une utilisation hors ligne.",
   "BENEOS.Stream.Offline.FolderFree": "sur {free} libres",
   "BENEOS.Stream.Offline.FolderAlready": "{n} d'entre elles sont déjà hors ligne et ne coûtent rien de plus.",
-  "BENEOS.Stream.Offline.FolderCreatures": "S'y ajoutent environ {size} pour les créatures de ces cartes. Elles ne comptent pas dans ton quota hors ligne.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} scènes ne sont pas des cartes Beneos diffusées et restent intactes.",
   "BENEOS.Stream.Offline.FolderTooBig": "Cela dépasse ton quota hors ligne. Supprime d'abord d'autres cartes.",
   "BENEOS.Stream.Offline.FolderEmpty": "Aucune carte Beneos diffusée dans ce dossier.",

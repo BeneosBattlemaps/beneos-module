@@ -54,6 +54,21 @@ const dialog = /async function ordnerDialog\([\s\S]*?\r?\n}\r?\n/.exec(quelle)?.
 gleich("ordnerDialog ruft ordnerEinleitung mit der Zahl offener Karten", /ordnerEinleitung\(v\.offen\)/.test(dialog), true)
 gleich("ordnerDialog formatiert FolderIntro nicht mehr selbst", dialog.includes(EINZAHL), false)
 
+/*
+ * DER KREATUREN-SATZ FAELLT WEG (stre-T-870, Betreiberentscheid 05.12.2026
+ * 17:05). Kreaturen kosten weiter kein Kontingent und werden beim Offline-Halten
+ * still mitgeladen; der Dialog sagt dazu nichts mehr. Die Rechnung selbst
+ * (`kreaturBytes` in `szenenVorschau`) bleibt und steht im Satz offline-kreatur.
+ */
+abschnitt("Der Ordnerdialog nennt die Kreaturen nicht mehr")
+const CREATURES = "BENEOS.Stream.Offline.FolderCreatures"
+gleich("ordnerDialog nimmt keinen Kreaturen-Hinweis auf", dialog.includes(CREATURES), false)
+gleich("ordnerDialog nennt die Kreaturbytes nicht", /kreaturBytes/.test(dialog), false)
+gleich("der Ersatztext des Kreaturen-Satzes steht nirgends im Modul", /creatures on these maps/.test(quelle), false)
+for (const [sprache, texte] of Object.entries(sprachen)) {
+  gleich(`${sprache}: kein Schluessel ${CREATURES}`, CREATURES in texte, false)
+}
+
 abschnitt("Beide Schluessel in jeder Sprachdatei, mit Platzhalter {n}")
 gleich("es gibt Sprachdateien", Object.keys(sprachen).length >= 13, true)
 for (const [sprache, texte] of Object.entries(sprachen)) {

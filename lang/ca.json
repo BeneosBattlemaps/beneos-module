@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "Es baixaran {n} mapes per a l'ús fora de línia.",
   "BENEOS.Stream.Offline.FolderFree": "de {free} lliures",
   "BENEOS.Stream.Offline.FolderAlready": "{n} d'ells ja són fora de línia i no costen res més.",
-  "BENEOS.Stream.Offline.FolderCreatures": "S'hi afegeixen uns {size} per a les criatures d'aquests mapes. No compten per a la teva quota fora de línia.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} escenes no són mapes Beneos transmesos i queden intactes.",
   "BENEOS.Stream.Offline.FolderTooBig": "Això no cap a la teva quota fora de línia. Elimina primer altres mapes.",
   "BENEOS.Stream.Offline.FolderEmpty": "No hi ha mapes Beneos transmesos en aquesta carpeta.",

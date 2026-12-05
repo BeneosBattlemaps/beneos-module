@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "Zostanie pobranych {n} map do użytku offline.",
   "BENEOS.Stream.Offline.FolderFree": "z {free} wolnych",
   "BENEOS.Stream.Offline.FolderAlready": "{n} z nich jest już offline i nic więcej nie kosztuje.",
-  "BENEOS.Stream.Offline.FolderCreatures": "Do tego dochodzi około {size} na stwory z tych map. Nie wliczają się do limitu offline.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} scen nie jest strumieniowanymi mapami Beneos i pozostaje nietkniętych.",
   "BENEOS.Stream.Offline.FolderTooBig": "To nie mieści się w limicie offline. Usuń najpierw inne mapy.",
   "BENEOS.Stream.Offline.FolderEmpty": "Brak strumieniowanych map Beneos w tym folderze.",

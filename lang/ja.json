@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "{n} 枚のマップをオフライン用に取得します。",
   "BENEOS.Stream.Offline.FolderFree": "空き {free} のうち",
   "BENEOS.Stream.Offline.FolderAlready": "うち {n} 枚はすでにオフラインにあり、追加の容量はかかりません。",
-  "BENEOS.Stream.Offline.FolderCreatures": "これらのマップにいるクリーチャーの分として、さらに約 {size} が加わります。これはオフライン容量に数えられません。",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} 個のシーンはストリーミング対象の Beneos マップではないため、そのまま残ります。",
   "BENEOS.Stream.Offline.FolderTooBig": "オフライン容量に収まりません。先に他のマップを削除してください。",
   "BENEOS.Stream.Offline.FolderEmpty": "このフォルダーにストリーミング対象の Beneos マップはありません。",

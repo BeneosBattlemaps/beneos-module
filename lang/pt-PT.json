@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "Serão transferidos {n} mapas para utilização offline.",
   "BENEOS.Stream.Offline.FolderFree": "de {free} livres",
   "BENEOS.Stream.Offline.FolderAlready": "{n} deles já estão offline e não custam mais nada.",
-  "BENEOS.Stream.Offline.FolderCreatures": "Somam-se cerca de {size} para as criaturas destes mapas. Não contam para a tua quota offline.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} cenas não são mapas Beneos transmitidos e permanecem intactas.",
   "BENEOS.Stream.Offline.FolderTooBig": "Isto não cabe na tua quota offline. Remove primeiro outros mapas.",
   "BENEOS.Stream.Offline.FolderEmpty": "Nenhum mapa Beneos transmitido nesta pasta.",

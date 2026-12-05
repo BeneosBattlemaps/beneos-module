@@ -273,12 +273,9 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
     hinweise.push(formatiere("BENEOS.Stream.Offline.FolderAlready", { n: v.schonDa },
       "{n} of them are already offline and cost nothing more."))
   }
-  if (v.kreaturBytes > 0) {
-    // Kreaturen stehen neben der Summe, nicht darin: sie zaehlen nicht aufs
-    // Offline-Kontingent (Betreiberentscheid 04.12.2026, stre-T-844).
-    hinweise.push(formatiere("BENEOS.Stream.Offline.FolderCreatures", { size: menge(v.kreaturBytes) },
-      "Plus about {size} for the creatures on these maps. They do not count toward your offline quota."))
-  }
+  // Kein Hinweis zu den Kreaturen: sie kosten kein Kontingent und werden still
+  // mitgeladen (Betreiberentscheide 04.12. und 05.12.2026, stre-T-844 und
+  // stre-T-870). Die Vorschau rechnet die Kreaturen weiter, der Dialog nennt sie nicht.
   if (v.ohneKarte > 0) {
     // Szenen ohne bekannte Karte sind der Normalfall bei allem, was nicht von
     // Beneos kommt. Sie zu verschweigen liesse den Spielleiter raten, warum

@@ -2453,7 +2453,6 @@
   "BENEOS.Stream.Offline.FolderIntroPlural": "將下載 {n} 張地圖以供離線使用。",
   "BENEOS.Stream.Offline.FolderFree": "／可用 {free}",
   "BENEOS.Stream.Offline.FolderAlready": "其中 {n} 張已在離線狀態，不會額外佔用空間。",
-  "BENEOS.Stream.Offline.FolderCreatures": "這些地圖上的生物另需約 {size}。它們不計入你的離線配額。",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} 個場景不是串流的 Beneos 地圖，維持原狀。",
   "BENEOS.Stream.Offline.FolderTooBig": "這超出你的離線配額。請先移除其他地圖。",
   "BENEOS.Stream.Offline.FolderEmpty": "此資料夾中沒有串流的 Beneos 地圖。",
