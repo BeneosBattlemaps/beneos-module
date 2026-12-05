@@ -545,8 +545,11 @@ async function _beneosRefreshOpenPackWindows(pack) {
 }
 
 // A refused import, put into words the user can act on. The server answers a
-// refusal with `reason: "loyalty" | "tier"`; anything older answers without one
-// and we keep the previous generic wording.
+// refusal with `reason: "loyalty" | "tier"`. An asset with `published = 0`
+// comes back as 403 with `information: "Asset not published"` and no reason
+// until clou-T-845 adds `reason: "not_published"`; nichtVeroeffentlicht()
+// takes both (MO-133). Any other answer without a reason keeps the previous
+// generic wording.
 //
 // Until 2026-08-24 every refusal produced the same "Error importing token"
 // regardless of cause, so a supporter who ran into a reward from a month they
