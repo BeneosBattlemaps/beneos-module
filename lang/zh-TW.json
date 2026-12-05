@@ -2450,6 +2450,7 @@
   "BENEOS.Stream.Offline.QuotaFull": "離線儲存空間已滿。請先移除一張地圖，再保留其他地圖。",
   "BENEOS.Stream.Offline.FolderTitle": "要將此資料夾保留為離線嗎？",
   "BENEOS.Stream.Offline.FolderIntro": "將下載 {n} 張地圖以供離線使用。",
+  "BENEOS.Stream.Offline.FolderIntroPlural": "將下載 {n} 張地圖以供離線使用。",
   "BENEOS.Stream.Offline.FolderFree": "／可用 {free}",
   "BENEOS.Stream.Offline.FolderAlready": "其中 {n} 張已在離線狀態，不會額外佔用空間。",
   "BENEOS.Stream.Offline.FolderCreatures": "這些地圖上的生物另需約 {size}。它們不計入你的離線配額。",

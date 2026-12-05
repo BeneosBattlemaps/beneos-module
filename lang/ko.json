@@ -2450,6 +2450,7 @@
   "BENEOS.Stream.Offline.QuotaFull": "오프라인 저장 공간이 가득 찼습니다. 다른 맵을 보관하기 전에 하나를 삭제하세요.",
   "BENEOS.Stream.Offline.FolderTitle": "이 폴더를 오프라인으로 보관할까요?",
   "BENEOS.Stream.Offline.FolderIntro": "오프라인 사용을 위해 맵 {n}개를 받습니다.",
+  "BENEOS.Stream.Offline.FolderIntroPlural": "오프라인 사용을 위해 맵 {n}개를 받습니다.",
   "BENEOS.Stream.Offline.FolderFree": "여유 {free} 중",
   "BENEOS.Stream.Offline.FolderAlready": "그중 {n}개는 이미 오프라인에 있어 추가 용량이 들지 않습니다.",
   "BENEOS.Stream.Offline.FolderCreatures": "이 맵에 있는 크리처를 위해 약 {size}가 더 필요합니다. 이것은 오프라인 할당량에 포함되지 않습니다.",

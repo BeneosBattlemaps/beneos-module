@@ -80,6 +80,23 @@ function formatiere(key, werte, fallback) {
   return String(fallback).replace(/\{(\w+)\}/g, (_, n) => String(werte?.[n] ?? ""))
 }
 
+/**
+ * Der Einleitungssatz des Ordnerdialogs, Einzahl und Mehrzahl getrennt
+ * (stre-T-870). Bis dahin las ein Ordner mit einer Karte "1 maps will be
+ * fetched".
+ *
+ * Dasselbe Muster wie `BENEOS.Cloud.Update.IntroDetail` und
+ * `...IntroDetailPlural` in beneos_cloud.js: der Grundschluessel traegt die
+ * Einzahl, der mit `Plural` jede andere Zahl. Sprachen mit mehr als zwei Formen
+ * (pl, cs, ru) bekommen damit nur zwei; ihre Mehrzahl steht in der Form, die
+ * fuer fuenf und mehr gilt.
+ */
+export function ordnerEinleitung(n) {
+  return n === 1
+    ? formatiere("BENEOS.Stream.Offline.FolderIntro", { n }, "{n} map will be fetched for offline use.")
+    : formatiere("BENEOS.Stream.Offline.FolderIntroPlural", { n }, "{n} maps will be fetched for offline use.")
+}
+
 let stilGesetzt = false
 
 /**
@@ -272,8 +289,7 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
 
   const inhalt = `
     <div class="beneos-offline-vorschau">
-      <p>${formatiere("BENEOS.Stream.Offline.FolderIntro", { n: v.offen },
-        "{n} maps will be fetched for offline use.")}</p>
+      <p>${ordnerEinleitung(v.offen)}</p>
       <ul class="bo-liste">${zeilen}</ul>
       <p class="bo-summe">
         <strong>${menge(v.bytes)}</strong>

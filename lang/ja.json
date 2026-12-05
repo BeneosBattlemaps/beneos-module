@@ -2450,6 +2450,7 @@
   "BENEOS.Stream.Offline.QuotaFull": "オフライン保存領域がいっぱいです。別のマップを保持する前に、ひとつ削除してください。",
   "BENEOS.Stream.Offline.FolderTitle": "このフォルダーをオフラインで保持しますか？",
   "BENEOS.Stream.Offline.FolderIntro": "{n} 枚のマップをオフライン用に取得します。",
+  "BENEOS.Stream.Offline.FolderIntroPlural": "{n} 枚のマップをオフライン用に取得します。",
   "BENEOS.Stream.Offline.FolderFree": "空き {free} のうち",
   "BENEOS.Stream.Offline.FolderAlready": "うち {n} 枚はすでにオフラインにあり、追加の容量はかかりません。",
   "BENEOS.Stream.Offline.FolderCreatures": "これらのマップにいるクリーチャーの分として、さらに約 {size} が加わります。これはオフライン容量に数えられません。",
