@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Spell",
   "BENEOS.Cloud.Update.IntroDetail": "You already have {actorCount} copy of '{name}' in your world, and a newer version was just downloaded from the cloud. How should we handle your existing world copy?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "You already have {actorCount} copies of '{name}' in your world, and a newer version was just downloaded from the cloud. How should we handle your existing world copies?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "You already have {actorCount} copies of '{name}' in your world, and a newer version was just downloaded from the cloud. How should we handle your existing world copies?",
   "BENEOS.Cloud.Update.UsedOn": "Currently placed on:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene} - {count} token(s)",
   "BENEOS.Cloud.Update.NoSceneTokens": "No scene tokens reference this asset right now - only the world actor will be refreshed.",

@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Kouzlo",
   "BENEOS.Cloud.Update.IntroDetail": "Ve svém světě už máš {actorCount} kopii '{name}' a z cloudu se právě stáhla novější verze. Jak naložit s tvou stávající kopií ve světě?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Ve svém světě už máš {actorCount} kopií '{name}' a z cloudu se právě stáhla novější verze. Jak naložit s tvými stávajícími kopiemi ve světě?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Ve svém světě už máš {actorCount} kopie '{name}' a z cloudu se právě stáhla novější verze. Jak naložit s tvými stávajícími kopiemi ve světě?",
   "BENEOS.Cloud.Update.UsedOn": "Aktuálně umístěno na:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} token(ů)",
   "BENEOS.Cloud.Update.NoSceneTokens": "Žádné scénické tokeny aktuálně neodkazují na tento asset, bude aktualizován pouze aktér světa.",

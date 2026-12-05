@@ -25,6 +25,7 @@
  */
 
 import { streamEnabled } from "./stream-settings.mjs"
+import { zahlform } from "../zahlform.mjs"
 import {
   zustandAusCache, schalteKarte, warmeZustaende,
   szenenVorschau, szenenZusagen, szenenLoesen, szenenImOrdner,
@@ -99,11 +100,10 @@ function formatiere(key, werte, fallback) {
  * Einzahl.
  */
 export function ordnerEinleitung(n, sprache = globalThis.game?.i18n?.lang) {
-  if (n === 1) return formatiere("BENEOS.Stream.Offline.FolderIntro", { n }, "{n} map will be fetched for offline use.")
+  const form = zahlform(n, sprache)
+  if (form === "eins") return formatiere("BENEOS.Stream.Offline.FolderIntro", { n }, "{n} map will be fetched for offline use.")
   const mehrzahl = formatiere("BENEOS.Stream.Offline.FolderIntroPlural", { n }, "{n} maps will be fetched for offline use.")
-  let form = "other"
-  try { form = new Intl.PluralRules(sprache || "en").select(n) } catch (_) { /* unbekannte Sprache: Mehrzahl */ }
-  return form === "few" ? formatiere("BENEOS.Stream.Offline.FolderIntroFew", { n }, mehrzahl) : mehrzahl
+  return form === "wenige" ? formatiere("BENEOS.Stream.Offline.FolderIntroFew", { n }, mehrzahl) : mehrzahl
 }
 
 let stilGesetzt = false

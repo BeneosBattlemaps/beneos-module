@@ -40,7 +40,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/canvas/map-sharpen-curve.test.mjs": {
@@ -120,6 +121,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -176,7 +178,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/cloud-kaufknopf.test.mjs": {
@@ -259,7 +262,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/install-badge.test.mjs": {
@@ -323,7 +327,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/install-progress-zweimal.test.mjs": {
@@ -493,6 +498,7 @@
     "scripts/stream/stream-zeichen.mjs",
     "scripts/ui/",
     "scripts/ui/bn-loader.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -555,7 +561,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/kollisionsschutz.test.mjs": {
@@ -614,7 +621,8 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/konto-wechsel.test.mjs": {
@@ -670,7 +678,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/origin-schluessel.test.mjs": {
@@ -713,7 +722,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/otp-fehler.test.mjs": {
@@ -769,7 +779,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/release-alias-vergleich.test.mjs": {
@@ -826,7 +837,8 @@
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/retry-nachlauf.test.mjs": {
@@ -874,7 +886,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/szenen-update.test.mjs": {
@@ -925,7 +938,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/cloud-v2/transfer-drossel.test.mjs": {
@@ -1019,6 +1033,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1072,6 +1087,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1122,7 +1138,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/stream/beute-pruefung.test.mjs": {
@@ -1165,6 +1182,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1211,6 +1229,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "templates/codex2/companion-flipper.hbs",
     "templates/loot/item-sheet-extras.hbs",
     "tools/lib/foundry-attrappe.mjs",
@@ -1278,6 +1297,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1362,6 +1382,7 @@
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1457,6 +1478,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1648,7 +1670,8 @@
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
     "scripts/stream/stream-zeichen.mjs",
-    "scripts/ui/bn-loader.mjs"
+    "scripts/ui/bn-loader.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "scripts/stream/stream-hakenfehler.test.mjs": {
@@ -1718,6 +1741,7 @@
     "scripts/stream/stream-umstellung-window.mjs",
     "scripts/stream/stream-umstellung.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/extract-method.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
@@ -1794,6 +1818,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/extract-method.mjs"
    ]
   },
@@ -1874,6 +1899,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -1954,6 +1980,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -2029,6 +2056,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -2092,6 +2120,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -2143,6 +2172,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -2283,6 +2313,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -2485,6 +2516,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -2560,6 +2592,7 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
@@ -2652,7 +2685,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "tools/bench-sabotagen.test.mjs": {
@@ -2943,6 +2977,7 @@
     "scripts/ui/bn-loader.mjs",
     "scripts/v14-abkuendigungen.test.mjs",
     "scripts/v14-szenen-weiche.test.mjs",
+    "scripts/zahlform.mjs",
     "templates",
     "templates/",
     "templates/beneos-actor-menu.html",
@@ -3528,6 +3563,7 @@
     "scripts/ui/bn-loader.mjs",
     "scripts/v14-abkuendigungen.test.mjs",
     "scripts/v14-szenen-weiche.test.mjs",
+    "scripts/zahlform.mjs",
     "tools/doppelnamen-bench/eslint.doppelnamen.mjs",
     "tools/doppelnamen-bench/zzz_probe_0_tmp.mjs",
     "tools/doppelnamen-bench/zzz_probe_1_tmp.mjs",
@@ -3761,7 +3797,8 @@
     "scripts/stream/stream-umstellung.mjs",
     "scripts/stream/stream-zeichen.mjs",
     "scripts/ui/",
-    "scripts/ui/bn-loader.mjs"
+    "scripts/ui/bn-loader.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "tools/lib/kindlauf.test.mjs": {
@@ -4071,6 +4108,7 @@
     "scripts/ui/bn-loader.mjs",
     "scripts/v14-abkuendigungen.test.mjs",
     "scripts/v14-szenen-weiche.test.mjs",
+    "scripts/zahlform.mjs",
     "templates",
     "templates/",
     "templates/beneos-actor-menu.html",
@@ -4441,7 +4479,8 @@
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
-    "scripts/stream/stream-zeichen.mjs"
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs"
    ]
   },
   "tools/regression-planen.test.mjs": {
@@ -4744,6 +4783,7 @@
     "scripts/ui/bn-loader.mjs",
     "scripts/v14-abkuendigungen.test.mjs",
     "scripts/v14-szenen-weiche.test.mjs",
+    "scripts/zahlform.mjs",
     "templates/",
     "templates/beneos-actor-menu.html",
     "templates/beneos-cloud-login.html",
@@ -5221,6 +5261,7 @@
     "scripts/ui/bn-loader.mjs",
     "scripts/v14-abkuendigungen.test.mjs",
     "scripts/v14-szenen-weiche.test.mjs",
+    "scripts/zahlform.mjs",
     "tools/foundry-orte.mjs"
    ]
   },

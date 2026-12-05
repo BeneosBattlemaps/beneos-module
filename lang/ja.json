@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "呪文",
   "BENEOS.Cloud.Update.IntroDetail": "ワールドには既に「{name}」のコピーが{actorCount}件あり、たった今、より新しいバージョンがクラウドからダウンロードされました。既存のワールドコピーをどう扱いますか？",
   "BENEOS.Cloud.Update.IntroDetailPlural": "あなたのワールドにはすでに「{name}」のコピーが{actorCount}個あり、クラウドから新しいバージョンがダウンロードされたばかりです。既存のワールドコピーをどう扱いますか？",
+  "BENEOS.Cloud.Update.IntroDetailFew": "あなたのワールドにはすでに「{name}」のコピーが{actorCount}個あり、クラウドから新しいバージョンがダウンロードされたばかりです。既存のワールドコピーをどう扱いますか？",
   "BENEOS.Cloud.Update.UsedOn": "現在の配置先：",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}：{count} トークン",
   "BENEOS.Cloud.Update.NoSceneTokens": "現在このアセットを参照するシーントークンはありません。ワールドアクターのみ更新されます。",

@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "주문",
   "BENEOS.Cloud.Update.IntroDetail": "이미 월드에 '{name}' 사본이 {actorCount}개 있고, 방금 클라우드에서 더 최신 버전을 다운로드했어요. 기존 월드 사본을 어떻게 처리할까요?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "이미 월드에 '{name}' 사본이 {actorCount}개 있고, 방금 클라우드에서 더 최신 버전을 다운로드했어요. 기존 월드 사본을 어떻게 처리할까요?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "이미 월드에 '{name}' 사본이 {actorCount}개 있고, 방금 클라우드에서 더 최신 버전을 다운로드했어요. 기존 월드 사본을 어떻게 처리할까요?",
   "BENEOS.Cloud.Update.UsedOn": "현재 배치된 곳:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count}개 토큰",
   "BENEOS.Cloud.Update.NoSceneTokens": "현재 이 에셋을 참조하는 씬 토큰이 없습니다, 월드 액터만 업데이트됩니다.",

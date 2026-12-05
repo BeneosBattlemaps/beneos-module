@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Czar",
   "BENEOS.Cloud.Update.IntroDetail": "Masz już {actorCount} kopię '{name}' w swoim świecie, a z chmury właśnie pobrano nowszą wersję. Jak mamy potraktować Twoją istniejącą kopię w świecie?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Masz już {actorCount} kopii „{name}” w swoim świecie, a właśnie pobrano nowszą wersję z chmury. Jak mamy potraktować Twoje istniejące kopie w świecie?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Masz już {actorCount} kopie „{name}” w swoim świecie, a właśnie pobrano nowszą wersję z chmury. Jak mamy potraktować Twoje istniejące kopie w świecie?",
   "BENEOS.Cloud.Update.UsedOn": "Aktualnie umieszczone na:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} token(ów)",
   "BENEOS.Cloud.Update.NoSceneTokens": "Żaden token sceny nie odwołuje się obecnie do tego assetu, zostanie zaktualizowany tylko aktor świata.",

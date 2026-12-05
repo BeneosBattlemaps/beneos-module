@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Magia",
   "BENEOS.Cloud.Update.IntroDetail": "Você já tem {actorCount} cópia de '{name}' no seu mundo, e uma versão mais nova acabou de ser baixada da cloud. Como devemos tratar sua cópia existente no mundo?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Você já tem {actorCount} cópias de '{name}' no seu mundo, e uma versão mais nova acabou de ser baixada da nuvem. Como devemos lidar com suas cópias existentes no mundo?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Você já tem {actorCount} cópias de '{name}' no seu mundo, e uma versão mais nova acabou de ser baixada da nuvem. Como devemos lidar com suas cópias existentes no mundo?",
   "BENEOS.Cloud.Update.UsedOn": "Atualmente colocado em:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} token(s)",
   "BENEOS.Cloud.Update.NoSceneTokens": "Nenhum token de cena referencia este asset agora, apenas o ator do mundo será atualizado.",

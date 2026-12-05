@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Sort",
   "BENEOS.Cloud.Update.IntroDetail": "Tu as déjà {actorCount} copie de '{name}' dans ton monde, et une version plus récente vient d'être téléchargée depuis le cloud. Que faire de ta copie existante dans ce monde ?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Tu possèdes déjà {actorCount} copies de « {name} » dans ton monde, et une version plus récente vient d'être téléchargée depuis le cloud. Comment veux-tu gérer tes copies existantes dans le monde ?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Tu possèdes déjà {actorCount} copies de « {name} » dans ton monde, et une version plus récente vient d'être téléchargée depuis le cloud. Comment veux-tu gérer tes copies existantes dans le monde ?",
   "BENEOS.Cloud.Update.UsedOn": "Actuellement placé sur :",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} token(s)",
   "BENEOS.Cloud.Update.NoSceneTokens": "Aucun token de scène ne référence cet asset actuellement, seul l'acteur du monde sera mis à jour.",

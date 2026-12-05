@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "法術",
   "BENEOS.Cloud.Update.IntroDetail": "你的世界中已有 {actorCount} 份「{name}」，而雲端剛下載了較新的版本。要如何處理世界中現有的副本？",
   "BENEOS.Cloud.Update.IntroDetailPlural": "你的世界中已有 {actorCount} 份「{name}」的副本，而剛從雲端下載了較新的版本。我們該如何處理你現有的世界副本？",
+  "BENEOS.Cloud.Update.IntroDetailFew": "你的世界中已有 {actorCount} 份「{name}」的副本，而剛從雲端下載了較新的版本。我們該如何處理你現有的世界副本？",
   "BENEOS.Cloud.Update.UsedOn": "目前放置於：",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} 個 token",
   "BENEOS.Cloud.Update.NoSceneTokens": "目前沒有場景 token 參照此素材, 僅會更新世界角色。",

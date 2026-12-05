@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Incantesimo",
   "BENEOS.Cloud.Update.IntroDetail": "Hai già {actorCount} copia di '{name}' nel tuo mondo e una versione più recente è stata appena scaricata dal cloud. Come vuoi gestire la copia già presente nel tuo mondo?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Hai già {actorCount} copie di '{name}' nel tuo mondo ed è appena stata scaricata dal cloud una versione più recente. Come dobbiamo gestire le copie esistenti nel tuo mondo?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Hai già {actorCount} copie di '{name}' nel tuo mondo ed è appena stata scaricata dal cloud una versione più recente. Come dobbiamo gestire le copie esistenti nel tuo mondo?",
   "BENEOS.Cloud.Update.UsedOn": "Attualmente posizionato su:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} token",
   "BENEOS.Cloud.Update.NoSceneTokens": "Nessun token di scena fa riferimento a questo asset adesso, verrà aggiornato solo l'attore del mondo.",

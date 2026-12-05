@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Feitiço",
   "BENEOS.Cloud.Update.IntroDetail": "Já tens {actorCount} cópia de '{name}' no teu mundo, e uma versão mais recente acabou de ser descarregada da cloud. Como devemos tratar a tua cópia existente no mundo?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Já tens {actorCount} cópias de '{name}' no teu mundo, e uma versão mais recente acabou de ser descarregada da cloud. Como devemos tratar as tuas cópias existentes no mundo?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Já tens {actorCount} cópias de '{name}' no teu mundo, e uma versão mais recente acabou de ser descarregada da cloud. Como devemos tratar as tuas cópias existentes no mundo?",
   "BENEOS.Cloud.Update.UsedOn": "Actualmente colocado em:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} token(s)",
   "BENEOS.Cloud.Update.NoSceneTokens": "Nenhum token de cena refere este asset agora, apenas o actor do mundo será actualizado.",

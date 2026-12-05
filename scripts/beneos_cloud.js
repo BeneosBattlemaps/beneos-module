@@ -25,6 +25,7 @@ import {
   zerlegeAdresse,
 } from "./stream/stream-settings.mjs"
 import { karteGibtEs, kartenVergessen } from "./stream/stream-karten.mjs"
+import { zahlform } from "./zahlform.mjs"
 import { inDerKette, entsperre, sperre, sperreNach, wartetAufNutzer } from "./kompendium-riegel.mjs"
 import { wartehinweis, installWartehinweis } from "./kompendium-wartehinweis.mjs"
 import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
@@ -3698,10 +3699,16 @@ export class BeneosCloud {
         ? `<p class="bc-update-skipped-note">${escapeHTML(game.i18n.format("BENEOS.Cloud.Update.SkippedRenamedDetail", { count: skippedRenamed.length }))}</p>`
         : ""
 
-      const introKey = updatable.length === 1
-        ? "BENEOS.Cloud.Update.IntroDetail"
-        : "BENEOS.Cloud.Update.IntroDetailPlural"
-      const introText = game.i18n.format(introKey, { actorCount: updatable.length, name: compendiumName })
+      // Drei Formen statt zwei (stre-T-872): pl, cs und ru beugen nach 2 bis 4
+      // anders als nach 5. zahlform steht in zahlform.mjs. Jeder Schluessel
+      // steht woertlich im Aufruf, damit stream-sprachen-bench seine Platzhalter
+      // gegen den Aufrufer pruefen kann.
+      const introForm = zahlform(updatable.length)
+      const introText = introForm === "eins"
+        ? game.i18n.format("BENEOS.Cloud.Update.IntroDetail", { actorCount: updatable.length, name: compendiumName })
+        : introForm === "wenige"
+          ? game.i18n.format("BENEOS.Cloud.Update.IntroDetailFew", { actorCount: updatable.length, name: compendiumName })
+          : game.i18n.format("BENEOS.Cloud.Update.IntroDetailPlural", { actorCount: updatable.length, name: compendiumName })
 
       const content = `
         <div class="bc-update-dialog">

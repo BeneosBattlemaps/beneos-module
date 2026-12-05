@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Encanteri",
   "BENEOS.Cloud.Update.IntroDetail": "Ja tens {actorCount} còpia de '{name}' al teu món, i s'acaba de descarregar una versió més nova del núvol. Com hem de gestionar la teva còpia existent al món?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Ja tens {actorCount} còpies de '{name}' al teu món, i s'acaba de descarregar una versió més nova del núvol. Com hem de gestionar les teves còpies existents al món?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Ja tens {actorCount} còpies de '{name}' al teu món, i s'acaba de descarregar una versió més nova del núvol. Com hem de gestionar les teves còpies existents al món?",
   "BENEOS.Cloud.Update.UsedOn": "Actualment col·locat a:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} token(s)",
   "BENEOS.Cloud.Update.NoSceneTokens": "Cap token d'escena referencia aquest asset ara, només l'actor del món s'actualitzarà.",

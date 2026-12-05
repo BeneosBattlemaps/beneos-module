@@ -1085,6 +1085,7 @@
   "BENEOS.Cloud.Update.AssetSpell": "Zauber",
   "BENEOS.Cloud.Update.IntroDetail": "Du hast bereits {actorCount} Kopie von '{name}' in deiner Welt, und gerade wurde eine neuere Version aus der Cloud heruntergeladen. Wie sollen wir mit deiner bestehenden Kopie in der Welt umgehen?",
   "BENEOS.Cloud.Update.IntroDetailPlural": "Du hast bereits {actorCount} Kopien von '{name}' in deiner Welt, und gerade wurde eine neuere Version aus der Cloud heruntergeladen. Wie sollen wir mit deinen vorhandenen Welt-Kopien umgehen?",
+  "BENEOS.Cloud.Update.IntroDetailFew": "Du hast bereits {actorCount} Kopien von '{name}' in deiner Welt, und gerade wurde eine neuere Version aus der Cloud heruntergeladen. Wie sollen wir mit deinen vorhandenen Welt-Kopien umgehen?",
   "BENEOS.Cloud.Update.UsedOn": "Aktuell platziert auf:",
   "BENEOS.Cloud.Update.SceneEntry": "{scene}, {count} Token",
   "BENEOS.Cloud.Update.NoSceneTokens": "Aktuell referenzieren keine Szenen-Token dieses Asset, nur der Welten-Aktor wird aktualisiert.",

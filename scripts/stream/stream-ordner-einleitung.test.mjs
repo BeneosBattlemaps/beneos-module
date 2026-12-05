@@ -29,6 +29,7 @@ const sprachen = Object.fromEntries(readdirSync(`${wurzel}lang`).filter(d => d.e
 
 installiereFoundry()
 const SU = await import("./stream-scene-ui.mjs")
+const { zahlform } = await import("../zahlform.mjs")
 const fuelle = (text, werte) => String(text).replace(/\{(\w+)\}/g, (_, k) => String(werte?.[k] ?? ""))
 const mitSprache = (texte) => {
   globalThis.game.i18n = {
@@ -87,6 +88,61 @@ mitSprache(plOhneFew); globalThis.game.i18n.lang = "pl"
 gleich("pl 3 ohne FolderIntroFew", SU.ordnerEinleitung(3), "Zostanie pobranych 3 map do użytku offline.")
 mitSprache(sprachen.en); globalThis.game.i18n.lang = "xx-unbekannt"
 gleich("unbekannte Sprache, 3", SU.ordnerEinleitung(3), "3 maps will be fetched for offline use.")
+
+/*
+ * DER UPDATE-DIALOG IN beneos_cloud.js (stre-T-872). Dieselbe Luecke wie im
+ * Ordnerdialog: "Masz już 3 kopii" (pl) und "máš 3 kopií" (cs) standen in der
+ * Form fuer fuenf, ru dagegen trug in der Mehrzahl die Form fuer zwei bis vier
+ * ("копии") und las bei 5 falsch. Seit T-872 waehlt `zahlform` die Form, und
+ * ru hat eine eigene Mehrzahl ("копий"), Betreiber-Auftrag AN-18:30:30.
+ */
+const DETAIL = "BENEOS.Cloud.Update.IntroDetail"
+const DETAIL_MEHR = "BENEOS.Cloud.Update.IntroDetailPlural"
+const DETAIL_FEW = "BENEOS.Cloud.Update.IntroDetailFew"
+const detailSchluessel = { eins: DETAIL, wenige: DETAIL_FEW, viele: DETAIL_MEHR }
+const detail = (code, n) => fuelle(sprachen[code][detailSchluessel[zahlform(n, code)] ?? DETAIL_MEHR], { actorCount: n, name: "Ogre" })
+
+abschnitt("zahlform: eins, wenige, viele")
+gleich("pl 1, 3, 5, 12, 22", [1, 3, 5, 12, 22].map(n => zahlform(n, "pl")).join(" "), "eins wenige viele viele wenige")
+gleich("cs 1, 3, 5, 22", [1, 3, 5, 22].map(n => zahlform(n, "cs")).join(" "), "eins wenige viele viele")
+gleich("ru 1, 3, 5, 21, 22", [1, 3, 5, 21, 22].map(n => zahlform(n, "ru")).join(" "), "eins wenige viele viele wenige")
+gleich("en 1, 3", [1, 3].map(n => zahlform(n, "en")).join(" "), "eins viele")
+gleich("unbekannte Sprache 3", zahlform(3, "xx-unbekannt"), "viele")
+
+abschnitt("Update-Dialog: Polnisch, Tschechisch, Russisch")
+// Verglichen wird der Satzanfang bis hinter den Namen, in der Laenge der Erwartung.
+const anfang = (code, n, soll) => gleich(`Update ${code} ${n}`, detail(code, n).slice(0, soll.length), soll)
+anfang("pl", 1, "Masz już 1 kopię 'Ogre'")
+anfang("pl", 3, "Masz już 3 kopie „Ogre”")
+anfang("pl", 5, "Masz już 5 kopii „Ogre”")
+anfang("pl", 22, "Masz już 22 kopie „Ogre”")
+anfang("cs", 3, "Ve svém světě už máš 3 kopie 'Ogre'")
+anfang("cs", 5, "Ve svém světě už máš 5 kopií 'Ogre'")
+anfang("cs", 22, "Ve svém světě už máš 22 kopií 'Ogre'")
+anfang("ru", 3, "У тебя уже есть 3 копии «Ogre»")
+anfang("ru", 5, "У тебя уже есть 5 копий «Ogre»")
+// Restluecke, festgehalten: CLDR nennt 21 "one", die Einzahl haengt aber an
+// n === 1. ru 21 liest deshalb die Mehrzahl "копий" statt "копия".
+anfang("ru", 21, "У тебя уже есть 21 копий «Ogre»")
+anfang("en", 3, "You already have 3 copies of 'Ogre'")
+
+abschnitt("Update-Dialog: beneos_cloud.js waehlt ueber zahlform")
+const cloud = readFileSync(`${wurzel}scripts/beneos_cloud.js`, "utf8")
+gleich("beneos_cloud.js importiert zahlform aus zahlform.mjs", /import\s*\{[^}]*\bzahlform\b[^}]*\}\s*from\s*"\.\/zahlform\.mjs"/.test(cloud), true)
+gleich("beneos_cloud.js laedt stream-scene-ui.mjs nicht", /from\s*"\.\/stream\/stream-scene-ui\.mjs"/.test(cloud), false)
+const zahlformQuelle = readFileSync(`${wurzel}scripts/zahlform.mjs`, "utf8")
+gleich("zahlform.mjs hat keine Importe", /^\s*import\s/m.test(zahlformQuelle), false)
+gleich("stream-scene-ui.mjs nimmt zahlform aus zahlform.mjs", /import\s*\{\s*zahlform\s*\}\s*from\s*"\.\.\/zahlform\.mjs"/.test(readFileSync(`${wurzel}scripts/stream/stream-scene-ui.mjs`, "utf8")), true)
+gleich("die Schluesselwahl haengt an zahlform(updatable.length)", /zahlform\(updatable\.length\)/.test(cloud), true)
+gleich("die Schluesselwahl ruft IntroDetailFew", cloud.includes(`"${DETAIL_FEW}"`), true)
+gleich("kein Zwei-Wege-Schluessel mehr", /updatable\.length === 1\s*\?\s*"BENEOS\.Cloud\.Update\.IntroDetail"/.test(cloud), false)
+
+abschnitt("Update-Dialog: IntroDetailFew in jeder Sprachdatei")
+for (const [code, texte] of Object.entries(sprachen)) {
+  gleich(`${code}: IntroDetailFew mit {actorCount} und {name}`, /\{actorCount\}/.test(texte[DETAIL_FEW] ?? "") && /\{name\}/.test(texte[DETAIL_FEW] ?? ""), true)
+  const eigen = ["pl", "cs", "ru"].includes(code)
+  gleich(`${code}: IntroDetailFew ${eigen ? "eigen" : "gleich der Mehrzahl"}`, texte[DETAIL_FEW] !== texte[DETAIL_MEHR], eigen)
+}
 
 abschnitt("Der Dialog benutzt die Einleitung und nicht mehr den alten Einheitssatz")
 const quelle = readFileSync(`${wurzel}scripts/stream/stream-scene-ui.mjs`, "utf8")
