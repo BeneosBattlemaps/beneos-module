@@ -2150,11 +2150,18 @@ export async function heilbarkeit(stand) {
   // Der Deckel. `offlineHalten` meldet ihn als `deckelErreicht` und laesst die
   // Bytes liegen, ohne einen Fehlschlag zu zaehlen; wer erst holt und dann
   // rechnet, meldet dem Kunden deshalb einen Erfolg, den es nicht gab.
-  let frei = Infinity
+  //
+  // Die Grenze ist seit stre-T-878 `kontingent()`, dieselbe wie in Leiste und
+  // Zusage: der kleinere Wert aus sieben Gigabyte und 0,7 x Browserspeicher.
+  // Bis dahin stand hier die volle Browserquota, ohne Anteil und ohne Deckel;
+  // das Heilen bot damit mehr an, als die Leiste zeigte. Abgezogen wird, was
+  // der Speicher wirklich haelt (`gehalten`), nicht die Summe je Karte.
+  let gehalten = 0
   try {
     const lage = await speicherLage()
-    if (Number(lage?.kontingent) > 0) frei = Number(lage.kontingent) - Number(lage.gehalten || 0)
-  } catch (_e) { /* nicht messbar, dann nicht sperren */ }
+    gehalten = Number(lage?.gehalten) || 0
+  } catch (_e) { /* nicht messbar, dann zaehlt nur die Grenze */ }
+  const frei = (await kontingentMessen()) - gehalten
   if (frei <= 0) return alles("kontingent-voll")
 
   // Teilweise geht auch. Was ins verbleibende Kontingent passt, wird angeboten;

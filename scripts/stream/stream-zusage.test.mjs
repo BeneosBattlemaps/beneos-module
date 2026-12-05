@@ -390,6 +390,20 @@ abschnitt("Fenster und Weltstart melden dieselbe Lage gleich")
   const vorher = Object.getOwnPropertyDescriptor(globalThis, "navigator")
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { estimate: async () => ({ quota: 15, usage: 0 }) } } })
   await beide("Kontingent reicht fuer 1 von 2: RestoredQuota", "info Fetching | warn RestoredQuota / 1 geholt")
+
+  // stre-T-878: das Heilen rechnet mit `kontingent()`, nicht mit der vollen
+  // Browserquota. Zwei Werte: eine kleine Quota, bei der der Anteil 0,7 die
+  // engere Grenze zieht, aendert das Ergebnis (20 Bytes: bis dahin 20 frei,
+  // beide Karten; jetzt 14, eine). Eine grosse, bei der die sieben Gigabyte
+  // enger sind, aendert es gegenueber dem alten Stand nicht.
+  const { kontingentVergessenFuerPruefsatz } = await import("./stream-offline.mjs")
+  kontingentVergessenFuerPruefsatz?.()
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { estimate: async () => ({ quota: 20, usage: 0 }) } } })
+  await beide("Browserquota 20, Anteil 0,7 enger: RestoredQuota", "info Fetching | warn RestoredQuota / 1 geholt")
+  kontingentVergessenFuerPruefsatz?.()
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { estimate: async () => ({ quota: 100 * 1024 * 1024 * 1024, usage: 0 }) } } })
+  await beide("Browserquota 100 GiB, 7 GB enger: wie bisher RestoredAll", "info Fetching | info RestoredAll / 2 geholt")
+  kontingentVergessenFuerPruefsatz?.()
   if (vorher) Object.defineProperty(globalThis, "navigator", vorher)
   else delete globalThis.navigator
   await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
