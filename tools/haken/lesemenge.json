@@ -2813,7 +2813,8 @@
     "tools/haken/wachen/stre.sh",
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
-    "tools/lib/programmierordner.mjs"
+    "tools/lib/programmierordner.mjs",
+    "tools/regression.mjs"
    ]
   },
   "tools/haken/vorhaken.test.mjs": {

@@ -455,7 +455,7 @@ export function auswahl(wurzel) {
     const e = indexKarte.saetze?.[satz]
     if (!e) {
       aus.push(`lauf\t${satz}\tneu, ohne Eintrag`)
-      aus.push(`ROT\t${satz} fehlt in ${DATEI}: node tools/haken/lesemenge.mjs --schreiben`)
+      aus.push(`ROT\t${satz} fehlt in ${DATEI}: node tools/haken/lesemenge.mjs --schreiben --nur ${satz}`)
       continue
     }
     if (e.unbestimmt) { aus.push(`unbestimmt\t${satz}`); continue }
@@ -561,6 +561,10 @@ async function hauptprogramm(argv) {
       return 64
     }
   }
+  if (argv.includes("--nur") && was !== "--schreiben") {
+    console.error("lesemenge: --nur gilt nur fuer --schreiben; --pruefen misst immer alle Saetze")
+    return 64
+  }
   if (was === "--liste") {
     for (const s of saetze(wurzel, argv[1] === "--platte" ? "platte" : "index")) console.log(`${s.satz}\t${s.art}`)
     return 0
@@ -589,6 +593,15 @@ async function hauptprogramm(argv) {
     const { karte: gemessen, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit, nur)
     if (fehler.length) {
       console.error(`\nlesemenge: ${fehler.length} Satz/Saetze rot, ${DATEI} bleibt unveraendert. Eine Lesemenge eines roten Satzes ist keine.`)
+      return 1
+    }
+    // Gemessen wird die Platte, der Commit traegt den Index (Nachpruefung B5).
+    // Weicht die Platte unter einer gemessenen Menge ab (geloescht, geaendert),
+    // fehlte im Eintrag, was der Commit liest, und M daran waehlte den Satz nie.
+    const platte = vorgemerktAus(gitOder(wurzel, "", "diff", "--name-status", "-z", "--no-renames"))
+    const abweichend = [...new Set(Object.entries(gemessen).map(([satz, e]) => beruehrt([satz, ...(e.lesemenge ?? [])], platte)).filter(Boolean))]
+    if (abweichend.length) {
+      console.error(`\nlesemenge: Platte weicht vom Index ab: ${abweichend.join(", ")}. Vormerken oder verwerfen, dann messen; ${DATEI} bleibt unveraendert.`)
       return 1
     }
     const karte = { ...alt, ...gemessen }
@@ -630,7 +643,7 @@ async function hauptprogramm(argv) {
       befunde.push(...b)
     }
     // Zuerst das Kommando: der Haken zeigt nur die ersten Zeilen (W3).
-    if (gewachsen.length) console.log(`Nachziehen: node tools/haken/lesemenge.mjs --schreiben --nur ${gewachsen.join(" ")}`)
+    if (gewachsen.length) console.log(`Lesemenge gewachsen, nachziehen mit: node tools/haken/lesemenge.mjs --schreiben --nur ${gewachsen.join(" ")}`)
     for (const b of befunde) console.log(b)
     return befunde.length ? 1 : 0
   }

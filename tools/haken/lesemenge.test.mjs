@@ -184,6 +184,19 @@ try {
   const h3 = haken(r)
   t.gleich("alter Ausloeser des unbestimmten u vorgemerkt: u laeuft", h3.aus.includes("pre-commit: ok  satz-u"), true)
   t.gleich("alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht", h3.aus.includes("satz-x"), false)
+  // Nachpruefung B2: der Haken waehlt auch bei T (Typwechsel) am Ausloeser.
+  const ublob = git(r, "hash-object", "-w", "--", "daten/a.txt").trim()
+  git(r, "update-index", "--cacheinfo", `120000,${ublob},daten/u.txt`)
+  const hT = haken(r)
+  t.gleich("T am alten Ausloeser daten/u.txt: u laeuft", hT.aus.includes("pre-commit: ok  satz-u"), true)
+
+  // Nachpruefung B4: fehlt nur die Spur, nennt das Werkzeug kein Wachstum.
+  const liste = path.join(wegwerf("nachmessen"), "nachmessen.txt")
+  writeFileSync(liste, `tools/x.test.mjs\t${path.join(r, "gibt-es-nicht.jsonl")}\t${r}\t0\n`)
+  const nm = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--nachmessen", liste], { cwd: r, env, encoding: "utf8" })
+  const nmAus = `${nm.stdout ?? ""}${nm.stderr ?? ""}`
+  t.gleich("--nachmessen ohne Spur: Austritt 1 mit 'Spur fehlt'", nm.status === 1 && nmAus.includes("Spur fehlt"), true)
+  t.gleich("--nachmessen ohne Spur: kein 'Lesemenge gewachsen'", nmAus.includes("Lesemenge gewachsen"), false)
 
   t.abschnitt("Unverfolgte gelesene Datei")
   git(r, "add", "--", "lokal.txt")
@@ -218,6 +231,8 @@ try {
   t.gleich("neuer Satz ohne Eintrag: der Haken ist rot", h6.rc, 1)
   t.gleich("neuer Satz ohne Eintrag: er laeuft und die Meldung nennt ihn",
     h6.aus.includes("pre-commit: ok  satz-y") && h6.aus.includes("tools/y.test.mjs fehlt in tools/haken/lesemenge.json"), true)
+  t.gleich("neuer Satz ohne Eintrag: die Meldung nennt --schreiben --nur mit diesem Satz",
+    h6.aus.includes("node tools/haken/lesemenge.mjs --schreiben --nur tools/y.test.mjs"), true)
 
   t.abschnitt("Sperrklinken")
   karteMit(r, "tools/x.test.mjs", () => ({ unbestimmt: "von Hand, Probe" }))
@@ -321,6 +336,11 @@ rmSync(ziel, { recursive: true, force: true })
   const weg = commit(() => git(r, "rm", "-q", "-r", "--", "opt"))
   t.gleich("D des ganzen Ordners opt: o laeuft", weg.aus.includes("pre-commit: ok  satz-o"), true)
   t.gleich("D des ganzen Ordners opt: der Haken ist gruen (kein Wachstum)", weg.rc === 0 ? 0 : weg.aus.slice(-400), 0)
+  // Nachpruefung B1: --pruefen urteilt mit derselben Deckung wie der Haken.
+  git(r, "rm", "-q", "-r", "--", "opt")
+  const pw = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--pruefen", "--zeitgrenze", "60000"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
+  git(r, "reset", "-q", "--hard", "HEAD")
+  t.gleich("--pruefen nach D des ganzen Ordners opt: kein Befund", pw.status === 0 ? 0 : `${pw.stdout ?? ""}${pw.stderr ?? ""}`.slice(-400), 0)
 
   // Kalt-Review W2: ein Typwechsel (T) kommt in die Auswahl.
   const blob = git(r, "hash-object", "-w", "--", "daten/eigen.txt").trim()
@@ -364,6 +384,20 @@ rmSync(ziel, { recursive: true, force: true })
   t.gleich("--nur ohne Karte: Austritt 1 mit Meldung", ohneKarte.status === 1 && `${ohneKarte.stderr}`.includes("--nur braucht eine lesbare"), true)
   git(r, "reset", "-q", "--hard", "HEAD")
 
+  // Nachpruefung B5: gemessen wird die Platte, der Commit traegt den Index.
+  const karteHead = lies(r, "tools/haken/lesemenge.json")
+  rmSync(path.join(r, "walk/a.txt"))
+  const abw = nur("tools/w.test.mjs")
+  t.gleich("--nur bei unvorgemerktem Loeschen unter walk/: Austritt 1 mit Meldung",
+    abw.rc === 1 && abw.aus.includes("Platte weicht vom Index ab: walk/a.txt") && abw.karte === karteHead ? 0 : abw.aus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  schreib(r, "liste/a.txt", "a-unvorgemerkt\n")
+  const mOk = nur("tools/l.test.mjs")
+  t.gleich("Gegenwert: unvorgemerkte M an liste/a.txt bei --nur tools/l.test.mjs: Austritt 0", mOk.rc === 0 ? 0 : mOk.aus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  const pn = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--pruefen", "--nur", "tools/w.test.mjs"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
+  t.gleich("--pruefen --nur: Austritt 64", pn.status, 64)
+
   // MO-128: Anlauf fuer einen neuen Satz ohne Eintrag. Bis hier verlangte
   // --schreiben alle Saetze gruen, und vorhaken.test war rot, solange der neue
   // Satz fehlte; --nur misst ihn allein und traegt ihn ein.
@@ -386,6 +420,12 @@ rmSync(ziel, { recursive: true, force: true })
   t.gleich("ohne Aufruf ueber eine Junction: Austritt 64 wie ueber den echten Pfad", ueberTor.status, 64)
 } catch (e) {
   t.gleich("Status: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// Nachpruefung B1: tools/regression.mjs urteilt mit derselben Deckung.
+{
+  const aufrufe = [...ausIndex("tools/regression.mjs").matchAll(/\babgleich\(([^()]+)\)/g)].map((m) => m[1].split(",").length)
+  t.struktur("jeder abgleich-Aufruf in tools/regression.mjs reicht verfolgt durch (vier Argumente)", aufrufe.length > 0 && aufrufe.every((n) => n === 4), true)
 }
 
 // ------------------------------------------------------- Zeitgrenze --
