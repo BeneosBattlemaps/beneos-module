@@ -145,7 +145,7 @@ export async function downloadCreaturePdf(tokenKey) {
   } catch (err) {
     console.error("[beneos-codex] PDF install failed", err)
     if (err?.nichtVeroeffentlicht) {
-      ui.notifications.error(`${game.i18n.localize("BENEOS.Cloud.Notification.RefusedNotPublished")} ${game.i18n.format("BENEOS.Cloud.Notification.RefusedWhich", { name: tokenKey })}`)
+      ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.RefusedNotPublished"))
       return false
     }
     ui.notifications.error(game.i18n.format(

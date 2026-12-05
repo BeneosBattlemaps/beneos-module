@@ -33,7 +33,7 @@ globalThis.game ??= {
     set: async (m, k, v) => { ablage.set(`${m}.${k}`, v); return v },
     register() {}, registerMenu() {},
   },
-  i18n: { localize: (k) => k, format: (k) => k },
+  i18n: { localize: (k) => k, format: (k, d) => (d ? `${k} ${JSON.stringify(d)}` : k) },
   user: { isGM: true },
   scenes: { get: () => null },
   beneos: {},
@@ -90,7 +90,7 @@ for (const [art, lauf] of WEGE) {
   })
 
   test(`${art}: reason not_published (kuenftiger Vertrag) zeigt den neuen Text`, async () => {
-    antwort(403, { result: "error", reason: "not_published", information: "Asset not published" })
+    antwort(403, { result: "error", reason: "not_published", information: "Forbidden" })
     const m = await meldungen(lauf)
     assert.ok(m[0]?.startsWith(NEU), m[0])
   })
@@ -127,26 +127,38 @@ test("PDF: 403 Asset not published zeigt denselben neuen Text", async () => {
   antwort(403, NICHT_VEROEFFENTLICHT)
   const { ok, m } = await pdfMeldungen()
   assert.equal(ok, false)
-  assert.equal(m.length, 1, JSON.stringify(m))
-  assert.ok(m[0].startsWith(NEU), m[0])
+  assert.deepEqual(m, [NEU])
 })
 
-test("PDF: andere 403 bleibt bei PdfFailed", async () => {
+test("PDF: reason not_published (kuenftiger Vertrag) zeigt denselben neuen Text", async () => {
+  antwort(403, { result: "error", reason: "not_published", information: "Forbidden" })
+  const { m } = await pdfMeldungen()
+  assert.deepEqual(m, [NEU])
+})
+
+test("PDF: Ablehnung mit Status 200 zeigt ebenfalls den neuen Text", async () => {
+  antwort(200, NICHT_VEROEFFENTLICHT)
+  const { ok, m } = await pdfMeldungen()
+  assert.equal(ok, false)
+  assert.deepEqual(m, [NEU])
+})
+
+test("PDF: andere 403 bleibt bei PdfFailed mit HTTP 403", async () => {
   antwort(403, { result: "error", information: "Forbidden" })
   const { m } = await pdfMeldungen()
-  assert.equal(m[0], "BENEOS.CreatureCodex.Warning.PdfFailed")
+  assert.equal(m[0], 'BENEOS.CreatureCodex.Warning.PdfFailed {"reason":"HTTP 403"}')
 })
 
 test("PDF: 403 ohne lesbaren Rumpf bleibt bei PdfFailed", async () => {
   globalThis.fetch = async () => ({ ok: false, status: 403, json: async () => { throw new SyntaxError("Unexpected token <") } })
   const { m } = await pdfMeldungen()
-  assert.equal(m[0], "BENEOS.CreatureCodex.Warning.PdfFailed")
+  assert.equal(m[0], 'BENEOS.CreatureCodex.Warning.PdfFailed {"reason":"HTTP 403"}')
 })
 
 test("PDF: Netzfehler bleibt bei PdfFailed", async () => {
   netzfehler()
   const { m } = await pdfMeldungen()
-  assert.equal(m[0], "BENEOS.CreatureCodex.Warning.PdfFailed")
+  assert.equal(m[0], 'BENEOS.CreatureCodex.Warning.PdfFailed {"reason":"Failed to fetch"}')
 })
 
 // --- 3. Der Text in allen Sprachen --------------------------------------------
