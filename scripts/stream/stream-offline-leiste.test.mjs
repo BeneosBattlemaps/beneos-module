@@ -14,6 +14,9 @@
  * und der Kurztext aendern sich nicht. Handlebars gibt es in Node nicht; die
  * Vorlage wird am Text geprueft.
  *
+ * Seit stre-T-875 auch: Der zugaengliche Name des Knopfs ist dieser sichtbare
+ * Text, "What is this?" steht nur als Beschreibung.
+ *
  * Aufruf: node scripts/stream/stream-offline-leiste.test.mjs
  */
 import { readFileSync, readdirSync } from "node:fs"
@@ -38,8 +41,35 @@ abschnitt("Wert 1: die Leiste traegt das Wort und kein Icon")
   const zahl = leiste.indexOf("offlineVorrat.kurzText")
   struktur("das Wort steht woertlich als localize-Aufruf", wort >= 0, true)
   struktur("das Wort steht vor der Zahl", wort >= 0 && zahl > wort, true)
-  struktur("aria-label bleibt", leiste.includes('aria-label="{{localize "BENEOS.Stream.Doku.Summary"}}"'), true)
   struktur("Tooltip bleibt", leiste.includes('data-tooltip="{{offlineVorrat.hinweis}}"'), true)
+}
+
+abschnitt("Name: der sichtbare Text, \"What is this?\" nur als Beschreibung (stre-T-875)")
+{
+  // WCAG 2.5.3 Label in Name: Ein aria-label ersetzt den sichtbaren Inhalt
+  // als Namen. Wer "Offline" sagt oder liest, muss diesen Knopf treffen.
+  // aria-description statt aria-describedby: Foundrys TooltipManager setzt
+  // beim Hover aria-describedby="tooltip" und entfernt das Attribut beim
+  // Verlassen ganz (v13 tooltip-manager.mjs:240/294, v14 :248/304). Ein
+  // eigenes describedby waere nach dem ersten Hover weg.
+  const start = vorlage.indexOf('class="bc-offline-bar"')
+  const leiste = start < 0 ? "" : vorlage.slice(start, vorlage.indexOf("</button>", start))
+  const kopf = leiste.slice(0, leiste.indexOf(">"))
+  const inhalt = leiste.slice(leiste.indexOf(">") + 1)
+  struktur("kein aria-label ueberdeckt den Inhalt", /aria-label(ledby)?=/.test(kopf), false)
+  struktur("Name traegt das sichtbare Wort",
+    inhalt.includes(`{{localize "${SCHLUESSEL}"}}`), true)
+  struktur("Name traegt die Zahl", inhalt.includes("{{offlineVorrat.kurzText}}"), true)
+  struktur("Beschreibung: aria-description mit Doku.Summary",
+    kopf.includes('aria-description="{{localize "BENEOS.Stream.Doku.Summary"}}"'), true)
+  struktur("kein eigenes aria-describedby", kopf.includes("aria-describedby"), false)
+  const en = JSON.parse(readFileSync(join(WURZEL, "lang/en.json"), "utf8"))
+  gleich("en: die Beschreibung lautet What is this?", en["BENEOS.Stream.Doku.Summary"], "What is this?")
+  // Die anderen Knoepfe (Umschalter, Kartenknoepfe, MO-145) behalten ihr
+  // aria-label. Gezaehlt am Stand bdf3e17a: 14 in der Vorlage, eines davon
+  // an dieser Leiste.
+  struktur("die anderen aria-label bleiben: 13",
+    (vorlage.match(/aria-label=/g) || []).length, 13)
 }
 
 abschnitt("Wert 2: Kartenabzeichen und Kurztext bleiben, wie sie sind")
