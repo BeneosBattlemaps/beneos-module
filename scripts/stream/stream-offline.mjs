@@ -37,6 +37,7 @@ import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
+import { BESTAETIGUNG, INHALT, knopf, dialogStil } from "./stream-dialog.mjs"
 
 /**
  * Die haeufigste Einzelursache aus der Gruendeliste von `offlineHalten`.
@@ -2679,11 +2680,14 @@ export async function meldeFehlendenVorrat(bericht) {
     ui.notifications?.warn(`Beneos: ${fehlend.length} offline map(s) missing from browser storage.`)
     return false
   }
+  // Beneos-Dialogstil und kein Icon neben den Knoepfen (stre-T-868, stream-dialog.mjs).
+  dialogStil()
   const ja = await D.confirm({
+    classes: BESTAETIGUNG,
     window: { title: localize("BENEOS.Stream.Offline.MissingTitle", "Offline maps are missing") },
-    content: text,
-    yes: { label: localize("BENEOS.Stream.Offline.FetchNow", "Fetch now"), default: true },
-    no: { label: localize("BENEOS.Stream.Offline.Later", "Later"), default: false },
+    content: `<div class="${INHALT}">${text}</div>`,
+    yes: knopf({ label: localize("BENEOS.Stream.Offline.FetchNow", "Fetch now"), default: true }),
+    no: knopf({ label: localize("BENEOS.Stream.Offline.Later", "Later"), default: false }),
     rejectClose: false,
   }).catch(() => false)
   if (ja !== true) return false

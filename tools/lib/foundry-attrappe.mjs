@@ -162,6 +162,7 @@ export function installiereFoundry({ einstellungen = {} } = {}) {
     body: { appendChild() {} },
     querySelector: () => null,
     querySelectorAll: () => [],
+    getElementById: () => null,
   };
   g.ui = {
     notifications: {
