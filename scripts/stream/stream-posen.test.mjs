@@ -1008,6 +1008,235 @@ abschnitt("Die Waisenpruefung fragt die Liste und nicht das Tor")
   // hier eine Textsuche nach `=== false`.
 }
 
+// ---------------------------------------------------------------------------
+abschnitt("stre-T-684: eine Kreatur, die das Tor nicht traegt, installiert nicht still")
+/*
+ * Gemessen am 01.12. und 05.12.2026: fuer `000-srd_priest` geben Posenliste,
+ * Token und Draufsicht am Tor 404. Der Install schrieb trotzdem Akteur und
+ * Journal mit Toradressen, die nie laden, und der Kunde sah nichts.
+ *
+ * Die Regel hat DREI Ausgaenge, wie alles in `stream-posen.mjs`: nur ein
+ * belegtes "fehlt" (Liste UND Token 404) haelt den Install an. Ein Netzfehler
+ * oder eine Abweisung ist "nicht geprueft" und laesst ihn wie bisher laufen,
+ * sonst verloere ein Kunde mit wackliger Leitung eine Kreatur.
+ */
+{
+  const g = gleichMit("T-684")
+  const KENNUNG = "000-t684_wesen"
+  const REL = `beneos_ct_${KENNUNG}`
+  const NAME = `${KENNUNG}-1-token.webp`
+  const LISTE = assetUrl(REL, "", "_posen.json")
+  const TOKEN = assetUrl(REL, "", NAME)
+  // Vor dem Bau gibt es die Funktion nicht; der Satz soll dann rot zaehlen
+  // und nicht abstuerzen.
+  const amTor = posen.kreaturAmTor ?? (async () => "fehlt")
+  function stelle({ liste = false, token = false } = {}) {
+    NETZ.delete(LISTE)
+    NETZ.delete(TOKEN)
+    if (liste) {
+      NETZ.set(LISTE, { bytes: bytesVon(JSON.stringify({
+        release: REL, kennung: KENNUNG,
+        tokenbilder: { 1: { tokenized: { pfad: NAME }, topdown: null } },
+      })) })
+    }
+    if (token === true) NETZ.set(TOKEN, { bytes: bytesVon("bild") })
+    else if (token) NETZ.set(TOKEN, token)
+    posen.posenVergessen()
+    nimmAbrufe()
+    meldungen.length = 0
+  }
+
+  // Ohne Token am Tor: die Liste allein genuegt, das Token wird nicht gefragt.
+  stelle({ liste: true })
+  g("Liste da: true", await amTor(REL, NAME), true)
+  g("und das Token wird nicht gefragt",
+    nimmAbrufe().filter((a) => a.adresse.split("?")[0] === TOKEN).length, 0)
+  stelle()
+  g("Liste 404 und Token 404: false", await amTor(REL, NAME), false)
+  stelle({ token: true })
+  g("Liste 404, Token da (Altbestand): true", await amTor(REL, NAME), true)
+  stelle({ token: { bytes: bytesVon("gif"), kopf: { "x-beneos-denied": "key" } } })
+  g("Token abgewiesen: null, nicht false", await amTor(REL, NAME), null)
+  stelle({ token: { bytes: bytesVon("x"), kopf: { "x-beneos-offline": "1" } } })
+  g("Token aus dem Offline-Rueckweg: null", await amTor(REL, NAME), null)
+  stelle()
+  {
+    const echt = globalThis.fetch
+    globalThis.fetch = async (u, o) => {
+      if (String(u).split("?")[0] === TOKEN) throw new TypeError("kein Netz")
+      return echt(u, o)
+    }
+    try {
+      g("Netzfehler am Token: null, nicht false", await amTor(REL, NAME), null)
+    } finally {
+      globalThis.fetch = echt
+    }
+  }
+  // Entscheidend ist das Token, nicht der Grund, warum die Liste fehlt.
+  stelle()
+  {
+    const echt = globalThis.fetch
+    globalThis.fetch = async (u, o) => {
+      if (String(u).split("?")[0] === LISTE) throw new TypeError("kein Netz")
+      return echt(u, o)
+    }
+    try {
+      g("Liste mit Netzfehler, Token 404: false", await amTor(REL, NAME), false)
+    } finally {
+      globalThis.fetch = echt
+    }
+  }
+  stelle()
+  g("ohne Tokennamen: null", await amTor(REL, ""), null)
+  stelle()
+  EINSTELLUNGEN[SETTING.key] = ""
+  try {
+    g("ohne Schluessel: null", await amTor(REL, NAME), null)
+    g("und ohne Abruf", nimmAbrufe().length, 0)
+  } finally {
+    EINSTELLUNGEN[SETTING.key] = SCHLUESSEL
+  }
+
+  // --- am echten importTokenToCompendium ----------------------------------
+  const cloudT = new BeneosCloud()
+  const packLog = []
+  const pack = (id) => ({
+    collection: id,
+    configure: async (o) => { packLog.push(`${id.split("_").at(-1)}:${o.locked ? "zu" : "auf"}`) },
+    getIndex: async () => [],
+    importDocument: async () => { packLog.push("schreibt") },
+  })
+  const packsVorher = game.packs
+  const systemVorher = game.system
+  const beneosVorher = game.beneos
+  game.packs = new Map([
+    ["world.beneos_module_actors", pack("world.beneos_module_actors")],
+    ["world.beneos_module_journal", pack("world.beneos_module_journal")],
+  ])
+  game.system = { id: "dnd5e" }
+  const schluss = []
+  game.beneos = { ...(game.beneos ?? {}), cloudWindowV2: { notifyInstallEnded: (k, ok) => schluss.push(`${k}|${ok}`) } }
+  let ordner = 0
+  const appsVorher = foundry.applications.apps
+  foundry.applications.apps = { FilePicker: { implementation: { createDirectory: async () => { ordner++ } } } }
+  /*
+   * DER HALTEPUNKT. Hinter dem Anlegen der Ordner beginnt die Schreibarbeit,
+   * die diese Attrappe nicht traegt. Die Bilderliste wirft beim Zaehlen, und
+   * genau dieses Werfen heisst hier "der Install lief wie heute weiter".
+   * Der Torabgleich liest nur den ersten Eintrag und zaehlt nicht.
+   */
+  const daten = (datei = NAME) => ({
+    actorJSON: { name: "Pruefwesen" },
+    journalJSON: {},
+    tokenImages: { 0: { token: { filename: datei } }, get length() { throw new Error("HALT-T684") } },
+  })
+  async function fahre(isBatch = false, datei = NAME) {
+    ordner = 0
+    packLog.length = 0
+    schluss.length = 0
+    meldungen.length = 0
+    cloudT.importErrors = []
+    let weiter = false
+    // Die Attrappe gibt sonst nur den Schluessel zurueck; hier soll der Name
+    // der Kreatur in der Meldung sichtbar sein.
+    const formatVorher = game.i18n.format
+    game.i18n.format = (k, d) => (d?.name ? `${k}|${d.name}` : k)
+    try {
+      await cloudT.importTokenToCompendium({ [KENNUNG]: daten(datei) }, undefined, isBatch)
+    } catch (e) {
+      if (String(e?.message) !== "HALT-T684") throw e
+      weiter = true
+    } finally {
+      game.i18n.format = formatVorher
+    }
+    return {
+      weiter,
+      ordner,
+      packs: packLog.join(","),
+      schluss: schluss.join(","),
+      fehler: meldungen.filter((m) => m.art === "error").map((m) => m.text).join("|"),
+      tor: nimmAbrufe().filter((a) => a.adresse.split("?")[0] === TOKEN).length,
+    }
+  }
+
+  try {
+    stelle()
+    cloudT.pendingCanvasDrops.set(KENNUNG, [{ sceneId: "s1", variantIndex: 1, x: 0, y: 0 }])
+    let r = await fahre()
+    g("ohne Liste und Token: der Install laeuft nicht weiter", r.weiter, false)
+    g("es wird kein Ordner angelegt", r.ordner, 0)
+    g("das Kompendium wird geoeffnet, nicht beschrieben und wieder gesperrt",
+      r.packs, "actors:auf,journal:auf,actors:zu,journal:zu")
+    g("der Kunde sieht genau eine Meldung, und es ist diese, mit dem Namen der Kreatur",
+      r.fehler, "BENEOS.Cloud.Notification.CreatureNotAvailable|Pruefwesen")
+    g("die Karte springt zurueck", r.schluss, `${KENNUNG}|false`)
+    g("ein wartender Wurf auf die Leinwand wird verworfen", cloudT.pendingCanvasDrops.has(KENNUNG), false)
+
+    stelle()
+    r = await fahre(false, "../boese-1-token.webp")
+    g("ein Tokenname, der keine Adresse werden darf, wird nicht gefragt",
+      `${r.weiter}|${r.fehler}|${nimmAbrufe().filter((a) => a.adresse.includes("boese")).length}`, "true||0")
+
+    stelle({ liste: true })
+    r = await fahre()
+    g("mit Liste: der Install laeuft wie heute", `${r.weiter}|${r.ordner}|${r.fehler}`, "true|4|")
+    g("und fragt das Token nicht eigens", r.tor, 0)
+
+    stelle({ token: true })
+    r = await fahre()
+    g("ohne Liste, mit Token (Altbestand): der Install laeuft wie heute",
+      `${r.weiter}|${r.ordner}|${r.fehler}`, "true|4|")
+
+    stelle({ token: { bytes: bytesVon("gif"), kopf: { "x-beneos-denied": "key" } } })
+    r = await fahre()
+    g("ohne Liste, Token abgewiesen: der Install laeuft wie heute",
+      `${r.weiter}|${r.ordner}|${r.fehler}`, "true|4|")
+
+    stelle()
+    EINSTELLUNGEN[SETTING.mode] = false
+    try {
+      r = await fahre()
+      g("ohne Streaming: der Install laeuft wie heute und fragt das Tor nicht",
+        `${r.weiter}|${r.ordner}|${r.tor}`, "true|4|0")
+    } finally {
+      EINSTELLUNGEN[SETTING.mode] = true
+    }
+
+    stelle()
+    // Der Zaehler des Stapels: ohne ihn kommt die Bilanz am Ende nie.
+    let gezaehlt = 0
+    const zaehlerVorher = cloudT.updateInstalledAssets
+    cloudT.updateInstalledAssets = () => { gezaehlt++ }
+    try {
+      r = await fahre(true)
+    } finally {
+      cloudT.updateInstalledAssets = zaehlerVorher
+    }
+    g("im Stapel erreicht sie den Zaehler genau einmal", gezaehlt, 1)
+    g("im Stapel: kein Ordner, kein Riegel, eine Meldung",
+      `${r.weiter}|${r.ordner}|${r.packs}|${r.fehler}`,
+      "false|0||BENEOS.Cloud.Notification.CreatureNotAvailable|Pruefwesen")
+    g("und die Stapelbilanz zaehlt sie",
+      cloudT.importErrors.map((e) => `${e?.kind}|${e?.key}`).join(","), `token|${KENNUNG}`)
+  } finally {
+    game.packs = packsVorher
+    game.system = systemVorher
+    game.beneos = beneosVorher
+    foundry.applications.apps = appsVorher
+    NETZ.delete(LISTE)
+    NETZ.delete(TOKEN)
+    posen.posenVergessen()
+  }
+
+  for (const lang of ["en", "de", "fr", "es", "it", "pt-BR", "pt-PT", "pl", "cs", "ca",
+                      "ja", "ko", "zh-TW", "ru"]) {
+    const d = JSON.parse(readFileSync(join(hier, "..", "..", "lang", `${lang}.json`), "utf8"))
+    const t = d["BENEOS.Cloud.Notification.CreatureNotAvailable"]
+    g(`${lang} traegt die Meldung mit Namen und ohne Gedankenstrich`,
+      typeof t === "string" && t.includes("{name}") && !/[–—]/.test(t), true)
+  }
+}
+
 /*
  * DIE ZAHL KOMMT AUS DER LISTE UND NICHT AUS DEM TEXT.
  *

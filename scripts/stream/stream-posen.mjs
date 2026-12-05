@@ -193,6 +193,60 @@ export async function posenliste(release) {
   })
 }
 
+/**
+ * TRAEGT DAS TOR DIESE KREATUR UEBERHAUPT? Gefragt vor dem Install, stre-T-684.
+ *
+ * Gemessen am 01.12. und 05.12.2026: fuer `000-srd_priest` geben Posenliste,
+ * Token und Draufsicht am Tor 404, die Cloud liefert den Datensatz trotzdem
+ * aus. Der Install schrieb dann Akteur und Journal mit Adressen, die nie
+ * laden, und der Kunde sah nach dem Klick nichts.
+ *
+ * Drei Antworten, wie ueberall in dieser Datei:
+ *
+ *   true    die Liste ist da, oder das Token liegt am Tor (Altbestand aus der
+ *           Zeit vor der Posenliste)
+ *   false   ohne lesbare Liste gibt das Token unter dem Namen der Cloud 404:
+ *           belegt nicht da
+ *   null    nicht geprueft: kein Schluessel, kein Name, Netzfehler,
+ *           Abweisung, Offline-Rueckweg, ein anderer Status am Token
+ *
+ * Entscheidend ist das TOKEN, die Liste ist nur der schnelle Weg zu `true`.
+ * Warum die Liste fehlt (404, Netzfehler, Abweisung, kaputt), spielt fuer
+ * `false` deshalb keine Rolle: gibt das Token 404, zeigte der Prototyp der
+ * Kreatur auf genau diese Adresse, und sie laedt nie (Kalt-Review T-684).
+ *
+ * Nur `false` darf einen Install anhalten. Ein `null` als "fehlt" zu lesen
+ * naehme einem Kunden mit wackliger Leitung eine Kreatur weg, und ueber die
+ * Rechte entscheidet ohnehin die Cloud mit `get_token`.
+ *
+ * Das Token wird nur gefragt, wenn keine Liste da ist; mit Liste kostet die
+ * Frage nichts, denn die Liste holt der Install ohnehin. Den Namen nennt der
+ * Aufrufer aus der Antwort der Cloud; er wird hier nicht gebildet.
+ */
+export async function kreaturAmTor(release, tokenName) {
+  if (await posenliste(release)) return true
+  const name = String(tokenName || "")
+  if (!name || !streamKey()) return null
+  try {
+    // Durch den gepatchten Abruf, wie die Liste: Vorrat, Frist und
+    // Verbindungswaechter gelten auch hier.
+    const antwort = await fetch(assetUrl(release, "", name))
+    // Gebraucht wird nur der Status, gelesen wird der Rumpf trotzdem ganz:
+    // ein abgebrochener Rumpf liesse den Abrufplatz im gepatchten Abruf bis
+    // zur Frist belegt und meldete eine Zeitueberschreitung, die es nie gab
+    // (`rumpfBeobachten` in stream-fetch.mjs, Kalt-Review T-684). Gefragt
+    // wird nur ohne Liste, also selten.
+    try { await antwort.arrayBuffer() } catch (_) { /* der Status steht schon fest */ }
+    if (antwort.status === 404) return false
+    if (antwort.ok && !antwort.headers.get("x-beneos-denied")
+        && !antwort.headers.get("x-beneos-offline")) return true
+    return null
+  } catch (_) {
+    // Kein Netz ist "nicht geprueft" und nicht "fehlt".
+    return null
+  }
+}
+
 function aufDerForge() {
   return typeof ForgeVTT !== "undefined" && ForgeVTT?.usingTheForge === true
 }

@@ -12,6 +12,7 @@ import { packNeedsV14Migration, migrateActorForV14 } from "./cloud-v2/beneos-v14
 import {
   ansichtGeprueft,
   journalbildImSpiegel,
+  kreaturAmTor,
   posenliste,
   posenVergessen,
   tokenbildImSpiegel,
@@ -2132,6 +2133,29 @@ export class BeneosCloud {
       game.i18n.format("BENEOS.Cloud.Notification.InstallFailed", { name: key })
     )
     game.beneos?.cloudWindowV2?.notifyInstallEnded?.(key, false)
+  }
+
+  // stre-T-684: die Kreatur ist am Tor noch nicht zu haben, und der Install
+  // hat deshalb nichts geschrieben. Ein eigener Satz und nicht InstallFailed:
+  // erneut versuchen hilft hier erst, wenn die Dateien nachgeliefert sind.
+  // Die Karte springt zurueck wie bei meldeInstallationGescheitert, ein
+  // wartender Wurf auf die Leinwand wird verworfen, und im Stapel geht sie
+  // in importErrors und in den Zaehler, damit die Bilanz am Ende kommt.
+  meldeKreaturNichtVerfuegbar(key, tokenData, isBatch = false) {
+    if (!key) return
+    const name = String(tokenData?.actorJSON?.name || "") || key
+    console.warn(`[Beneos Cloud] Token ${key}: neither pose list nor token image at the gate; nothing installed.`)
+    ui.notifications.error(
+      game.i18n.format("BENEOS.Cloud.Notification.CreatureNotAvailable", { name })
+    )
+    game.beneos?.cloudWindowV2?.notifyInstallEnded?.(key, false)
+    this.discardPendingCanvasDrops(key)
+    if (isBatch) {
+      this.importErrors.push({ kind: "token", key, missing: ["not available yet"] })
+      // Wie _beneosSkipKreatur: im Stapel muss jede Kreatur den Zaehler
+      // erreichen, sonst kommt die Stapelbilanz nie (Kalt-Review T-684).
+      this.updateInstalledAssets()
+    }
   }
 
   // Wave B-9-fix-41: cloud item / spell dropped on a character sheet.
@@ -4309,6 +4333,29 @@ export class BeneosCloud {
       const posenVorab = streamt
         ? await posenliste(`${KREATUR_PRAEFIX}${tokenKey}`)
         : null
+      /*
+       * KEINE LISTE UND KEIN TOKEN AM TOR: NICHT INSTALLIEREN, stre-T-684.
+       *
+       * Die Cloud kann eine Kreatur ausliefern, deren Dateien der Spiegel
+       * noch nicht traegt (gemessen an `000-srd_priest`, 01.12. und
+       * 05.12.2026). Ohne diese Frage entstanden Akteur und Journal mit
+       * Adressen, die nie laden, und der Klick blieb fuer den Kunden ohne
+       * Ergebnis. Die Frage steht VOR dem ersten Ordner, also vor jeder
+       * Datei und jedem Dokument; nur das Entsperren der Kompendien liegt
+       * davor, und das finally sperrt sie wieder. Nur ein belegtes "fehlt"
+       * (Token 404) haelt an; "nicht geprueft" installiert wie bisher, die
+       * Begruendung steht an `kreaturAmTor`.
+       */
+      if (streamt && posenVorab === null) {
+        const erstesToken = tokenData?.tokenImages?.[0]?.token?.filename
+        const amTor = _beneosKreaturDateiOk(erstesToken)
+          ? await kreaturAmTor(`${KREATUR_PRAEFIX}${tokenKey}`, erstesToken)
+          : null
+        if (amTor === false) {
+          this.meldeKreaturNichtVerfuegbar(tokenKey, tokenData, isBatch)
+          continue
+        }
+      }
       try {
         await foundry.applications.apps.FilePicker.implementation.createDirectory("data", "beneos_assets");
       } catch (err) {
