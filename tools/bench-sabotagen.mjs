@@ -50,7 +50,7 @@ import { tmpdir } from "node:os"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFileSync } from "node:child_process"
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS } from "./lib/kindlauf.mjs"
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs"
 import { ersetze } from "./lib/ersetze.mjs"
 
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..")
@@ -704,19 +704,27 @@ const log = (...teile) => rohLog(...teile.map((t) => (typeof t === "string" ? ma
 const kinder = new Set()
 const kopien = []
 
-function fahre(verzeichnis, bench, extra = {}) {
+// Jede Dauer je Bench, fuer die Dauerzeile unter der Benchzeile (MO-132).
+const dauern = new Map()
+async function fahre(verzeichnis, bench, extra = {}) {
   const b = BENCHES[bench]
-  return fahreKind(verzeichnis, BENCHDATEI(bench), {
+  const r = await fahreKind(verzeichnis, BENCHDATEI(bench), {
     zeitgrenze: ZEITGRENZE_MS, kinder,
     ...(b.rot ? { rotPraefixe: b.rot } : {}),
     ...(b.ok ? { okPraefixe: b.ok } : {}),
     ...extra,
   })
+  if (!dauern.has(bench)) dauern.set(bench, [])
+  dauern.get(bench).push({ ms: r.ms, getoetet: r.getoetet })
+  return r
 }
 
 function neueKopie(praefix) {
   const d = mkdtempSync(join(tmpdir(), praefix))
   kopien.push(d)
+  // MO-132: wird der Laeufer selbst getoetet, raeumt die Nachlese des
+  // naechsten Laufs die Kopie anhand dieser Marke ab.
+  markiere(d)
   return d
 }
 
@@ -765,16 +773,13 @@ function kopiereBaum(ziel) {
 
 function raeumeAb() {
   for (const d of kopien) {
-    try {
-      rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
-    } catch (e) {
-      if (existsSync(d)) log(`REST nicht abgeraeumt: ${d} (${e && e.code})`)
-    }
+    const rest = raeume(d)
+    if (rest) log(`REST nicht abgeraeumt: ${d} (${rest})`)
   }
 }
 
 async function abbrechen(rc) {
-  const enden = [...kinder].map((k) => new Promise((fertig) => { k.once("exit", fertig); k.kill() }))
+  const enden = [...kinder].map((k) => new Promise((fertig) => { k.once("exit", fertig); toete(k) }))
   await Promise.race([Promise.all(enden), new Promise((r) => setTimeout(r, 3000))])
   raeumeAb()
   process.exit(rc)
@@ -842,6 +847,9 @@ async function main() {
   }
 
   gitUmgebung()
+  // MO-132: Reste von Laeufern, die selbst getoetet wurden, nur mit Marke einer toten PID.
+  const nachgelesen = nachlese()
+  if (nachgelesen.length > 0) log(`NACHLESE: ${nachgelesen.length} Rest(e) getoeteter Laeufer abgeraeumt`)
   let befund = 0
   let nichtPruefbar = 0
   const t0 = Date.now()
@@ -966,6 +974,8 @@ async function main() {
       const proben = BENCHES[bench].art === "zeilen" ? `${grund[bench].gruen.size} Proben` : "Ausgang"
       log(`${bench}: ${proben}, ${zahl} Sabotagen, ${belegt[bench] ?? 0} per Sabotage rot belegt`
         + (aufruf ? `, ${aufruf} Aufrufprobe(n)` : ""))
+      const dauer = dauerZeile(dauern.get(bench))
+      if (dauer) log(`  ${dauer}`)
     }
   } finally {
     raeumeAb()

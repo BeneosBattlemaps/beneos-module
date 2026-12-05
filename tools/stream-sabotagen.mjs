@@ -236,7 +236,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze } from "./lib/kindlauf.mjs";
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 
 // Jede Ausgabe dieses Laeufers geht durch die Maske (stre-T-126). Proben- und
@@ -3842,8 +3842,13 @@ try {
   console.log(e.message);
   process.exit(64);
 }
-function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
-  return fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder });
+// Jede Dauer je Satzdatei, fuer die Dauerzeile unter der Satzzeile (MO-132).
+const dauern = new Map();
+async function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
+  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder });
+  if (!dauern.has(datei)) dauern.set(datei, []);
+  dauern.get(datei).push({ ms: r.ms, getoetet: r.getoetet });
+  return r;
 }
 
 function kopiere(ziel) {
@@ -3952,24 +3957,31 @@ const t0 = Date.now();
 // Jede Kopie einzeln: ein EBUSY unter Windows darf die anderen nicht liegen
 // lassen. Was bleibt, wird genannt. Zweimal gerufen schadet nicht.
 function raeumeAb() {
+  // `raeume` nimmt auch die Besitzermarke mit (MO-132) und nennt nur, was
+  // danach wirklich noch liegt; ein EBUSY fuer ein schon zum Loeschen
+  // vorgemerktes Verzeichnis zaehlt nicht.
   for (const d of [...kopienNeu, ...kopienAlt]) {
-    try {
-      rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    } catch (e) {
-      // Windows meldet EBUSY auch dann, wenn das Verzeichnis nur noch zum
-      // Loeschen vorgemerkt ist und gleich verschwindet; genannt wird nur,
-      // was danach wirklich noch liegt.
-      if (existsSync(d)) console.log(`REST nicht abgeraeumt: ${d} (${e && e.code})`);
-    }
+    const rest = raeume(d);
+    if (rest) console.log(`REST nicht abgeraeumt: ${d} (${rest})`);
   }
 }
+// MO-132: Wird der Laeufer selbst getoetet (unter Windows TerminateProcess,
+// dann laeuft auch `abbrechen` nicht), tragen Kopien und Kind-Temps seine
+// Marke; der naechste Lauf raeumt sie ab, und nur sie.
+function neueKopie(praefix) {
+  const d = mkdtempSync(join(tmpdir(), praefix));
+  markiere(d);
+  return d;
+}
+const nachgelesen = nachlese();
+if (nachgelesen.length > 0) console.log(`NACHLESE: ${nachgelesen.length} Rest(e) getoeteter Laeufer abgeraeumt`);
 // Ein Abbruch per Strg+C oder SIGTERM ueberspringt `finally`; ohne diese zwei
 // Zeilen blieben bis zu acht Kopien von je rund 13 MB im Temp-Verzeichnis
 // (Kaltdurchsicht 15.11.2026).
 async function abbrechen(rc) {
   const enden = [...kinder].map((k) => new Promise((fertig) => {
     k.once("exit", fertig);
-    k.kill();
+    toete(k);
   }));
   // Ein Kind, das nicht endet, haelt den Abbruch nicht auf.
   await Promise.race([Promise.all(enden), new Promise((r) => setTimeout(r, 3000))]);
@@ -3985,7 +3997,7 @@ lauf: try {
   // 0. Die Kopien. Jede steht in ihrer Liste, sobald sie angelegt ist, damit
   // `finally` sie auch dann abraeumt, wenn das Kopieren selbst wirft.
   for (let i = 0; i < PARALLEL; i += 1) {
-    const d = mkdtempSync(join(tmpdir(), "stream-sabotage-"));
+    const d = neueKopie("stream-sabotage-");
     kopienNeu.push(d);
     kopiere(d);
   }
@@ -4001,7 +4013,7 @@ lauf: try {
       basisText[datei] = execFileSync("git", ["-C", WURZEL, "show", `${BASIS}:${datei}`], { encoding: "utf8" });
     }
     for (let i = 0; i < PARALLEL; i += 1) {
-      const d = mkdtempSync(join(tmpdir(), "stream-sabotage-alt-"));
+      const d = neueKopie("stream-sabotage-alt-");
       kopienAlt.push(d);
       kopiere(d);
       for (const satz of SAETZE) {
@@ -4161,6 +4173,8 @@ lauf: try {
     console.log(`${satz}: ${alle.length} Proben (Struktur ${art("[Struktur] ")}, Dokument ${art("[Dokument] ")}), `
       + `${bewacht[satz].size} per Sabotage rot belegt, ${Object.keys(eigen).length} Eigenprobe(n), `
       + `${unbewacht.length} unbewacht, ${zahlSab} Sabotagen${alt}`);
+    const dauer = dauerZeile(dauern.get(SATZDATEI(satz)));
+    if (dauer) console.log(`  ${dauer}`);
     for (const n of ungemessen) console.log(`  NICHT PRUEFBAR ${n}: Ziel einer getoeteten Sabotage`);
     for (const n of unbewacht) {
       befund += 1;

@@ -14,11 +14,11 @@
  * Lauf:  node tools/lib/kindlauf.test.mjs
  */
 
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync, mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, dirname } from "node:path"
+import { join, dirname, basename } from "node:path"
 import { fileURLToPath } from "node:url"
-import { execFile } from "node:child_process"
+import { execFile, spawnSync } from "node:child_process"
 import { pruefstand } from "./foundry-attrappe.mjs"
 
 const p = pruefstand("kindlauf: jeder Ausgang eines Satzprozesses hat genau eine Art")
@@ -41,6 +41,31 @@ const ABSTURZ = skript("absturz.mjs",
 const FLUT = skript("flut.mjs", 'console.log("  ROT  frueh")\nconsole.log("x".repeat(100000))\n')
 const HAENGT = skript("haengt.mjs", 'console.log("  ok   eins")\nsetInterval(() => {}, 1000)\n')
 const CODE3 = skript("code3.mjs", 'console.log("  ok   eins")\nprocess.exit(3)\n')
+// MO-132: ein Kind legt unter os.tmpdir() einen Ordner an und raeumt ihn nie
+// selbst ab, wie ein Satz, der an der Frist getoetet wird, bevor sein
+// exit-Handler laeuft. Den Bericht schreibt es in eine Datei, nicht nach
+// stdout: was ein getoetetes Kind noch druckte, ist kein Ergebnis.
+const TEMPKIND = (ende) => 'import { mkdtempSync, writeFileSync, existsSync } from "node:fs"\n' +
+  'import { tmpdir } from "node:os"\nimport { join } from "node:path"\n' +
+  'const d = mkdtempSync(join(tmpdir(), "probe-"))\nwriteFileSync(join(d, "inhalt.txt"), "x")\n' +
+  'writeFileSync(process.argv[2], JSON.stringify({ d, tmp: tmpdir(), TEMP: process.env.TEMP ?? null, TMP: process.env.TMP ?? null,\n' +
+  '  TMPDIR: process.env.TMPDIR ?? null, marke: existsSync(tmpdir() + ".besitzer") }))\n' + ende
+const TEMPHAENGT = skript("temphaengt.mjs", TEMPKIND("setInterval(() => {}, 1000)\n"))
+const TEMPSAUBER = skript("tempsauber.mjs", TEMPKIND('console.log("  ok   eins")\n'))
+// Ein Halter wie im echten Fall (Kalt-Review MO-132): das Kind startet eine
+// Shell, die Shell ein natives Programm. Stirbt das Kind, stirbt die Shell mit
+// ihm (Job-Objekt von libuv), das Programm lebt als Waise weiter und haelt das
+// Kind-Temp als Arbeitsverzeichnis. Ein Node-Enkel taugt dafuer nicht: er
+// stirbt ueber das Job-Objekt mit, die Probe waere auch ohne Baumkill gruen.
+const HALTER_ZEICHEN = "-w 1327"
+const ENKEL = skript("enkel.mjs", 'import { spawn } from "node:child_process"\nimport { writeFileSync } from "node:fs"\nimport { tmpdir } from "node:os"\n' +
+  `const e = spawn("cmd.exe", ["/c", "ping -n 40 ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
+  '  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))) })\n' +
+  'writeFileSync(process.argv[2], JSON.stringify({ shell: e.pid, tmp: tmpdir() }))\nsetInterval(() => {}, 1000)\n')
+// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile.
+const halter = () => String(spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN}*' } | ForEach-Object { $_.ProcessId }`],
+  { cwd: tmpdir(), env: baustein?.ohneGit?.() ?? process.env, encoding: "utf8", windowsHide: true }).stdout).split(/\s+/).filter(Boolean).map(Number)
 
 const fahre = (datei, zeitgrenze) => baustein
   ? baustein.fahreKind(ordner, datei, zeitgrenze ? { zeitgrenze } : {})
@@ -121,6 +146,76 @@ try {
   // Gegenwert: dieselbe Zeitgrenze toetet einen sauberen Lauf nicht.
   const s2 = await fahre(SAUBER, 30000)
   p.gleich("Zeitgrenze nicht erreicht: Art sauber", art(s2), "sauber")
+
+  // --------------------------------------------------- temp (MO-132)
+  // Unter Windows ist die Toetung an der Frist TerminateProcess: kein
+  // exit-Handler des Kindes laeuft. Aufraeumen muss also fahreKind.
+  p.abschnitt("das Temp eines Satzlaufs (MO-132)")
+  const bericht = (name) => {
+    const f = join(ordner, name)
+    try { return JSON.parse(readFileSync(f, "utf8")) } catch { return null }
+  }
+  const tk = await (baustein ? baustein.fahreKind(ordner, TEMPHAENGT, { zeitgrenze: 6000, args: [join(ordner, "temphaengt.json")] }) : null)
+  const bh = bericht("temphaengt.json")
+  p.gleich("Temp: das haengende Kind lief und schrieb seinen Bericht", bh !== null, true)
+  p.gleich("Temp: das haengende Kind wurde an der Frist getoetet", tk?.getoetet, true)
+  p.gleich("Temp: getoetetes Kind, sein Ordner unter os.tmpdir() liegt danach nicht mehr da", bh ? existsSync(bh.d) : null, false)
+  p.gleich("Temp: das Kind bekam ein eigenes Temp kindlauf-temp-* unter dem Temp des Laeufers",
+    bh ? dirname(bh.tmp) === tmpdir() && basename(bh.tmp).startsWith("kindlauf-temp-") : null, true)
+  p.gleich("Temp: TEMP, TMP und TMPDIR zeigen auf dasselbe eigene Temp",
+    bh ? bh.TEMP === bh.tmp && bh.TMP === bh.tmp && bh.TMPDIR === bh.tmp : null, true)
+  p.gleich("Temp: das eigene Temp traegt waehrend des Laufs eine Besitzermarke", bh?.marke, true)
+  p.gleich("Temp: nach dem Lauf sind Temp und Marke weg",
+    bh ? !existsSync(bh.tmp) && !existsSync(`${bh.tmp}.besitzer`) : null, true)
+  if (bh && existsSync(bh.d)) rmSync(bh.d, { recursive: true, force: true })
+  // Gegenwert: auch ein sauber endendes Kind, das nicht aufraeumt, laesst nichts liegen.
+  const ts = await (baustein ? baustein.fahreKind(ordner, TEMPSAUBER, { args: [join(ordner, "tempsauber.json")] }) : null)
+  const bs = bericht("tempsauber.json")
+  p.gleich("Temp: sauberes Kind endet sauber", ts && art(ts), "sauber")
+  p.gleich("Temp: sauberes Kind, sein Ordner liegt danach nicht mehr da", bs ? existsSync(bs.d) : null, false)
+  if (bs && existsSync(bs.d)) rmSync(bs.d, { recursive: true, force: true })
+  // Die Frist beendet den ganzen Baum: der Halter lebt danach nicht mehr, und
+  // das Temp, das er als Arbeitsverzeichnis hielt, ist samt Marke abgeraeumt.
+  // Nur unter Windows: dort entsteht die Waise, unter POSIX endet die Gruppe.
+  if (process.platform === "win32") {
+    const vorher = halter()
+    const te = await (baustein ? baustein.fahreKind(ordner, ENKEL, { zeitgrenze: 6000, args: [join(ordner, "enkel.json")] }) : null)
+    const be = bericht("enkel.json")
+    const uebrig = halter().filter((h) => !vorher.includes(h))
+    p.gleich("Baum: das Kind startete seine Shell", Number.isInteger(be?.shell), true)
+    p.gleich("Baum: das Kind wurde an der Frist getoetet", te?.getoetet, true)
+    p.gleich("Baum: der Halter lebt nach der Frist nicht mehr", uebrig.length, 0)
+    p.gleich("Baum: das Temp, in dem der Halter stand, ist samt Marke abgeraeumt",
+      be ? existsSync(be.tmp) || existsSync(`${be.tmp}.besitzer`) : null, false)
+    for (const h of uebrig) { try { process.kill(h) } catch { /* schon weg */ } }
+  }
+
+  // Nachlese: ein Laeufer, der selbst getoetet wurde, laesst Kopien und
+  // Temps mit seiner Marke liegen. Der naechste raeumt nur Ordner ab, deren
+  // Marke eine tote PID nennt; ohne Marke oder mit lebender PID bleibt alles.
+  p.abschnitt("Nachlese markierter Reste (MO-132)")
+  const feld = join(ordner, "nachlese")
+  const tote = spawnSync(process.execPath, ["-e", ""]).pid
+  for (const [name, pid] of [["tot", tote], ["lebt", process.pid], ["ohne", null]]) {
+    mkdirSync(join(feld, name, "innen"), { recursive: true })
+    if (pid !== null) writeFileSync(join(feld, `${name}.besitzer`), JSON.stringify({ pid, start: 0 }))
+  }
+  writeFileSync(join(feld, "kaputt.besitzer"), "kein json")
+  mkdirSync(join(feld, "kaputt"))
+  const weg = baustein?.nachlese ? baustein.nachlese(feld) : null
+  p.gleich("Nachlese: die Funktion ist da", typeof baustein?.nachlese, "function")
+  p.gleich("Nachlese: Ordner mit Marke einer toten PID ist abgeraeumt", existsSync(join(feld, "tot")), false)
+  p.gleich("Nachlese: auch seine Marke ist weg", existsSync(join(feld, "tot.besitzer")), false)
+  p.gleich("Nachlese: Ordner mit Marke einer lebenden PID bleibt", existsSync(join(feld, "lebt", "innen")), true)
+  p.gleich("Nachlese: Ordner ohne Marke bleibt", existsSync(join(feld, "ohne", "innen")), true)
+  p.gleich("Nachlese: Ordner mit unlesbarer Marke bleibt", existsSync(join(feld, "kaputt")), true)
+  p.gleich("Nachlese: sie nennt genau den abgeraeumten Ordner", JSON.stringify(weg), JSON.stringify([join(feld, "tot")]))
+
+  p.abschnitt("Dauerzeile je Satz (MO-132)")
+  p.gleich("Dauer: Maximum, Median und getoetete Laeufe",
+    baustein?.dauerZeile?.([{ ms: 1000 }, { ms: 3000, getoetet: true }, { ms: 2000 }]), "Dauer max 3.0 s, Median 2.0 s, 3 Laeufe, 1 getoetet")
+  p.gleich("Dauer: gerade Zahl, Median aus der Mitte", baustein?.dauerZeile?.([{ ms: 1000 }, { ms: 4000 }]), "Dauer max 4.0 s, Median 2.5 s, 2 Laeufe")
+  p.gleich("Dauer: ohne Lauf keine Zeile", baustein?.dauerZeile?.([]), null)
 
   // Der Laeufer selbst, nicht nur der Baustein: eine Toetung endet mit rc 2,
   // und kein Schluessel steht in seiner Ausgabe. Je 2 bis 4 s.
