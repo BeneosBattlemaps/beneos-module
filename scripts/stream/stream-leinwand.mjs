@@ -114,6 +114,9 @@ export function leinwandFelder(art, doc, felder = LEINWAND_FELDER[art]) {
  */
 function felderImSchema(art, klasse) {
   const felder = LEINWAND_FELDER[art]
+  // Eine Art ohne Leinwandfelder hat nichts zu filtern; ohne diese Zeile warf
+  // der Nachzug je Dokument einen verschluckten TypeError (Kalt-Review stre-T-860).
+  if (!felder) return felder
   const schema = klasse?.schema
   if (typeof schema?.getField !== "function") return felder
   return felder.filter((pfad) => !!schema.getField(pfad.split(".")[0]))
@@ -472,8 +475,17 @@ export function installFremdLeser() {
  */
 export function zeichenNachziehen() {
   let zahl = 0
+  // Nur die Felder, die das Schema der Art fuehrt, wie im Einbau
+  // (stre-T-860, Befund B3 aus stre-T-068). Die volle Liste las unter Foundry
+  // 14 die veralteten Getter Scene#background und Scene#foreground, jeder
+  // Takt loggte zwei Verfallswarnungen je Szene, und ab Foundry 16 fehlen die
+  // Getter. Verzweigt nach Faehigkeit, nicht nach Version, wie stre-T-850:
+  // Foundry 14 traegt Hintergrund und Vordergrund in den Stufen (`Level`),
+  // Foundry 13 im Szenenschema, dort bleibt alles wie bisher.
+  const felderJe = {}
+  const felder = (art) => (felderJe[art] ??= felderImSchema(art, globalThis.CONFIG?.[art]?.documentClass))
   const besuche = (art, doc) => {
-    try { zahl += leinwandFelder(art, doc) } catch (_) { /* naechstes Dokument */ }
+    try { zahl += leinwandFelder(art, doc, felder(art)) } catch (_) { /* naechstes Dokument */ }
     for (const [feld, unterart] of Object.entries(EINGEBETTET[art] ?? {})) {
       for (const kind of doc?.[feld] ?? []) besuche(unterart, kind)
     }
