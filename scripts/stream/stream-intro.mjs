@@ -121,12 +121,15 @@ export async function explainOnce() {
   // wie der Knopf, naemlich gelesen. Ohne diese Zeile wirft DialogV2 beim
   // Schliessen, und die Erklaerung kaeme bei jedem Weltstart wieder.
   // Beneos-Dialogstil und kein Icon neben "Got it" (stre-T-868, stream-dialog.mjs).
+  // action "yes": `.beneos-confirm` faerbt nur diese Aktion gold, und "Got it"
+  // ist der einzige, also der Hauptknopf (Betreiberentscheid 05.12.2026). Der
+  // Rueckgabewert von prompt wird hier nicht ausgewertet.
   dialogStil()
   const gezeigt = await D.prompt({
     classes: BESTAETIGUNG,
     window: { title: t("BENEOS.Stream.Intro.Title") },
     content: `<div class="${INHALT}">${content}</div>`,
-    ok: knopf({ label: t("BENEOS.Stream.Intro.Ok") }),
+    ok: knopf({ label: t("BENEOS.Stream.Intro.Ok"), action: "yes" }),
     rejectClose: false,
   }).then(() => true).catch(() => false)
 

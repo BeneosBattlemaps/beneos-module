@@ -3356,7 +3356,7 @@ const SABOTAGEN = [
   { satz: "rueckfall", ziel: ["T-788 410: Kennung fehlt"], ersetze: [[INSTALL, "response.status === 404 || response.status === 410 ? \"fehlt\"", "response.status === 404 ? \"fehlt\""]] }, // MO-124 f
   // stre-T-868: Rueckfragen des Streamteils ohne Icon neben der Beschriftung,
   // Intro und Offline-Rueckfrage im Beneos-Bestaetigungsdialog (stream-dialog.mjs).
-  { satz: "dialog-icons", ziel: ["[Struktur] jeder confirm und prompt unter scripts/stream gibt jedem Knopf icon \"\"","Intro: Knopf ok ohne Icon"], ersetze: [["scripts/stream/stream-intro.mjs", "    ok: knopf({ label: t(\"BENEOS.Stream.Intro.Ok\") }),", "    ok: { label: t(\"BENEOS.Stream.Intro.Ok\") },"]] },
+  { satz: "dialog-icons", ziel: ["[Struktur] jeder confirm und prompt unter scripts/stream gibt jedem Knopf icon \"\"","Intro: Knopf ok ohne Icon"], ersetze: [["scripts/stream/stream-intro.mjs", "    ok: knopf({ label: t(\"BENEOS.Stream.Intro.Ok\"), action: \"yes\" }),", "    ok: { label: t(\"BENEOS.Stream.Intro.Ok\"), action: \"yes\" },"]] },
   { satz: "dialog-icons", ziel: ["[Struktur] jeder confirm und prompt unter scripts/stream gibt jedem Knopf icon \"\"","Offline-Rueckfrage: Knopf yes ohne Icon"], ersetze: [["scripts/stream/stream-offline.mjs", "    yes: knopf({ label: localize(\"BENEOS.Stream.Offline.FetchNow\", \"Fetch now\"), default: true }),", "    yes: { label: localize(\"BENEOS.Stream.Offline.FetchNow\", \"Fetch now\"), default: true },"]] },
   { satz: "dialog-icons", ziel: ["[Struktur] jeder confirm und prompt unter scripts/stream gibt jedem Knopf icon \"\"","Offline-Rueckfrage: Knopf no ohne Icon"], ersetze: [["scripts/stream/stream-offline.mjs", "    no: knopf({ label: localize(\"BENEOS.Stream.Offline.Later\", \"Later\"), default: false }),", "    no: { label: localize(\"BENEOS.Stream.Offline.Later\", \"Later\"), default: false },"]] },
   { satz: "dialog-icons", ziel: ["Intro: traegt beneos-confirm","Intro: traegt beneos-cloud-app"], ersetze: [["scripts/stream/stream-intro.mjs", "  const gezeigt = await D.prompt({\n    classes: BESTAETIGUNG,\n", "  const gezeigt = await D.prompt({\n"]] },
@@ -3379,6 +3379,9 @@ const SABOTAGEN = [
   { satz: "dialog-icons", ziel: ["[Struktur] jeder confirm und prompt unter scripts/stream gibt jedem Knopf icon \"\""], ersetze: [["scripts/stream/stream-zz-sabotage.mjs", null, "export const f = (D) => D.input({ ok: { label: \"a\" } })\n"]] },
   // Die Ausnahme fuer stream-scene-ui.mjs gilt nur fuer den V1-Stand (Kalt-Review stre-T-868).
   { satz: "dialog-icons", ziel: ["[Struktur] jeder confirm und prompt unter scripts/stream gibt jedem Knopf icon \"\""], ersetze: [["scripts/stream/stream-scene-ui.mjs", "  const bestaetigt = await Dialog.confirm({", "  const bestaetigt = await foundry.applications.api.DialogV2.confirm({", 2, 1]] },
+  // Haupt- und Nebenknopf (Betreiberentscheid 05.12.2026 nach den Bildern).
+  { satz: "dialog-icons", ziel: ["Intro: Got it ist der Hauptknopf (action yes)"], ersetze: [["scripts/stream/stream-intro.mjs", "    ok: knopf({ label: t(\"BENEOS.Stream.Intro.Ok\"), action: \"yes\" }),", "    ok: knopf({ label: t(\"BENEOS.Stream.Intro.Ok\") }),"]] },
+  { satz: "dialog-icons", ziel: ["Offline-Rueckfrage: Later bleibt Nebenknopf (nicht action yes)"], ersetze: [["scripts/stream/stream-offline.mjs", "    no: knopf({ label: localize(\"BENEOS.Stream.Offline.Later\", \"Later\"), default: false }),", "    no: knopf({ label: localize(\"BENEOS.Stream.Offline.Later\", \"Later\"), default: false, action: \"yes\" }),"]] },
 ];
 
 /*

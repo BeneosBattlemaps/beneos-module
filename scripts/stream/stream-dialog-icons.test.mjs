@@ -142,6 +142,9 @@ abschnitt("Intro (A1)")
   const { explainOnce } = await import("./stream-intro.mjs")
   await explainOnce()
   pruefeLauf("Intro", "prompt", ["ok"])
+  // `.beneos-confirm` faerbt nur `data-action="yes"` gold; der einzige Knopf
+  // der Erklaerung ist ihr Hauptknopf (Betreiberentscheid 05.12.2026).
+  gleich("Intro: Got it ist der Hauptknopf (action yes)", spur.find((s) => s.art === "prompt")?.angaben?.ok?.action, "yes")
 }
 
 abschnitt("Offline-Rueckfrage (A2)")
@@ -155,6 +158,7 @@ abschnitt("Offline-Rueckfrage (A2)")
   gleich("Offline-Rueckfrage: Nein heisst nichts holen", ergebnis, false)
   pruefeLauf("Offline-Rueckfrage", "confirm", ["yes", "no"])
   gleich("Offline-Rueckfrage: Fetch now bleibt der Standard", spur.find((s) => s.art === "confirm")?.angaben?.yes?.default, true)
+  gleich("Offline-Rueckfrage: Later bleibt Nebenknopf (nicht action yes)", spur.find((s) => s.art === "confirm")?.angaben?.no?.action !== "yes", true)
 }
 
 ende()
