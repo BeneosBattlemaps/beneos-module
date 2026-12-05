@@ -568,6 +568,12 @@ if (typeof nachzugRiegelNehmenNachRuecklauf === "function") {
   t.gleich("W5: endet der Ruecklauf nicht in der Frist, sagt der Nachzug ab", dritte, "")
   t.gleich("W5: die Frist begrenzt das Warten", Date.now() - anfang < 1000, true)
   t.gleich("W5: das Ende der Frist wird gemeldet", dritteZeilen.some((z) => z.includes("gab den Riegel nicht frei")), true)
+  // stre-T-867: GENAU EINE ZEILE, UND SIE TRIFFT ZU. Bis dahin folgte der
+  // Warnung ein zweiter Versuch, der den Riegel weiter besetzt fand und
+  // "laeuft schon in einer anderen Sitzung" meldete, obwohl der Ruecklauf ihn
+  // hielt und kein Adressnachzug; dieselbe Zeile stand schon vor dem Warten.
+  t.gleich("T-867: nach abgelaufener Frist steht genau eine Zeile, die Warnung zum Ruecklauf",
+    dritteZeilen.filter((z) => z.includes("Beneos Stream")).map((z) => z.includes("gab den Riegel nicht frei")).join(","), "true")
   einstellungen[SETTING.nachzugRiegel] = ""
 
   /*
