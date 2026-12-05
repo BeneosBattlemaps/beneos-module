@@ -48,7 +48,7 @@ import { beimWeltstart, meldeFehlendenVorrat, meldeVerfall, karteZusagen, karteL
          istZugesagt, alleKarten, vorratsstand, verfallsstand, pruefeVorrat, VERFALL_TAGE,
          karteZuSzene, szenenzustand, zustandAusCache, warmeZustaende, ziehZustandNach,
          schalteKarte, verwaisteLoesen, geteilteLuecken, geteilteWaisen, geteilterStand, indexVergessen,
-         vorratHeilen, warnungGezaehlt, kreaturenNachziehen, sollNachziehen } from "./stream-offline.mjs"
+         vorratHeilen, warnungGezaehlt, kreaturenNachziehen, sollNachziehen, kontingentMessen } from "./stream-offline.mjs"
 
 Hooks.once("init", () => {
   registerStreamSettings()
@@ -426,6 +426,10 @@ async function weltstartStream() {
   } else {
     zusage = await sichereSpeicher()
   }
+
+  // stre-T-878: einmal je Weltstart den Browserspeicher messen, damit die
+  // Anzeige oben rechts und das Kontextmenue gleich die ehrliche Grenze lesen.
+  await kontingentMessen()
 
   const store = await storeStatus()
   console.log(

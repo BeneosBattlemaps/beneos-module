@@ -404,7 +404,10 @@ abschnitt("Fenster und Weltstart melden dieselbe Lage gleich")
  */
 abschnitt("Kontingent: sieben Gigabyte fuer jeden Kunden")
 {
-  const { kontingent } = await import("./stream-offline.mjs")
+  const { kontingent, kontingentVergessenFuerPruefsatz } = await import("./stream-offline.mjs")
+  // Ohne Messung des Browserspeichers (stre-T-878): ein frueherer Abschnitt hat
+  // eine Attrappe mit 15 Bytes gemessen, die gilt hier nicht.
+  kontingentVergessenFuerPruefsatz?.()
   const GIB = 1024 * 1024 * 1024
   const hatte = Object.prototype.hasOwnProperty.call(globalThis, "BeneosStream")
   const vorher = globalThis.BeneosStream
@@ -419,6 +422,102 @@ abschnitt("Kontingent: sieben Gigabyte fuer jeden Kunden")
   } finally {
     if (hatte) globalThis.BeneosStream = vorher
     else delete globalThis.BeneosStream
+  }
+}
+
+/**
+ * stre-T-878, Betreiberentscheid 05.12.2026: das Kontingent ist der kleinere
+ * Wert aus sieben Gigabyte und 0,7 x tatsaechlichem Browserspeicher. Leiste,
+ * Zusage-Pruefung und Meldung QuotaExceeded nennen denselben Wert.
+ *
+ * Zwei Werte: 10 GiB Browserspeicher geben 7, 6 GiB geben 4,2. Ohne API und
+ * bei einem Wurf vor jeder Messung 7. Ein Wurf nach einer Messung laesst den
+ * gemessenen Wert stehen.
+ */
+abschnitt("Kontingent: kleinerer Wert aus 7 GB und 0,7 x Browserspeicher (stre-T-878)")
+{
+  const mod = await import("./stream-offline.mjs")
+  const { kontingent, kontingentMessen, kontingentVergessenFuerPruefsatz, vorratsanzeige, vorratsstand } = mod
+  const GIB = 1024 * 1024 * 1024
+  const vorherNav = Object.getOwnPropertyDescriptor(globalThis, "navigator")
+  const browser = (schaetzung) => Object.defineProperty(globalThis, "navigator", {
+    configurable: true, value: { storage: { estimate: schaetzung } } })
+  const ohneNavigator = () => {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: undefined })
+  }
+  const gib = (n) => Math.round((n / GIB) * 100) / 100
+  const messen = async (quota) => {
+    kontingentVergessenFuerPruefsatz?.()
+    browser(async () => ({ quota, usage: 0 }))
+    return gib(await versuche(() => kontingentMessen?.() ?? kontingent()))
+  }
+  try {
+    gleich("Browser 10 GiB: Kontingent 7 GB", await messen(10 * GIB), 7)
+    gleich("Browser 12 GiB: gedeckelt bei 7 GB", await messen(12 * GIB), 7)
+    gleich("Browser 6 GiB: Kontingent 4,2 GB", await messen(6 * GIB), 4.2)
+    gleich("Browser 6 GiB: kontingent() danach synchron 4,2", gib(kontingent()), 4.2)
+
+    kontingentVergessenFuerPruefsatz?.()
+    ohneNavigator()
+    await versuche(() => kontingentMessen?.())
+    gleich("ohne navigator: 7 GB", gib(kontingent()), 7)
+
+    kontingentVergessenFuerPruefsatz?.()
+    browser(async () => { throw new Error("estimate kaputt") })
+    await versuche(() => kontingentMessen?.())
+    gleich("estimate wirft vor jeder Messung: 7 GB", gib(kontingent()), 7)
+
+    await messen(6 * GIB)
+    browser(async () => { throw new Error("estimate kaputt") })
+    await versuche(() => kontingentMessen?.())
+    gleich("estimate wirft nach einer Messung mit 6 GiB: bleibt 4,2", gib(kontingent()), 4.2)
+
+    // Gleichlauf bei 6 GiB: die Leiste, die Zusage und die Meldung.
+    await messen(6 * GIB)
+    gleich("Leiste bei 6 GiB nennt 4.2 GB", vorratsanzeige(0, kontingent()).kurzText, "0 / 4.2 GB")
+
+    netz((adresse) => adresse === ZUSAGE
+      ? json(409, { ok: false, reason: "quota", used: 0, quota: 7 * GIB, needs: 5 * GIB, free: 7 * GIB })
+      : undefined)
+    nimmAbrufe()
+    const eng = await versuche(() => karteZusagen(auftrag({ bytes: 5 * GIB })))
+    gleich("Browser bindet, Karte zu gross: grund kontingent", eng?.grund, "kontingent")
+    gleich("Browser bindet: das Tor wird nicht gefragt", torAbrufe().length, 0)
+    gleich("Browser bindet: Zusage nennt die Grenze der Leiste (4,2)", gib(eng?.grenze), 4.2)
+    gleich("Browser bindet: frei = Grenze minus Vorrat",
+      eng?.frei, Math.max(0, kontingent() - vorratsstand().bytes))
+
+    nimmAbrufe()
+    const tor = await versuche(() => karteZusagen(auftrag({ bytes: 10 })))
+    gleich("Tor sagt 409 mit 7 GB, Browser 6 GiB: Grenze 4,2", gib(tor?.grenze), 4.2)
+    gleich("Tor sagt 409 mit 7 GB frei, Browser 6 GiB: frei nicht ueber der Leiste",
+      tor?.frei, Math.max(0, kontingent() - vorratsstand().bytes))
+
+    // Gegenwert: bindet der Browser nicht, entscheidet weiter das Tor, auch
+    // wenn die eigene Schaetzung ueber sieben liegt (geteilte Bytes zaehlt
+    // nur das Tor richtig).
+    await messen(10 * GIB)
+    nimmAbrufe()
+    const weit = await versuche(() => karteZusagen(auftrag({ bytes: 8 * GIB })))
+    gleich("Browser 10 GiB, Karte 8 GB: das Tor wird gefragt", torAbrufe().length, 1)
+    gleich("Browser 10 GiB: Grenze aus dem Tor bleibt 7", gib(weit?.grenze), 7)
+
+    // Die Meldung im Kontextmenue (stream-scene-ui:396) liest `frei` aus
+    // `szenenzustand`, das Vorschaufenster aus `szenenVorschau`. Beide muessen
+    // vorher messen, sonst nennen sie bis zur ersten Zusage sieben.
+    const { readFileSync } = await import("node:fs")
+    const quelle = readFileSync(new URL("./stream-offline.mjs", import.meta.url), "utf8")
+    const rumpf = (name) => {
+      const a = quelle.indexOf(`export async function ${name}(`)
+      return a < 0 ? "" : quelle.slice(a, quelle.indexOf("\n}\n", a))
+    }
+    gleich("szenenzustand misst vor dem Lesen", /await kontingentMessen\(\)/.test(rumpf("szenenzustand")), true)
+    gleich("szenenVorschau misst vor dem Lesen", /await kontingentMessen\(\)/.test(rumpf("szenenVorschau")), true)
+    gleich("karteZusagen misst vor dem Lesen", /await kontingentMessen\(\)/.test(rumpf("karteZusagen")), true)
+  } finally {
+    kontingentVergessenFuerPruefsatz?.()
+    if (vorherNav) Object.defineProperty(globalThis, "navigator", vorherNav)
+    else delete globalThis.navigator
   }
 }
 

@@ -51,7 +51,7 @@ import { ansicht } from "../stream/stream-posen.mjs"
 import { streamState } from "../stream/stream-online.mjs"
 import {
   releaseOfflineStand, vorratsanzeige, betriebsanzeige,
-  vorratsstand, vorratsHinweis, kontingent, szenenZuRelease, alleKarten, releaseLoesen,
+  vorratsstand, vorratsHinweis, kontingent, kontingentMessen, szenenZuRelease, alleKarten, releaseLoesen,
 } from "../stream/stream-offline.mjs"
 import { releaseOfflineSchalten } from "../stream/stream-scene-ui.mjs"
 import { BeneosOfflineWindow } from "../stream/stream-offline-window.mjs"
@@ -413,6 +413,9 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     // ist kein Fehler, dann liest sich jede Installation als vollstaendig.
     if (this.searchMode === "bmap") {
       try { await getPoiIndex() } catch (_e) { /* Abzeichen faellt auf vollstaendig zurueck */ }
+      // stre-T-878: die Offline-Leiste liest `kontingent()` synchron; vorher
+      // den Browserspeicher messen, sonst zeigt sie bis zur ersten Zusage 7 GB.
+      if (streamEnabled()) await kontingentMessen()
     }
     // Wave B-9-fix-36: surface the module version + tab-aware Patreon
     // URL to the footer template. Maps belongs to the BeneosBattlemaps

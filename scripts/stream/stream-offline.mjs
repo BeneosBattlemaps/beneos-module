@@ -33,7 +33,7 @@ import { MODULE_ID, SETTING, streamEnabled, localCacheEnabled, assetUrl, zerlege
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
-         deckungDesVorrats, pruefsummeVon, vorratsSchluessel } from "./stream-fetch.mjs"
+         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
@@ -109,10 +109,53 @@ const KONTINGENT_BYTES = 7 * 1024 * 1024 * 1024
  * `offline.bytes`, der auch unter sieben liegen kann; beides zieht der
  * Worker-Teil von stre-T-876 nach, und er muss vor oder mit diesem Stand
  * ausgeliefert werden.
+ *
+ * SEIT stre-T-878 der kleinere Wert aus sieben Gigabyte und dem Anteil
+ * `KEEP_ANTEIL` des tatsaechlichen Browserspeichers (Betreiberentscheid
+ * 05.12.2026). Die Hausordnung in `stream-fetch.mjs` haelt gehaltene Karten
+ * bei genau diesem Anteil an; ein Rechner mit sechs Gigabyte Browserspeicher
+ * haelt also 4,2, und die Leiste zeigte vorher trotzdem sieben. Das Tor kennt
+ * den Browser nicht und bleibt bei sieben, darum lehnt `karteZusagen` selbst
+ * ab, wenn der Browser die engere Grenze zieht.
+ *
+ * Synchron, weil sieben Aufrufer synchron lesen (Leiste, Anzeige, Fenster,
+ * Kontextmenue). Den Browserspeicher misst `kontingentMessen()` vorher und
+ * legt ihn hier ab.
  */
 export function kontingent() {
-  return KONTINGENT_BYTES
+  return kontingentAus(gemesseneQuota)
 }
+
+/** Rein: die Grenze zu einer gemessenen Quota; ohne Messung sieben Gigabyte. */
+export function kontingentAus(quota) {
+  const q = Number(quota)
+  if (!Number.isFinite(q) || q <= 0) return KONTINGENT_BYTES
+  return Math.min(KONTINGENT_BYTES, Math.floor(q * KEEP_ANTEIL))
+}
+
+/**
+ * Die zuletzt gemessene Quota des Ursprungs, 0 vor der ersten Messung.
+ *
+ * Ein Messfehler laesst den letzten Wert stehen, statt auf sieben
+ * zurueckzufallen: die Quota eines Ursprungs aendert sich selten, und eine
+ * schon bekannte, ehrlich kleinere Grenze darf ein einzelner Fehlschlag nicht
+ * wieder hochsetzen. Ohne jede Messung (keine API, erster Aufruf wirft) gilt
+ * der Auftrag: sieben.
+ */
+let gemesseneQuota = 0
+
+/** Misst den Browserspeicher und gibt das Kontingent danach zurueck. */
+export async function kontingentMessen() {
+  try {
+    const est = await globalThis.navigator?.storage?.estimate?.()
+    const q = Number(est?.quota)
+    if (Number.isFinite(q) && q > 0) gemesseneQuota = q
+  } catch (_e) { /* letzter Wert bleibt, siehe oben */ }
+  return kontingent()
+}
+
+/** Nur fuer Pruefsaetze: vergisst die Messung, als waere das Modul frisch. */
+export function kontingentVergessenFuerPruefsatz() { gemesseneQuota = 0 }
 
 /**
  * Das Warnfenster, und warum es die halbe Frist ist.
@@ -827,7 +870,7 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   // Das ist Komfort, keine Sicherung: wer seinen Schluessel kennt, kann am
   // Modul vorbei holen. Die verbindliche Grenze zieht das Tor.
   const schon = vorratsstand().bytes
-  const grenze = kontingent()
+  const grenze = await kontingentMessen()
   // Die noch fehlenden geteilten Dateien zaehlen mit. Sie liegen sonst im
   // Speicher, ohne dass das Kontingent sie kennt.
   const braucht = (Number(bytes) || 0) + geteiltNeuBytes
@@ -852,6 +895,16 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   // besser als gar keine.
   const zuEng = braucht > 0 && schon + braucht > grenze
 
+  // AUSNAHME seit stre-T-878: zieht der Browserspeicher die engere Grenze, hat
+  // die Schaetzung das letzte Wort. Das Tor kennt den Browser nicht und sagte
+  // zu, die Hausordnung in `stream-fetch.mjs` hielte die Karte dann trotzdem
+  // nicht (`deckelErreicht`). Abgelehnt wird vor dem Tor, damit nichts gebucht
+  // wird, und mit derselben Grenze, die die Leiste zeigt.
+  if (zuEng && grenze < KONTINGENT_BYTES) {
+    const frei = Math.max(0, grenze - schon)
+    return { ok: false, grund: "kontingent", belegt: schon, grenze, braucht, frei }
+  }
+
   // Das Tor fragen, BEVOR ein Byte fliesst. Sagt es nein, wird nicht geholt.
   const zusage = await torFragen(kartenWeg(release, variant, karte), "POST")
   if (!zusage.ok && zuEng && zusage.grund === "kein-netz") {
@@ -866,10 +919,16 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   }
   if (!zusage.ok) {
     if (zusage.status === 409 && zusage.inhalt?.reason === "quota") {
+      // Die Meldung nennt nie mehr Platz, als die Leiste zeigt (stre-T-878):
+      // das Tor rechnet mit sieben, der Browser kann enger sein.
+      const torGrenze = Number(zusage.inhalt.quota)
+      const torFrei = Number(zusage.inhalt.free)
       return {
         ok: false, grund: "kontingent",
-        belegt: zusage.inhalt.used, grenze: zusage.inhalt.quota,
-        braucht: zusage.inhalt.needs, frei: zusage.inhalt.free,
+        belegt: zusage.inhalt.used,
+        grenze: Number.isFinite(torGrenze) ? Math.min(torGrenze, grenze) : grenze,
+        braucht: zusage.inhalt.needs,
+        frei: Number.isFinite(torFrei) ? Math.min(torFrei, Math.max(0, grenze - schon)) : Math.max(0, grenze - schon),
       }
     }
     return { ok: false, grund: zusage.grund || "tor-abgelehnt", status: zusage.status }
@@ -1326,7 +1385,9 @@ export async function szenenzustand(scene) {
   const karte = await karteZuSzene(scene)
   if (!karte) return { bekannt: false }
   const zugesagt = istZugesagt(karte.release, karte.variant, karte.karte)
-  const frei = Math.max(0, kontingent() - vorratsstand().bytes)
+  // stre-T-878: vorher messen, damit Kontextmenue und Meldung dieselbe Grenze
+  // nennen wie die Leiste.
+  const frei = Math.max(0, (await kontingentMessen()) - vorratsstand().bytes)
   // Dieselbe Rechnung wie in `szenenVorschau`: was diese Karte wirklich kostet,
   // sind ihre eigenen Bytes plus die geteilten Dateien, die noch nicht liegen.
   const schonGeteilt = liesGeteilt()
@@ -1467,7 +1528,9 @@ export async function szenenVorschau(szenen) {
   for (const k of offen) for (const u of k.kreaturen || []) kreaturen.add(u)
   const kreaturStand = kreaturKosten([...kreaturen])
 
-  const frei = Math.max(0, kontingent() - vorratsstand().bytes)
+  // stre-T-878: vorher messen, damit Kontextmenue und Meldung dieselbe Grenze
+  // nennen wie die Leiste.
+  const frei = Math.max(0, (await kontingentMessen()) - vorratsstand().bytes)
   return {
     kreaturBytes: kreaturStand.bytes,
     kreaturDateien: kreaturStand.dateien,
