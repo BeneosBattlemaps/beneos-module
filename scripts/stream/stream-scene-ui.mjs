@@ -214,6 +214,10 @@ function markiere(html) {
  * Kopf und Knopfleiste kommen aus `.beneos-confirm` in css/beneos-cloud.css,
  * die Hauptaktion in Gold. Foundrys V1-Dialog brachte grauen Denim-Rahmen und
  * graue Knoepfe ("nicht Windows-grau", Betreiberurteil zum Bild von b57a2a31).
+ * Ja und Nein tragen `icon: ""`: DialogV2.confirm setzt sonst Haken und Kreuz
+ * neben die Beschriftung, und Icons neben Text sind verboten (Abnahme zum Bild
+ * von 11f145d5). Ein leerer Wert reicht, Foundry haengt das <i> nur bei einem
+ * wahren `icon` an.
  */
 const BESTAETIGUNG = ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"]
 
@@ -287,7 +291,7 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
     content: inhalt,
     // Passt der Ordner nicht ins Kontingent, ist Ja gesperrt (Kopfkommentar);
     // die Wache unten bleibt fuer den Fall, dass Foundry die Sperre nicht kennt.
-    yes: { default: false, disabled: !v.passt }, no: { default: true },
+    yes: { default: false, disabled: !v.passt, icon: "" }, no: { default: true, icon: "" },
   })
   if (!bestaetigt) return
   if (!v.passt) return   // Der Knopf laesst sich klicken, die Grenze bleibt.
@@ -332,7 +336,7 @@ async function ordnerFreigeben(szenen, { titelSchluessel, titelErsatz } = {}) {
     content: `<div class="beneos-offline-vorschau"><p>${formatiere("BENEOS.Stream.Offline.ReleaseFolderBody",
       { n: dran.length, size: menge(bytes) },
       "{n} maps ({size}) will be removed from this browser. They keep streaming as before.")}</p></div>`,
-    yes: { default: false }, no: { default: true },
+    yes: { default: false, icon: "" }, no: { default: true, icon: "" },
   })
   if (!bestaetigt) return
 

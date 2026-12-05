@@ -133,9 +133,30 @@ struktur("die Klassenliste traegt beneos-cloud-app und beneos-confirm", /"beneos
 struktur("beide tragen die Klassen des Beneos-Bestaetigungsdialogs",
   aufrufe.length > 0 && aufrufe.every(a => /classes:\s*BESTAETIGUNG\b/.test(a)), true)
 struktur("beide lassen Nein den Standard sein",
-  aufrufe.length > 0 && aufrufe.every(a => /no:\s*\{\s*default:\s*true\s*\}/.test(a)), true)
+  aufrufe.length > 0 && aufrufe.every(a => /no:\s*\{\s*default:\s*true\b/.test(a)), true)
 struktur("bei beiden ist Ja nicht der Standard",
   aufrufe.length > 0 && aufrufe.every(a => /yes:\s*\{\s*default:\s*false\b/.test(a)), true)
+/*
+ * KEINE ICONS NEBEN DER BESCHRIFTUNG (Betreiberabnahme zum Bild 11f145d5,
+ * Icon-Regel: verboten neben Text). DialogV2.confirm setzt fuer Ja
+ * "fa-solid fa-check" und fuer Nein "fa-solid fa-xmark" ein und haengt ein
+ * <i> nur an, wenn `icon` wahr ist (dialog.mjs `if ( icon )`, v13 und v14).
+ * Nachgebildet wird genau dieses Zusammenfuehren: Vorgabe, darueber das
+ * Objekt aus dem Aufruf. Ein leerer Wert schaltet das Icon ab, ein fehlender
+ * laesst die Vorgabe stehen.
+ */
+const VORGABE_ICON = { yes: "fa-solid fa-check", no: "fa-solid fa-xmark" }
+const knopfIcon = (aufruf, knopf) => {
+  const m = new RegExp(`${knopf}:\\s*\\{([^}]*)\\}`).exec(aufruf)
+  if (!m) return VORGABE_ICON[knopf]
+  const icon = /\bicon:\s*(["'`])(.*?)\1/.exec(m[1])
+  return icon ? icon[2] : VORGABE_ICON[knopf]
+}
+for (const knopf of ["yes", "no"]) {
+  const icons = aufrufe.map(a => knopfIcon(a, knopf))
+  struktur(`${knopf === "yes" ? "Ja" : "Nein"} traegt in beiden Ordnerdialogen kein Icon (${icons.map(i => i || "keins").join(", ")})`,
+    aufrufe.length === 2 && icons.every(i => !i), true)
+}
 /*
  * Passt der Ordner nicht ins Kontingent, ist Ja gesperrt (Kopfkommentar von
  * ordnerDialog). Ohne Sperre bliebe der goldene Knopf klickbar und kehrte
