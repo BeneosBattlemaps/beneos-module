@@ -406,8 +406,45 @@ async function weltstartStream() {
     ui.notifications?.warn(text)
   }
 
+  // Der Offline-Vorrat: Uhr stellen, Verfall pruefen, Fehlendes melden.
+  //
+  // `berechtigt` heisst hier ausdruecklich mehr als "wir haben Internet". Es
+  // heisst, dass das Tor auf die Sonde geantwortet hat UND ein Schluessel
+  // gesetzt ist. Wer online ist, aber abgewiesen wird, hat keine gueltige
+  // Berechtigung gesehen, und fuer den soll die Frist weiterlaufen.
+  //
+  // Den Zustand je Szene vorwaermen, damit Kontextmenue und Listenmarkierung
+  // synchron antworten koennen (stre-T-858). Ohne await: die Welt soll nicht
+  // auf ein Manifest warten. Der Zeitpunkt ist gewaehlt:
+  //   - NACH `beimWeltstart`, denn `szenenzustand` liest den Vorrat
+  //     (`istZugesagt`, `vorratsstand`, `liesGeteilt`), und den raeumt
+  //     `beimWeltstart` erst auf (Waisen, Zusagen ohne Szene, Verfall). Ein
+  //     Cache aus dem alten Vorrat waere schlimmer als ein kalter.
+  //   - VOR den Dialogen, die auf den Spielleiter warten, dem Intro und der
+  //     Vorratsmeldung. Frueher begann das
+  //     Vorwaermen erst nach ihnen, und solange fehlte "Keep all offline".
+  // Nach dem Vorratsdialog laeuft es noch einmal: "Ja" holt Dateien nach.
+  // Jeder Durchgang zeichnet die Szenenliste neu, sonst bliebe die
+  // Markierung gehaltener Szenen bis zur naechsten Dokumentaenderung aus.
+  const vorwaermen = () => warmeZustaende().then(r => {
+    if (r?.gefunden) console.log(`Beneos Stream | Offline-Zustand fuer ${r.gefunden} von ${r.szenen} Szenen bereit`)
+    try { ui.scenes?.render(); ui.nav?.render() } catch (err) { console.warn("Beneos Stream | Szenenliste nach dem Vorwaermen nicht neu gezeichnet", err) }
+  }).catch(() => { })
+  let bericht = null
+  try {
+    bericht = await beimWeltstart({ berechtigt: streamState() === "online" && !!streamKey() })
+  } catch (err) {
+    console.warn("Beneos Stream | Offline-Pruefung uebersprungen", err)
+  }
+  vorwaermen()
+
   // Einmal je Welt erklaeren, was mit den schweren Dateien passiert. Danach nie
   // wieder, und der Weltstart laeuft unabhaengig vom Ausgang weiter.
+  //
+  // Seit stre-T-858 (Weg A) HINTER dem ersten Vorwaermen: das Intro wartet auf
+  // den Spielleiter, und solange blieb der Zustandscache leer. `beimWeltstart`
+  // liest weder das Intro noch die Speicherzusage (`heilbarkeit` fragt ueber
+  // `speicherLage` nur `estimate`), also darf es davor laufen.
   await explainOnce()
 
   // Direkt nach dem Dialog um die Speicherzusage bitten. Die Reihenfolge ist
@@ -449,36 +486,6 @@ async function weltstartStream() {
   // `storeStatus().persisted`.
   // Die Journalheilung lief schon oben in `schluesselLaeufe` (stre-T-116).
 
-  // Der Offline-Vorrat: Uhr stellen, Verfall pruefen, Fehlendes melden.
-  //
-  // `berechtigt` heisst hier ausdruecklich mehr als "wir haben Internet". Es
-  // heisst, dass das Tor auf die Sonde geantwortet hat UND ein Schluessel
-  // gesetzt ist. Wer online ist, aber abgewiesen wird, hat keine gueltige
-  // Berechtigung gesehen, und fuer den soll die Frist weiterlaufen.
-  //
-  // Den Zustand je Szene vorwaermen, damit Kontextmenue und Listenmarkierung
-  // synchron antworten koennen (stre-T-858). Ohne await: die Welt soll nicht
-  // auf ein Manifest warten. Der Zeitpunkt ist gewaehlt:
-  //   - NACH `beimWeltstart`, denn `szenenzustand` liest den Vorrat
-  //     (`istZugesagt`, `vorratsstand`, `liesGeteilt`), und den raeumt
-  //     `beimWeltstart` erst auf (Waisen, Zusagen ohne Szene, Verfall). Ein
-  //     Cache aus dem alten Vorrat waere schlimmer als ein kalter.
-  //   - VOR den Dialogen, die auf den Spielleiter warten. Frueher begann das
-  //     Vorwaermen erst nach ihnen, und solange fehlte "Keep all offline".
-  // Nach dem Vorratsdialog laeuft es noch einmal: "Ja" holt Dateien nach.
-  // Jeder Durchgang zeichnet die Szenenliste neu, sonst bliebe die
-  // Markierung gehaltener Szenen bis zur naechsten Dokumentaenderung aus.
-  const vorwaermen = () => warmeZustaende().then(r => {
-    if (r?.gefunden) console.log(`Beneos Stream | Offline-Zustand fuer ${r.gefunden} von ${r.szenen} Szenen bereit`)
-    try { ui.scenes?.render(); ui.nav?.render() } catch (err) { console.warn("Beneos Stream | Szenenliste nach dem Vorwaermen nicht neu gezeichnet", err) }
-  }).catch(() => { })
-  let bericht = null
-  try {
-    bericht = await beimWeltstart({ berechtigt: streamState() === "online" && !!streamKey() })
-  } catch (err) {
-    console.warn("Beneos Stream | Offline-Pruefung uebersprungen", err)
-  }
-  vorwaermen()
   try {
     // Die Bedingung fragt jetzt den Melder, nicht die Rohliste: er entscheidet
     // zwischen Dialog, kurzer Meldung mit Grund und Schweigen. Gesperrtes muss

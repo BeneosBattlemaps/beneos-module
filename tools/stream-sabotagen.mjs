@@ -188,6 +188,11 @@
  * "Keep all offline" an. Im Weltstart beginnt das Vorwaermen nach
  * `beimWeltstart` und vor dem Vorratsdialog. An der Basis gibt es ihn nicht.
  *
+ * Seit stre-T-858 (Weg A) dazu `warmlauf-intro`
+ * (`scripts/stream/stream-warmlauf-intro.test.mjs`): der echte ready-Behandler
+ * waermt den Zustandscache, waehrend das Intro noch offen steht. An der Basis
+ * gibt es ihn nicht.
+ *
  * Seit stre-T-028 dazu `vorpush` (`tools/haken/vorpush.test.mjs`): der
  * Push-Riegel auf stream-beta laesst einen Push ohne Versionssprung durch und
  * sperrt einen, der ausliefern wuerde, ohne dass Version, Tag und Adressen in
@@ -2952,12 +2957,17 @@ const SABOTAGEN = [
   { satz: "warmlauf", ziel: ["kalter Ordner ohne Streamszene bietet es nicht an"], ersetze: [[OFFLINE, " && streamAdressenVon(s).length > 0)", ")"]] },
   { satz: "warmlauf", ziel: ["kalter Ordner mit Streamszene bietet Keep all offline an"], ersetze: [[SZENENUI, " || ordnerNochKalt(szenenImOrdner(f))", ""]] },
   { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen beginnt nach beimWeltstart"], ersetze: [[EINSTIEG, "  let bericht = null\n  try {\n", "  vorwaermen()\n  let bericht = null\n  try {\n"]] },
-  { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen beginnt vor dem Vorratsdialog"], ersetze: [[EINSTIEG, "  vorwaermen()\n  try {\n    // Die Bedingung", "  try {\n    // Die Bedingung"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen beginnt vor dem Vorratsdialog","[Struktur] das Intro kommt nach dem ersten Vorwaermen"], ersetze: [[EINSTIEG, "  vorwaermen()\n\n  // Einmal je Welt erklaeren", "\n  // Einmal je Welt erklaeren"]] },
   { satz: "warmlauf", ziel: ["[Struktur] nach dem Vorratsdialog wird noch einmal vorgewaermt","[Struktur] der zweite Durchgang haengt am Heilen, nicht an Later"], ersetze: [[EINSTIEG, "      if (await meldeFehlendenVorrat(bericht)) vorwaermen()\n", "      await meldeFehlendenVorrat(bericht)\n"]] },
   { satz: "warmlauf", ziel: ["[Struktur] der zweite Durchgang haengt am Heilen, nicht an Later"], ersetze: [[EINSTIEG, "      if (await meldeFehlendenVorrat(bericht)) vorwaermen()\n", "      await meldeFehlendenVorrat(bericht)\n      vorwaermen()\n"]] },
   { satz: "warmlauf", ziel: ["[Struktur] jeder Aufruf zeichnet die Szenenliste neu"], ersetze: [[EINSTIEG, "    try { ui.scenes?.render(); ui.nav?.render() } catch (err)", "    try { ui.nav?.render() } catch (err)"]] },
   { satz: "warmlauf", ziel: ["[Struktur] jeder Aufruf zeichnet auch die Szenennavigation neu"], ersetze: [[EINSTIEG, "    try { ui.scenes?.render(); ui.nav?.render() } catch (err)", "    try { ui.scenes?.render() } catch (err)"]] },
-  { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen wird nicht abgewartet"], ersetze: [[EINSTIEG, "  vorwaermen()\n  try {\n    // Die Bedingung", "  await vorwaermen()\n  try {\n    // Die Bedingung"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen wird nicht abgewartet"], ersetze: [[EINSTIEG, "  vorwaermen()\n\n  // Einmal je Welt erklaeren", "  await vorwaermen()\n\n  // Einmal je Welt erklaeren"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] das Intro kommt nach dem ersten Vorwaermen"], ersetze: [[EINSTIEG, "  vorwaermen()\n\n  // Einmal je Welt erklaeren", "\n  // Einmal je Welt erklaeren"], [EINSTIEG, "  await explainOnce()\n", "  await explainOnce()\n  vorwaermen()\n"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] die Speicherzusage folgt direkt dem Intro"], ersetze: [[EINSTIEG, "  await explainOnce()\n", "  await explainOnce()\n  await storeStatus()\n"]] },
+  { satz: "warmlauf-intro", ziel: ["das Vorwaermen laeuft, waehrend das Intro offen ist"], ersetze: [[EINSTIEG, "  vorwaermen()\n\n  // Einmal je Welt erklaeren", "\n  // Einmal je Welt erklaeren"], [EINSTIEG, "  await explainOnce()\n", "  await explainOnce()\n  vorwaermen()\n"]] },
+  { satz: "warmlauf-intro", ziel: ["vor dem Weltstart ist nichts gewaermt"], ersetze: [[OFFLINE, "let warmFertig = false\n", "let warmFertig = true\n"]] },
+  { satz: "warmlauf-intro", ziel: ["Vorbedingung: das Intro steht offen"], ersetze: [[EINSTIEG, "  await explainOnce()\n", "\n"]] },
   // ------------------------------------------------------- offline-kreatur (stre-T-839)
   { satz: "offline-kreatur", ziel: ["die Kreatur der Szene ist gehalten","die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht der Kreatur ist gehalten","die Kreatur der Szenerie ist gehalten","Wolf Token 1234","der Wolf hat zwei Besitzer","der Wolf der zweiten Karte auch"], ersetze: [[OFFLINE, "    ...kreaturenDerKarte(liste).filter(u => !schonGenannt.has(u))", "    ...[].filter(u => !schonGenannt.has(u))"]] },
   { satz: "offline-kreatur", ziel: ["die Kreaturliste der Szene nennt nur Toradressen","eine Karte mit nur oertlichem Token: keine Kreaturbytes"], ersetze: [[OFFLINE, "    if (!leinwand.includes(host)) return\n    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) return\n", "    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) { raus.add(leinwand); return }\n"]] },
@@ -3841,7 +3851,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "warmlauf"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "warmlauf", "warmlauf-intro"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

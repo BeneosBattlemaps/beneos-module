@@ -139,6 +139,13 @@ p.abschnitt("Weltstart in beneos-stream.mjs")
   p.struktur("der zweite Durchgang haengt am Heilen, nicht an Later",
     /if\s*\(\s*await\s+meldeFehlendenVorrat\([^)]*\)\s*\)\s*vorwaermen\(\)/.test(fn), true)
   p.struktur("das Vorwaermen wird nicht abgewartet", /await\s+vorwaermen/.test(fn), false)
+  // Weg A (stre-T-858): das Intro steht hinter dem ersten Vorwaermen, und die
+  // Speicherzusage folgt ihm unmittelbar, wie ihr Kommentar es verlangt.
+  const intro = fn.indexOf("await explainOnce()")
+  const zusage = fn.indexOf("await sichereSpeicher()")
+  p.struktur("das Intro kommt nach dem ersten Vorwaermen", erst >= 0 && intro > erst, true)
+  p.struktur("die Speicherzusage folgt direkt dem Intro",
+    intro >= 0 && zusage > intro && !/await\s/.test(fn.slice(intro + "await explainOnce()".length, zusage).replace(/\/\/.*$/gm, "")), true)
 }
 
 p.ende()
