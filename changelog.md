@@ -4,7 +4,7 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
-### Unreleased
+### 14.5.0-beta.13 # 2026-12-05
 
 Everything from the customer line up to 14.4.14 is now in the beta.
 
@@ -16,6 +16,8 @@ Everything from the customer line up to 14.4.14 is now in the beta.
 - Changed: The code dialog shows the address the code was sent to, with a Change email button, so you can spot a typo right away.
 - Changed: The unused password sign-in has been removed.
 - Changed: A Warlock without another spellcasting class no longer gets the Pact Magic question, and Beneos spells go straight to the pact slots.
+- Changed: Opening a world no longer waits while the module cleans up stored streaming addresses. The cleanup continues in the background until it is done.
+- Changed: When you keep a map offline, the creatures placed on it come along. The offline preview lists their size separately, and they do not count toward your offline storage.
 
 **Fixed**
 - Fixed: Answering No to the Pact Magic question on a Warlock with another spellcasting class now keeps the spell on your regular spell slots.
@@ -24,6 +26,8 @@ Everything from the customer line up to 14.4.14 is now in the beta.
 - Fixed: Worlds that installed streamed creatures before mid November no longer keep your stream key in their creature list, so it stays out of world exports.
 - Fixed: When the code could not be sent, the message now says so and asks you to try again instead of asking you to check your credentials.
 - Fixed: On Foundry v13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
+- Fixed: Portraits of unlinked tokens and of opened compendium entries no longer turn into an empty placeholder after a while.
+- Fixed: Saving a sheet after the streaming address changed no longer stores the old address together with your stream key.
 
 ### 14.4.14 # unreleased
 
