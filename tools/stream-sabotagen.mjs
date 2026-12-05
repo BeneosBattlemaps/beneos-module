@@ -181,6 +181,13 @@
  * Kreaturen per Nachziehen, Freigabe erst mit der letzten Karte, und die
  * Szenenwache bleibt ohne Token. An der Basis gibt es ihn nicht.
  *
+ * Seit stre-T-858 dazu `warmlauf` (`scripts/stream/stream-warmlauf.test.mjs`):
+ * der Warmlauf der Offline-Zustaende gibt zwischen den Szenen den Haupt-Thread
+ * frei, merkt einen Aufruf waehrend des Laufs als zweiten Durchgang vor, und
+ * bis zum ersten Durchgang bietet ein Ordner mit ungewaermter Streamszene
+ * "Keep all offline" an. Im Weltstart beginnt das Vorwaermen nach
+ * `beimWeltstart` und vor dem Vorratsdialog. An der Basis gibt es ihn nicht.
+ *
  * Seit stre-T-028 dazu `vorpush` (`tools/haken/vorpush.test.mjs`): der
  * Push-Riegel auf stream-beta laesst einen Push ohne Versionssprung durch und
  * sperrt einen, der ausliefern wuerde, ohne dass Version, Tag und Adressen in
@@ -2933,6 +2940,24 @@ const SABOTAGEN = [
   { satz: "offline-geteilt", ziel: ["Eintrag ohne Pruefsumme: kein Treffer","andere Variante, gleicher Name: kein Treffer"], ersetze: [[FETCH, "  if (!schluessel) return hit\n", "  if (!schluessel) {\n    const name = routenName(ohneAbfrage(url))\n    for (const r of await store.keys()) if (geteilterName(r.url) === name) return store.match(r.url, opts)\n    return hit\n  }\n"]] },
   { satz: "offline-geteilt", ziel: ["der nicht gehaltene Eintrag bleibt liegen"], ersetze: [[FETCH, "  return geteilt?.headers.get(KEEP_HEADER) ? geteilt : hit\n", "  if (geteilt && !geteilt.headers.get(KEEP_HEADER)) await store.delete(schluessel, opts)\n  return geteilt?.headers.get(KEEP_HEADER) ? geteilt : hit\n"]] },
 
+  // ------------------------------------------------------- warmlauf (stre-T-858)
+  { satz: "warmlauf", ziel: ["Uhr 60 ms je Szene: der Lauf gibt frei","eine langsame Freigabe zaehlt nicht in die naechste Scheibe"], ersetze: [[OFFLINE, "        if (jetzt - frei > WARM_FREIGABE_MS) { await freigeben(); frei = uhr() }\n", "\n"]] },
+  { satz: "warmlauf", ziel: ["eine langsame Freigabe zaehlt nicht in die naechste Scheibe"], ersetze: [[OFFLINE, "await freigeben(); frei = uhr() }", "await freigeben(); frei = jetzt }"]] },
+  { satz: "warmlauf", ziel: ["stehende Uhr: der Lauf gibt nicht frei"], ersetze: [[OFFLINE, "if (jetzt - frei > WARM_FREIGABE_MS)", "if (jetzt - frei >= 0)"]] },
+  { satz: "warmlauf", ziel: ["der zweite Aufruf wird vorgemerkt","der laufende Lauf haengt einen Durchgang an"], ersetze: [[OFFLINE, "if (warmlaufLaeuft) { warmNochmal = true; return { uebersprungen: true, nachgemerkt: true } }", "if (warmlaufLaeuft) return { uebersprungen: true }"]] },
+  { satz: "warmlauf", ziel: ["der laufende Lauf haengt einen Durchgang an"], ersetze: [[OFFLINE, "    } while (warmNochmal)\n", "    } while (false)\n"]] },
+  { satz: "warmlauf", ziel: ["ein Durchgang ohne Nachmerken"], ersetze: [[OFFLINE, "    } while (warmNochmal)\n", "    } while (durchgaenge < 2)\n"]] },
+  { satz: "warmlauf", ziel: ["warmlaufFertig ist nach dem ersten Durchgang wahr","ungewaermte Streamszene: nach dem Durchgang gilt allein der Cache"], ersetze: [[OFFLINE, "      warmFertig = true\n", "\n"]] },
+  { satz: "warmlauf", ziel: ["warmlaufFertig ist vor dem ersten Durchgang falsch","kalter Ordner mit Streamszene bietet Keep all offline an"], ersetze: [[OFFLINE, "let warmFertig = false\n", "let warmFertig = true\n"]] },
+  { satz: "warmlauf", ziel: ["kalter Ordner ohne Streamszene bietet es nicht an"], ersetze: [[OFFLINE, " && streamAdressenVon(s).length > 0)", ")"]] },
+  { satz: "warmlauf", ziel: ["kalter Ordner mit Streamszene bietet Keep all offline an"], ersetze: [[SZENENUI, " || ordnerNochKalt(szenenImOrdner(f))", ""]] },
+  { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen beginnt nach beimWeltstart"], ersetze: [[EINSTIEG, "  let bericht = null\n  try {\n", "  vorwaermen()\n  let bericht = null\n  try {\n"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen beginnt vor dem Vorratsdialog"], ersetze: [[EINSTIEG, "  vorwaermen()\n  try {\n    // Die Bedingung", "  try {\n    // Die Bedingung"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] nach dem Vorratsdialog wird noch einmal vorgewaermt","[Struktur] der zweite Durchgang haengt am Heilen, nicht an Later"], ersetze: [[EINSTIEG, "      if (await meldeFehlendenVorrat(bericht)) vorwaermen()\n", "      await meldeFehlendenVorrat(bericht)\n"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] der zweite Durchgang haengt am Heilen, nicht an Later"], ersetze: [[EINSTIEG, "      if (await meldeFehlendenVorrat(bericht)) vorwaermen()\n", "      await meldeFehlendenVorrat(bericht)\n      vorwaermen()\n"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] jeder Aufruf zeichnet die Szenenliste neu"], ersetze: [[EINSTIEG, "    try { ui.scenes?.render(); ui.nav?.render() } catch (err)", "    try { ui.nav?.render() } catch (err)"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] jeder Aufruf zeichnet auch die Szenennavigation neu"], ersetze: [[EINSTIEG, "    try { ui.scenes?.render(); ui.nav?.render() } catch (err)", "    try { ui.scenes?.render() } catch (err)"]] },
+  { satz: "warmlauf", ziel: ["[Struktur] das Vorwaermen wird nicht abgewartet"], ersetze: [[EINSTIEG, "  vorwaermen()\n  try {\n    // Die Bedingung", "  await vorwaermen()\n  try {\n    // Die Bedingung"]] },
   // ------------------------------------------------------- offline-kreatur (stre-T-839)
   { satz: "offline-kreatur", ziel: ["die Kreatur der Szene ist gehalten","die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht der Kreatur ist gehalten","die Kreatur der Szenerie ist gehalten","Wolf Token 1234","der Wolf hat zwei Besitzer","der Wolf der zweiten Karte auch"], ersetze: [[OFFLINE, "    ...kreaturenDerKarte(liste).filter(u => !schonGenannt.has(u))", "    ...[].filter(u => !schonGenannt.has(u))"]] },
   { satz: "offline-kreatur", ziel: ["die Kreaturliste der Szene nennt nur Toradressen","eine Karte mit nur oertlichem Token: keine Kreaturbytes"], ersetze: [[OFFLINE, "    if (!leinwand.includes(host)) return\n    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) return\n", "    const t = zerlegeAdresse(leinwand)\n    if (t?.raum !== \"kreatur\" || !t.pfad) { raus.add(leinwand); return }\n"]] },
@@ -3816,7 +3841,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "warmlauf"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

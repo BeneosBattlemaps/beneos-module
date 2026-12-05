@@ -26,7 +26,7 @@
 
 import { streamEnabled } from "./stream-settings.mjs"
 import {
-  zustandAusCache, schalteKarte, warmeZustaende,
+  zustandAusCache, schalteKarte, warmeZustaende, ordnerNochKalt,
   szenenVorschau, szenenZusagen, szenenLoesen, szenenImOrdner,
 } from "./stream-offline.mjs"
 
@@ -441,7 +441,10 @@ export function installStreamSceneUi() {
         if (!streamEnabled()) return false
         const f = ordnerVon(li); if (!f) return false
         const z = zaehlung(f)
-        return z.bekannt > 0 && z.zugesagt < z.bekannt
+        // Kurz nach dem Weltstart ist der Cache noch kalt (stre-T-858). Ein
+        // fehlender Punkt saehe aus wie ein Defekt; ein zu frueh gezeigter
+        // schadet nicht, weil der Dialog ueber `szenenVorschau` selbst rechnet.
+        return (z.bekannt > 0 && z.zugesagt < z.bekannt) || ordnerNochKalt(szenenImOrdner(f))
       },
       callback: li => {
         const f = ordnerVon(li)
