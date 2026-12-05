@@ -62,6 +62,7 @@ const DE = "lang/de.json"
 const FR = "lang/fr.json"
 const OFFLINE = "scripts/stream/stream-offline.mjs"
 const VORRAT = "templates/stream/offline-vorrat.hbs"
+const ERGEBNISSE = "templates/cloud-v2/parts/results-pane.hbs"
 const ATTRIBUTE = ".gitattributes"
 const SHEET = "scripts/loot/item-sheet-extender.mjs"
 const TOUREN = "scripts/beneos_tours.js"
@@ -156,6 +157,13 @@ export const SABOTAGEN = [
       "<p><strong>Noch keine Karte offline gestellt.</strong>"]] },
   { bench: "stream-sprachen", ziel: ["kein Schluessel fehlt "],
     ersetze: [[DE, '\n  "BENEOS.Stream.ManifestDenied": "Streaming ist für dieses Release mit deinem aktuellen Zugang nicht verfügbar.",\n', "\n"]] },
+  // stre-T-874, L8 und L9: ein Tippfehler im Schluessel einer Vorlage des
+  // Cloud-Fensters, in beiden Anfuehrungszeichen. Ohne `{{`, damit der Bench
+  // in dieser Tabelle keinen zweiten Aufrufer findet (siehe FETCHING1).
+  { bench: "stream-sprachen", ziel: ["im Cloud-Fenster ist jeder gerufene Schluessel in en.json bekannt "],
+    ersetze: [[ERGEBNISSE, 'localize "BENEOS.Cloud.Bmap.BundleMembers"', 'localize "BENEOS.Cloud.Bmap.BundleMembersX"']] },
+  { bench: "stream-sprachen", ziel: ["im Cloud-Fenster ist jeder gerufene Schluessel in en.json bekannt "],
+    ersetze: [[ERGEBNISSE, "localize 'BENEOS.Cloud.Filter.ShowChipTooltip'", "localize 'BENEOS.Cloud.Filter.ShowChipTooltipX'"]] },
 
   // TC-292 filter-reihenfolge. F1 ist die Wiki-Klasse (zu weite Form `<abc`).
   { bench: "filter-reihenfolge", ziel: ["`<abc` ist keine Schwelle"],
