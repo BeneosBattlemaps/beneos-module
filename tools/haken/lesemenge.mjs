@@ -14,6 +14,8 @@
  *   --schreiben --nur <satz>...  misst nur die genannten Saetze und ersetzt
  *                 nur deren Eintraege; auch fuer einen neuen Satz ohne
  *                 Eintrag (MO-128). Der Haken nennt es bei Wachstum.
+ *                 Beide schreiben nichts, wenn die Platte unter einer
+ *                 gemessenen Menge vom Index abweicht (erst nach der Messung).
  *   --pruefen     misst neu, rot wenn ein Satz mehr liest als eingetragen
  *                 Beide nehmen `--zeitgrenze <ms>` (stre-T-798); ohne gilt die
  *                 Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs.

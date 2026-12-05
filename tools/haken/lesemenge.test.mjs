@@ -223,6 +223,18 @@ try {
   t.gleich("x ohne neue Lesestelle geaendert (liest weiter lokal.txt): der Haken ist gruen", h5.rc, 0)
   t.gleich("x ohne neue Lesestelle geaendert: x lief", h5.aus.includes("pre-commit: ok  satz-x"), true)
 
+  // Nachpruefung 2, Befund 1: fehlt die Spur, nennt der Haken kein Wachstum.
+  schreib(r, "tools/x.test.mjs", `import { existsSync, readFileSync, rmSync } from "node:fs"
+process.on("exit", () => rmSync(process.env.LESESPUR_AUS, { force: true }))
+readFileSync("daten/a.txt", "utf8")
+if (existsSync("lokal.txt")) readFileSync("lokal.txt", "utf8")
+`)
+  git(r, "add", "--", "tools/x.test.mjs")
+  const hS = haken(r)
+  t.gleich("Haken ohne Spur: rot mit Kopfzeile 'Nachmessung der Lesemenge' und 'Spur fehlt'",
+    hS.rc === 1 && hS.aus.includes("pre-commit: ROT  Nachmessung der Lesemenge:") && hS.aus.includes("Spur fehlt") ? 0 : hS.aus.slice(-400), 0)
+  t.gleich("Haken ohne Spur: kein 'Lesemenge gewachsen'", hS.aus.includes("Lesemenge gewachsen"), false)
+
   t.abschnitt("Neuer Satz")
   schreib(r, "tools/y.test.mjs", `console.log("y")\n`)
   schreib(r, "tools/haken/wachen/probe.sh", `${WACHE}if waehle "tools/y.test.mjs"; then\n  fahre "tools/y.test.mjs" "satz-y"\nfi\n`)
@@ -318,7 +330,7 @@ rmSync(ziel, { recursive: true, force: true })
 
   const commit = (aendern) => { aendern(); return haken(r) }
   const m = commit(() => { schreib(r, "liste/a.txt", "a2\n"); git(r, "add", "--", "liste/a.txt") })
-  t.gleich("M an liste/a.txt: l laeuft nicht", m.aus.includes("satz-l"), false)
+  t.gleich("M an liste/a.txt: l laeuft nicht", m.aus.includes("satz-l") || m.rc !== 0, false)
   const eigen = commit(() => { schreib(r, "daten/eigen.txt", "e2\n"); git(r, "add", "--", "daten/eigen.txt") })
   t.gleich("Gegenwert: M an daten/eigen.txt (Dateiform): l laeuft", eigen.aus.includes("pre-commit: ok  satz-l"), true)
   const a = commit(() => { schreib(r, "liste/neu.txt", "n\n"); git(r, "add", "--", "liste/neu.txt") })
@@ -394,6 +406,19 @@ rmSync(ziel, { recursive: true, force: true })
   schreib(r, "liste/a.txt", "a-unvorgemerkt\n")
   const mOk = nur("tools/l.test.mjs")
   t.gleich("Gegenwert: unvorgemerkte M an liste/a.txt bei --nur tools/l.test.mjs: Austritt 0", mOk.rc === 0 ? 0 : mOk.aus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  // Nachpruefung 2, Befund 2: auch ohne --nur, und die Satzdatei selbst zaehlt.
+  const satzNurPlatte = () => schreib(r, "tools/w.test.mjs", `// nur auf der Platte\n${lies(r, "tools/w.test.mjs")}`)
+  satzNurPlatte()
+  const vollAbw = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
+  const vollAus = `${vollAbw.stdout ?? ""}${vollAbw.stderr ?? ""}`
+  t.gleich("volles --schreiben bei Satzdatei nur auf der Platte geaendert: Austritt 1, Karte unveraendert",
+    vollAbw.status === 1 && vollAus.includes("Platte weicht vom Index ab: tools/w.test.mjs") && lies(r, "tools/haken/lesemenge.json") === karteHead ? 0 : vollAus.slice(-300), 0)
+  git(r, "reset", "-q", "--hard", "HEAD")
+  satzNurPlatte()
+  const satzAbw = nur("tools/w.test.mjs")
+  t.gleich("--nur bei Satzdatei nur auf der Platte geaendert: Austritt 1 mit Meldung",
+    satzAbw.rc === 1 && satzAbw.aus.includes("Platte weicht vom Index ab: tools/w.test.mjs") && satzAbw.karte === karteHead ? 0 : satzAbw.aus.slice(-300), 0)
   git(r, "reset", "-q", "--hard", "HEAD")
   const pn = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--pruefen", "--nur", "tools/w.test.mjs"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
   t.gleich("--pruefen --nur: Austritt 64", pn.status, 64)

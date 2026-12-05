@@ -2692,6 +2692,10 @@ const SABOTAGEN = [
   { satz: "lesemenge", ziel: ["--nur bei unvorgemerktem Loeschen unter walk/: Austritt 1 mit Meldung"], ersetze: [[LESEMENGE, "    if (abweichend.length) {", "    if (false) {"]] }, // L107 B5 Platte ungeprueft
   { satz: "lesemenge", ziel: ["Gegenwert: unvorgemerkte M an liste/a.txt bei --nur tools/l.test.mjs: Austritt 0"], ersetze: [[LESEMENGE, "beruehrt([satz, ...(e.lesemenge ?? [])], platte)", "beruehrt([satz, ...(e.lesemenge ?? [])], platte.map((v) => v.pfad))"]] }, // L108 B5 Status der Platte verworfen
   { satz: "lesemenge", ziel: ["--pruefen --nur: Austritt 64"], ersetze: [[LESEMENGE, "  if (argv.includes(\"--nur\") && was !== \"--schreiben\") {", "  if (false) {"]] }, // L109 --nur bei --pruefen still ignoriert
+  // MO-087 zweite Nachpruefung
+  { satz: "lesemenge", ziel: ["Haken ohne Spur: rot mit Kopfzeile 'Nachmessung der Lesemenge' und 'Spur fehlt'", "Haken ohne Spur: kein 'Lesemenge gewachsen'"], ersetze: [[HAKEN, "meld \"pre-commit: ROT  Nachmessung der Lesemenge:\"", "meld \"pre-commit: ROT  Lesemenge gewachsen, nachziehen mit der Zeile Nachziehen:\""]] }, // L110 Kopfzeile des Hakens wieder "gewachsen"
+  { satz: "lesemenge", ziel: ["volles --schreiben bei Satzdatei nur auf der Platte geaendert: Austritt 1, Karte unveraendert"], ersetze: [[LESEMENGE, "    if (abweichend.length) {", "    if (nur && abweichend.length) {"]] }, // L111 Platte nur bei --nur geprueft
+  { satz: "lesemenge", ziel: ["volles --schreiben bei Satzdatei nur auf der Platte geaendert: Austritt 1, Karte unveraendert", "--nur bei Satzdatei nur auf der Platte geaendert: Austritt 1 mit Meldung"], ersetze: [[LESEMENGE, "beruehrt([satz, ...(e.lesemenge ?? [])], platte)", "beruehrt([...(e.lesemenge ?? [])], platte)"]] }, // L112 Satzdatei nicht in der Pruefmenge
   // ---------------------------------------------------------------- hinweis
   // stre-T-165/T-166: Meldestelle, Kartenschild, Anschlussstellen und Sprachen.
   { satz: "hinweis", ziel: ["zweite Abweisung derselben Sitzung: keine weitere","zweimal offline: keine weitere"], ersetze: [[HINWEIS, "  if (gemeldet.has(grund)) return false\n", "\n"]] },
