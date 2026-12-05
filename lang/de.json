@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "Diesen Ordner offline behalten?",
   "BENEOS.Stream.Offline.FolderIntro": "{n} Karte wird für die Offline-Nutzung geladen.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "{n} Karten werden für die Offline-Nutzung geladen.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "{n} Karten werden für die Offline-Nutzung geladen.",
   "BENEOS.Stream.Offline.FolderFree": "von {free} frei",
   "BENEOS.Stream.Offline.FolderAlready": "{n} davon liegen bereits offline und kosten nichts mehr.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} Szenen sind keine gestreamten Beneos-Karten und bleiben unberührt.",

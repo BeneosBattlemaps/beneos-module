@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "Ponechat tuto složku offline?",
   "BENEOS.Stream.Offline.FolderIntro": "Stáhne se {n} mapa pro offline použití.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "Stáhne se {n} map pro offline použití.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "Stáhnou se {n} mapy pro offline použití.",
   "BENEOS.Stream.Offline.FolderFree": "z {free} volných",
   "BENEOS.Stream.Offline.FolderAlready": "{n} z nich už je offline a nic navíc nestojí.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} scén nejsou streamované mapy Beneos a zůstávají nedotčené.",

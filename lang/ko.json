@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "이 폴더를 오프라인으로 보관할까요?",
   "BENEOS.Stream.Offline.FolderIntro": "오프라인 사용을 위해 맵 {n}개를 받습니다.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "오프라인 사용을 위해 맵 {n}개를 받습니다.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "오프라인 사용을 위해 맵 {n}개를 받습니다.",
   "BENEOS.Stream.Offline.FolderFree": "여유 {free} 중",
   "BENEOS.Stream.Offline.FolderAlready": "그중 {n}개는 이미 오프라인에 있어 추가 용량이 들지 않습니다.",
   "BENEOS.Stream.Offline.FolderSkipped": "장면 {n}개는 스트리밍되는 Beneos 맵이 아니어서 그대로 둡니다.",

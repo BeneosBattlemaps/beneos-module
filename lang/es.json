@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "¿Guardar esta carpeta sin conexión?",
   "BENEOS.Stream.Offline.FolderIntro": "Se descargará {n} mapa para uso sin conexión.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "Se descargarán {n} mapas para uso sin conexión.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "Se descargarán {n} mapas para uso sin conexión.",
   "BENEOS.Stream.Offline.FolderFree": "de {free} libres",
   "BENEOS.Stream.Offline.FolderAlready": "{n} de ellos ya están sin conexión y no cuestan nada más.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} escenas no son mapas Beneos transmitidos y no se tocan.",

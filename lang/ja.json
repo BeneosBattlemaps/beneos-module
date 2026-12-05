@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "このフォルダーをオフラインで保持しますか？",
   "BENEOS.Stream.Offline.FolderIntro": "{n} 枚のマップをオフライン用に取得します。",
   "BENEOS.Stream.Offline.FolderIntroPlural": "{n} 枚のマップをオフライン用に取得します。",
+  "BENEOS.Stream.Offline.FolderIntroFew": "{n} 枚のマップをオフライン用に取得します。",
   "BENEOS.Stream.Offline.FolderFree": "空き {free} のうち",
   "BENEOS.Stream.Offline.FolderAlready": "うち {n} 枚はすでにオフラインにあり、追加の容量はかかりません。",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} 個のシーンはストリーミング対象の Beneos マップではないため、そのまま残ります。",

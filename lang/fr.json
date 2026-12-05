@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "Garder ce dossier hors ligne ?",
   "BENEOS.Stream.Offline.FolderIntro": "{n} carte sera téléchargée pour une utilisation hors ligne.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "{n} cartes seront téléchargées pour une utilisation hors ligne.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "{n} cartes seront téléchargées pour une utilisation hors ligne.",
   "BENEOS.Stream.Offline.FolderFree": "sur {free} libres",
   "BENEOS.Stream.Offline.FolderAlready": "{n} d'entre elles sont déjà hors ligne et ne coûtent rien de plus.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} scènes ne sont pas des cartes Beneos diffusées et restent intactes.",

@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "Manter esta pasta off-line?",
   "BENEOS.Stream.Offline.FolderIntro": "{n} mapa será baixado para uso off-line.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "{n} mapas serão baixados para uso off-line.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "{n} mapas serão baixados para uso off-line.",
   "BENEOS.Stream.Offline.FolderFree": "de {free} livres",
   "BENEOS.Stream.Offline.FolderAlready": "{n} deles já estão off-line e não custam mais nada.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} cenas não são mapas Beneos transmitidos e permanecem intocadas.",

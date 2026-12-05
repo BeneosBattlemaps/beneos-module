@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "Сохранить эту папку офлайн?",
   "BENEOS.Stream.Offline.FolderIntro": "Для офлайн-игры будет загружена {n} карта.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "Для офлайн-игры будет загружено карт: {n}.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "Для офлайн-игры будет загружено карт: {n}.",
   "BENEOS.Stream.Offline.FolderFree": "из {free} свободно",
   "BENEOS.Stream.Offline.FolderAlready": "Из них уже офлайн: {n}. Дополнительного места они не займут.",
   "BENEOS.Stream.Offline.FolderSkipped": "Сцен, которые не являются транслируемыми картами Beneos: {n}. Они останутся без изменений.",

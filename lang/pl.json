@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "Zachować ten folder offline?",
   "BENEOS.Stream.Offline.FolderIntro": "Zostanie pobrana {n} mapa do użytku offline.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "Zostanie pobranych {n} map do użytku offline.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "Zostaną pobrane {n} mapy do użytku offline.",
   "BENEOS.Stream.Offline.FolderFree": "z {free} wolnych",
   "BENEOS.Stream.Offline.FolderAlready": "{n} z nich jest już offline i nic więcej nie kosztuje.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} scen nie jest strumieniowanymi mapami Beneos i pozostaje nietkniętych.",

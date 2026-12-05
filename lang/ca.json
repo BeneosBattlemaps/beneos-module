@@ -2451,6 +2451,7 @@
   "BENEOS.Stream.Offline.FolderTitle": "Vols mantenir aquesta carpeta fora de línia?",
   "BENEOS.Stream.Offline.FolderIntro": "Es baixarà {n} mapa per a l'ús fora de línia.",
   "BENEOS.Stream.Offline.FolderIntroPlural": "Es baixaran {n} mapes per a l'ús fora de línia.",
+  "BENEOS.Stream.Offline.FolderIntroFew": "Es baixaran {n} mapes per a l'ús fora de línia.",
   "BENEOS.Stream.Offline.FolderFree": "de {free} lliures",
   "BENEOS.Stream.Offline.FolderAlready": "{n} d'ells ja són fora de línia i no costen res més.",
   "BENEOS.Stream.Offline.FolderSkipped": "{n} escenes no són mapes Beneos transmesos i queden intactes.",
