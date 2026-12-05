@@ -24,6 +24,7 @@ Everything from the customer line up to 14.4.14 is now in the beta.
 - Fixed: Worlds that installed streamed creatures before mid November no longer keep your stream key in their creature list, so it stays out of world exports.
 - Fixed: When the code could not be sent, the message now says so and asks you to try again instead of asking you to check your credentials.
 - Fixed: On Foundry v13, required modules such as Monk's Active Tiles now install in a version that works with your Foundry version.
+- Fixed: When the cloud refuses to deliver an asset, you now see a clear message instead of a generic import error.
 
 ### 14.4.14 # unreleased
 

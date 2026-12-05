@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Beneos Cloud からの呪文インポートでエラーが発生しました。",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "これは以前の月のロイヤルティトークンです。その月にアクティブだったパトロンのみ利用できます。",
   "BENEOS.Cloud.Notification.RefusedTier": "現在のティアにはこのアセットは含まれていません。",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "このアセットは現在ダウンロードできません。しばらくしてからもう一度お試しください。",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Beneos Cloud からのバトルマップインポートでエラーが発生しました。",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "バトルマップを {newName} として保存しました (元の名前: {oldName})。",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "FoundryVTT のセキュリティを回避するため、ファイルを .webm にリネームしました。中身は ZIP ファイルです。",

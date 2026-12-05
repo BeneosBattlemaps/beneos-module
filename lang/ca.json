@@ -873,6 +873,7 @@
   "BENEOS.Cloud.Notification.ImportErrorSpell": "Error en importar l'encanteri des de Beneos Cloud.",
   "BENEOS.Cloud.Notification.RefusedLoyalty": "Aquest és un token de fidelitat d'un mes anterior. Només està disponible per als mecenes actius aquell mes.",
   "BENEOS.Cloud.Notification.RefusedTier": "El teu nivell actual no inclou aquest recurs.",
+  "BENEOS.Cloud.Notification.RefusedNotPublished": "Ara mateix no es pot descarregar aquest recurs. Torna-ho a provar més tard.",
   "BENEOS.Cloud.Notification.ImportErrorBattlemap": "Error en importar la battlemap des de Beneos Cloud.",
   "BENEOS.Cloud.Notification.BattlemapSavedRenamed": "Battlemap desada com a {newName} (original: {oldName}).",
   "BENEOS.Cloud.Notification.BattlemapRenameNotice": "El fitxer s'ha reanomenat a .webm per saltar la seguretat de FoundryVTT. Continua sent un fitxer ZIP.",
