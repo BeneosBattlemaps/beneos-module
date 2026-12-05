@@ -81,33 +81,37 @@ export const VERFALL_TAGE = 14
 const TAG_MS = 24 * 60 * 60 * 1000
 
 /**
- * Das Kontingent, solange das Tor keines nennt.
+ * Das Kontingent: sieben Gigabyte fuer jeden Kunden, sofort.
  *
- * Betreiberentscheidung vom 29.08.2026: drei Gigabyte zu Beginn, plus ein
- * halbes je vollem Monat Mitgliedschaft, gedeckelt bei sieben. Berechnet wird
- * das in der Cloud beim Bau des Berechtigungssatzes; bis das steht, gilt hier
- * der Startwert fuer alle.
+ * Betreiberentscheidung vom 05.12.2026 (stre-T-876). Sie ersetzt die vom
+ * 29.08.2026, die mit drei Gigabyte begann und je vollem Monat Mitgliedschaft
+ * ein halbes dazugab, gedeckelt bei sieben. Eine Staffel gibt es nicht mehr.
  *
  * Sieben Gigabyte sind nicht willkuerlich: es ist der Anteil des gemessenen
  * Browserkontingents von rund zehn, den die Hausordnung in `stream-fetch.mjs`
  * fuer offline gehaltene Dateien reserviert.
  */
-export const KONTINGENT_VORGABE = 3 * 1024 * 1024 * 1024
-export const KONTINGENT_DECKEL = 7 * 1024 * 1024 * 1024
+const KONTINGENT_BYTES = 7 * 1024 * 1024 * 1024
 
 /**
  * Wie viel dieser Kunde offline halten darf.
  *
- * Liest den Wert aus dem Berechtigungssatz, sobald das Tor ihn mitliefert, und
- * faellt sonst auf den Startwert zurueck. Die Trennung steht hier und nicht
- * beim Aufrufer, damit spaeter genau eine Stelle zu aendern ist.
+ * Bis stre-T-876 las diese Stelle `BeneosStream._offlineBytes`, einen Wert,
+ * den die Cloud kuenftig liefern sollte. Er darf nach dem Entscheid vom
+ * 05.12.2026 weder unter sieben senken noch darueber heben, also bliebe von
+ * ihm nichts als eine Klammer auf genau sieben; gelesen wird er deshalb nicht
+ * mehr. Die Funktion bleibt die eine Stelle, an der sich der Wert aendert.
+ *
+ * Das Tor zaehlt das Kontingent selbst und lehnt mit 409 `quota` ab
+ * (`beneos-stream-worker`, `kontingentVon`). Beide muessen dieselbe Zahl
+ * tragen, sonst zeigt die Leiste mehr Platz, als das Tor zusagt. Am 05.12.2026
+ * rechnet das Tor noch die alte Staffel und kennt je Konto einen Wert
+ * `offline.bytes`, der auch unter sieben liegen kann; beides zieht der
+ * Worker-Teil von stre-T-876 nach, und er muss vor oder mit diesem Stand
+ * ausgeliefert werden.
  */
 export function kontingent() {
-  try {
-    const b = Number(globalThis.BeneosStream?._offlineBytes)
-    if (b > 0) return Math.min(b, KONTINGENT_DECKEL)
-  } catch (_) { }
-  return KONTINGENT_VORGABE
+  return KONTINGENT_BYTES
 }
 
 /**
@@ -1063,7 +1067,7 @@ export async function karteLoesen(release, variant, karte) {
  * `forget()` loescht den Installationsvermerk. Ohne ihn kennt
  * `releaseOfflineStand()` das Release nicht mehr, es verschwindet aus dem
  * Offline-Reiter, und seine Karten sind ueber die Oberflaeche nicht mehr
- * anzuklicken. Beim Tor bleiben sie trotzdem gebucht. Bei 3 GB Kontingent und
+ * anzuklicken. Beim Tor bleiben sie trotzdem gebucht. Bei 7 GB Kontingent und
  * Karten zu rund 70 MB kostet jedes Entfernen-und-neu-Installieren also
  * dauerhaft Platz ohne sichtbare Ursache.
  *
@@ -1607,7 +1611,7 @@ export function vorratsanzeige(belegt, grenze) {
     belegtText: gb(b),
     grenzeText: gb(g),
     // Kurzform fuer die Ergebnisleiste, nur Gigabyte (Betreibervorgabe
-    // 2026-11-04): "0 / 3 GB", "1.4 / 3 GB". Eine Nachkommastelle, eine
+    // 2026-11-04): "0 / 7 GB", "1.4 / 7 GB". Eine Nachkommastelle, eine
     // glatte Zahl ohne ".0".
     kurzText: `${gbZahl(b)} / ${gbZahl(g)} GB`,
   }
@@ -2142,7 +2146,7 @@ function zusagenStreng() {
  * freigibt: `raumSchaffen` laesst gehaltene Ware absichtlich stehen, und
  * `offlineFreigeben` wird ueber die Zusagenliste angestossen, in der die Datei
  * nicht mehr steht. Der Platz bleibt dann dauerhaft belegt und zaehlt gegen
- * das Kontingent des Kunden, das in der Grundausstattung drei Gigabyte betraegt.
+ * das Kontingent des Kunden, das sieben Gigabyte betraegt.
  *
  * GEMESSEN am 2026-08-31 im Pruefstand V13: vier Dateien aus einem Release,
  * zusammen 16.279.444 Bytes, Alter 1,3 Tage, bei leerer Zusagenliste. Die
