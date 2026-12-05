@@ -1125,12 +1125,27 @@ abschnitt("stre-T-684: eine Kreatur, die das Tor nicht traegt, installiert nicht
    * genau dieses Werfen heisst hier "der Install lief wie heute weiter".
    * Der Torabgleich liest nur den ersten Eintrag und zaehlt nicht.
    */
-  const daten = (datei = NAME) => ({
+  const daten = (datei = NAME, bilder) => ({
     actorJSON: { name: "Pruefwesen" },
     journalJSON: {},
-    tokenImages: { 0: { token: { filename: datei } }, get length() { throw new Error("HALT-T684") } },
+    tokenImages: bilder ?? { 0: { token: { filename: datei } }, get length() { throw new Error("HALT-T684") } },
   })
-  async function fahre(isBatch = false, datei = NAME) {
+  /*
+   * Eine LEERE Bilderliste, wie die Cloud sie am 05.12.2026 fuer Priest
+   * lieferte (Foundry-Probe auf 30003). Ein echtes Array, damit der Abgleich
+   * es als Liste erkennt; seine Laenge ist 0, bis der erste Ordner angelegt
+   * ist, danach wirft sie den Haltepunkt: dann lief der Install weiter.
+   */
+  const leer = () => new Proxy([], {
+    get(t, p, r) {
+      if (p === "length") {
+        if (ordner > 0) throw new Error("HALT-T684")
+        return 0
+      }
+      return Reflect.get(t, p, r)
+    },
+  })
+  async function fahre(isBatch = false, datei = NAME, bilder) {
     ordner = 0
     packLog.length = 0
     schluss.length = 0
@@ -1142,7 +1157,7 @@ abschnitt("stre-T-684: eine Kreatur, die das Tor nicht traegt, installiert nicht
     const formatVorher = game.i18n.format
     game.i18n.format = (k, d) => (d?.name ? `${k}|${d.name}` : k)
     try {
-      await cloudT.importTokenToCompendium({ [KENNUNG]: daten(datei) }, undefined, isBatch)
+      await cloudT.importTokenToCompendium({ [KENNUNG]: daten(datei, bilder) }, undefined, isBatch)
     } catch (e) {
       if (String(e?.message) !== "HALT-T684") throw e
       weiter = true
@@ -1176,6 +1191,30 @@ abschnitt("stre-T-684: eine Kreatur, die das Tor nicht traegt, installiert nicht
     r = await fahre(false, "../boese-1-token.webp")
     g("ein Tokenname, der keine Adresse werden darf, wird nicht gefragt",
       `${r.weiter}|${r.fehler}|${nimmAbrufe().filter((a) => a.adresse.includes("boese")).length}`, "true||0")
+
+    // Gemessen am 05.12.2026 auf 30003: die Cloud liefert Priest mit OK und
+    // ohne ein einziges Bild. Ohne Tokennamen gibt es nichts zu fragen, und
+    // genau dann lief der Install still durch (leerer Ordner, Karte "fertig").
+    stelle()
+    r = await fahre(false, NAME, leer())
+    g("Cloud ohne Bild, ohne Liste: Abbruch mit Meldung, kein Ordner, Karte zurueck",
+      `${r.weiter}|${r.ordner}|${r.fehler}|${r.schluss}`,
+      `false|0|BENEOS.Cloud.Notification.CreatureNotAvailable|Pruefwesen|${KENNUNG}|false`)
+
+    stelle({ liste: true })
+    r = await fahre(false, NAME, leer())
+    g("Cloud ohne Bild, mit Liste: der Install laeuft wie heute",
+      `${r.weiter}|${r.ordner}|${r.fehler}`, "true|4|")
+
+    stelle()
+    EINSTELLUNGEN[SETTING.mode] = false
+    try {
+      r = await fahre(false, NAME, leer())
+      g("Cloud ohne Bild, ohne Streaming: der Install laeuft wie heute",
+        `${r.weiter}|${r.ordner}|${r.fehler}`, "true|4|")
+    } finally {
+      EINSTELLUNGEN[SETTING.mode] = true
+    }
 
     stelle({ liste: true })
     r = await fahre()

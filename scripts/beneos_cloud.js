@@ -4345,12 +4345,25 @@ export class BeneosCloud {
        * davor, und das finally sperrt sie wieder. Nur ein belegtes "fehlt"
        * (Token 404) haelt an; "nicht geprueft" installiert wie bisher, die
        * Begruendung steht an `kreaturAmTor`.
+       *
+       * Belegt ist das "fehlt" auch, wenn die Cloud KEIN Bild liefert: eine
+       * leere Bilderliste heisst `nb_variants` 0 (foundry-manager.php,
+       * get_token), und ohne Liste gibt es dann nichts zu installieren.
+       * Gemessen auf 30003 am 05.12.2026: Priest kam so, der Install legte
+       * nur einen leeren Ordner an und meldete der Karte "fertig". Von den
+       * 752 Kreaturen im Katalog trugen 749 eine Liste; die drei ohne Liste
+       * gaben auch fuer das Token 404, keine davon installierte mit Inhalt.
        */
       if (streamt && posenVorab === null) {
-        const erstesToken = tokenData?.tokenImages?.[0]?.token?.filename
-        const amTor = _beneosKreaturDateiOk(erstesToken)
-          ? await kreaturAmTor(`${KREATUR_PRAEFIX}${tokenKey}`, erstesToken)
-          : null
+        const bilder = tokenData?.tokenImages
+        const erstesToken = Array.isArray(bilder) && bilder.length === 0
+          ? null
+          : bilder?.[0]?.token?.filename
+        const amTor = erstesToken === null
+          ? false
+          : _beneosKreaturDateiOk(erstesToken)
+            ? await kreaturAmTor(`${KREATUR_PRAEFIX}${tokenKey}`, erstesToken)
+            : null
         if (amTor === false) {
           this.meldeKreaturNichtVerfuegbar(tokenKey, tokenData, isBatch)
           continue
