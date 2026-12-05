@@ -66,6 +66,13 @@ const DialogV2 = () => foundry.applications?.api?.DialogV2
 
 const t = (key) => game.i18n?.localize?.(key) ?? key
 
+/**
+ * Der Schlusssatz des Streamwegs nennt den Eintrag, ueber den eine Welt mit
+ * schon installierten Inhalten umgestellt wird (stre-T-838). Der Name kommt aus
+ * dem Menueeintrag selbst und wird nicht ein zweites Mal gepflegt.
+ */
+const existing = () => game.i18n.format("BENEOS.Stream.Intro.Existing", { menu: t("BENEOS.Stream.Umstellung.MenuName") })
+
 /** Hat diese Welt die Erklaerung schon gesehen? */
 export function introSeen() {
   try { return Boolean(game.settings.get(MODULE_ID, SETTING.introSeen)) } catch (_) { return false }
@@ -114,7 +121,7 @@ export async function explainOnce() {
     <p>${t("BENEOS.Stream.Intro.Players")}</p>
     <p>${t("BENEOS.Stream.Intro.Cost")}</p>
     <p>${t("BENEOS.Stream.Intro.Offline")}</p>
-    <p>${t("BENEOS.Stream.Intro.Existing")}</p>`
+    <p>${existing()}</p>`
 
   // rejectClose: false, weil das Schliessen ueber das Kreuz dasselbe bedeutet
   // wie der Knopf, naemlich gelesen. Ohne diese Zeile wirft DialogV2 beim

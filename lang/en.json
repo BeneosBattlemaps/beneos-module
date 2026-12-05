@@ -2483,7 +2483,7 @@
   "BENEOS.Stream.Intro.Players": "Your players load the video from our servers, not from your computer. Everyone gets full speed, wherever in the world they sit, and it no longer matters where you sit either.",
   "BENEOS.Stream.Intro.Cost": "Without a connection, a streamed map only opens if you kept it offline, and the large creature pictures show a placeholder until the connection is back. A map that is already open stays on screen. Nothing is lost and nothing is damaged.",
   "BENEOS.Stream.Intro.Offline": "Playing somewhere with no internet at all? The storage bar in the map list keeps whole maps on your disk for that. It covers maps, not creatures. Click the bar to read more. Most groups never need it.",
-  "BENEOS.Stream.Intro.Existing": "Nothing already installed in this world changes.",
+  "BENEOS.Stream.Intro.Existing": "Nothing already installed in this world changes by itself. To stream it as well, use the entry \"{menu}\" in the game settings.",
   "BENEOS.Stream.Intro.Download.Lead": "Your account is set to full download.",
   "BENEOS.Stream.Intro.Download.What": "A release installs everything into this world, video and sound included. Nothing stays on our servers, so nothing is fetched while you play.",
   "BENEOS.Stream.Intro.Download.Cost": "Maps need a connection while they install, and none at all afterwards. Your players load them from your computer.",

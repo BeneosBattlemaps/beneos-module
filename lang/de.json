@@ -2483,7 +2483,7 @@
   "BENEOS.Stream.Intro.Players": "Deine Spieler laden das Video von unseren Servern, nicht von deinem Rechner. Jeder bekommt volle Geschwindigkeit, egal wo auf der Welt er sitzt, und es spielt auch keine Rolle mehr, wo du sitzt.",
   "BENEOS.Stream.Intro.Cost": "Ohne Verbindung öffnet eine gestreamte Karte nur, wenn du sie offline behalten hast, und die großen Kreaturenbilder zeigen einen Platzhalter, bis die Verbindung wieder steht. Eine bereits geöffnete Karte bleibt sichtbar. Nichts geht verloren, nichts wird beschädigt.",
   "BENEOS.Stream.Intro.Offline": "Du spielst irgendwo ganz ohne Internet? Dafür hält die Speicherleiste in der Kartenliste ganze Karten auf deiner Platte. Sie gilt für Karten, nicht für Kreaturen. Klick auf die Leiste, um mehr zu lesen. Die meisten Gruppen brauchen das nie.",
-  "BENEOS.Stream.Intro.Existing": "An allem, was in dieser Welt schon installiert ist, ändert sich nichts.",
+  "BENEOS.Stream.Intro.Existing": "An allem, was in dieser Welt schon installiert ist, ändert sich von selbst nichts. Um es ebenfalls zu streamen, nutze in den Spieleinstellungen den Eintrag „{menu}“.",
   "BENEOS.Stream.Intro.Download.Lead": "Dein Konto ist auf vollen Download gestellt.",
   "BENEOS.Stream.Intro.Download.What": "Ein Release installiert alles in diese Welt, Video und Ton eingeschlossen. Auf unseren Servern bleibt nichts, es wird also während des Spiels nichts nachgeladen.",
   "BENEOS.Stream.Intro.Download.Cost": "Karten brauchen eine Verbindung während der Installation und danach gar keine mehr. Deine Spieler laden sie von deinem Rechner.",

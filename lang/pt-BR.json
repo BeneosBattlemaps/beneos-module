@@ -2483,7 +2483,7 @@
   "BENEOS.Stream.Intro.Players": "Seus jogadores carregam o vídeo dos nossos servidores, não do seu computador. Todos recebem a velocidade total, onde quer que estejam no mundo, e também já não importa onde você está.",
   "BENEOS.Stream.Intro.Cost": "Sem conexão, um mapa em streaming só abre se você o manteve offline, e as imagens grandes de criaturas mostram um espaço reservado até a conexão voltar. Um mapa já aberto continua na tela. Nada se perde e nada é danificado.",
   "BENEOS.Stream.Intro.Offline": "Joga em algum lugar sem internet nenhuma? É para isso que a barra de armazenamento na lista de mapas guarda mapas inteiros no seu disco. Vale para os mapas, não para as criaturas. Clique na barra para ler mais. A maioria dos grupos nunca precisa disso.",
-  "BENEOS.Stream.Intro.Existing": "Nada do que já está instalado neste mundo muda.",
+  "BENEOS.Stream.Intro.Existing": "Nada do que já está instalado neste mundo muda sozinho. Para fazer streaming disso também, use a entrada \"{menu}\" nas configurações do jogo.",
   "BENEOS.Stream.Intro.Download.Lead": "Sua conta está configurada para download completo.",
   "BENEOS.Stream.Intro.Download.What": "Um lançamento instala tudo neste mundo, vídeo e som inclusos. Nada fica nos nossos servidores, então nada é baixado enquanto você joga.",
   "BENEOS.Stream.Intro.Download.Cost": "Os mapas precisam de conexão durante a instalação e de nenhuma depois. Seus jogadores os carregam do seu computador.",

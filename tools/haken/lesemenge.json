@@ -1790,6 +1790,28 @@
     "scripts/stream/stream-tormaske.mjs"
    ]
   },
+  "scripts/stream/stream-intro.test.mjs": {
+   "lesemenge": [
+    "lang/ca.json",
+    "lang/cs.json",
+    "lang/de.json",
+    "lang/en.json",
+    "lang/es.json",
+    "lang/fr.json",
+    "lang/it.json",
+    "lang/ja.json",
+    "lang/ko.json",
+    "lang/pl.json",
+    "lang/pt-BR.json",
+    "lang/pt-PT.json",
+    "lang/ru.json",
+    "lang/zh-TW.json",
+    "module.json",
+    "scripts/stream/stream-intro.mjs",
+    "scripts/stream/stream-settings.mjs",
+    "tools/lib/foundry-attrappe.mjs"
+   ]
+  },
   "scripts/stream/stream-klang.test.mjs": {
    "lesemenge": [
     "scripts/stream/stream-klang.mjs",
@@ -2745,6 +2767,7 @@
     "scripts/stream/stream-indicator.mjs",
     "scripts/stream/stream-install.mjs",
     "scripts/stream/stream-intro.mjs",
+    "scripts/stream/stream-intro.test.mjs",
     "scripts/stream/stream-karten.mjs",
     "scripts/stream/stream-klang.mjs",
     "scripts/stream/stream-klang.test.mjs",
@@ -3326,6 +3349,7 @@
     "scripts/stream/stream-indicator.mjs",
     "scripts/stream/stream-install.mjs",
     "scripts/stream/stream-intro.mjs",
+    "scripts/stream/stream-intro.test.mjs",
     "scripts/stream/stream-karten.mjs",
     "scripts/stream/stream-klang.mjs",
     "scripts/stream/stream-klang.test.mjs",
@@ -3862,6 +3886,7 @@
     "scripts/stream/stream-indicator.mjs",
     "scripts/stream/stream-install.mjs",
     "scripts/stream/stream-intro.mjs",
+    "scripts/stream/stream-intro.test.mjs",
     "scripts/stream/stream-karten.mjs",
     "scripts/stream/stream-klang.mjs",
     "scripts/stream/stream-klang.test.mjs",
@@ -4238,7 +4263,7 @@
    "sabotage": true
   },
   "tools/paket-grenze-bench/bench.mjs": {
-   "unbestimmt": "git write-tree im Repo"
+   "unbestimmt": "git archive im Repo; git write-tree im Repo"
   },
   "tools/pruefe-beta-zip.test.mjs": {
    "lesemenge": [
@@ -4531,6 +4556,7 @@
     "scripts/stream/stream-indicator.mjs",
     "scripts/stream/stream-install.mjs",
     "scripts/stream/stream-intro.mjs",
+    "scripts/stream/stream-intro.test.mjs",
     "scripts/stream/stream-karten.mjs",
     "scripts/stream/stream-klang.mjs",
     "scripts/stream/stream-klang.test.mjs",
@@ -5002,6 +5028,7 @@
     "scripts/stream/stream-indicator.mjs",
     "scripts/stream/stream-install.mjs",
     "scripts/stream/stream-intro.mjs",
+    "scripts/stream/stream-intro.test.mjs",
     "scripts/stream/stream-karten.mjs",
     "scripts/stream/stream-klang.mjs",
     "scripts/stream/stream-klang.test.mjs",

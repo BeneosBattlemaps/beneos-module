@@ -2483,7 +2483,7 @@
   "BENEOS.Stream.Intro.Players": "Els teus jugadors carreguen el vídeo dels nostres servidors, no del teu ordinador. Tothom obté la velocitat completa, sigui on sigui del món, i tampoc no importa ja on siguis tu.",
   "BENEOS.Stream.Intro.Cost": "Sense connexió, un mapa en streaming només s'obre si l'has conservat fora de línia, i les imatges grans de criatures mostren un marcador de posició fins que torni la connexió. Un mapa ja obert es queda a la pantalla. No es perd res i no es fa malbé res.",
   "BENEOS.Stream.Intro.Offline": "Jugues en algun lloc sense gens d'internet? Per això la barra d'emmagatzematge de la llista de mapes guarda mapes sencers al teu disc. Serveix per als mapes, no per a les criatures. Fes clic a la barra per llegir-ne més. La majoria de grups no la necessiten mai.",
-  "BENEOS.Stream.Intro.Existing": "No canvia res del que ja hi ha instal·lat en aquest món.",
+  "BENEOS.Stream.Intro.Existing": "No canvia res per si sol del que ja hi ha instal·lat en aquest món. Per fer-ne també streaming, fes servir l'entrada «{menu}» a la configuració del joc.",
   "BENEOS.Stream.Intro.Download.Lead": "El teu compte està configurat per a descàrrega completa.",
   "BENEOS.Stream.Intro.Download.What": "Una publicació instal·la tot en aquest món, vídeo i so inclosos. No queda res als nostres servidors, així que no es baixa res mentre jugues.",
   "BENEOS.Stream.Intro.Download.Cost": "Els mapes necessiten connexió mentre s'instal·len, i cap després. Els teus jugadors els carreguen des del teu ordinador.",

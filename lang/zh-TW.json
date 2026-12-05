@@ -2483,7 +2483,7 @@
   "BENEOS.Stream.Intro.Players": "你的玩家是從我們的伺服器載入影片，不是從你的電腦。不論人在世界哪裡，每個人都能拿到完整速度，而你人在哪裡也不再重要。",
   "BENEOS.Stream.Intro.Cost": "沒有連線時，串流地圖只有在你已離線保留的情況下才會開啟，大型生物圖片會顯示預留圖，直到連線恢復。已開啟的地圖會留在畫面上。不會遺失任何東西，也不會損壞任何東西。",
   "BENEOS.Stream.Intro.Offline": "你在完全沒有網路的地方遊玩嗎？地圖清單裡的儲存空間列就是為此把整張地圖留在你的硬碟上。它只適用於地圖，不包含生物。點一下那條列可以看更多說明。多數團永遠用不到它。",
-  "BENEOS.Stream.Intro.Existing": "這個世界裡已經安裝好的東西完全不受影響。",
+  "BENEOS.Stream.Intro.Existing": "這個世界裡已經安裝好的東西不會自行改變。若也要改為串流，請在遊戲設定中使用「{menu}」。",
   "BENEOS.Stream.Intro.Download.Lead": "你的帳號已設定為完整下載。",
   "BENEOS.Stream.Intro.Download.What": "一次發布會把所有東西都安裝到這個世界，包含影片與聲音。我們的伺服器上不會留下任何東西，所以遊玩時也不會再下載任何內容。",
   "BENEOS.Stream.Intro.Download.Cost": "地圖只在安裝時需要連線，之後完全不需要。你的玩家會從你的電腦載入它們。",
