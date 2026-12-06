@@ -834,6 +834,10 @@ export async function ensureStreamKey() {
   if (vorhanden) body.set("vorhanden", vorhanden)
 
   try {
+    // MO-148: die Anmeldeepoche VOR dem Abruf. Eine Anmeldung, die beginnt,
+    // waehrend der Abruf unterwegs ist, gewinnt gegen seine 409 (siehe unten).
+    // Im try, damit auch ein Wurf hier in den Fehlerweg unten faellt.
+    const epoche = game.beneos?.cloud?.anmeldeEpoche?.() ?? 0
     const antwort = await fetch(`${basis}/api-scenepacker.php`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -842,25 +846,41 @@ export async function ensureStreamKey() {
     })
     const daten = await antwort.json()
     // stre-T-230: 409 heisst seit RG-326, der Server haelt den Schluessel
-    // zurueck, weil diese Foundry-Kennung nicht mehr an das Beneos-Konto
-    // gebunden ist. Nur die Konsole zu beschreiben liess den Kunden ohne
-    // Grund vor schwarzen Karten stehen. clearStaleEntitlement (MO-046) zeigt
-    // den Hinweis zum neuen Anmelden einmal je verlorener Bindung. Schluessel
-    // und Kennung bleiben stehen, und es gibt bewusst keinen zweiten Abruf:
-    // erst eine neue Anmeldung bindet die Kennung wieder.
+    // zurueck. Nur die Konsole zu beschreiben liess den Kunden ohne Grund vor
+    // schwarzen Karten stehen. Schluessel und Kennung bleiben stehen, und es
+    // gibt bewusst keinen zweiten Abruf.
+    //
+    // MO-148: 409 "withheld" ist KEINE SICHERE AUSSAGE UEBER EINEN VERLUST.
+    // Der Server antwortet so nur, wenn die Kennung beim Anmelden des Abrufs
+    // diesem Konto gehoerte und unter der Bindungssperre einen Augenblick
+    // spaeter nicht mehr (cloud-server database-manager.php
+    // streamKeyUnterBindung, api-scenepacker.php sp_action_get_stream_key):
+    // ein Rennen mit einer Umbindung oder Verdraengung. Eine wirklich
+    // ungebundene Kennung bekommt HTTP 200 "Unauthorized" und landet unten.
+    // Darum entscheidet hier, wie bei den Importen (MO-142), ein frisches
+    // check=1 ueber bindungPruefen. Die Epoche von vor dem Abruf geht mit, so
+    // gewinnt eine Anmeldung, die waehrend des Abrufs begann. Bestaetigt
+    // check=1 den Verlust, entzieht bindungPruefen und zeigt den Hinweis
+    // (einmal je verlorener Bindung, sonst SignInLost einmal je Sitzung).
     //
     // Seit clou-T-531 traegt dieselbe 409 auch "das Konto ist gerade
     // beschaeftigt", unterschieden im Feld reason. Nur reason "busy" ist
-    // harmlos: dann bleibt alles stehen, und der naechste Weltstart fragt
-    // erneut. "withheld", ein fehlendes reason (Altserver) und jeder
-    // unbekannte Wert fuehren zum neuen Anmelden, das Modul raet nicht.
+    // bekannt harmlos: dann bleibt alles stehen, und der naechste Weltstart
+    // fragt erneut. "withheld", ein fehlendes reason (Altserver) und jeder
+    // unbekannte Wert fuehren zur Nachfrage, das Modul raet nicht.
     if (antwort.status === 409) {
       if (daten?.reason === "busy") {
         console.warn("Beneos Stream | Schluessel vorlaeufig nicht verfuegbar:", daten?.message || 409)
         return vorhanden
       }
       console.warn("Beneos Stream | Schluessel zurueckgehalten:", daten?.message || 409)
-      await game.beneos?.cloud?.clearStaleEntitlement?.(daten?.message)
+      // Scheitert die Nachfrage selbst, bleibt alles stehen; der Fehlerweg
+      // unten ("konnte nicht geholt werden") wuerde den Abruf falsch benennen.
+      try {
+        await game.beneos?.cloud?.bindungPruefen?.({ epoche })
+      } catch (_err) {
+        console.warn("Beneos Stream | Bindung nicht nachgeprueft, es bleibt alles stehen")
+      }
       return vorhanden
     }
     if (daten?.status !== "ok" || !daten?.stream_key) {

@@ -40,13 +40,51 @@ installiereFoundry({ einstellungen })
 
 const t = pruefstand("stre-T-230: zurueckgehaltener Schluessel wird gezeigt")
 
+// MO-148: eine 409 entzieht nicht mehr selbst, sie fragt mit check=1 nach
+// (BeneosCloud.bindungPruefen) und reicht die Anmeldeepoche von VOR dem Abruf
+// mit. Die Attrappe bildet die Regel der echten Methode nach: check=1 sagt
+// Verlust oder Bindung, und eine Anmeldung seit der mitgegebenen Epoche
+// gewinnt. Die echte Methode prueft bindung-verloren.test.mjs (G10).
+//
+// Die Startepoche ist 7 und nicht 0: eine fest verdrahtete 0 oder ein
+// Rueckfall statt der Methode muss rot werden (Plan-Review MO-148 B1).
+const STARTEPOCHE = 7
+
+function cloudAttrappe({ checkSagtVerlust = true, wirft = false } = {}) {
+  const rufe = []
+  return {
+    rufe,
+    epoche: STARTEPOCHE,
+    entzogen: 0,
+    anmeldeEpoche() { return this.epoche },
+    // Ein direkter Entzug am 409-Weg ist seit MO-148 falsch; er wird mitgezaehlt,
+    // damit ein Rueckfall auffaellt.
+    async clearStaleEntitlement(m) {
+      rufe.push({ art: "entzug", m })
+      this.entzogen++
+    },
+    async bindungPruefen(opts) {
+      rufe.push({ art: "nachfrage", opts })
+      if (wirft) throw new Error("Attrappe: check=1 gescheitert")
+      const epoche = opts?.epoche ?? this.epoche
+      if (!checkSagtVerlust) return false
+      if (this.epoche !== epoche) return false
+      this.entzogen++
+      return true
+    },
+  }
+}
+
+const genauEineNachfrage = (r) => r.rufe.length === 1 && r.rufe[0].art === "nachfrage"
+const epocheVorAbruf = (r) => r.rufe[0]?.opts?.epoche
+
 /**
  * Ein Abruf mit fester Antwort. Liefert, was `ensureStreamKey` zurueckgab,
  * wie oft der Server gefragt wurde, welche Meldungen ankamen und welche
  * Einstellungen geschrieben wurden.
  */
-async function lauf(status, rumpf, { mitCloud = true } = {}) {
-  const rufe = []
+async function lauf(status, rumpf, { mitCloud = true, cloud = cloudAttrappe(), waehrendAbruf = null } = {}) {
+  const rufe = cloud.rufe
   const schreiben = []
   let abrufe = 0
   const urFetch = globalThis.fetch
@@ -54,13 +92,14 @@ async function lauf(status, rumpf, { mitCloud = true } = {}) {
   const urBeneos = game.beneos
   globalThis.fetch = async () => {
     abrufe++
+    if (waehrendAbruf) waehrendAbruf(cloud)
     return new Response(JSON.stringify(rumpf), { status, headers: { "content-type": "application/json" } })
   }
   game.settings.set = async function (modul, name, wert) {
     schreiben.push(name)
     return urSet.call(this, modul, name, wert)
   }
-  game.beneos = mitCloud ? { cloud: { clearStaleEntitlement: (m) => { rufe.push(m) } } } : undefined
+  game.beneos = mitCloud ? { cloud } : undefined
   const warnungen = []
   const urWarn = console.warn
   console.warn = (...teile) => { warnungen.push(teile.map(String).join(" ")) }
@@ -81,8 +120,8 @@ async function lauf(status, rumpf, { mitCloud = true } = {}) {
 
 {
   const r = await lauf(409, { status: "error", message: TEXT })
-  t.gleich("409: genau eine Meldung", r.rufe.length, 1)
-  t.gleich("409: die Meldung traegt den Servertext", r.rufe[0], TEXT)
+  t.gleich("409: genau eine Meldung, als Nachfrage", genauEineNachfrage(r), true)
+  t.gleich("409: die Nachfrage traegt die Epoche von vor dem Abruf", epocheVorAbruf(r), STARTEPOCHE)
   t.gleich("409: der vorhandene Schluessel kommt zurueck", r.wert, ALT)
   t.gleich("409: der Schluessel bleibt stehen", einstellungen[SETTING.key], ALT)
   t.gleich("409: die Kennung bleibt stehen", einstellungen["beneos-cloud-foundry-id"], KENNUNG)
@@ -99,13 +138,42 @@ const BESCHAEFTIGT = "Stream key temporarily unavailable, the account is busy. P
 
 {
   const r = await lauf(409, { status: "error", message: TEXT, reason: "withheld" })
-  t.gleich("409 withheld: genau eine Meldung", r.rufe.length, 1)
-  t.gleich("409 withheld: die Meldung traegt den Servertext", r.rufe[0], TEXT)
+  t.gleich("409 withheld: genau eine Meldung, als Nachfrage", genauEineNachfrage(r), true)
+  t.gleich("409 withheld: die Nachfrage traegt die Epoche von vor dem Abruf", epocheVorAbruf(r), STARTEPOCHE)
 }
 
 {
   const r = await lauf(409, { status: "error", message: TEXT, reason: "spaeter" })
-  t.gleich("409 unbekannter Grund: genau eine Meldung", r.rufe.length, 1)
+  t.gleich("409 unbekannter Grund: genau eine Meldung, als Nachfrage", genauEineNachfrage(r), true)
+}
+
+// MO-148: 409 withheld ist ein Rennen zwischen Anmeldung und Bindungssperre
+// auf dem Server, keine sichere Aussage ueber einen Verlust. Entscheiden darf
+// nur check=1, und eine Anmeldung waehrend des Abrufs gewinnt.
+{
+  const cloud = cloudAttrappe({ checkSagtVerlust: true })
+  await lauf(409, { status: "error", message: TEXT, reason: "withheld" }, { cloud, waehrendAbruf: (c) => { c.epoche++ } })
+  t.gleich("P1 Anmeldung waehrend des Abrufs: nichts entzogen", cloud.entzogen, 0)
+}
+
+{
+  const cloud = cloudAttrappe({ checkSagtVerlust: false })
+  await lauf(409, { status: "error", message: TEXT, reason: "withheld" }, { cloud })
+  t.gleich("P2 check=1 bestaetigt die Bindung: nichts entzogen", cloud.entzogen, 0)
+}
+
+{
+  const cloud = cloudAttrappe({ checkSagtVerlust: true })
+  await lauf(409, { status: "error", message: TEXT, reason: "withheld" }, { cloud })
+  t.gleich("P3 check=1 bestaetigt den Verlust: genau ein Entzug", cloud.entzogen, 1)
+}
+
+{
+  const cloud = cloudAttrappe({ wirft: true })
+  const r = await lauf(409, { status: "error", message: TEXT, reason: "withheld" }, { cloud })
+  t.gleich("P4 Nachfrage scheitert: kein Wurf", r.wurf, null)
+  t.gleich("P4 Nachfrage scheitert: kein Fehlerweg des Abrufs", r.warnungen.some((z) => z.includes("konnte nicht geholt werden")), false)
+  t.gleich("P4 Nachfrage scheitert: der vorhandene Schluessel kommt zurueck", r.wert, ALT)
 }
 
 {
@@ -141,6 +209,9 @@ const BESCHAEFTIGT = "Stream key temporarily unavailable, the account is busy. P
   // sauber uebergangen wird, zeigt deshalb der Fehlerweg in der Konsole.
   t.gleich("409 ohne Cloud: kein Wurf", r.wurf, null)
   t.gleich("409 ohne Cloud: kein Fehlerweg", r.warnungen.some((z) => z.includes("konnte nicht geholt werden")), false)
+  // MO-148: die Nachfrage hat ein eigenes try. Ein fehlender Griff faellt dort
+  // nicht in den Fehlerweg, er muss gar nicht erst zu einem Wurf werden.
+  t.gleich("409 ohne Cloud: keine gescheiterte Nachfrage", r.warnungen.some((z) => z.includes("nicht nachgeprueft")), false)
   t.gleich("409 ohne Cloud: der vorhandene Schluessel kommt zurueck", r.wert, ALT)
 }
 

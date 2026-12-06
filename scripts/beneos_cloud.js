@@ -1948,15 +1948,20 @@ export class BeneosCloud {
    * only its "User not found" withdraws the sign-in and empties the catalog.
    * Any other answer, an HTTP error or a network failure changes nothing.
    *
+   * MO-148: a caller whose own request was on its way before this check (the
+   * stream key fetch) passes the sign-in epoch it read before that request.
+   * A sign-in that began in between then wins, also over a "User not found".
+   *
+   * @param {object} [opts]
+   * @param {number} [opts.epoche]  sign-in epoch to compare against; default: now
    * @returns {Promise<boolean>} true when the binding is confirmed lost
    */
-  async bindungPruefen() {
+  async bindungPruefen({ epoche = this.anmeldeEpoche() } = {}) {
     const userId = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-foundry-id")
     if (!userId) return false
     // Confirmed and reported in this session, no sign-in since: a loop over
     // many keys costs one check, one withdrawal and one redraw, not one per key.
     if (this._verlustGemeldet && !this.isLoggedIn()) return true
-    const epoche = this._anmeldeEpoche || 0
     const { url, init } = foundryManagerAnfrage(BeneosUtility.cloudBase(), { check: 1 }, userId, { init: { credentials: 'same-origin' } })
     try {
       const response = await fetch(url, init)
@@ -1966,8 +1971,9 @@ export class BeneosCloud {
       console.warn("BENEOS Cloud | could not re-check the binding", err)
       return false
     }
-    // A sign-in while the check was on its way wins over the check's answer.
-    if ((this._anmeldeEpoche || 0) !== epoche) return false
+    // A sign-in while the check (or the caller's own request) was on its way
+    // wins over the check's answer.
+    if (this.anmeldeEpoche() !== epoche) return false
     await this.clearStaleEntitlement("User not found")
     // Every caller that gets true stays silent, so the session is told here
     // when clearStaleEntitlement was not (a player, or a world told before).
@@ -2417,6 +2423,15 @@ export class BeneosCloud {
    */
   anmeldungBeginnt() {
     this._anmeldeEpoche = (this._anmeldeEpoche || 0) + 1
+  }
+
+  /**
+   * MO-148: the current sign-in epoch, for callers outside this class that
+   * read it before their own request and hand it to bindungPruefen.
+   * @returns {number}
+   */
+  anmeldeEpoche() {
+    return this._anmeldeEpoche || 0
   }
 
   setLoginStatus(status) {
