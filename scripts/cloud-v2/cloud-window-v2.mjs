@@ -6137,9 +6137,13 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
         || "Beneos: re-syncing the cloud catalog…")
     } catch (e) { /* notifications not ready */ }
     try {
+      const warAngemeldet = !!game.beneos?.cloud?.isLoggedIn?.()
       await game.beneos?.cloud?.checkAvailableContent?.()
       try { this.render({ parts: ["results"] }) } catch (e) { /* render skipped */ }
-      ui.notifications?.info?.(game.i18n.localize("BENEOS.Cloud.Filter.ResyncDone")
+      // MO-142: the re-sync found the binding gone; the sign-in notice already
+      // told the GM, so "re-synced" would contradict it.
+      const verloren = warAngemeldet && !game.beneos?.cloud?.isLoggedIn?.()
+      if (!verloren) ui.notifications?.info?.(game.i18n.localize("BENEOS.Cloud.Filter.ResyncDone")
         || "Beneos: cloud catalog re-synced.")
     } catch (err) {
       console.warn("[Beneos Cloud] Manual catalog re-sync failed", err)
