@@ -99,7 +99,7 @@ const git = (...a) => execFileSync("git", ["-C", WURZEL, ...a], { encoding: "utf
  * Stellenwahl nicht zum Anker passt, "leerer Anker" eine ohne Anker; beide
  * zaehlen wie ein Ankerfehler.
  */
-const ANKERFEHLER = /^\s*NICHT PRUEFBAR (?:[SB]\d+ [^:\n]*: (?!im alten Stand )|Aufruf .*?: Gegenprobe: )[^:\n]+: (?:Anker \d+x statt \d+x|Stelle nr \S+ ausserhalb 1 bis \d+|leerer Anker|soll neu entstehen, liegt aber schon)/m
+const ANKERFEHLER = /^\s*NICHT PRUEFBAR (?:[SB]\d+ [^:\n]*: (?!im alten Stand )|Aufruf .*?: Gegenprobe: )[^:\n]+: (?:Anker \d+x statt \d+x(?: \(Datei fehlt\))?|Stelle nr \S+ ausserhalb 1 bis \d+|leerer Anker|soll neu entstehen, liegt aber schon)/m
 
 export function urteil(art, rc, aus = "") {
   if (rc === 0) return "ok"

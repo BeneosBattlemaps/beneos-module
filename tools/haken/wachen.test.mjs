@@ -398,6 +398,13 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
   const stelle = (nr) => ersetze(() => "a X b", [["f.mjs", "X", "Y", 1, nr]], () => true)
   p.gleich("eine Stelle nr ausserhalb 1 bis anzahl ist ein Befund", stelle(2).fehler, "f.mjs: Stelle nr 2 ausserhalb 1 bis 1")
   p.gleich("Gegenwert: eine Stelle nr innerhalb wird ersetzt", stelle(1).neu?.get("f.mjs"), "a Y b")
+  // Kalt-Review 2 stre-T-880: auch Untergrenze und Ganzzahl festhalten.
+  p.gleich("eine Stelle nr 0 ist ein Befund", stelle(0).fehler, "f.mjs: Stelle nr 0 ausserhalb 1 bis 1")
+  // 1.5 bei anzahl 2: innerhalb der Grenzen, nur die Ganzzahlpruefung faengt es.
+  p.gleich("eine Stelle nr, die keine ganze Zahl ist, ist ein Befund",
+    ersetze(() => "a X X", [["f.mjs", "X", "Y", 2, 1.5]], () => true).fehler, "f.mjs: Stelle nr 1.5 ausserhalb 1 bis 2")
+  p.gleich("die Marke einer fehlenden Datei nennt (Datei fehlt)",
+    rg.rotEintrag("tools/bench-sabotagen.mjs", "bank", 2, ankerZeile(bKopf(3, "v15-globale"), fehlt)).endsWith("tools/weg.mjs: Anker 0x statt 1x (Datei fehlt)"), true)
   // Slop-Audit Befund 56: ein leerer Anker fuellte die Suchschleife bis zum
   // RangeError (gemessen, Kindprozess mit Zeitgrenze, stre-T-880).
   let leer
