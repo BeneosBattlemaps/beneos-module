@@ -77,6 +77,18 @@ abschnitt("Der Einbau meldet genau die gemessenen Haken an")
 // Der Linkklick (stre-T-142 B3) hoert an `document`; die Attrappe kennt das nicht.
 const hoerer = []
 globalThis.document.addEventListener = (typ, fn, optionen) => { hoerer.push({ typ, fn, optionen }) }
+// Die Bildseite (stre-T-846): Foundry setzt `this.page.src` in den Kontext
+// (v13 und v14 `_prepareContext`), die Vorlage macht daraus `<img src>`.
+class BildseiteElternAttrappe { async _prepareContext() { return { eltern: true } } }
+class JournalEntryPageImageSheet extends BildseiteElternAttrappe {
+  constructor(src) { super(); this.page = { src } }
+  async _prepareContext(options) {
+    const context = await super._prepareContext(options)
+    return Object.assign(context, { src: this.page.src })
+  }
+}
+globalThis.foundry.applications.sheets = { journal: { JournalEntryPageImageSheet } }
+const bildseiteVorEinbau = JournalEntryPageImageSheet.prototype._prepareContext
 bilder.installStreamBilder()
 // Der Editorhaken (stre-T-116, Bau 6) ist keine Flaeche; er wird unten geprueft.
 const namen = haken.namen().filter((n) => n !== "createProseMirrorEditor")
@@ -769,6 +781,33 @@ abschnitt("stre-T-222: ein Ersatzbild wegen fehlender Verbindung wird nicht wied
   gleich("der Abruf eines Blattbildes traegt die Marke beneosOberflaeche",
     `${amTor.length}|${amTor.every((a) => a.optionen?.beneosOberflaeche === true)}`, "1|true")
   await haken.rufe("closeJournalEntrySheet", fm1.app)
+}
+
+// ===========================================================================
+abschnitt("Bildseite: beneos:// erreicht das HTML nie (stre-T-846)")
+{
+  // Gemessen am 04.12.2026 auf 30003: der Kontext traegt die rohe Adresse,
+  // `innerHTML` laedt sie sofort, net::ERR_UNKNOWN_URL_SCHEME, erst danach
+  // tauscht der Render-Haken. Darum wird schon der Kontext Form (a).
+  const { formAAdresse } = await import("./stream-html.mjs")
+  const ADRESSE = "beneos://c/beneos_ct_154-awakened_armor/154-awakened_armor-1-journal.webp"
+  const kontext = await new JournalEntryPageImageSheet(ADRESSE)._prepareContext({})
+  gleich("der Kontext traegt keine beneos://-Adresse mehr", kontext.src.startsWith("beneos://"), false)
+  gleich("der Kontext traegt Form (a) mit der Adresse im Fragment", formAAdresse(kontext.src, null), ADRESSE)
+  gleich("das Original laeuft weiter (Elternkontext bleibt)", kontext.eltern, true)
+
+  const fremd = await new JournalEntryPageImageSheet("https://example.org/bild.webp")._prepareContext({})
+  gleich("ein fremdes src bleibt unveraendert", fremd.src, "https://example.org/bild.webp")
+
+  einstellungen["beneos-stream-key"] = ""
+  const ohne = await new JournalEntryPageImageSheet(ADRESSE)._prepareContext({})
+  einstellungen["beneos-stream-key"] = SCHLUESSEL
+  gleich("ohne Schluessel bleibt beneos:// unveraendert", ohne.src, ADRESSE)
+
+  gleich("die Methode ist gewickelt", JournalEntryPageImageSheet.prototype._prepareContext !== bildseiteVorEinbau, true)
+  const gewickelt = JournalEntryPageImageSheet.prototype._prepareContext
+  bilder.wickleBildseite(JournalEntryPageImageSheet.prototype)
+  gleich("ein zweiter Einbau wickelt nicht doppelt", JournalEntryPageImageSheet.prototype._prepareContext, gewickelt)
 }
 
 console.log("Nicht geprueft, ausdruecklich benannt:")

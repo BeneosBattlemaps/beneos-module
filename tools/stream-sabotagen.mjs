@@ -2410,6 +2410,14 @@ const SABOTAGEN = [
   { satz: "bilder", ziel: ["srcset mit fremdem Anhang: bleibt"], ersetze: [[BILDER,"    if (anhang === null || (anhang !== \"\" && !/^[?#]/.test(anhang))) return false\n","    if (anhang === null) return false\n"]] },
   { satz: "bilder", ziel: ["srcset ohne Wert: bekommt die Adressen","nur srcset: die Auswahl findet das source"], ersetze: [[BILDER,"|| srcsetTausch(roh, (a) => (ziele.has(a) ? maskiere(ziele.get(a)) : a))","|| roh"]] },
   { satz: "bilder", ziel: ["srcset: bekommt die Adressen je Eintrag"], ersetze: [[BILDER,"+ neu[i] + mitSchluessel.slice(teile[i].ende)","+ neu[i]"]] },
+  // stre-T-846: die Bildseite setzt Form (a) schon in den Kontext, je Probe eine Sabotage.
+  { satz: "bilder", ziel: ["der Kontext traegt keine beneos://-Adresse mehr","der Kontext traegt Form (a) mit der Adresse im Fragment"], ersetze: [[BILDER,"istPlatzhalter(context.src)) context.src = platzhalterMit(context.src)","istPlatzhalter(context.src)) context.src = context.src"]] },
+  { satz: "bilder", ziel: ["der Kontext traegt Form (a) mit der Adresse im Fragment"], ersetze: [[BILDER,"context.src = platzhalterMit(context.src)","context.src = platzhalterMit(\"beneos://c/x.webp\")"]] },
+  { satz: "bilder", ziel: ["das Original laeuft weiter (Elternkontext bleibt)"], ersetze: [[BILDER,"return bildseitenKontext(await original.apply(this, args))","return bildseitenKontext({ src: this.page?.src })"]] },
+  { satz: "bilder", ziel: ["ein fremdes src bleibt unveraendert"], ersetze: [[BILDER,"streamKey() && istPlatzhalter(context.src)","streamKey()"]] },
+  { satz: "bilder", ziel: ["ohne Schluessel bleibt beneos:// unveraendert"], ersetze: [[BILDER,"if (context && streamKey() && istPlatzhalter","if (context && istPlatzhalter"]] },
+  { satz: "bilder", ziel: ["die Methode ist gewickelt"], ersetze: [[BILDER,"if (typeof bildseite === \"function\") wickleBildseite(bildseite.prototype)","if (typeof bildseite === \"function\") void bildseite"]] },
+  { satz: "bilder", ziel: ["ein zweiter Einbau wickelt nicht doppelt"], ersetze: [[BILDER,"if (!proto || Object.hasOwn(proto, MARKE_BILDSEITE)) return","if (!proto) return"]] },
   // stre-T-148 Nachpruefung 19.11.2026: Toradresse an jeder Stelle des Werts, unquotierte Werte, Zerlegung.
   { satz: "html", ziel: ["H22b ohne Anfuehrung mit &: bleibt ohne Anfuehrung"], ersetze: [[HTML,"return kopf + wert.replace(/&/g, \"&amp;\")","return kopf + wert"]] },
   { satz: "html", ziel: ["H22b Komma ohne Leerraum zwischen zwei Toradressen: kein Schluessel","H22b Toradresse in der Deskriptorlage: kein Schluessel","H22b fremder Eintrag mit Toradresse als Deskriptor: kein Schluessel","H22b NBSP in der Adresse: kein Schluessel"], ersetze: [[HTML,"    const maske = satz.wert.replace(TOR_IM_TEXT, maskiere)\n","    const maske = srcsetTausch(satz.wert, maskiere)\n"]] },
