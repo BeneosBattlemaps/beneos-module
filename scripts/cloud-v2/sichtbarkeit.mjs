@@ -8,9 +8,10 @@
  * the Loot and Magic Shop generators.
  *
  * Visible is what
- *   1. is in the account's own catalog (availableContent). The server puts only
- *      published assets there, including tierless shop and reward assets that
- *      the published list leaves out;
+ *   1. is in the account's own catalog (availableContent, or the keys saved for
+ *      this world while it is unknown). The server puts only published assets
+ *      there, including tierless shop and reward assets that the published list
+ *      leaves out;
  *   2. is in the cloud Free tier;
  *   3. is on the published list (isPublished, which also falls back to the list
  *      saved for this world and stays open when no list is known at all).
@@ -18,37 +19,31 @@
  * Battlemaps are not filtered here (operator decision 06.12.2026): they have
  * their own release and campaign logic.
  *
- * No state of its own. Lookups by a single key (codex, actor links) stay
- * unfiltered on purpose: they show data for an asset that is already known.
+ * No state of its own. Lookups by a single key (codex, actor links, preview
+ * pictures) stay unfiltered on purpose: they read the stored catalog, not
+ * getAll, and show data for an asset that is already known.
  */
 
-const LISTE = { token: "tokens", item: "items", spell: "spells" }
+const GEFILTERT = new Set(["token", "item", "spell"])
 
 const norm = (k) => String(k).toLowerCase().replaceAll("-", "_")
 
 /**
  * Builds the check for one type once, so a whole catalog is filtered with one
- * pass over availableContent instead of one pass per entry.
+ * lookup of the own keys instead of one pass over availableContent per entry.
+ * The own keys come from BeneosCloud.eigeneSchluessel, which falls back to the
+ * keys saved for this world while availableContent is still unknown.
  * @returns {(key: string) => boolean}
  */
 export function sichtbarkeitsPruefer(type, cloud = globalThis.game?.beneos?.cloud) {
-  const liste = LISTE[type]
-  if (!liste || !cloud) return () => true
-  const eigene = new Set()
-  const content = cloud.availableContent?.[liste]
-  if (Array.isArray(content)) {
-    for (const el of content) if (typeof el?.key === "string") eigene.add(norm(el.key))
-  }
+  if (!GEFILTERT.has(type) || !cloud) return () => true
+  const eigene = cloud.eigeneSchluessel?.(type) || new Set()
   return (key) => {
     if (typeof key !== "string" || !key) return true
     if (eigene.has(norm(key))) return true
     if (cloud.isFreeAsset?.(type, key) === true) return true
     return cloud.isPublished?.(type, key) !== false
   }
-}
-
-export function istSichtbar(type, key, cloud = globalThis.game?.beneos?.cloud) {
-  return sichtbarkeitsPruefer(type, cloud)(key)
 }
 
 /** Filters [key, data] pairs; battlemaps and unknown types pass unchanged. */

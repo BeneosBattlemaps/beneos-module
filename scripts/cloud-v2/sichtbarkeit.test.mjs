@@ -79,7 +79,7 @@ console.warn = () => {}
 
 // Die Pfade stehen als new URL(...), damit die Attrappen vor dem Laden stehen
 // und der Importgraph des Hakens (tools/haken/betroffen.mjs) sie trotzdem liest.
-const { istSichtbar, sichtbareEintraege } = await import(new URL("./sichtbarkeit.mjs", import.meta.url))
+const { sichtbarkeitsPruefer, sichtbareEintraege } = await import(new URL("./sichtbarkeit.mjs", import.meta.url))
 const { BeneosDatabaseHolder } = await import(new URL("../beneos_search_engine.js", import.meta.url))
 const { BeneosUtility } = await import(new URL("../beneos_utility.js", import.meta.url))
 const { BeneosCloud } = await import(new URL("../beneos_cloud.js", import.meta.url))
@@ -91,6 +91,8 @@ const { BeneosMagicShopGenerator } = await import(new URL("./magic-shop-generato
 for (const n of ["isTokenLoaded", "isItemLoaded", "isSpellLoaded"]) BeneosUtility[n] = () => true
 for (const n of ["getTokenInstallTS", "getItemInstallTS", "getSpellInstallTS"]) BeneosUtility[n] = () => 0
 for (const n of ["getTokenInstallHash", "getItemInstallHash", "getSpellInstallHash"]) BeneosUtility[n] = () => null
+// buildSearchData fragt fuer installierte Eintraege die Welt-IDs ab.
+for (const n of ["getActorId", "getActorIdVariant", "getItemId", "getSpellId"]) BeneosUtility[n] = () => null
 
 // ------------------------------------------------------------- Fixture ----
 const ENTWURF = "entwurf_klinge"
@@ -147,11 +149,12 @@ const schluessel = (type) => Object.keys(BeneosDatabaseHolder.getAll(type)).sort
 // ------------------------------------------------------- die Regel selbst ----
 test("Regel: Entwurf verborgen, veroeffentlicht, eigen und frei sichtbar", () => {
   const c = frisch(wolke())
-  assert.equal(istSichtbar("item", ENTWURF, c), false)
-  assert.equal(istSichtbar("item", OFFEN, c), true)
-  assert.equal(istSichtbar("item", EIGEN, c), true)
-  assert.equal(istSichtbar("item", FREI, c), true)
-  assert.equal(istSichtbar("bmap", "karte_ohne_liste", c), true)
+  const item = sichtbarkeitsPruefer("item", c)
+  assert.equal(item(ENTWURF), false)
+  assert.equal(item(OFFEN), true)
+  assert.equal(item(EIGEN), true)
+  assert.equal(item(FREI), true)
+  assert.equal(sichtbarkeitsPruefer("bmap", c)("karte_ohne_liste"), true)
   assert.deepEqual(sichtbareEintraege("item", [[ENTWURF, {}], [OFFEN, {}]], c).map(([k]) => k), [OFFEN])
 })
 
@@ -169,10 +172,19 @@ test("getAll Fall 4: Abruf gescheitert, die gespeicherte Liste verbirgt den Entw
   frisch(wolke())
   const gespeichert = ablage.get(`${M}.${LISTE_SCHLUESSEL}`)
   assert.ok(gespeichert, "der GM speichert die frische Liste")
-  // ... dann ein Neustart ohne Verbindung: neues Cloud-Objekt, kein Abruf.
-  wolke({ gespeichert })
-  assert.deepEqual(schluessel("item"), [EIGEN, OFFEN].sort(), "frei fehlt hier, denn die Free-Liste wird nicht gespeichert")
+  // ... dann ein Neustart ohne Verbindung: neues Cloud-Objekt, kein Abruf,
+  // availableContent leer wie das Klassenfeld von BeneosCloud.
+  const c = wolke({ gespeichert })
+  c.availableContent = { tokens: [], items: [], spells: [] }
+  assert.deepEqual(schluessel("item"), [EIGEN, OFFEN].sort(),
+    "das eigene tierlose kommt aus den gespeicherten Schluesseln; frei fehlt, denn die Free-Liste wird nicht gespeichert")
   assert.deepEqual(schluessel("token"), ["offen_wolf"])
+})
+
+test("Abgemeldet nach Verbindung: eigene tierlose bleiben ueber die gespeicherten Schluessel sichtbar", () => {
+  const c = frisch(wolke())
+  c.verwirfKatalog()
+  assert.deepEqual(schluessel("item"), [EIGEN, FREI, OFFEN].sort())
 })
 
 test("Offener Fall: weder frische noch gespeicherte Liste, alles sichtbar wie bisher", () => {
@@ -181,8 +193,10 @@ test("Offener Fall: weder frische noch gespeicherte Liste, alles sichtbar wie bi
 })
 
 test("Probe frei: tierlos, frei, veroeffentlicht, sichtbar ohne eigenen Katalog", () => {
-  const c = frisch(wolke())
+  // Ein Kunde, dessen Welt nie eigene Schluessel gespeichert hat.
+  const c = wolke()
   c.availableContent = { tokens: [], items: [], spells: [] }
+  frisch(c)
   assert.ok(schluessel("item").includes(FREI))
   assert.ok(!schluessel("item").includes(EIGEN), "ohne eigenen Katalog bleibt das tierlose nicht freie verborgen")
 })
@@ -210,6 +224,27 @@ test("Nur der GM speichert, und nur eine geaenderte Liste", () => {
   assert.deepEqual(schreibvorgaenge, [LISTE_SCHLUESSEL], "gleiche Liste in anderer Schreibweise: kein zweiter Schreibvorgang")
 })
 
+test("Andere Clients: geaenderte gespeicherte Liste greift ohne Neuladen (onChange)", () => {
+  const spieler = wolke({ gm: false })
+  spieler.availableContent = { tokens: [], items: [], spells: [] }
+  assert.ok(schluessel("item").includes(ENTWURF), "noch keine Liste: offen")
+  // Der GM einer anderen Sitzung speichert; die Weltkopie kommt per Socket an.
+  ablage.set(`${M}.${LISTE_SCHLUESSEL}`, { token: ["offen_wolf"], item: [OFFEN], spell: ["offen_feuer"], eigen: { token: [], item: [], spell: [] } })
+  spieler.gespeicherteSichtbarkeitGeaendert()
+  assert.ok(!schluessel("item").includes(ENTWURF))
+})
+
+// --------------------------------------------------------- Leser Facetten ----
+test("Facetten: ein Wert, den nur ein Entwurf traegt, ist keine Filteroption", () => {
+  const c = wolke()
+  BeneosDatabaseHolder.itemData.content[ENTWURF].properties.item_type = "Nur Entwurf"
+  BeneosDatabaseHolder.buildSearchData()
+  assert.ok(Object.keys(BeneosDatabaseHolder.itemType).includes("Nur Entwurf"), "ohne Liste noch da")
+  frisch(c)
+  assert.ok(!Object.keys(BeneosDatabaseHolder.itemType).includes("Nur Entwurf"), "nach der Liste neu gebaut")
+  assert.ok(Object.keys(BeneosDatabaseHolder.itemType).includes("Wondrous Item"))
+})
+
 // ------------------------------------------------------- Leser Startseite ----
 test("Startseite: Zaehler und Leiste ohne Entwurf", async () => {
   frisch(wolke())
@@ -225,6 +260,15 @@ test("Startseite: Zaehler und Leiste ohne Entwurf", async () => {
 // --------------------------------------------------------- Leser NEU-Chip ----
 test("NEU-Chip: die neueste veroeffentlichte Welle bekommt ihn, obwohl der Entwurf neuer ist", () => {
   frisch(wolke())
+  const { isNew } = BeneosDatabaseHolder.beneosComputeNewUpdate(
+    { installed: "notinstalled", properties: { release_date: "2026-11-20" } }, { type: "item" })
+  assert.equal(isNew, true)
+})
+
+test("NEU-Chip: die gemerkte Welle aus der Zeit vor der Liste wird verworfen", () => {
+  const c = wolke()
+  assert.equal(BeneosDatabaseHolder.beneosNewestReleaseMs("item"), Date.parse("2026-12-05"), "ohne Liste zaehlt der Entwurf")
+  frisch(c)
   const { isNew } = BeneosDatabaseHolder.beneosComputeNewUpdate(
     { installed: "notinstalled", properties: { release_date: "2026-11-20" } }, { type: "item" })
   assert.equal(isNew, true)

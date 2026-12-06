@@ -233,17 +233,10 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
     const total = this.cards.length
     const isLast = this.cardIndex >= total - 1
 
-    // One catalog snapshot per type per render: BeneosDatabaseHolder.getAll
-    // hands out a structuredClone of the whole category, so calling it per row
-    // would clone the catalog once for every line in the list.
-    const catalogs = {}
-    const catalogFor = (type) => {
-      if (!(type in catalogs)) {
-        try { catalogs[type] = game.beneos?.databaseHolder?.getAll?.(type) || {} }
-        catch (_e) { catalogs[type] = {} }
-      }
-      return catalogs[type]
-    }
+    // The preview picture is a lookup by key, so it reads the stored catalog
+    // directly: no clone, and none of getAll's filtering (MO-149), which would
+    // drop a reward row this account does not own and lose its picture.
+    const catalogFor = (type) => game.beneos?.databaseHolder?.[`${type}Data`]?.content || {}
 
     // Shop entries are paid for and therefore always reachable, whatever the
     // Patreon situation is. Only the release card can hold locked rows.

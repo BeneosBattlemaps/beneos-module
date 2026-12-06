@@ -155,9 +155,10 @@ function refreshAssetFlags(type) {
 //
 // Ownership therefore decides nothing about the selection. It still decides the
 // chip, so an entry the account can update says so, but it stays in the row
-// either way. The same list is shown signed in and signed out, because a
-// release is not a property of an account; the catalog is all this needs and it
-// is on disk even offline.
+// either way. The catalog is all this needs and it is on disk even offline.
+// One exception since MO-149: getAll drops drafts and keeps published assets
+// without a tier only for the account that owns them (sichtbarkeit.mjs), so
+// an owned shop or reward asset may appear here signed in and not for others.
 function pickRailItems(type) {
   const dbHolder = game.beneos?.databaseHolder
   const all = dbHolder?.getAll?.(type) || {}

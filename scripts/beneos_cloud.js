@@ -2104,6 +2104,7 @@ export class BeneosCloud {
   setAvailableContent(content) {
     this.availableContent = content
     this._sichtbarkeitGeaendert()
+    this._speichereSichtbarkeit()
   }
 
   getTokenTS(key) {
@@ -2245,8 +2246,9 @@ export class BeneosCloud {
   //
   // MO-149: a list with no entry in any type is ignored. It used to hide the
   // whole library. Every accepted list is saved per world by the GM (only GM
-  // and assistant may write world settings in v13), so a world that starts
-  // without a connection still hides drafts.
+  // and assistant may write world settings in v13), together with the world's
+  // own catalog keys, so a world that starts without a connection still hides
+  // drafts and still shows what it owns. See sichtbarkeit.mjs.
   setPublishedSet(published) {
     if (!published || typeof published !== "object") return
     const toSet = (arr) => {
@@ -2266,45 +2268,98 @@ export class BeneosCloud {
     if (!sets.token.size && !sets.item.size && !sets.spell.size) return
     this.publishedSet = sets
     this._sichtbarkeitGeaendert()
-    this._speichereVeroeffentlicht(sets)
+    this._speichereSichtbarkeit()
   }
 
-  _speichereVeroeffentlicht(sets) {
+  // The account's own catalog keys per type, normalised. While availableContent
+  // is still unknown (all three lists empty: world start without a connection,
+  // before get_content answers, after a disconnect) the keys saved for this
+  // world stand in. The server only ever puts published assets there, so no
+  // draft comes back this way.
+  eigeneSchluessel(type) {
+    const liste = { token: "tokens", item: "items", spell: "spells" }[type]
+    if (!liste) return new Set()
+    if (this._eigeneBekannt()) return this._eigeneAus(this.availableContent[liste])
+    this._ladeGespeicherteSichtbarkeit()
+    return this._gespeicherteEigene?.[type] || new Set()
+  }
+
+  _eigeneBekannt() {
+    const ac = this.availableContent
+    return ["tokens", "items", "spells"].some((l) => Array.isArray(ac?.[l]) && ac[l].length > 0)
+  }
+
+  _eigeneAus(arr) {
+    const s = new Set()
+    if (Array.isArray(arr)) {
+      for (const el of arr) if (typeof el?.key === "string") s.add(el.key.toLowerCase().replaceAll("-", "_"))
+    }
+    return s
+  }
+
+  // GM only, and only when something changed. Missing halves keep their saved
+  // value: the published list and the own keys arrive in separate answers.
+  _speichereSichtbarkeit() {
     if (!game.user?.isGM) return
-    const neu = { token: [...sets.token].sort(), item: [...sets.item].sort(), spell: [...sets.spell].sort() }
+    const M = BeneosUtility.moduleID()
     try {
-      const alt = game.settings.get(BeneosUtility.moduleID(), "beneos-published-allowlist")
-      const gleich = ["token", "item", "spell"].every((t) => JSON.stringify(alt?.[t]) === JSON.stringify(neu[t]))
+      const alt = game.settings.get(M, "beneos-published-allowlist") || {}
+      const neu = { token: alt.token || [], item: alt.item || [], spell: alt.spell || [], eigen: alt.eigen || { token: [], item: [], spell: [] } }
+      if (this.publishedSet) {
+        for (const t of ["token", "item", "spell"]) neu[t] = [...this.publishedSet[t]].sort()
+      }
+      if (this._eigeneBekannt()) {
+        neu.eigen = {
+          token: [...this._eigeneAus(this.availableContent.tokens)].sort(),
+          item: [...this._eigeneAus(this.availableContent.items)].sort(),
+          spell: [...this._eigeneAus(this.availableContent.spells)].sort()
+        }
+      }
+      const gleich = ["token", "item", "spell"].every((t) => JSON.stringify(alt[t]) === JSON.stringify(neu[t])
+        && JSON.stringify(alt.eigen?.[t]) === JSON.stringify(neu.eigen[t]))
       if (gleich) return
-      game.settings.set(BeneosUtility.moduleID(), "beneos-published-allowlist", { ...neu, stand: new Date().toISOString() })
+      game.settings.set(M, "beneos-published-allowlist", { ...neu, stand: new Date().toISOString() })
         ?.catch?.((e) => console.warn("BeneosModule: saving the published list failed", e))
     } catch (e) {
       console.warn("BeneosModule: saving the published list failed", e)
     }
   }
 
-  // Without a fresh list, take the one saved for this world. Read once: the
-  // setting only changes through setPublishedSet, which sets a fresh list anyway.
-  _ladeGespeicherteVeroeffentlichte() {
-    if (this._veroeffentlichtGeladen) return
+  // Read once per client and again whenever the setting changes (onChange in
+  // beneos_utility.js, also for players whose world copy arrives by socket).
+  // No visibility reset here: the first visibility check is what triggers this
+  // read, so nothing was computed on an older basis.
+  _ladeGespeicherteSichtbarkeit() {
+    if (this._sichtbarkeitGelesen) return
     let gespeichert
     try { gespeichert = game.settings.get(BeneosUtility.moduleID(), "beneos-published-allowlist") }
     catch (_e) { return }   // not registered yet: try again on the next call
-    this._veroeffentlichtGeladen = true
+    this._sichtbarkeitGelesen = true
+    this._gespeichertePublished = null
+    this._gespeicherteEigene = null
     if (!gespeichert || typeof gespeichert !== "object") return
-    const sets = {}
-    for (const t of ["token", "item", "spell"]) {
-      sets[t] = new Set(Array.isArray(gespeichert[t]) ? gespeichert[t].filter((k) => typeof k === "string") : [])
+    const lies = (quelle) => {
+      const sets = {}
+      for (const t of ["token", "item", "spell"]) {
+        sets[t] = new Set(Array.isArray(quelle?.[t]) ? quelle[t].filter((k) => typeof k === "string") : [])
+      }
+      return sets
     }
-    if (!sets.token.size && !sets.item.size && !sets.spell.size) return
-    this.publishedSet = sets
+    const pub = lies(gespeichert)
+    if (pub.token.size || pub.item.size || pub.spell.size) this._gespeichertePublished = pub
+    this._gespeicherteEigene = lies(gespeichert.eigen)
+  }
+
+  /** onChange of beneos-published-allowlist: read it again on the next check. */
+  gespeicherteSichtbarkeitGeaendert() {
+    this._sichtbarkeitGelesen = false
     this._sichtbarkeitGeaendert()
   }
 
-  // The NEW chip remembers the newest visible release per catalog; whatever
-  // changes visibility has to clear that.
+  // Whatever changes visibility clears the NEW chip memo and rebuilds the
+  // search facets (BeneosDatabaseHolder.beneosSichtbarkeitGeaendert).
   _sichtbarkeitGeaendert() {
-    game.beneos?.databaseHolder?.beneosResetNewestReleaseMs?.()
+    game.beneos?.databaseHolder?.beneosSichtbarkeitGeaendert?.()
   }
 
   // True when the published allowlist is unknown (no gate yet) OR the key is in
@@ -2313,8 +2368,9 @@ export class BeneosCloud {
   // beneos.cloud no install works anyway, an empty library would be worse, and
   // the first successful connection corrects and saves the list (MO-149).
   isPublished(type, key) {
-    if (!this.publishedSet) this._ladeGespeicherteVeroeffentlichte()
-    const set = this.publishedSet && this.publishedSet[type]
+    if (!this.publishedSet) this._ladeGespeicherteSichtbarkeit()
+    const quelle = this.publishedSet || this._gespeichertePublished
+    const set = quelle && quelle[type]
     if (!set) return true
     if (!key || typeof key !== "string") return true
     return set.has(key.toLowerCase().replaceAll("-", "_"))

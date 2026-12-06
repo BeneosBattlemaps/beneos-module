@@ -491,15 +491,19 @@ export class BeneosUtility {
       restricted: true
     })
 
-    // MO-149: the published list last received from beneos.cloud, saved by the
-    // GM, so a world that starts without a connection still hides drafts.
-    // { token: [], item: [], spell: [], stand }, see BeneosCloud.setPublishedSet.
+    // MO-149: the published list and the world's own catalog keys last received
+    // from beneos.cloud, saved by the GM, so a world that starts without a
+    // connection still hides drafts and still shows what it owns.
+    // { token: [], item: [], spell: [], eigen: { token, item, spell }, stand },
+    // see BeneosCloud.setPublishedSet. onChange also reaches players, whose copy
+    // of a world setting arrives by socket.
     game.settings.register(BeneosUtility.moduleID(), 'beneos-published-allowlist', {
       name: 'Internal storage of the published asset list',
       type: Object,
       scope: 'world',
       default: {},
-      config: false
+      config: false,
+      onChange: () => game.beneos?.cloud?.gespeicherteSichtbarkeitGeaendert?.()
     })
 
     game.settings.register(BeneosUtility.moduleID(), 'beneos-database-local-storage', {

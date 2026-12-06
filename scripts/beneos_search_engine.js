@@ -507,6 +507,18 @@ export class BeneosDatabaseHolder {
     this._newestReleaseMs = {}
   }
 
+  /**
+   * The cloud changed what is visible (published list, own catalog, free tier,
+   * saved list). Clears the NEW chip memo and rebuilds the filter options once
+   * all four catalogs are loaded; before that, loadDatabaseFiles builds them.
+   */
+  static beneosSichtbarkeitGeaendert() {
+    this.beneosResetNewestReleaseMs()
+    if (!this.tokenData?.content || !this.itemData?.content || !this.spellData?.content || !this.bmapData?.content) return
+    try { this.buildSearchData() }
+    catch (e) { console.warn("BeneosModule: rebuilding the search filters failed", e) }
+  }
+
   static beneosParseDateMs(s) {
     const str = String(s || "").trim()
     if (!str) return null
@@ -715,6 +727,12 @@ export class BeneosDatabaseHolder {
     this.spellCastingTime = {}
     this.spellType = {}
     this.spellClasses = {}
+    // MO-149: filter options come from visible entries only, so a value that
+    // only a draft carries never shows up as an option with zero results.
+    // Rebuilt by beneosSichtbarkeitGeaendert when the cloud lists arrive.
+    const tokenSichtbar = sichtbarkeitsPruefer("token")
+    const itemSichtbar = sichtbarkeitsPruefer("item")
+    const spellSichtbar = sichtbarkeitsPruefer("spell")
 
     for (let key in this.tokenData.content) {
       //BeneosUtility.debugMessage("Processing", key)
@@ -723,14 +741,16 @@ export class BeneosDatabaseHolder {
         tokenData.kind = "token"
         tokenData.key = key
         tokenData.picture = "https://www.beneos-database.com/data/tokens/thumbnails_v2/" + tokenData.properties.thumbnail
-        foundry.utils.mergeObject(this.tokenBioms, this.buildList(tokenData.properties.biom))
-        foundry.utils.mergeObject(this.tokenFactions, this.buildList(tokenData.properties.faction))
-        foundry.utils.mergeObject(this.tokenSources, this.buildList(tokenData.properties.source))
-        foundry.utils.mergeObject(this.tokenTypes, this.buildList(tokenData.properties.type))
-        foundry.utils.mergeObject(this.fightingStyles, this.buildList(tokenData.properties.fightingstyle))
-        foundry.utils.mergeObject(this.movementList, this.buildList(tokenData.properties.movement))
-        foundry.utils.mergeObject(this.purposeList, this.buildList(tokenData.properties.purpose))
-        foundry.utils.mergeObject(this.tokenCampaigns, this.buildList(tokenData.properties.campaign))
+        if (tokenSichtbar(key)) {
+          foundry.utils.mergeObject(this.tokenBioms, this.buildList(tokenData.properties.biom))
+          foundry.utils.mergeObject(this.tokenFactions, this.buildList(tokenData.properties.faction))
+          foundry.utils.mergeObject(this.tokenSources, this.buildList(tokenData.properties.source))
+          foundry.utils.mergeObject(this.tokenTypes, this.buildList(tokenData.properties.type))
+          foundry.utils.mergeObject(this.fightingStyles, this.buildList(tokenData.properties.fightingstyle))
+          foundry.utils.mergeObject(this.movementList, this.buildList(tokenData.properties.movement))
+          foundry.utils.mergeObject(this.purposeList, this.buildList(tokenData.properties.purpose))
+          foundry.utils.mergeObject(this.tokenCampaigns, this.buildList(tokenData.properties.campaign))
+        }
         this.processInstalledToken(tokenData)
         this.buildTypeACHPString(tokenData.properties)
         tokenData.factionText = tokenData.properties?.faction?.[0] || ""
@@ -805,12 +825,14 @@ export class BeneosDatabaseHolder {
         if (itemData.properties.origin != null) {
           itemData.properties.origin = herkunftSchluessel(itemData.properties.origin)
         }
-        foundry.utils.mergeObject(this.itemRarity, this.buildList(itemData.properties.rarity))
-        foundry.utils.mergeObject(this.itemOrigin, this.buildList(itemData.properties.origin))
-        foundry.utils.mergeObject(this.itemType, this.buildList(itemData.properties.item_type))
-        foundry.utils.mergeObject(this.itemTier, this.buildList(itemData.properties.tier))
-        // Optional since the 2026-10-22 catalog: most items carry no classes yet.
-        foundry.utils.mergeObject(this.itemClasses, this.buildList(itemData.properties.classes))
+        if (itemSichtbar(slug)) {
+          foundry.utils.mergeObject(this.itemRarity, this.buildList(itemData.properties.rarity))
+          foundry.utils.mergeObject(this.itemOrigin, this.buildList(itemData.properties.origin))
+          foundry.utils.mergeObject(this.itemType, this.buildList(itemData.properties.item_type))
+          foundry.utils.mergeObject(this.itemTier, this.buildList(itemData.properties.tier))
+          // Optional since the 2026-10-22 catalog: most items carry no classes yet.
+          foundry.utils.mergeObject(this.itemClasses, this.buildList(itemData.properties.classes))
+        }
         this.processInstalledItem(itemData)
         if (itemData.isInstalled) {
           itemData.itemId = BeneosUtility.getItemId(key)
@@ -836,11 +858,13 @@ export class BeneosDatabaseHolder {
         spellData.key = key
         spellData.path_name = spellData.name.replace(/ /g, "_").toLowerCase()
         spellData.picture = "https://www.beneos-database.com/data/spells/thumbnails/" + spellData.properties.icon
-        foundry.utils.mergeObject(this.spellLevel, this.buildList(spellData.properties.level))
-        foundry.utils.mergeObject(this.spellSchool, this.buildList(spellData.properties.school))
-        foundry.utils.mergeObject(this.spellCastingTime, this.buildList(spellData.properties.casting_time))
-        foundry.utils.mergeObject(this.spellType, this.buildList(String(spellData.properties.spell_type)))
-        foundry.utils.mergeObject(this.spellClasses, this.buildList(spellData.properties.classes))
+        if (spellSichtbar(slug)) {
+          foundry.utils.mergeObject(this.spellLevel, this.buildList(spellData.properties.level))
+          foundry.utils.mergeObject(this.spellSchool, this.buildList(spellData.properties.school))
+          foundry.utils.mergeObject(this.spellCastingTime, this.buildList(spellData.properties.casting_time))
+          foundry.utils.mergeObject(this.spellType, this.buildList(String(spellData.properties.spell_type)))
+          foundry.utils.mergeObject(this.spellClasses, this.buildList(spellData.properties.classes))
+        }
         this.processInstalledSpell(spellData)
         if (spellData.isInstalled) {
           spellData.spellId = BeneosUtility.getSpellId(key)
