@@ -706,6 +706,16 @@ try {
     menge(haupt, [k([`--git-dir=${fremdGit}`, `--work-tree=${haupt}`, "show", ":tools/x.sh"], fremd)], orteHaupt), X)
   t.gleich("(f) GIT_DIR fremd ohne Arbeitsbaum, cwd in der Wurzel: zaehlt (git nimmt das cwd als Arbeitsbaum)",
     menge(haupt, show(path.join(haupt, "tools"), { gitDir: fremdGit }), orteHaupt), X)
+  t.gleich("(f) GIT_DIR fremd, --work-tree <wurzel> getrennt: zaehlt (streng)",
+    menge(haupt, [k(["--git-dir", fremdGit, "--work-tree", haupt, "show", ":tools/x.sh"], fremd)], orteHaupt), X)
+  t.gleich("(i) GIT_DIR fremd, GIT_INDEX_FILE in unserem git-dir: zaehlt (unser Index)",
+    menge(haupt, show(fremd, { gitDir: fremdGit, gitIndexFile: path.join(haupt, ".git", "index") }), orteHaupt), X)
+  t.gleich("(i) GIT_DIR fremd, GIT_OBJECT_DIRECTORY in unserem git-dir: zaehlt",
+    menge(haupt, show(fremd, { gitDir: fremdGit, gitObjectDir: path.join(haupt, ".git", "objects") }), orteHaupt), X)
+  t.gleich("(i) GIT_DIR fremd, GIT_COMMON_DIR gleich unserem: zaehlt",
+    menge(haupt, show(fremd, { gitDir: fremdGit, gitCommonDir: path.join(haupt, ".git") }), orteHaupt), X)
+  t.gleich("(i) Gegenwert: GIT_DIR und GIT_INDEX_FILE beide fremd: zaehlt nicht",
+    menge(haupt, show(fremd, { gitDir: fremdGit, gitIndexFile: path.join(fremdGit, "index") }), orteHaupt), LEER)
   t.gleich("(g) rev-parse und cat-file unter fremdem GIT_DIR: zaehlen nicht",
     menge(haupt, [k(["rev-parse", "HEAD:tools/x.sh"], fremd, { gitDir: fremdGit }), k(["cat-file", "-p", "HEAD:tools/"], fremd, { gitDir: fremdGit })], orteHaupt), LEER)
   t.gleich("Gegenwert: ohne Orte (kein Repo) bleibt jedes GIT_DIR streng im Repo",
@@ -736,7 +746,9 @@ try {
   t.gleich("(c) git-dir des verlinkten Baums zaehlt", menge(baum, show(fremd, { gitDir: baumGit }), orteBaum), X)
   t.gleich("(h) common-dir des Repos aus dem verlinkten Baum zaehlt (streng, dasselbe Repository)",
     menge(baum, show(fremd, { gitDir: gemeinsam }), orteBaum), X)
-  t.gleich("Gegenwert: gitOrte ausserhalb eines Repos ist null", lm.gitOrte(fremd), null)
+  t.gleich("(j) gitfile .git des verlinkten Baums als GIT_DIR zaehlt",
+    menge(baum, show(fremd, { gitDir: path.join(baum, ".git") }), orteBaum), X)
+  t.gleich("Gegenwert: gitOrte ausserhalb eines Repos ist null", lm.gitOrte(wegwerf("kein-repo")), null)
   // Unter dem Haken im verlinkten Baum steht GIT_DIR in der Umgebung.
   const vorher = process.env.GIT_DIR
   process.env.GIT_DIR = path.join(h, ".git")
@@ -766,12 +778,19 @@ const F = ${JSON.stringify(f)}
 execFileSync("git", ["show", ":fremd.txt"], { cwd: F, env: { ...process.env, GIT_DIR: ${JSON.stringify(path.join(f, ".git"))} } })
 execFileSync("git", ["show", ":fremd2.txt"], { cwd: F, env: { ...process.env, GIT_DIR: ${JSON.stringify(path.join(f, ".git"))}, GIT_WORK_TREE: process.cwd() } })
 execFileSync("git", ["show", ":eigen.txt"])
+execFileSync("git", ["ls-files"], { cwd: F, env: { ...process.env, GIT_DIR: ${JSON.stringify(path.join(f, ".git"))}, GIT_INDEX_FILE: ${JSON.stringify(path.join(h, ".git", "index"))}, GIT_OBJECT_DIRECTORY: ${JSON.stringify(path.join(h, ".git", "objects"))}, GIT_COMMON_DIR: ${JSON.stringify(path.join(f, ".git"))} } })
 `)
   const lauf = lm.messen(h, "s.test.mjs", { zeit: 60000 })
   const e2e = lm.eintrag(h, "s.test.mjs", lauf, new Set(git(h, "ls-files").split("\n").filter(Boolean)))
   t.gleich("Ende zu Ende: der Satz unter der Spur endet mit 0", lauf.rc, 0)
   t.gleich("Ende zu Ende: der Pfad des fremden Repos steht nicht in der Karte", (e2e.lesemenge ?? []).includes("fremd.txt"), false)
   t.gleich("Gegenwert: der eigene Pfad steht in der Karte", (e2e.lesemenge ?? []).includes("eigen.txt"), true)
+  t.gleich("Ende zu Ende: die Spur schreibt GIT_INDEX_FILE des Kindes mit",
+    (lauf.eintraege ?? []).some((e) => e.gitIndexFile === path.join(h, ".git", "index")), true)
+  t.gleich("Ende zu Ende: die Spur schreibt GIT_OBJECT_DIRECTORY des Kindes mit",
+    (lauf.eintraege ?? []).some((e) => e.gitObjectDir === path.join(h, ".git", "objects")), true)
+  t.gleich("Ende zu Ende: die Spur schreibt GIT_COMMON_DIR des Kindes mit",
+    (lauf.eintraege ?? []).some((e) => e.gitCommonDir === path.join(f, ".git")), true)
   t.gleich("Ende zu Ende: fremdes GIT_DIR mit GIT_WORK_TREE in der Wurzel zaehlt (die Spur schreibt gitWorkTree)",
     (e2e.lesemenge ?? []).includes("fremd2.txt"), true)
 

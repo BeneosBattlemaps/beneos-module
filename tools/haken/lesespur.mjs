@@ -146,12 +146,19 @@ if (AUS) {
    * so `git read-tree HEAD` aus einer Wegwerfkopie gegen das echte Repo).
    * `gitWorkTree` steht da, wenn das Kind `GIT_WORK_TREE` hat: zeigt GIT_DIR
    * auf ein fremdes Repo, der Arbeitsbaum aber in die Wurzel, liest es doch
-   * unsere Dateien (MO-131).
+   * unsere Dateien (MO-131). `gitIndexFile`, `gitObjectDir` und
+   * `gitCommonDir` stehen da, wenn das Kind GIT_INDEX_FILE,
+   * GIT_OBJECT_DIRECTORY oder GIT_COMMON_DIR hat: unter dem Haken erbt ein
+   * Kind mit fremdem GIT_DIR unseren Index und listet damit unsere Pfade
+   * (Kalt-Review MO-131).
    */
   const kind = (befehl, args, optionen) => {
     const umgebung = optionen?.env ?? process.env
     const gitDir = umgebung.GIT_DIR
     const gitWorkTree = umgebung.GIT_WORK_TREE
+    const gitIndexFile = umgebung.GIT_INDEX_FILE
+    const gitObjectDir = umgebung.GIT_OBJECT_DIRECTORY
+    const gitCommonDir = umgebung.GIT_COMMON_DIR
     schreib("kind", {
       cwd: pfadVon(optionen?.cwd ?? process.cwd()),
       befehl: String(befehl),
@@ -159,6 +166,9 @@ if (AUS) {
       node: istNode(befehl),
       ...(gitDir ? { gitDir: String(gitDir) } : {}),
       ...(gitWorkTree ? { gitWorkTree: String(gitWorkTree) } : {}),
+      ...(gitIndexFile ? { gitIndexFile: String(gitIndexFile) } : {}),
+      ...(gitObjectDir ? { gitObjectDir: String(gitObjectDir) } : {}),
+      ...(gitCommonDir ? { gitCommonDir: String(gitCommonDir) } : {}),
     })
   }
 

@@ -152,15 +152,19 @@ const ortForm = (p) => {
  * Lesemenge laesst hoechstens einen Satz zu viel laufen. null ohne Repo.
  * Gefragt wird ohne GIT_DIR und GIT_WORK_TREE: unter dem Haken im verlinkten
  * Baum stehen sie in der Umgebung, und git nannte sonst fuer jede Wurzel
- * das Repo des Hakens.
+ * das Repo des Hakens. Dazu kommt `<toplevel>/.git`: im verlinkten Baum ist
+ * das eine gitfile-Datei, die git als GIT_DIR ebenso aufloest (Kalt-Review
+ * MO-131).
  */
 export function gitOrte(wurzel) {
   let roh = ""
+  const frag = (args) => execFileSync("git", ["-C", wurzel, "rev-parse", ...args],
+    { encoding: "utf8", env: ohneGit(), stdio: ["ignore", "pipe", "ignore"] })
   try {
-    roh = execFileSync("git", ["-C", wurzel, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir"],
-      { encoding: "utf8", env: ohneGit(), stdio: ["ignore", "pipe", "ignore"] })
+    roh = frag(["--path-format=absolute", "--absolute-git-dir", "--git-common-dir"])
   } catch { return null }
   const orte = roh.split("\n").map((z) => z.trim()).filter(Boolean)
+  try { const oben = frag(["--show-toplevel"]).trim(); if (oben) orte.push(path.join(oben, ".git")) } catch { /* ohne Arbeitsbaum kein gitfile */ }
   return orte.length ? orte : null
 }
 const HEX = /^[0-9a-f]{7,40}$/i
@@ -267,11 +271,19 @@ export function auswerten(eintraege, wurzel, verfolgt, orte = null) {
       // unsere. Streng bleibt es, wenn der Arbeitsbaum in der Wurzel liegt;
       // ohne GIT_WORK_TREE nimmt git das cwd als Arbeitsbaum. Ohne Orte
       // (kein Repo) zaehlt jedes GIT_DIR wie bisher als im Repo.
+      // GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY und GIT_COMMON_DIR, die in
+      // unsere Orte oder in die Wurzel zeigen, lesen ebenfalls unser Repo:
+      // unter dem Haken erbt ein Kind mit fremdem GIT_DIR unseren Index.
       const ort = cwd ?? wurzel
       let imRepo
       if (gitDir != null && eigeneOrte) {
         const baum = arbeitsbaum != null ? path.resolve(ort, arbeitsbaum) : ort
-        imRepo = eigeneOrte.has(ortForm(path.resolve(ort, gitDir))) || innen(wurzel, baum) != null
+        const unser = (p) => {
+          const f = ortForm(path.resolve(ort, p))
+          return [...eigeneOrte].some((o) => f === o || f.startsWith(`${o}/`)) || innen(wurzel, path.resolve(ort, p)) != null
+        }
+        const weitere = [e.gitIndexFile, e.gitObjectDir, e.gitCommonDir].filter((p) => p != null)
+        imRepo = eigeneOrte.has(ortForm(path.resolve(ort, gitDir))) || innen(wurzel, baum) != null || weitere.some(unser)
       } else {
         imRepo = gitDir != null || (cwd != null && innen(wurzel, cwd) != null)
       }
