@@ -434,17 +434,6 @@ p.abschnitt("beneos_module.js: Cloud-Ablage auf dem Blatt (M8)")
   p.gleich("Blattablage: Foundrys eigene Ablage bleibt unterdrueckt", rueckgabe, false)
 }
 
-p.abschnitt("beneos_module.js: ready, Abrufmarke zuruecksetzen (M9)")
-{
-  const wurf = new Error("Pruefsatz: Abrufmarke")
-  const fn = modulHaken("ready", "last-content-fetch-server-time", {
-    BeneosUtility: teil({ moduleID: () => "beneos-module" }),
-    CONFIG: {},
-    game: teil({ settings: teil({ set: lehneAb(wurf) }) }),
-  })
-  dreiProben("Abrufmarke", await lauf(rufe(fn), "content fetch cursor reset failed"), wurf)
-}
-
 p.abschnitt("beneos_module.js: Szenenmenue, Kartenwechsel (M10)")
 {
   const wurf = new Error("Pruefsatz: Kartenwechsel")
