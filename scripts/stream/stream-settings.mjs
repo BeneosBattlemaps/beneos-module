@@ -791,20 +791,26 @@ async function _adressenNachziehen() {
  * Anmeldeepoche vorfindet, haengt sich an ihn an. Stammt der laufende aus
  * einer aelteren Epoche, wartet der Ruf auf ihn und holt danach selbst: eine
  * Anmeldung, die waehrend des Abrufs begann, bekaeme sonst dessen Antwort, und
- * eine 409 von vor der Anmeldung liesse sie ohne Schluessel (MO-148).
+ * eine 409 von vor der Anmeldung liesse sie ohne Schluessel (MO-148). Gewartet
+ * wird in einer Schleife: waehrend des Wartens kann ein Ruf einer anderen
+ * Epoche den naechsten Abruf begonnen haben, und auch auf den wird gewartet.
  *
+ * `nurOhneSchluessel` (die Anmeldung): brachte der abgewartete Abruf schon
+ * einen Schluessel, holt der Ruf keinen zweiten. Ein anderer Wert mitten in der
+ * Sitzung startete sonst den Adressnachzug (Plan-Review MO-150 B7).
+ *
+ * @param {{ nurOhneSchluessel?: boolean }} [optionen]
  * @returns {Promise<string>} der gueltige Schluessel, oder "" wenn es nicht ging
  */
-export async function ensureStreamKey() {
+export async function ensureStreamKey({ nurOhneSchluessel = false } = {}) {
   const cloud = game.beneos?.cloud
   const meineEpoche = cloud?.anmeldeEpoche?.() ?? 0
-  const vorgaenger = laufenderAbruf
-  if (vorgaenger) {
+  while (laufenderAbruf) {
+    const vorgaenger = laufenderAbruf
     if (vorgaenger.epoche === meineEpoche) return vorgaenger.promise
-    await vorgaenger.promise
-    // Waehrend des Wartens kann ein dritter Ruf derselben Epoche begonnen haben.
-    if (laufenderAbruf && laufenderAbruf.epoche === meineEpoche) return laufenderAbruf.promise
+    await vorgaenger.promise.catch(() => {})
   }
+  if (nurOhneSchluessel && streamKey()) return streamKey()
   const eintrag = { epoche: meineEpoche, promise: null }
   eintrag.promise = holeStreamKey().finally(() => {
     if (laufenderAbruf === eintrag) laufenderAbruf = null

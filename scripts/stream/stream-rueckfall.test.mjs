@@ -44,6 +44,7 @@ const teile = {
   retry: schnitt(fensterText, "_onRetryLoadReleases", { maxZeilen: 25 }),
   // MO-150: der Rumpf des Retry steht seither in releasesNeuLaden.
   neuLaden: schnitt(fensterText, "releasesNeuLaden", { maxZeilen: 25 }),
+  laden: schnitt(fensterText, "#ensureReleasesLoaded", { maxZeilen: 90 }),
   ausCloud: schnitt(fensterText, "#releasesAusCloud", { maxZeilen: 12 }),
   abgewiesen: schnitt(fensterText, "#rueckfallAbgewiesen", { maxZeilen: 12 }),
   zeilen: schnitt(fensterText, "rueckfallZeilen", { maxZeilen: 40 }),
@@ -226,6 +227,36 @@ abschnitt("Retry fragt zuerst wieder das Tor")
   Fenster._onRetryLoadReleases.call(r.f, { preventDefault() {} })
   gleich("Retry setzt die Quelle zurueck", `${vorRetry}|${r.f._releaseQuelle ?? null}`, "cloud|null")
   gleich("Retry laedt neu", r.f.geladen, 1)
+}
+
+abschnitt("MO-150: Neuladen waehrend einer laufenden Ladung")
+{
+  // Das ECHTE #ensureReleasesLoaded mit releasesNeuLaden; die Ladung selbst
+  // haelt, bis die Probe sie loslaesst.
+  const Lader = buildProbe([
+    teile.laden ?? "  async #ensureReleasesLoaded() {}",
+    teile.neuLaden ?? "  releasesNeuLaden() {}",
+    "  wartend = []",
+    "  #fetchReleasesWithBackoff() { return new Promise((r) => this.wartend.push(r)) }",
+    "  #releaseDateInfo() { return null }",
+    "  #renderResults() {}",
+    "  laden() { return this.#ensureReleasesLoaded() }",
+  ], vorspann)
+  const f = new Lader()
+  const erste = f.laden()
+  f.releasesNeuLaden()
+  f.wartend.shift()?.([{ release_dir: "cloud_1" }])
+  await erste
+  gleich("Neuladen waehrend der Ladung: danach beginnt eine zweite", f.wartend.length, 1)
+  f.wartend.shift()?.([{ release_dir: "tor_1" }])
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
+  gleich("Neuladen waehrend der Ladung: am Ende steht die neue Liste", [...(f._releaseIndex?.keys() ?? [])].join(","), "tor_1")
+
+  const g = new Lader()
+  const ohne = g.laden()
+  g.wartend.shift()?.([{ release_dir: "cloud_1" }])
+  await ohne
+  gleich("ohne Neuladen: keine zweite Ladung", g.wartend.length, 0)
 }
 
 abschnitt("rueckfallZeilen")

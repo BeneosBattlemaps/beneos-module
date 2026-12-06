@@ -28,6 +28,9 @@
  *   - einrichtung: wie oft die Zeile "Beneos Stream | active |" kam, die nur
  *     `einrichtungNachSchluessel` schreibt
  *   - listeNeu: wie oft das Cloud-Fenster seine Releaseliste neu laden sollte
+ *   - heile / ord: der erste Schluessellauf (Journalheilung) und die
+ *     Reihenfolge gegen die Einrichtung
+ *   - abgewiesen: unbehandelte Ablehnungen im Kindprozess
  *
  * Jede Probe ist im Sabotagelaeufer bewacht (`tools/stream-sabotagen.mjs`,
  * Satz `spaeterschluessel`).
@@ -104,7 +107,10 @@ if (FALL) {
 
   // Die Einrichtungszeile zaehlen; alle anderen Zeilen schlucken.
   let einrichtung = 0
-  console.log = (...a) => { if (a.map(String).join(" ").includes("Beneos Stream | active |")) einrichtung++ }
+  const ord = []
+  console.log = (...a) => {
+    if (a.map(String).join(" ").includes("Beneos Stream | active |")) { einrichtung++; ord.push("einrichtung") }
+  }
   console.warn = () => {}
   console.debug = () => {}
   console.error = () => {}
@@ -130,6 +136,14 @@ if (FALL) {
   globalThis.game.beneos.cloud = cloud
   let listeNeu = 0
   globalThis.game.beneos.cloudWindowV2 = { render() {}, releasesNeuLaden() { listeNeu++ } }
+  // Erster Schluessellauf (Journalheilung), gezaehlt und mit Dauer, damit die
+  // Reihenfolge gegen die Einrichtung messbar ist. Nach dem Import gesetzt.
+  let heile = 0
+  globalThis.beneosAssetPathRepair = {
+    heileJournalGateAdressen: async () => { heile++; ord.push("heil-start"); await ruhe(20); ord.push("heil-ende") },
+  }
+  let abgewiesen = 0
+  process.on("unhandledRejection", () => { abgewiesen++ })
 
   const weltstart = async () => { for (const h of haken.liste.filter((x) => x.name === "ready")) h.fn() }
   const anmelden = () => {
@@ -163,13 +177,27 @@ if (FALL) {
       if (FALL === "S5") anmelden()
       else nachAnmeldung()
       await ruhe(); await loslassen(); await ruhe(150); await loslassen(); await ruhe(150)
+    } else if (FALL === "S10") {
+      // Der Anmeldeweg lehnt ab: der Poll faengt es, keine unbehandelte Ablehnung.
+      globalThis.BeneosStream.schluesselNachAnmeldung = () => Promise.reject(new Error("Probe S10"))
+      anmelden(); await ruhe(150)
+    } else if (FALL === "S11") {
+      // Weltstart-Abruf (Epoche 0) haelt, zwei Anmeldungen (Epochen danach) warten.
+      await weltstart(); await ruhe()
+      anmelden(); await ruhe(20); anmelden(); await ruhe()
+      for (let i = 0; i < 3; i++) { await loslassen(); await ruhe(150) }
+    } else if (FALL === "S12") {
+      // Anmeldung waehrend des Weltstart-Abrufs, der den Schluessel bringt.
+      await weltstart(); await ruhe()
+      anmelden(); await ruhe()
+      for (let i = 0; i < 2; i++) { await loslassen(); await ruhe(150) }
     } else {
-      // S2, S3, S7: eine Anmeldung, ohne Weltstart.
+      // S2, S3, S7, S9: eine Anmeldung, ohne Weltstart.
       anmelden(); await ruhe(150)
     }
   } catch (e) { ergebnis.wurf = String(e?.message || e).slice(0, 160) }
   Object.assign(ergebnis, {
-    abrufe, maxOffen, einrichtung, listeNeu,
+    abrufe, maxOffen, einrichtung, listeNeu, heile, abgewiesen, ord,
     schluessel: einstellungen[SETTING.key],
     aktiv: globalThis.BeneosStream?.enabled?.() ?? null,
   })
@@ -209,16 +237,19 @@ const OK = [200, { status: "ok", stream_key: NEU }]
   t.gleich("S1 spaete Anmeldung: genau ein Abruf", r.abrufe, 1)
   t.gleich("S1 spaete Anmeldung: die Einrichtung laeuft genau einmal", r.einrichtung, 1)
   t.gleich("S8 nach dem neuen Schluessel laedt das Cloud-Fenster seine Liste neu", r.listeNeu, 1)
+  t.gleich("S1 spaete Anmeldung: die Schluessellaeufe laufen einmal", r.heile, 1)
 }
 
 {
   const r = kind("S2", { gm: false })
   t.gleich("S2 Spieler: kein Abruf", r.abrufe, 0)
+  t.gleich("S2 Spieler: die Liste wird nicht neu geladen", r.listeNeu, 0)
 }
 
 {
   const r = kind("S3", { modus: false })
   t.gleich("S3 Modus aus: kein Abruf", r.abrufe, 0)
+  t.gleich("S3 Modus aus: die Liste wird nicht neu geladen", r.listeNeu, 0)
 }
 
 {
@@ -245,6 +276,33 @@ const OK = [200, { status: "ok", stream_key: NEU }]
   const r = kind("S7", { schluessel: ALT })
   t.gleich("S7 mit vorhandenem Schluessel: die Anmeldung holt nichts", r.abrufe, 0)
   t.gleich("S7 der vorhandene Schluessel bleibt", r.schluessel, ALT)
+  t.gleich("S7 ohne neuen Schluessel: die Liste wird nicht neu geladen", r.listeNeu, 0)
+}
+
+{
+  const r = kind("S9", { antworten: [[409, { status: "error", message: "busy", reason: "busy" }]] })
+  t.gleich("S9 Anmeldung, Abruf busy: ein Abruf", r.abrufe, 1)
+  t.gleich("S9 Anmeldung, Abruf busy: keine Einrichtung", r.einrichtung, 0)
+  t.gleich("S9 Anmeldung, Abruf busy: die Liste wird nicht neu geladen", r.listeNeu, 0)
+}
+
+{
+  const r = kind("S10")
+  t.gleich("S10 der Anmeldeweg lehnt ab: keine unbehandelte Ablehnung", r.abgewiesen, 0)
+}
+
+{
+  const r = kind("S11", { halten: true, antworten: [WITHHELD, OK, OK] })
+  t.gleich("S11 Weltstart-Abruf und zwei Anmeldungen: nie zwei Abrufe gleichzeitig", r.maxOffen, 1)
+  t.gleich("S11 die zweite Anmeldung holt nach dem neuen Schluessel keinen weiteren", r.abrufe, 2)
+}
+
+{
+  const r = kind("S12", { halten: true })
+  const ord = r.ord ?? []
+  t.gleich("S12 Anmeldung waehrend des Weltstart-Abrufs: die Einrichtung erst nach den Schluessellaeufen",
+    ord.includes("einrichtung") && ord.indexOf("heil-ende") >= 0 && ord.indexOf("heil-ende") < ord.indexOf("einrichtung"), true)
+  t.gleich("S12 dabei ein Abruf", r.abrufe, 1)
 }
 
 t.ende()

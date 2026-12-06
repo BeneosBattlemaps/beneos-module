@@ -6286,8 +6286,15 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
    * Knopf "Retry" und seit MO-150 nach einem Stream-Schluessel, der mit der
    * Anmeldung kam: die Liste stand bis dahin aus der Cloud im Zwischenspeicher
    * (#ensureReleasesLoaded kehrt bei gesetztem Index sofort zurueck).
+   *
+   * Laeuft gerade eine Ladung, wird das Neuladen vorgemerkt und nach ihrem
+   * Ende nachgeholt. Sonst kehrte #ensureReleasesLoaded am Riegel
+   * `_releaseLoading` zurueck, und die alte Antwort fuellte danach den Index
+   * (Kalt-Review MO-150: Anmeldung oeffnet das Fenster, der Schluessel kommt,
+   * waehrend die Cloud-Liste noch laedt).
    */
   releasesNeuLaden() {
+    if (this._releaseLoading) { this._releaseNachladen = true; return }
     this._releaseLoadError  = null
     this._releaseNeedsLogin = false
     this._releaseQuelle     = null   // stre-T-115: zuerst wieder das Tor
@@ -6549,6 +6556,12 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
       }
     } finally {
       this._releaseLoading = false
+    }
+    // MO-150: waehrend der Ladung vorgemerktes Neuladen, siehe releasesNeuLaden.
+    if (this._releaseNachladen) {
+      this._releaseNachladen = false
+      this.releasesNeuLaden()
+      return
     }
     // Re-render once the fetch resolves so the freshly loaded cards
     // appear without the operator having to flip the view-toggle again.

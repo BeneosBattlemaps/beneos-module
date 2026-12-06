@@ -308,18 +308,28 @@ Hooks.once("init", () => {
  * erst die Journalheilung, dann die Umstellung der Altseiten auf Form (a),
  * damit das Ergebnis der Heilung gleich mit umgestellt wird.
  *
- * Zweimal gerufen und einmal gelaufen: vor dem Modusriegel, wenn der Schluessel
- * schon da ist, und im Modusblock nach `ensureStreamKey()`, fuer eine Welt, die
- * ihren Schluessel erst in diesem `ready` holt.
+ * Dreimal gerufen und einmal gelaufen: vor dem Modusriegel, wenn der Schluessel
+ * schon da ist, im Modusblock nach `ensureStreamKey()`, fuer eine Welt, die
+ * ihren Schluessel erst in diesem `ready` holt, und nach der Anmeldung in
+ * `schluesselNachAnmeldung` (MO-150), wenn der Schluessel erst in der Sitzung
+ * kommt. Wer nach dem ersten Ruf kommt, bekommt dessen laufendes Promise und
+ * wartet darauf: Weltstart und Anmeldung koennen zusammenfallen, und die
+ * Einrichtung danach gehoert hinter die Schluessellaeufe (Kalt-Review MO-150).
  *
  * Bilder im Journaltext, die vor dem 25.08.2026 installiert wurden, zeigen
  * noch auf die Platte statt auf das Gate; die Heilung zieht sie gerade. Danach
  * finden beide Laeufe nichts mehr und kosten einen Durchlauf.
  */
 let schluesselGelaufen = false
+let schluesselLauf = null
 async function schluesselLaeufe() {
-  if (schluesselGelaufen || !game.user?.isGM || !streamKey()) return
+  if (schluesselGelaufen || !game.user?.isGM || !streamKey()) return schluesselLauf
   schluesselGelaufen = true
+  schluesselLauf = schluesselLaeufeRumpf()
+  return schluesselLauf
+}
+
+async function schluesselLaeufeRumpf() {
   try {
     await globalThis.beneosAssetPathRepair?.heileJournalGateAdressen?.()
   } catch (err) {
@@ -420,7 +430,7 @@ async function weltstartStream() {
  */
 async function schluesselNachAnmeldung() {
   if (!streamMode() || !game.user?.isGM || streamKey()) return false
-  await ensureStreamKey()
+  await ensureStreamKey({ nurOhneSchluessel: true })
   if (!streamEnabled()) return false
   await schluesselLaeufe()
   await einrichtungNachSchluessel()

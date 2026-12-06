@@ -304,7 +304,8 @@ const FREI_HTML = "beneos://a/beneos_bm_0113/4k/handout.webp"
    */
   {
     const quelle = (await import("node:fs")).readFileSync(new URL("./beneos-stream.mjs", import.meta.url), "utf8")
-    const von = quelle.indexOf("async function schluesselLaeufe")
+    // MO-150: der Rumpf steht in schluesselLaeufeRumpf, schluesselLaeufe teilt nur das Promise.
+    const von = quelle.indexOf("async function schluesselLaeufeRumpf(")
     const rumpf = quelle.slice(von, quelle.indexOf("\n}\n", von))
     struktur("der Weltstart stoesst die Feldheilung ohne Warten an",
       `${rumpf.includes("felderHeilenStarten()")}|${/await\s+felderHeilen/.test(rumpf)}`, "true|false")
