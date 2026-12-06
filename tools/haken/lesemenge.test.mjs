@@ -26,6 +26,10 @@
  *     mit Ordnerpfad, `cat-file --batch`) loest bei jedem Status aus. Die
  *     Nachmessung zaehlt eine neue Dateilesung unter einer Auflistung als
  *     Wachstum.
+ *   Fremdes GIT_DIR (MO-131). Ein Kind mit GIT_DIR auf ein fremdes Repo
+ *     liest dessen Pfade, nicht unsere; sie fehlen in der Lesemenge. Unser
+ *     git-dir, unser common-dir und ein Arbeitsbaum in der Wurzel zaehlen
+ *     weiter. Ohne bekannte Orte bleibt jedes GIT_DIR streng im Repo.
  *   Neuer Satz. Ohne Eintrag laeuft er und der Haken ist rot.
  *   Sperrklinken. Ein zusaetzlicher unbestimmter Satz und ein zusaetzlicher
  *     Satz mit Sabotagelaeufer machen den Haken rot und nennen den Satz;
@@ -665,6 +669,132 @@ try {
   t.gleich("Gegenwert: abgleich: Dateiform tools/kommt-noch deckt tools/kommt-noch/x.mjs", lm.abgleich("s", { lesemenge: ["tools/kommt-noch"] }, { lesemenge: ["tools/kommt-noch/x.mjs"] }).length, 0)
 } catch (e) {
   t.gleich("Status: reine Proben laufen ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// MO-131: Ein Kind mit GIT_DIR liest das Repo, auf das GIT_DIR zeigt. Nur
+// unser git-dir und unser common-dir zaehlen als Lesen im Repo. Die Orte
+// kommen als Argument an auswerten, damit die Proben nicht am Ort des Laufs
+// haengen (MO-136 verlegt Messen und Fahren spaeter in eine Indexkopie).
+t.abschnitt("Fremdes GIT_DIR (MO-131)")
+try {
+  const lm = await import(pathToFileURL(path.join(WURZEL, "tools/haken/lesemenge.mjs")).href)
+  const basis = path.join(tmpdir(), "lm-gitdir")
+  const haupt = path.join(basis, "haupt")
+  const fremd = path.join(basis, "fremd")
+  const fremdGit = path.join(fremd, ".git")
+  const k = (args, cwd, mehr = {}) => ({ art: "kind", cwd, befehl: "git", args, node: false, ...mehr })
+  const menge = (wurzel, eintraege, orte) => JSON.stringify(lm.auswerten(eintraege, wurzel, new Set(), orte).lesemenge)
+  const LEER = JSON.stringify([])
+  const X = JSON.stringify(["tools/x.sh"])
+  const orteHaupt = [path.join(haupt, ".git")]
+  const show = (cwd, mehr) => [k(["show", ":tools/x.sh"], cwd, mehr)]
+
+  t.gleich("(a) GIT_DIR fremd, show :tools/x.sh: zaehlt nicht", menge(haupt, show(fremd, { gitDir: fremdGit }), orteHaupt), LEER)
+  t.gleich("(b) Gegenwert: GIT_DIR gleich dem eigenen git-dir, aus einer Wegwerfkopie: zaehlt",
+    menge(haupt, show(fremd, { gitDir: path.join(haupt, ".git") }), orteHaupt), X)
+  t.gleich("(d) relatives GIT_DIR wird gegen das cwd des Kindes aufgeloest: .git im fremden Ordner zaehlt nicht",
+    menge(haupt, show(fremd, { gitDir: ".git" }), orteHaupt), LEER)
+  t.gleich("(d) Gegenwert: relatives GIT_DIR ../haupt/.git aus dem fremden Ordner zaehlt",
+    menge(haupt, show(fremd, { gitDir: "../haupt/.git" }), orteHaupt), X)
+  t.gleich("(e) --git-dir als Schalter, fremd: zaehlt nicht",
+    menge(haupt, [k(["--git-dir", fremdGit, "show", ":tools/x.sh"], fremd)], orteHaupt), LEER)
+  t.gleich("(e) --git-dir=<fremd>: zaehlt nicht",
+    menge(haupt, [k([`--git-dir=${fremdGit}`, "show", ":tools/x.sh"], fremd)], orteHaupt), LEER)
+  t.gleich("(f) GIT_DIR fremd, GIT_WORK_TREE in der Wurzel: zaehlt (streng)",
+    menge(haupt, show(fremd, { gitDir: fremdGit, gitWorkTree: haupt }), orteHaupt), X)
+  t.gleich("(f) GIT_DIR fremd, --work-tree=<wurzel>: zaehlt (streng)",
+    menge(haupt, [k([`--git-dir=${fremdGit}`, `--work-tree=${haupt}`, "show", ":tools/x.sh"], fremd)], orteHaupt), X)
+  t.gleich("(f) GIT_DIR fremd ohne Arbeitsbaum, cwd in der Wurzel: zaehlt (git nimmt das cwd als Arbeitsbaum)",
+    menge(haupt, show(path.join(haupt, "tools"), { gitDir: fremdGit }), orteHaupt), X)
+  t.gleich("(g) rev-parse und cat-file unter fremdem GIT_DIR: zaehlen nicht",
+    menge(haupt, [k(["rev-parse", "HEAD:tools/x.sh"], fremd, { gitDir: fremdGit }), k(["cat-file", "-p", "HEAD:tools/"], fremd, { gitDir: fremdGit })], orteHaupt), LEER)
+  t.gleich("Gegenwert: ohne Orte (kein Repo) bleibt jedes GIT_DIR streng im Repo",
+    menge(haupt, show(fremd, { gitDir: fremdGit }), null), X)
+} catch (e) {
+  t.gleich("Fremdes GIT_DIR: Proben laufen ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+try {
+  const lm = await import(pathToFileURL(path.join(WURZEL, "tools/haken/lesemenge.mjs")).href)
+  const fremd = path.join(tmpdir(), "lm-gitdir", "fremd")
+  const k = (args, cwd, mehr = {}) => ({ art: "kind", cwd, befehl: "git", args, node: false, ...mehr })
+  const menge = (wurzel, eintraege, orte) => JSON.stringify(lm.auswerten(eintraege, wurzel, new Set(), orte).lesemenge)
+  const X = JSON.stringify(["tools/x.sh"])
+  const show = (cwd, mehr) => [k(["show", ":tools/x.sh"], cwd, mehr)]
+  // (c) und (h) mit den Orten eines echten verlinkten Baums aus gitOrte.
+  const o = wegwerf("gitdir")
+  const h = path.join(o, "h")
+  mkdirSync(h)
+  git(h, "init", "-q")
+  schreib(h, "a.txt", "a")
+  git(h, "add", "a.txt")
+  git(h, "commit", "-q", "-m", "a")
+  const baum = path.join(o, "baum")
+  git(h, "worktree", "add", "-q", baum)
+  const baumGit = git(baum, "rev-parse", "--absolute-git-dir").trim()
+  const gemeinsam = path.resolve(baum, git(baum, "rev-parse", "--git-common-dir").trim())
+  const orteBaum = lm.gitOrte(baum)
+  t.gleich("(c) git-dir des verlinkten Baums zaehlt", menge(baum, show(fremd, { gitDir: baumGit }), orteBaum), X)
+  t.gleich("(h) common-dir des Repos aus dem verlinkten Baum zaehlt (streng, dasselbe Repository)",
+    menge(baum, show(fremd, { gitDir: gemeinsam }), orteBaum), X)
+  t.gleich("Gegenwert: gitOrte ausserhalb eines Repos ist null", lm.gitOrte(fremd), null)
+  // Unter dem Haken im verlinkten Baum steht GIT_DIR in der Umgebung.
+  const vorher = process.env.GIT_DIR
+  process.env.GIT_DIR = path.join(h, ".git")
+  let orteUnterHaken
+  try { orteUnterHaken = lm.gitOrte(baum) } finally { if (vorher == null) delete process.env.GIT_DIR; else process.env.GIT_DIR = vorher }
+  t.gleich("gitOrte mit fremdem GIT_DIR in der Umgebung nennt die Orte der Wurzel", menge(baum, show(fremd, { gitDir: baumGit }), orteUnterHaken), X)
+} catch (e) {
+  t.gleich("Fremdes GIT_DIR: Proben zu gitOrte laufen ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+try {
+  const lm = await import(pathToFileURL(path.join(WURZEL, "tools/haken/lesemenge.mjs")).href)
+  // Ende zu Ende: ein Satz unter der Spur liest ein Wegwerf-Repo mit GIT_DIR.
+  const o = wegwerf("gitdir-e2e")
+  const h = path.join(o, "h")
+  mkdirSync(h)
+  git(h, "init", "-q")
+  const f = path.join(o, "f")
+  mkdirSync(f)
+  git(f, "init", "-q")
+  schreib(f, "fremd.txt", "f")
+  schreib(f, "fremd2.txt", "f")
+  git(f, "add", "fremd.txt", "fremd2.txt")
+  schreib(h, "eigen.txt", "e")
+  git(h, "add", "eigen.txt")
+  schreib(h, "s.test.mjs", `import { execFileSync } from "node:child_process"
+const F = ${JSON.stringify(f)}
+execFileSync("git", ["show", ":fremd.txt"], { cwd: F, env: { ...process.env, GIT_DIR: ${JSON.stringify(path.join(f, ".git"))} } })
+execFileSync("git", ["show", ":fremd2.txt"], { cwd: F, env: { ...process.env, GIT_DIR: ${JSON.stringify(path.join(f, ".git"))}, GIT_WORK_TREE: process.cwd() } })
+execFileSync("git", ["show", ":eigen.txt"])
+`)
+  const lauf = lm.messen(h, "s.test.mjs", { zeit: 60000 })
+  const e2e = lm.eintrag(h, "s.test.mjs", lauf, new Set(git(h, "ls-files").split("\n").filter(Boolean)))
+  t.gleich("Ende zu Ende: der Satz unter der Spur endet mit 0", lauf.rc, 0)
+  t.gleich("Ende zu Ende: der Pfad des fremden Repos steht nicht in der Karte", (e2e.lesemenge ?? []).includes("fremd.txt"), false)
+  t.gleich("Gegenwert: der eigene Pfad steht in der Karte", (e2e.lesemenge ?? []).includes("eigen.txt"), true)
+  t.gleich("Ende zu Ende: fremdes GIT_DIR mit GIT_WORK_TREE in der Wurzel zaehlt (die Spur schreibt gitWorkTree)",
+    (e2e.lesemenge ?? []).includes("fremd2.txt"), true)
+
+  // Nachmessung im Haken: der Satz lief aus einer Indexkopie ohne Repo
+  // (fahre_weich), die Orte kommen aus dem Repo, nicht aus der Laufwurzel.
+  schreib(h, "tools/haken/lesemenge.json", `${JSON.stringify({ saetze: { "s.test.mjs": { lesemenge: ["eigen.txt"] } } })}\n`)
+  git(h, "add", "tools/haken/lesemenge.json")
+  const kopie = path.join(o, "kopie")
+  mkdirSync(kopie)
+  const nachmessen = (gitDir, pfad) => {
+    const spur = path.join(o, `spur-${pfad}.jsonl`)
+    writeFileSync(spur, `${JSON.stringify({ art: "kind", cwd: f, befehl: "git", args: ["show", `:${pfad}`], node: false, gitDir })}\n`)
+    const zeilen = path.join(o, `nachmessen-${pfad}`)
+    writeFileSync(zeilen, `s.test.mjs\t${spur}\t${kopie}\t0\n`)
+    const n = spawnSync(process.execPath, [path.join(WURZEL, "tools/haken/lesemenge.mjs"), "--nachmessen", zeilen], { cwd: h, env, encoding: "utf8" })
+    return { rc: n.status, aus: `${n.stdout}${n.stderr}` }
+  }
+  const n1 = nachmessen(path.join(f, ".git"), "fremd.txt")
+  t.gleich("Nachmessung aus einer Indexkopie: ein fremdes GIT_DIR ist kein Wachstum", n1.rc === 0 ? 0 : n1.aus.slice(0, 200), 0)
+  const n2 = nachmessen(path.join(h, ".git"), "neu.txt")
+  t.gleich("Gegenwert: Nachmessung aus einer Indexkopie mit unserem GIT_DIR: neu.txt ist Wachstum", n2.rc === 1 && n2.aus.includes("neu.txt"), true)
+} catch (e) {
+  t.gleich("Fremdes GIT_DIR: Ende zu Ende laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
 }
 
 // -------------------------------------------------------------------- G10 --

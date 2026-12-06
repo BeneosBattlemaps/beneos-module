@@ -139,6 +139,30 @@ const innen = (wurzel, abs) => {
   if (r.startsWith("..") || path.isAbsolute(r) || /^[a-z]:/i.test(r)) return null
   return r === "" ? "." : r
 }
+/** Ein git-Ort in vergleichbarer Form: absolut, Schraegstriche, unter Windows klein. */
+const ortForm = (p) => {
+  const n = norm(path.resolve(p)).replace(/\/+$/, "")
+  return process.platform === "win32" ? n.toLowerCase() : n
+}
+/**
+ * Die git-Orte des Repos an der Wurzel (MO-131): sein git-dir und sein
+ * common-dir, absolut. Ein Kind mit GIT_DIR liest nur dann UNSER Repo, wenn
+ * GIT_DIR auf einen davon zeigt. Im verlinkten Baum sind es zwei Orte, das
+ * common-dir zaehlt streng mit: es ist dasselbe Repository, und eine zu grosse
+ * Lesemenge laesst hoechstens einen Satz zu viel laufen. null ohne Repo.
+ * Gefragt wird ohne GIT_DIR und GIT_WORK_TREE: unter dem Haken im verlinkten
+ * Baum stehen sie in der Umgebung, und git nannte sonst fuer jede Wurzel
+ * das Repo des Hakens.
+ */
+export function gitOrte(wurzel) {
+  let roh = ""
+  try {
+    roh = execFileSync("git", ["-C", wurzel, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir"],
+      { encoding: "utf8", env: ohneGit(), stdio: ["ignore", "pipe", "ignore"] })
+  } catch { return null }
+  const orte = roh.split("\n").map((z) => z.trim()).filter(Boolean)
+  return orte.length ? orte : null
+}
 const HEX = /^[0-9a-f]{7,40}$/i
 const LESENDE_GIT = new Set(["rev-parse", "--version", "version", "config", "var"])
 /**
@@ -175,8 +199,15 @@ export function spurLesen(datei) {
  * Auflistung. Ohne diese Erkennung stand `existsSync(tools/haken/wachen)` als
  * Dateiform in der Spur, und die Nachmessung im Haken meldete Wachstum
  * gegen die Auflistung `tools/haken/wachen/` (MO-087).
+ *
+ * `orte` sind die git-Orte unseres Repos (gitOrte). Ein git-Kind mit GIT_DIR
+ * zaehlt nur, wenn GIT_DIR auf einen davon zeigt oder sein Arbeitsbaum in der
+ * Wurzel liegt; ohne Orte zaehlt jedes GIT_DIR (MO-131). Bis dahin stand der
+ * Pfad tools/haken/wachen/x.sh aus einem Wegwerf-Repo von wachen.test in der
+ * Karte.
  */
-export function auswerten(eintraege, wurzel, verfolgt) {
+export function auswerten(eintraege, wurzel, verfolgt, orte = null) {
+  const eigeneOrte = orte ? new Set(orte.map(ortForm)) : null
   const menge = new Set()
   const gruende = new Set()
   let sabotage = false
@@ -213,20 +244,37 @@ export function auswerten(eintraege, wurzel, verfolgt) {
       const name = path.basename(e.befehl).toLowerCase().replace(/\.exe$/, "")
       let cwd = e.cwd
       const args = [...e.args]
-      // GIT_DIR in der Umgebung des Kindes: es liest ein Repo, gleich wo es
-      // laeuft. Ohne diese Zeile sah die Spur `git read-tree HEAD` aus der
-      // Wegwerfkopie von vorhaken.test nicht.
-      let gitDirGesetzt = Boolean(e.gitDir)
+      // GIT_DIR in der Umgebung des Kindes: es liest das Repo, auf das GIT_DIR
+      // zeigt, gleich wo es laeuft. Ohne diese Zeile sah die Spur `git
+      // read-tree HEAD` aus der Wegwerfkopie von vorhaken.test nicht.
+      let gitDir = e.gitDir ?? null
+      let arbeitsbaum = e.gitWorkTree ?? null
       if (name === "git") {
-        // Vorangestellte Schalter: -C <ordner>, --git-dir, -c key=wert.
+        // Vorangestellte Schalter: -C <ordner>, --git-dir, --work-tree, -c key=wert.
         while (args.length && args[0].startsWith("-")) {
           const a = args.shift()
           if (a === "-C") cwd = path.resolve(cwd ?? wurzel, args.shift() ?? ".")
-          else if (a === "--git-dir" || a === "--work-tree" || a === "-c") { if (a === "--git-dir") gitDirGesetzt = true; args.shift() }
-          else if (/^--git-dir=/.test(a)) gitDirGesetzt = true
+          else if (a === "--git-dir") gitDir = args.shift() ?? ""
+          else if (a === "--work-tree") arbeitsbaum = args.shift() ?? ""
+          else if (a === "-c") args.shift()
+          else if (/^--git-dir=/.test(a)) gitDir = a.slice("--git-dir=".length)
+          else if (/^--work-tree=/.test(a)) arbeitsbaum = a.slice("--work-tree=".length)
         }
       }
-      const imRepo = gitDirGesetzt || (cwd != null && innen(wurzel, cwd) != null)
+      // Wohin GIT_DIR zeigt (MO-131): git loest es nach allen -C gegen das cwd
+      // auf. Nur unser git-dir und common-dir sind unser Repo; ein fremdes
+      // GIT_DIR (das Wegwerf-Repo eines Satzes) liest dessen Pfade, nicht
+      // unsere. Streng bleibt es, wenn der Arbeitsbaum in der Wurzel liegt;
+      // ohne GIT_WORK_TREE nimmt git das cwd als Arbeitsbaum. Ohne Orte
+      // (kein Repo) zaehlt jedes GIT_DIR wie bisher als im Repo.
+      const ort = cwd ?? wurzel
+      let imRepo
+      if (gitDir != null && eigeneOrte) {
+        const baum = arbeitsbaum != null ? path.resolve(ort, arbeitsbaum) : ort
+        imRepo = eigeneOrte.has(ortForm(path.resolve(ort, gitDir))) || innen(wurzel, baum) != null
+      } else {
+        imRepo = gitDir != null || (cwd != null && innen(wurzel, cwd) != null)
+      }
       if (!imRepo) continue
       if (name !== "git") { gruende.add(`Fremdprozess im Repo: ${path.basename(e.befehl)}`); continue }
       const sub = args[0]
@@ -401,9 +449,12 @@ export function messen(wurzel, satz, { spur = path.join(HIER, "lesespur.mjs"), z
   }
 }
 
-/** Ein Eintrag fuer lesemenge.json aus einem Messlauf. */
-export function eintrag(wurzel, satz, lauf, verfolgt) {
-  const a = auswerten(lauf.eintraege, wurzel, verfolgt)
+/**
+ * Ein Eintrag fuer lesemenge.json aus einem Messlauf. `orte` sind die
+ * git-Orte unseres Repos (gitOrte); ohne Angabe die der Wurzel des Laufs.
+ */
+export function eintrag(wurzel, satz, lauf, verfolgt, orte = gitOrte(wurzel)) {
+  const a = auswerten(lauf.eintraege, wurzel, verfolgt, orte)
   const e = {}
   if (lauf.rc === 2) {
     const zeile = lauf.aus.trim().split("\n").filter(Boolean).pop() ?? ""
@@ -519,6 +570,7 @@ async function grenzeAus(argv) {
 
 function alleMessen(wurzel, melde, zeit, nur = null) {
   const verfolgt = new Set(liste(wurzel, "index"))
+  const orte = gitOrte(wurzel)
   const karte = {}
   const fehler = []
   melde(`lesemenge: Grenze je Satz ${zeit} ms`)
@@ -532,7 +584,7 @@ function alleMessen(wurzel, melde, zeit, nur = null) {
       melde(`ROT       ${satz} (${s} s, Austritt ${lauf.rc})\n${lauf.aus.trim().split("\n").slice(-12).join("\n")}`)
       continue
     }
-    karte[satz] = eintrag(wurzel, satz, lauf, verfolgt)
+    karte[satz] = eintrag(wurzel, satz, lauf, verfolgt, orte)
     const e = karte[satz]
     melde(`${e.unbestimmt ? "unbestimmt" : "gemessen  "} ${satz} (${s} s${e.lesemenge ? `, ${e.lesemenge.length} Pfade` : ""}${e.sabotage ? ", Sabotagelaeufer" : ""})`)
   }
@@ -631,6 +683,9 @@ async function hauptprogramm(argv) {
     // Zeilen: <satz> TAB <spurdatei> TAB <wurzel des Laufs> TAB <austritt>
     const karte = karteLesen(gitOder(wurzel, null, "show", `:${DATEI}`))
     const verfolgt = new Set(liste(wurzel, "index"))
+    // Die Orte des Repos, nicht der Laufwurzel: ein Satz aus der Indexkopie
+    // unter $TMP liest mit GIT_DIR des Hakens unser Repo (MO-131).
+    const orte = gitOrte(wurzel)
     const befunde = []
     const gewachsen = []
     for (const z of readFileSync(argv[1], "utf8").split("\n").filter(Boolean)) {
@@ -638,7 +693,7 @@ async function hauptprogramm(argv) {
       const alt = karte?.saetze?.[satz]
       if (!alt || alt.unbestimmt) continue
       if (!existsSync(spur)) { befunde.push(`${satz}: Spur fehlt, die Nachmessung ist nicht gelaufen`); continue }
-      const neu = eintrag(laufWurzel, satz, { rc: Number(rc), aus: "", eintraege: spurLesen(spur) }, verfolgt)
+      const neu = eintrag(laufWurzel, satz, { rc: Number(rc), aus: "", eintraege: spurLesen(spur) }, verfolgt, orte)
       if (neu.unbestimmt && Number(rc) === 2) continue // nicht gemessen: werte_aus meldet es schon
       const b = abgleich(satz, alt, neu, verfolgt)
       if (b.length) gewachsen.push(satz)

@@ -144,15 +144,21 @@ if (AUS) {
    * steht da, wenn das Kind `GIT_DIR` in seiner Umgebung hat: dann liest es
    * ein Repo, gleich wo sein Arbeitsverzeichnis liegt (vorhaken.test faehrt
    * so `git read-tree HEAD` aus einer Wegwerfkopie gegen das echte Repo).
+   * `gitWorkTree` steht da, wenn das Kind `GIT_WORK_TREE` hat: zeigt GIT_DIR
+   * auf ein fremdes Repo, der Arbeitsbaum aber in die Wurzel, liest es doch
+   * unsere Dateien (MO-131).
    */
   const kind = (befehl, args, optionen) => {
-    const gitDir = (optionen?.env ?? process.env).GIT_DIR
+    const umgebung = optionen?.env ?? process.env
+    const gitDir = umgebung.GIT_DIR
+    const gitWorkTree = umgebung.GIT_WORK_TREE
     schreib("kind", {
       cwd: pfadVon(optionen?.cwd ?? process.cwd()),
       befehl: String(befehl),
       args: args.map(String),
       node: istNode(befehl),
       ...(gitDir ? { gitDir: String(gitDir) } : {}),
+      ...(gitWorkTree ? { gitWorkTree: String(gitWorkTree) } : {}),
     })
   }
 
