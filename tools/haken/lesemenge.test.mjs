@@ -748,6 +748,12 @@ try {
     menge(baum, show(fremd, { gitDir: gemeinsam }), orteBaum), X)
   t.gleich("(j) gitfile .git des verlinkten Baums als GIT_DIR zaehlt",
     menge(baum, show(fremd, { gitDir: path.join(baum, ".git") }), orteBaum), X)
+  // Im verlinkten Baum liegen git-dir und common-dir ausserhalb der Wurzel: nur hier
+  // traegt der Vergleich "unter einem Ort", nicht schon innen(wurzel) (K2-Befund S2179).
+  t.gleich("(i) verlinkter Baum: GIT_INDEX_FILE im git-dir des Baums, ausserhalb der Wurzel: zaehlt",
+    menge(baum, show(fremd, { gitDir: path.join(fremd, ".git"), gitIndexFile: path.join(baumGit, "index") }), orteBaum), X)
+  t.gleich("(i) verlinkter Baum: GIT_OBJECT_DIRECTORY im common-dir, ausserhalb der Wurzel: zaehlt",
+    menge(baum, show(fremd, { gitDir: path.join(fremd, ".git"), gitObjectDir: path.join(gemeinsam, "objects") }), orteBaum), X)
   t.gleich("Gegenwert: gitOrte ausserhalb eines Repos ist null", lm.gitOrte(wegwerf("kein-repo")), null)
   // Unter dem Haken im verlinkten Baum steht GIT_DIR in der Umgebung.
   const vorher = process.env.GIT_DIR
