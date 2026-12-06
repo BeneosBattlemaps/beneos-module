@@ -785,9 +785,38 @@ async function _adressenNachziehen() {
  * `Access-Control-Allow-Origin: *` schickt und der Browser das mit
  * Anmeldedaten ablehnt.
  *
+ * NIE ZWEI ABRUFE ZUGLEICH (MO-150). Seit MO-150 ruft auch die Anmeldung
+ * (`schluesselNachAnmeldung` in `beneos-stream.mjs`), und die kann mit dem
+ * Weltstart zusammenfallen. Ein Ruf, der einen laufenden Abruf derselben
+ * Anmeldeepoche vorfindet, haengt sich an ihn an. Stammt der laufende aus
+ * einer aelteren Epoche, wartet der Ruf auf ihn und holt danach selbst: eine
+ * Anmeldung, die waehrend des Abrufs begann, bekaeme sonst dessen Antwort, und
+ * eine 409 von vor der Anmeldung liesse sie ohne Schluessel (MO-148).
+ *
  * @returns {Promise<string>} der gueltige Schluessel, oder "" wenn es nicht ging
  */
 export async function ensureStreamKey() {
+  const cloud = game.beneos?.cloud
+  const meineEpoche = cloud?.anmeldeEpoche?.() ?? 0
+  const vorgaenger = laufenderAbruf
+  if (vorgaenger) {
+    if (vorgaenger.epoche === meineEpoche) return vorgaenger.promise
+    await vorgaenger.promise
+    // Waehrend des Wartens kann ein dritter Ruf derselben Epoche begonnen haben.
+    if (laufenderAbruf && laufenderAbruf.epoche === meineEpoche) return laufenderAbruf.promise
+  }
+  const eintrag = { epoche: meineEpoche, promise: null }
+  eintrag.promise = holeStreamKey().finally(() => {
+    if (laufenderAbruf === eintrag) laufenderAbruf = null
+  })
+  laufenderAbruf = eintrag
+  return eintrag.promise
+}
+
+/** Der laufende Abruf von `ensureStreamKey`, mit der Epoche, unter der er begann. */
+let laufenderAbruf = null
+
+async function holeStreamKey() {
   const vorhanden = streamKey()
 
   const welt = await weltKennung()

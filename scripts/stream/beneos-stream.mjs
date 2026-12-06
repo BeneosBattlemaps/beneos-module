@@ -198,6 +198,8 @@ Hooks.once("init", () => {
   // dieselbe Frage laden dazu ein, sie unterschiedlich zu beantworten.
   const api = {
     enabled: () => streamEnabled(),
+    /** MO-150: nach der Anmeldung den Schluessel holen, siehe unten. */
+    schluesselNachAnmeldung: () => schluesselNachAnmeldung(),
     host: () => streamHost(),
     base: () => streamBase(),
     releaseFromPackage,
@@ -393,6 +395,48 @@ async function weltstartStream() {
     console.log("Beneos Stream | Modus an, aber kein Schluessel. Es wird nichts ausgeliefert.")
     return
   }
+
+  await einrichtungNachSchluessel()
+}
+
+/**
+ * MO-150: DER SCHLUESSEL KOMMT MIT DER ANMELDUNG. Bis dahin holte nur der
+ * Weltstart ihn; eine Welt im Streammodus, die sich erst in der Sitzung
+ * anmeldete, blieb bis zum Neuladen ohne, und der Installer lud still alles
+ * herunter. Gerufen vom Poll-Abschluss in `beneos_cloud.js`.
+ *
+ * Nur beim GM, nur im Streammodus und nur, wenn noch kein Schluessel steht.
+ * Mit Schluessel bleibt es beim Weltstart: ein anderer Wert mitten in der
+ * Sitzung startete den Adressnachzug und setzte Auslieferungsweg und
+ * Einfuehrung neu, und darauf baut der Rest des Moduls nicht (Plan-Review
+ * MO-150 B7).
+ *
+ * Was am Schluessel haengt und zur Laufzeit prueft (fetch-Ersatz, Leinwand,
+ * Anzeige, Installer), greift von selbst, sobald er steht; der Modus war beim
+ * init schon an. Nachzuziehen ist nur der Teil des Weltstarts nach dem
+ * Schluessel, und der laeuft je Sitzung einmal.
+ *
+ * @returns {Promise<boolean>} true, wenn ein Schluessel neu kam
+ */
+async function schluesselNachAnmeldung() {
+  if (!streamMode() || !game.user?.isGM || streamKey()) return false
+  await ensureStreamKey()
+  if (!streamEnabled()) return false
+  await schluesselLaeufe()
+  await einrichtungNachSchluessel()
+  return true
+}
+
+/*
+ * Der Teil des Weltstarts, der einen Schluessel verlangt. Einmal je Sitzung:
+ * Weltstart und Anmeldung koennen beide hier ankommen (MO-150), und die
+ * Einfuehrung, die Speicherzusage und die Offline-Pruefung gehoeren je einmal
+ * dazu.
+ */
+let einrichtungGelaufen = false
+async function einrichtungNachSchluessel() {
+  if (einrichtungGelaufen) return
+  einrichtungGelaufen = true
 
   // Der Modus laesst sich auch mitten in einer Sitzung umlegen, und dann ist
   // `init` laengst vorbei. Ohne diese Zeile liefe die Welt genau wie vor dem

@@ -42,6 +42,8 @@ const teile = {
   holen: schnitt(fensterText, "#fetchReleasesWithBackoff", { maxZeilen: 60 }),
   cloud: schnitt(fensterText, "#cloudReleasesWithBackoff", { maxZeilen: 40 }),
   retry: schnitt(fensterText, "_onRetryLoadReleases", { maxZeilen: 25 }),
+  // MO-150: der Rumpf des Retry steht seither in releasesNeuLaden.
+  neuLaden: schnitt(fensterText, "releasesNeuLaden", { maxZeilen: 25 }),
   ausCloud: schnitt(fensterText, "#releasesAusCloud", { maxZeilen: 12 }),
   abgewiesen: schnitt(fensterText, "#rueckfallAbgewiesen", { maxZeilen: 12 }),
   zeilen: schnitt(fensterText, "rueckfallZeilen", { maxZeilen: 40 }),
@@ -58,6 +60,7 @@ const Fenster = buildProbe([
   teile.holen ?? "  async #fetchReleasesWithBackoff() { throw new Error('fehlt') }",
   teile.cloud ?? "",
   teile.retry ?? "  static _onRetryLoadReleases() {}",
+  teile.neuLaden ?? "  releasesNeuLaden() {}",
   teile.ausCloud ?? "  #releasesAusCloud() { return false }",
   teile.abgewiesen ?? "  #rueckfallAbgewiesen() { return null }",
   "  searchMode = 'bmap'",

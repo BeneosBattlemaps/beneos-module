@@ -1167,6 +1167,14 @@ export class BeneosCloudLogin extends FormApplication {
             // F7: re-point the ScenePacker session + drop stale caches so the
             // re-render below shows unlocked install buttons without a reload.
             game.beneos.cloud.refreshCloudBrowseSession()
+            // MO-150: a world in streaming mode without a stream key gets it now,
+            // not at the next reload. Not awaited: the sign-in does not wait for
+            // the gate. A new key also reloads the release list of an open cloud
+            // window, which until then came from the cloud.
+            globalThis.BeneosStream?.schluesselNachAnmeldung?.()
+              .then((neu) => { if (neu) game.beneos.cloudWindowV2?.releasesNeuLaden?.() })
+              // No error text: it can carry an address with the key.
+              .catch(() => console.warn("Beneos Stream | Schluessel nach der Anmeldung nicht geholt"))
             ui.notifications.info(game.i18n.localize("BENEOS.Cloud.Notification.Connected"))
             // Fix #B-5d / Issue #A5: no more `window.location.reload()`. Refresh the
             // available-content map and re-render the open search-engine in place.

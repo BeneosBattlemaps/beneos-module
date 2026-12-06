@@ -6278,6 +6278,16 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
   // #ensureReleasesLoaded runs from scratch.
   static _onRetryLoadReleases(event, target) {
     event.preventDefault()
+    this.releasesNeuLaden()
+  }
+
+  /**
+   * Releaseliste verwerfen und neu laden, zuerst wieder vom Tor. Gerufen vom
+   * Knopf "Retry" und seit MO-150 nach einem Stream-Schluessel, der mit der
+   * Anmeldung kam: die Liste stand bis dahin aus der Cloud im Zwischenspeicher
+   * (#ensureReleasesLoaded kehrt bei gesetztem Index sofort zurueck).
+   */
+  releasesNeuLaden() {
     this._releaseLoadError  = null
     this._releaseNeedsLogin = false
     this._releaseQuelle     = null   // stre-T-115: zuerst wieder das Tor

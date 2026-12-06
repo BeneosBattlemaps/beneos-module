@@ -297,6 +297,8 @@ const SATZ_AUSSERHALB = {
   // Die Ankerpruefung des Vorhakens ueber beide Baenke (MO-126).
   ankerbank: "tools/haken/sabotage-anker.test.mjs",
   planen: "tools/regression-planen.test.mjs",
+  // Unter scripts/stream mit Bindestrich im Dateinamen (MO-150).
+  spaeterschluessel: "scripts/stream/stream-spaeter-schluessel.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -3505,6 +3507,21 @@ const SABOTAGEN = [
   { satz: "schluesselsperre", ziel: ["409 ohne Cloud: kein Fehlerweg"], ersetze: [[SETTINGS, "game.beneos?.cloud?.anmeldeEpoche?.()", "game.beneos.cloud.anmeldeEpoche()"]] }, // MO-148 O ohne optionale Kette
   { satz: "schluesselsperre", ziel: ["P4 Nachfrage scheitert: kein Fehlerweg des Abrufs"], ersetze: [[SETTINGS, "      try {\n        await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n      } catch (_err) {\n        console.warn(\"Beneos Stream | Bindung nicht nachgeprueft, es bleibt alles stehen\")\n      }\n", "      await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n"]] }, // MO-148 W eigenes try weg
   { satz: "schluesselsperre", ziel: ["P4 Nachfrage scheitert: kein Wurf"], ersetze: [[SETTINGS, "      } catch (_err) {\n        console.warn(\"Beneos Stream | Bindung nicht nachgeprueft, es bleibt alles stehen\")\n      }\n", "      } catch (_err) {\n        throw _err\n      }\n"], [SETTINGS, "    console.warn(\"Beneos Stream | Schluessel konnte nicht geholt werden:\", e?.message || e)\n    return vorhanden\n", "    throw e\n"]] }, // MO-148 V Wurf geht nach aussen durch
+  // MO-150: den Schluessel nach der Anmeldung holen, ohne Doppelabruf (Satz spaeterschluessel).
+  { satz: "spaeterschluessel", ziel: ["S1 spaete Anmeldung: der Schluessel steht danach", "S1 spaete Anmeldung: Streaming ist aktiv (Installer waehlt den Streamweg)", "S1 spaete Anmeldung: genau ein Abruf", "S1 spaete Anmeldung: die Einrichtung laeuft genau einmal", "S8 nach dem neuen Schluessel laedt das Cloud-Fenster seine Liste neu", "S5 am Ende steht der Schluessel", "S5 die Einrichtung laeuft genau einmal"], ersetze: [[CLOUD, "globalThis.BeneosStream?.schluesselNachAnmeldung?.()", "Promise.resolve(false)"]] }, // MO-150 A Ruf im Poll weg
+  { satz: "spaeterschluessel", ziel: ["S2 Spieler: kein Abruf"], ersetze: [[EINSTIEG, "if (!streamMode() || !game.user?.isGM || streamKey()) return false", "if (!streamMode() || streamKey()) return false"]] }, // MO-150 G GM-Pruefung weg
+  { satz: "spaeterschluessel", ziel: ["S3 Modus aus: kein Abruf"], ersetze: [[EINSTIEG, "if (!streamMode() || !game.user?.isGM || streamKey()) return false", "if (!game.user?.isGM || streamKey()) return false"]] }, // MO-150 M Modus-Pruefung weg
+  { satz: "spaeterschluessel", ziel: ["S7 mit vorhandenem Schluessel: die Anmeldung holt nichts", "S7 der vorhandene Schluessel bleibt"], ersetze: [[EINSTIEG, "if (!streamMode() || !game.user?.isGM || streamKey()) return false", "if (!streamMode() || !game.user?.isGM) return false"]] }, // MO-150 K Schluessel-Pruefung weg
+  { satz: "spaeterschluessel", ziel: ["S4 zwei gleichzeitige Rufe in derselben Epoche: ein Abruf", "S5 nie zwei Abrufe gleichzeitig", "S6 dabei ein Abruf"], ersetze: [[SETTINGS, "const vorgaenger = laufenderAbruf", "const vorgaenger = null"]] }, // MO-150 R Riegel weg
+  { satz: "spaeterschluessel", ziel: ["S4 der Schluessel steht danach", "S1 spaete Anmeldung: der Schluessel steht danach"], ersetze: [[EINSTIEG, "  await ensureStreamKey()\n  if (!streamEnabled()) return false\n", "  if (!streamEnabled()) return false\n"]] }, // MO-150 H Abruf nach der Anmeldung weg
+  // Vorprobe V0: die Probe merkt, wenn der Einstieg nicht laedt, keine api setzt oder der Poll fehlt.
+  { satz: "spaeterschluessel", ziel: ["V0 die api des Einstiegs steht"], ersetze: [[EINSTIEG, "  globalThis.BeneosStream = api\n", ""]] }, // MO-150 V0 api fehlt
+  { satz: "spaeterschluessel", ziel: ["V0 init laeuft in der Attrappe durch"], ersetze: [[EINSTIEG, "  globalThis.BeneosStream = api\n", "  throw new Error(\"Sabotage MO-150 V0\")\n"]] }, // MO-150 V0 init wirft
+  { satz: "spaeterschluessel", ziel: ["V0 der Poll-Abschluss ist erreichbar"], ersetze: [[CLOUD, "  pollForAccess(userId) {", "  pollZugriff(userId) {"]] }, // MO-150 V0 Poll fehlt
+  { satz: "spaeterschluessel", ziel: ["S5 Anmeldung waehrend des Weltstart-Abrufs: ein eigener Abruf danach"], ersetze: [[SETTINGS, "if (vorgaenger.epoche === meineEpoche) return", "if (true) return"]] }, // MO-150 P immer anhaengen, Epoche egal
+  { satz: "spaeterschluessel", ziel: ["S6 Weltstart und Ruf nach der Anmeldung zugleich: die Einrichtung laeuft genau einmal"], ersetze: [[EINSTIEG, "  if (einrichtungGelaufen) return\n", ""]] }, // MO-150 E Einmal-Riegel weg
+  { satz: "spaeterschluessel", ziel: ["S1 spaete Anmeldung: die Einrichtung laeuft genau einmal"], ersetze: [[EINSTIEG, "  await einrichtungNachSchluessel()\n  return true\n", "  return true\n"]] }, // MO-150 N Einrichtung nach spaetem Schluessel weg
+  { satz: "spaeterschluessel", ziel: ["S8 nach dem neuen Schluessel laedt das Cloud-Fenster seine Liste neu"], ersetze: [[CLOUD, "if (neu) game.beneos.cloudWindowV2?.releasesNeuLaden?.()", "if (neu) void 0"]] }, // MO-150 L Neuladen der Liste weg
 ];
 
 /*
@@ -4008,7 +4025,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "spaeterschluessel"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
