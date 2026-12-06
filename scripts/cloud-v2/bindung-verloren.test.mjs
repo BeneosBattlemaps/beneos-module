@@ -59,7 +59,7 @@ console.debug = () => {}
 console.error = () => {}
 console.warn = () => {}
 
-const { BeneosCloud } = await import("../beneos_cloud.js")
+const { BeneosCloud, BeneosCloudLogin } = await import("../beneos_cloud.js")
 const { BeneosCloudWindowV2 } = await import("./cloud-window-v2.mjs")
 const { installiereNacheinander } = await import("./bulk-lauf.mjs")
 
@@ -217,6 +217,37 @@ test("G8: check=1 vor einer neuen Anmeldung abgeschickt, Antwort danach: nichts 
   assert.equal(c.isLoggedIn(), true, lage(c))
   assert.equal(tokens(c), "goblin,wolf", lage(c))
   assert.equal(patron(), true, lage(c))
+  assert.equal(hinweise(), 0, lage(c))
+})
+
+// Kalt-Review MO-142 sb: pollForAccess schreibt erst mehrere Einstellungen und
+// ruft setLoginStatus(true) zuletzt. Landet die alte check=1-Antwort in dieser
+// Luecke, darf sie die Anmeldung nicht mehr abmelden.
+test("G9: alte check=1-Antwort landet mitten in der Anmeldung (pollForAccess): nichts abgemeldet", async () => {
+  const c = await gefuellt()
+  checkHalten = true
+  const p = importiere(c, "goblin")
+  offen("get_token")[0].antworte(UNBEKANNT); await ruhe()
+  assert.equal(offen("check").length, 1, lage(c))
+  const [setI, clearI] = [globalThis.setInterval, globalThis.clearInterval]
+  globalThis.setInterval = (fn) => { fn(); return 0 }
+  globalThis.clearInterval = () => {}
+  try {
+    // der echte Anmeldeweg; pollForAccess braucht vom Fenster nur this
+    BeneosCloudLogin.prototype.pollForAccess.call(Object.create(BeneosCloudLogin.prototype), "welt-mo142")
+    assert.equal(offen("check").length, 2, lage(c))
+    offen("check")[1].antworte(CHECK_OK)
+    // nur Mikroaufgaben: pollForAccess steht im ersten Einstellungsschreiben, setLoginStatus(true) folgt erst
+    for (let n = 0; n < 20; n++) await Promise.resolve()
+    offen("check")[0].antworte(CHECK_UNBEKANNT)
+    await p; await ruhe()
+  } finally {
+    globalThis.setInterval = setI
+    globalThis.clearInterval = clearI
+  }
+  assert.equal(c.isLoggedIn(), true, lage(c))
+  assert.equal(patron(), true, lage(c))
+  assert.equal(ablage.get(`${M}.beneos-cloud-patreon-status`), "active_patron", lage(c))
   assert.equal(hinweise(), 0, lage(c))
 })
 
