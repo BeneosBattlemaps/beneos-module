@@ -52,6 +52,7 @@ import { fileURLToPath } from "node:url"
 import { execFileSync } from "node:child_process"
 import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs"
 import { ersetze } from "./lib/ersetze.mjs"
+import { benchKopf, aufrufKopf } from "./lib/bankkopf.mjs"
 
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -925,7 +926,7 @@ async function main() {
       const r = await fahre(kopie, a.bench, extra)
       const g = a.gegen && !r.getoetet && r.rc === a.rc ? await mitSabotage(kopie, a.bench, a.gegen, extra) : null
       const urteil = aufrufUrteil(a, r, g)
-      const kopf = `Aufruf ${a.bench} ${[...a.args, ...Object.keys(a.env ?? {}).map((k) => `${k}=${a.env[k]}`)].join(" ")}`
+      const kopf = aufrufKopf(a.bench, a.args, a.env)
       if (urteil.art === "nichtpruefbar") {
         nichtPruefbar += 1
         log(`  NICHT PRUEFBAR ${kopf}: ${urteil.text}`)
@@ -941,7 +942,7 @@ async function main() {
     ergebnisse.sort((x, y) => x.s.nr - y.s.nr)
     const belegt = {}
     for (const { s, r, fehler } of ergebnisse) {
-      const kopf = `B${s.nr} ${s.bench}`
+      const kopf = benchKopf(s.nr, s.bench)
       belegt[s.bench] ??= 0
       if (fehler) {
         nichtPruefbar += 1

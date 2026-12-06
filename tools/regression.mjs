@@ -92,10 +92,14 @@ const git = (...a) => execFileSync("git", ["-C", WURZEL, ...a], { encoding: "utf
  * So blieb S071 nach 24b21385 still, die Marke trug nur "nicht gemessen".
  * Die Form der Zeile kommt aus `ersetze()` in tools/lib/ersetze.mjs, der
  * Kopf ist S<n> (Stream-Bank), B<n> (Bench-Bank) oder "Aufruf ..." mit
- * "Gegenprobe:" (Aufrufprobe der Bench-Bank). Fehlt ein Anker nur im alten
- * Stand, sagt das ueber den Baum nichts; das bleibt nicht gemessen.
+ * "Gegenprobe:" (Aufrufprobe der Bench-Bank; der Kopf darf einen Doppelpunkt
+ * tragen, stre-T-880, die Koepfe stehen in tools/lib/bankkopf.mjs). Fehlt
+ * ein Anker nur im alten Stand, sagt das ueber den Baum nichts; das bleibt
+ * nicht gemessen. "Stelle nr N ausserhalb 1 bis M" ist eine Sabotage, deren
+ * Stellenwahl nicht zum Anker passt, "leerer Anker" eine ohne Anker; beide
+ * zaehlen wie ein Ankerfehler.
  */
-const ANKERFEHLER = /^\s*NICHT PRUEFBAR (?:[SB]\d+ [^:\n]*: (?!im alten Stand )|Aufruf [^:\n]*: Gegenprobe: )[^:\n]+: (?:Anker \d+x statt \d+x|soll neu entstehen, liegt aber schon)/m
+const ANKERFEHLER = /^\s*NICHT PRUEFBAR (?:[SB]\d+ [^:\n]*: (?!im alten Stand )|Aufruf .*?: Gegenprobe: )[^:\n]+: (?:Anker \d+x statt \d+x|Stelle nr \S+ ausserhalb 1 bis \d+|leerer Anker|soll neu entstehen, liegt aber schon)/m
 
 export function urteil(art, rc, aus = "") {
   if (rc === 0) return "ok"

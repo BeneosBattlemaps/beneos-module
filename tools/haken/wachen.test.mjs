@@ -358,22 +358,68 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
   const fehl2 = ersetze(() => "x x", [["tools/pruefe-beta-zip.mjs", "x", ""]], () => true).fehler
   const fehlNeu = ersetze(() => "", [["tools/x.mjs", null, ""]], () => true).fehler
   const ankerZeile = (kopf, fehler) => `  NICHT PRUEFBAR ${kopf}: ${fehler}\n12.0 s, Befunde 0, nicht pruefbar 1`
+  // stre-T-880: Die Koepfe kommen aus tools/lib/bankkopf.mjs, wie in den
+  // Baenken; eine neue Kopfform dort macht diese Proben rot.
+  const { sabotageKopf: sKopf, benchKopf: bKopf, aufrufKopf: aKopf } = await import(pathToFileURL(join(HIER, "..", "lib", "bankkopf.mjs")).href)
   p.gleich("eine Stream-Bank mit einem Anker 0x statt 1x ist rot, nicht ungemessen",
-    rg.urteil("bank", 2, ankerZeile("S071 geteilt", fehl0)), "rot")
+    rg.urteil("bank", 2, ankerZeile(sKopf(71, "geteilt"), fehl0)), "rot")
   p.gleich("eine Bench-Bank mit einem Anker 2x statt 1x ist rot",
-    rg.urteil("bank", 2, ankerZeile("B12 paket-grenze", fehl2)), "rot")
+    rg.urteil("bank", 2, ankerZeile(bKopf(12, "paket-grenze"), fehl2)), "rot")
   p.gleich("eine Aufrufprobe, deren Gegenprobe-Anker 0x trifft, ist rot",
-    rg.urteil("bank", 2, ankerZeile("Aufruf v15-globale --foundry <LEER>", `Gegenprobe: ${fehl0}`)), "rot")
+    rg.urteil("bank", 2, ankerZeile(aKopf("v15-globale", ["--foundry", "<LEER>"]), `Gegenprobe: ${fehl0}`)), "rot")
   p.gleich("Gegenwert: eine getoetete Aufrufprobe ist nicht gemessen",
-    rg.urteil("bank", 2, ankerZeile("Aufruf v15-globale --foundry <LEER>", "Gegenprobe: getoetet nach 60 s")), "nicht gemessen")
+    rg.urteil("bank", 2, ankerZeile(aKopf("v15-globale", ["--foundry", "<LEER>"]), "Gegenprobe: getoetet nach 60 s")), "nicht gemessen")
   p.gleich("eine Neuanlage auf eine liegende Datei ist rot",
-    rg.urteil("bank", 2, ankerZeile("S900 neu", fehlNeu)), "rot")
+    rg.urteil("bank", 2, ankerZeile(sKopf(900, "neu"), fehlNeu)), "rot")
   p.gleich("Gegenwert: ein Anker, der nur im alten Stand fehlt, ist nicht gemessen",
-    rg.urteil("bank", 2, ankerZeile("S071 geteilt", `im alten Stand ${fehl0}`)), "nicht gemessen")
+    rg.urteil("bank", 2, ankerZeile(sKopf(71, "geteilt"), `im alten Stand ${fehl0}`)), "nicht gemessen")
   p.gleich("der rote Eintrag der Marke nennt den Ankerfehler",
     rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 2, ankerZeile("S071 geteilt", fehl0)).includes("S071 geteilt: scripts/stream/stream-offline.mjs: Anker 0x statt 1x"), true)
   p.gleich("Gegenwert: ohne Ankerfehler traegt der Eintrag nur die Zaehlzeile",
     rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 1, "5.0 s, Befunde 1, nicht pruefbar 0"), "tools/stream-sabotagen.mjs: Austritt 1 (Befunde 1, nicht pruefbar 0)")
+  // stre-T-880: Eine Zieldatei, die im Baum fehlt, ist ein Ankerfehler wie
+  // eine falsche Trefferzahl, kein Werkzeugfehler (bis hierher in der
+  // Bench-Bank "Werkzeugfehler: ENOENT" und damit nicht gemessen).
+  const wirf = (code) => () => { throw Object.assign(new Error(`${code}: open 'x'`), { code }) }
+  let fehlt
+  try { fehlt = ersetze(wirf("ENOENT"), [["tools/weg.mjs", "a", "b"]], () => false).fehler } catch (e) { fehlt = `wirft ${e.code}` }
+  p.gleich("eine fehlende Zieldatei ist ein Ankerfehler mit Trefferzahl 0",
+    fehlt, "tools/weg.mjs: Anker 0x statt 1x (Datei fehlt)")
+  let fehlt2
+  try { fehlt2 = ersetze(wirf("ENOENT"), [["tools/weg.mjs", "a", "b", 2]], () => false).fehler } catch (e) { fehlt2 = `wirft ${e.code}` }
+  p.gleich("die verlangte Anzahl steht im Befund", fehlt2, "tools/weg.mjs: Anker 0x statt 2x (Datei fehlt)")
+  p.gleich("Gegenwert: eine vorhandene Datei mit richtigem Anker wird ersetzt wie bisher",
+    ersetze(() => "x a y", [["tools/da.mjs", "a", "b"]], () => true).neu?.get("tools/da.mjs"), "x b y")
+  let anders
+  try { anders = ersetze(wirf("EACCES"), [["tools/da.mjs", "a", "b"]], () => true).fehler ?? "kein Fehler" } catch (e) { anders = `wirft ${e.code}` }
+  p.gleich("Gegenwert: ein anderer Lesefehler wird weiter geworfen", anders, "wirft EACCES")
+  // Slop-Audit 2026-12-03 Befund 18: nr ausserhalb 1 bis anzahl lieferte
+  // still "a X bYa X b" statt eines Fehlers.
+  const stelle = (nr) => ersetze(() => "a X b", [["f.mjs", "X", "Y", 1, nr]], () => true)
+  p.gleich("eine Stelle nr ausserhalb 1 bis anzahl ist ein Befund", stelle(2).fehler, "f.mjs: Stelle nr 2 ausserhalb 1 bis 1")
+  p.gleich("Gegenwert: eine Stelle nr innerhalb wird ersetzt", stelle(1).neu?.get("f.mjs"), "a Y b")
+  // Slop-Audit Befund 56: ein leerer Anker fuellte die Suchschleife bis zum
+  // RangeError (gemessen, Kindprozess mit Zeitgrenze, stre-T-880).
+  let leer
+  try { leer = ersetze(() => "abc", [["f.mjs", "", "Y"]], () => true).fehler } catch (e) { leer = `wirft ${e.name}` }
+  p.gleich("ein leerer Anker ist ein Befund", leer, "f.mjs: leerer Anker")
+  p.gleich("eine Bench-Sabotage mit leerem Anker ist rot",
+    rg.urteil("bank", 2, ankerZeile(bKopf(3, "v15-globale"), leer)), "rot")
+  p.gleich("eine Bench-Sabotage mit falscher Stelle ist rot",
+    rg.urteil("bank", 2, ankerZeile(bKopf(3, "v15-globale"), stelle(2).fehler)), "rot")
+  p.gleich("eine Bench-Sabotage auf eine fehlende Datei ist rot",
+    rg.urteil("bank", 2, ankerZeile(bKopf(3, "v15-globale"), fehlt)), "rot")
+  p.gleich("eine Aufrufprobe, deren Gegenprobe-Datei fehlt, ist rot",
+    rg.urteil("bank", 2, ankerZeile(aKopf("v15-globale", ["<LEER>"]), `Gegenprobe: ${fehlt}`)), "rot")
+  // Die Kopfformen der Baenke, festgehalten (Kalt-Review stre-T-852).
+  p.gleich("der Kopf der Stream-Bank ist S mit drei Ziffern und dem Satz", sKopf(71, "geteilt"), "S071 geteilt")
+  p.gleich("der Kopf der Bench-Bank ist B mit der Nummer und dem Bench", bKopf(12, "paket-grenze"), "B12 paket-grenze")
+  p.gleich("der Kopf einer Aufrufprobe nennt Bench, Argumente und Umgebung",
+    aKopf("v15-globale", ["--foundry", "<LEER>"], { BENEOS_FOUNDRY_ORTE: "x" }), "Aufruf v15-globale --foundry <LEER> BENEOS_FOUNDRY_ORTE=x")
+  p.gleich("Grenzfall: ein Aufruf-Kopf mit Doppelpunkt ist bei einem Ankerfehler rot",
+    rg.urteil("bank", 2, ankerZeile(aKopf("v15-globale", ["C:\\Foundry\\Data"]), `Gegenprobe: ${fehl0}`)), "rot")
+  p.gleich("Gegenwert: derselbe Kopf mit getoeteter Gegenprobe ist nicht gemessen",
+    rg.urteil("bank", 2, ankerZeile(aKopf("v15-globale", ["C:\\Foundry\\Data"]), "Gegenprobe: getoetet nach 60 s: weg")), "nicht gemessen")
   p.gleich("das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende",
     rg.auszug("bank", ["  BEFUND S1 a: x", ...Array(20).fill("  ok y"), "Befunde 1, nicht pruefbar 0"].join("\n")).includes("  BEFUND S1 a: x"), true)
   // MO-090: Die gemeinsame Marke liest die Pruefzeit-Wache, sie gehoert allein

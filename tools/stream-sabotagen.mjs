@@ -238,6 +238,7 @@ import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
 import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
+import { sabotageKopf } from "./lib/bankkopf.mjs";
 
 // Jede Ausgabe dieses Laeufers geht durch die Maske (stre-T-126). Proben- und
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -362,6 +363,7 @@ const WACHE_BASIS = "tools/haken/wachen/basis.sh";
 const WACHE_MODUL = "tools/haken/wachen/modul.sh";
 const WACHE_STRE = "tools/haken/wachen/stre.sh";
 const ERSETZE_LIB = "tools/lib/ersetze.mjs";
+const BANKKOPF = "tools/lib/bankkopf.mjs";
 const BANK_SELBST = "tools/stream-sabotagen.mjs";
 const WACHEN_TEST = "tools/haken/wachen.test.mjs";
 const REGRESSION = "tools/regression.mjs";
@@ -2567,7 +2569,7 @@ const SABOTAGEN = [
   { satz: "doppelwache", ziel: ["Doppelname nur im Index sperrt", "Doppelname im Index und auf der Platte sperrt", "Globale nur im Index sperrt", "Globale im Index und auf der Platte sperrt"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben", "    meld \"pre-commit: ok  $name\"\n    rote_proben", 2, 2]] },
   // MO-125: die roten Proben vor dem Ende der Ausgabe.
   { satz: "doppelwache", ziel: ["Gegenwert: fahre: eine rote Zeile, keine Restzahl"], ersetze: [[HAKEN, "  [ \"$rot_n\" -gt 20 ] &&", "  [ \"$rot_n\" -gt 0 ] &&"]] },
-  { satz: "doppelwache", ziel: ["[Struktur] jede Datei der Importhuelle von vorhaken.test steht in seinem Ausloeser"], ersetze: [[WACHE_STRE, " tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/bench-sabotagen.mjs\n", " tools/lib/kindlauf.mjs tools/bench-sabotagen.mjs\n"]] },
+  { satz: "doppelwache", ziel: ["[Struktur] jede Datei der Importhuelle von vorhaken.test steht in seinem Ausloeser"], ersetze: [[WACHE_STRE, " tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/bench-sabotagen.mjs\n", " tools/lib/kindlauf.mjs tools/lib/bankkopf.mjs tools/bench-sabotagen.mjs\n"]] }, // Anker seit stre-T-880
   { satz: "doppelwache", ziel: ["Vorbedingung: der Haken faehrt anker.test ueber fahre und endet rot"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben", "    meld \"pre-commit: rot $name\"\n    rote_proben", 2, 1]] },
   { satz: "doppelwache", ziel: ["Vorbedingung: der Haken faehrt vorhaken.test ueber werte_aus und endet rot"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben", "    meld \"pre-commit: rot $name\"\n    rote_proben", 2, 2]] },
   { satz: "doppelwache", ziel: ["fahre: die fruehe rote Probe vor 40 ok-Zeilen wird genannt"], ersetze: [[HAKEN, "    meld \"pre-commit: ROT  $name\"\n    rote_proben\n", "    meld \"pre-commit: ROT  $name\"\n", 2, 1]] },
@@ -2661,11 +2663,25 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["eine Stream-Bank mit einem Anker 0x statt 1x ist rot, nicht ungemessen", "eine Bench-Bank mit einem Anker 2x statt 1x ist rot", "eine Aufrufprobe, deren Gegenprobe-Anker 0x trifft, ist rot", "eine Neuanlage auf eine liegende Datei ist rot"], ersetze: [[REGRESSION, "  if (art === \"bank\" && ANKERFEHLER.test(aus)) return \"rot\"\n", ""]] }, // W56 (stre-T-852)
   { satz: "wachen", ziel: ["Gegenwert: ein Anker, der nur im alten Stand fehlt, ist nicht gemessen"], ersetze: [[REGRESSION, "(?!im alten Stand )", ""]] }, // W57 (stre-T-852)
   { satz: "wachen", ziel: ["eine Bench-Bank mit einem Anker 2x statt 1x ist rot"], ersetze: [[REGRESSION, "NICHT PRUEFBAR (?:[SB]\\d+ ", "NICHT PRUEFBAR (?:S\\d+ "]] }, // W58 (stre-T-852)
-  { satz: "wachen", ziel: ["eine Aufrufprobe, deren Gegenprobe-Anker 0x trifft, ist rot"], ersetze: [[REGRESSION, "|Aufruf [^:\\n]*: Gegenprobe: ", ""]] }, // W59 (stre-T-852)
+  { satz: "wachen", ziel: ["eine Aufrufprobe, deren Gegenprobe-Anker 0x trifft, ist rot"], ersetze: [[REGRESSION, "|Aufruf .*?: Gegenprobe: ", ""]] }, // W59 (stre-T-852, Anker seit stre-T-880)
   { satz: "wachen", ziel: ["eine Neuanlage auf eine liegende Datei ist rot"], ersetze: [[REGRESSION, "|soll neu entstehen, liegt aber schon", ""]] }, // W60 (stre-T-852)
   { satz: "wachen", ziel: ["Gegenwert: eine getoetete Aufrufprobe ist nicht gemessen", "Gegenwert: ein Anker, der nur im alten Stand fehlt, ist nicht gemessen"], ersetze: [[REGRESSION, "ANKERFEHLER.test(aus)", "/NICHT PRUEFBAR/.test(aus)"]] }, // W61 (stre-T-852)
   { satz: "wachen", ziel: ["der rote Eintrag der Marke nennt den Ankerfehler"], ersetze: [[REGRESSION, "${anker ? `; ${anker}` : \"\"}", ""]] }, // W62 (stre-T-852)
   { satz: "wachen", ziel: ["Gegenwert: ohne Ankerfehler traegt der Eintrag nur die Zaehlzeile"], ersetze: [[REGRESSION, "${anker ? `; ${anker}` : \"\"}", "; ${anker}"]] }, // W63 (stre-T-852)
+  { satz: "wachen", ziel: ["eine fehlende Zieldatei ist ein Ankerfehler mit Trefferzahl 0", "die verlangte Anzahl steht im Befund", "eine Bench-Sabotage auf eine fehlende Datei ist rot", "eine Aufrufprobe, deren Gegenprobe-Datei fehlt, ist rot"], ersetze: [[ERSETZE_LIB, "      if (e?.code !== \"ENOENT\") throw e\n      return { fehler: `${datei}: Anker 0x statt ${anzahl}x (Datei fehlt)` }\n", "      throw e\n"]] }, // W64 (stre-T-880)
+  { satz: "wachen", ziel: ["Gegenwert: ein anderer Lesefehler wird weiter geworfen"], ersetze: [[ERSETZE_LIB, "      if (e?.code !== \"ENOENT\") throw e\n", ""]] }, // W65 (stre-T-880)
+  { satz: "wachen", ziel: ["die verlangte Anzahl steht im Befund"], ersetze: [[ERSETZE_LIB, "Anker 0x statt ${anzahl}x (Datei fehlt)", "Anker 0x statt 1x (Datei fehlt)"]] }, // W66 (stre-T-880)
+  { satz: "wachen", ziel: ["der Kopf der Stream-Bank ist S mit drei Ziffern und dem Satz"], ersetze: [[BANKKOPF, "`S${String(nr).padStart(3, \"0\")} ${satz}`", "`S${nr} ${satz}`"]] }, // W67 (stre-T-880)
+  { satz: "wachen", ziel: ["der Kopf der Bench-Bank ist B mit der Nummer und dem Bench", "eine Bench-Bank mit einem Anker 2x statt 1x ist rot", "eine Bench-Sabotage auf eine fehlende Datei ist rot"], ersetze: [[BANKKOPF, "`B${nr} ${bench}`", "`Bench ${nr} ${bench}`"]] }, // W68 (stre-T-880)
+  { satz: "wachen", ziel: ["der Kopf einer Aufrufprobe nennt Bench, Argumente und Umgebung"], ersetze: [[BANKKOPF, ", ...Object.keys(env).map((k) => `${k}=${env[k]}`)", ""]] }, // W69 (stre-T-880)
+  { satz: "wachen", ziel: ["Grenzfall: ein Aufruf-Kopf mit Doppelpunkt ist bei einem Ankerfehler rot"], ersetze: [[REGRESSION, "|Aufruf .*?: Gegenprobe: ", "|Aufruf [^:\\n]*: Gegenprobe: "]] }, // W70 (stre-T-880)
+  { satz: "wachen", ziel: ["Gegenwert: derselbe Kopf mit getoeteter Gegenprobe ist nicht gemessen"], ersetze: [[REGRESSION, "(?:Anker \\d+x statt \\d+x|", "(?:weg|Anker \\d+x statt \\d+x|"]] }, // W71 (stre-T-880)
+  { satz: "wachen", ziel: ["eine Stelle nr ausserhalb 1 bis anzahl ist ein Befund", "eine Bench-Sabotage mit falscher Stelle ist rot"], ersetze: [[ERSETZE_LIB, "    if (!Number.isInteger(nr) || nr < 1 || nr > anzahl) {\n", "    if (false) {\n"]] }, // W72 (stre-T-880)
+  { satz: "wachen", ziel: ["eine Bench-Sabotage mit falscher Stelle ist rot"], ersetze: [[REGRESSION, "|Stelle nr \\S+ ausserhalb 1 bis \\d+|", "|"]] }, // W73 (stre-T-880)
+  { satz: "wachen", ziel: ["ein leerer Anker ist ein Befund", "eine Bench-Sabotage mit leerem Anker ist rot"], ersetze: [[ERSETZE_LIB, "    if (rohAnker === \"\") return { fehler: `${datei}: leerer Anker` }\n", ""]] }, // W74 (stre-T-880)
+  { satz: "wachen", ziel: ["eine Bench-Sabotage mit leerem Anker ist rot"], ersetze: [[REGRESSION, "|leerer Anker|", "|"]] }, // W75 (stre-T-880)
+  { satz: "wachen", ziel: ["Gegenwert: eine vorhandene Datei mit richtigem Anker wird ersetzt wie bisher", "Gegenwert: eine Stelle nr innerhalb wird ersetzt"], ersetze: [[ERSETZE_LIB, "text.slice(0, at) + ersatz + text.slice(at + anker.length)", "text.slice(0, at) + text.slice(at + anker.length)"]] }, // W76 (stre-T-880)
+  { satz: "wachen", ziel: ["Gegenwert: eine Stelle nr innerhalb wird ersetzt"], ersetze: [[ERSETZE_LIB, "nr < 1 || nr > anzahl", "nr < 1 || nr >= anzahl"]] }, // W77 (stre-T-880)
   { satz: "wachen", ziel: ["das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende"], ersetze: [[REGRESSION, "  if (art !== \"bank\") return zeilen.slice(-12)\n", "  return zeilen.slice(-12)\n"]] }, // W41
   { satz: "wachen", ziel: ["mit --nachtlauf liegt die Marke im gemeinsamen git-Ordner"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return false\n"]] }, // W42 (MO-090)
   { satz: "wachen", ziel: ["Gegenwert: ohne --nachtlauf liegt die Marke im eigenen Baum, auch im Hauptklon unter anderem Namen"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return true\n"]] }, // W43 (MO-090)
@@ -4189,7 +4205,7 @@ lauf: try {
   // unbewacht (stre-T-126 Nachtrag, orch 17.11.2026).
   const getoetetZiele = Object.fromEntries(SAETZE.map((s) => [s, new Set()]));
   for (const { s, fehler, r, a } of ergebnisse) {
-    const kopf = `S${String(s.nr).padStart(3, "0")} ${s.satz}`;
+    const kopf = sabotageKopf(s.nr, s.satz);
     if (fehler) {
       console.log(`  NICHT PRUEFBAR ${kopf}: ${fehler}`);
       nichtPruefbar += 1;
