@@ -1143,6 +1143,9 @@ export class BeneosCloudLogin extends FormApplication {
               // Strip any token-looking fields if they ever appear.
               access_token: data.access_token ? "<redacted>" : undefined
             })
+            // MO-142: the epoch moves before the first write, so a binding check sent
+            // before this sign-in cannot sign the world out while it is still writing.
+            game.beneos.cloud.anmeldungBeginnt()
             await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-foundry-id", userId)
             // MO-045: this world's own sign-in, a switch of account is wanted here.
             await game.beneos.cloud.uebernehmeKontoRef(data, { eigeneAnmeldung: true })
@@ -2405,6 +2408,15 @@ export class BeneosCloud {
       return !!payload.token_patron
     }
     return false
+  }
+
+  /**
+   * MO-142: a sign-in that writes several settings before setLoginStatus(true)
+   * calls this first. A binding check sent before the sign-in then compares
+   * against the new epoch and changes nothing.
+   */
+  anmeldungBeginnt() {
+    this._anmeldeEpoche = (this._anmeldeEpoche || 0) + 1
   }
 
   setLoginStatus(status) {
