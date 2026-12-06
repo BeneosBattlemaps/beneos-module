@@ -205,12 +205,14 @@
  *
  * Seit stre-T-230 dazu `schluesselsperre`
  * (`scripts/stream/stream-schluesselsperre.test.mjs`): antwortet
- * get_stream_key mit 409, reicht ensureStreamKey den Servertext genau einmal
- * an clearStaleEntitlement weiter, behaelt Schluessel und Kennung und fragt
- * nicht ein zweites Mal; 200 und andere Status bleiben wie bisher. Traegt die
- * 409 reason "busy" (clou-T-531), bleibt es bei einer Konsolenzeile mit dem
- * Servertext; "withheld", kein reason und ein unbekannter Wert fuehren wie
- * bisher zum neuen Anmelden. An der Basis gibt es ihn nicht.
+ * get_stream_key mit 409, fragt ensureStreamKey seit MO-148 genau einmal per
+ * bindungPruefen nach, mit der Anmeldeepoche von vor dem Abruf; nur ein von
+ * check=1 bestaetigter Verlust entzieht und zeigt den Hinweis. Schluessel und
+ * Kennung bleiben stehen, es gibt keinen zweiten Abruf, und eine gescheiterte
+ * Nachfrage aendert nichts; 200 und andere Status bleiben wie bisher. Traegt
+ * die 409 reason "busy" (clou-T-531), bleibt es bei einer Konsolenzeile mit
+ * dem Servertext; "withheld", kein reason und ein unbekannter Wert fuehren zur
+ * Nachfrage. An der Basis gibt es ihn nicht.
  *
  * Seit stre-T-124 Teil M dazu `zeichen`
  * (`scripts/stream/stream-zeichen.test.mjs`): mit Sitzungszeichen steht der
@@ -3495,7 +3497,7 @@ const SABOTAGEN = [
   { satz: "planen", ziel: ["genau ein Neustart"], ersetze: [[PLANEN, "-Laufen -Nachgezogen 2>&1\n", "-Laufen 2>&1\n"]] }, // MO-129 P15
   { satz: "planen", ziel: ["[Struktur] die ps1 traegt den Anker fuer die Zaehlzeile"], ersetze: [[PLANEN, "$ErrorActionPreference = 'Stop'\n", "$ErrorActionPreference = \"Stop\"\n"]] }, // MO-129 P12
   { satz: "planen", ziel: ["[Struktur] die ps1 traegt die Parameterzeile von -Nachgezogen"], ersetze: [[PLANEN, "  [Parameter(ParameterSetName = 'lauf')][switch]$Nachgezogen,\n", "  [Parameter(ParameterSetName='lauf')][switch]$Nachgezogen,\n"]] }, // MO-129 P13
-  { satz: "planen", ziel: ["das Protokoll traegt die Ausgabe des inneren Laufs"], ersetze: [[PLANEN, "    & node tools/regression.mjs --nachtlauf *>&1 | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", "    & node tools/regression.mjs --nachtlauf *>&1 | Out-Null\n"]] }, // MO-129 P14,
+  { satz: "planen", ziel: ["das Protokoll traegt die Ausgabe des inneren Laufs"], ersetze: [[PLANEN, "    & node tools/regression.mjs --nachtlauf *>&1 | Out-File -FilePath $Protokoll -Append -Encoding utf8\n", "    & node tools/regression.mjs --nachtlauf *>&1 | Out-Null\n"]] }, // MO-129 P14
   // MO-148: 409 withheld fragt per check=1 nach, mit der Epoche von vor dem Abruf (Satz schluesselsperre).
   { satz: "schluesselsperre", ziel: ["409: genau eine Meldung, als Nachfrage", "P2 check=1 bestaetigt die Bindung: nichts entzogen"], ersetze: [[SETTINGS, "        await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n", "        await game.beneos?.cloud?.clearStaleEntitlement?.(daten?.message)\n"]] }, // MO-148 N Nachfrage weg
   { satz: "schluesselsperre", ziel: ["P1 Anmeldung waehrend des Abrufs: nichts entzogen"], ersetze: [[SETTINGS, "    const epoche = game.beneos?.cloud?.anmeldeEpoche?.() ?? 0\n", ""], [SETTINGS, "      console.warn(\"Beneos Stream | Schluessel zurueckgehalten:\", daten?.message || 409)\n", "      console.warn(\"Beneos Stream | Schluessel zurueckgehalten:\", daten?.message || 409)\n      const epoche = game.beneos?.cloud?.anmeldeEpoche?.() ?? 0\n"]] }, // MO-148 L Epoche erst nach dem Abruf

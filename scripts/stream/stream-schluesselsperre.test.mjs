@@ -1,8 +1,8 @@
 /**
  * stream-schluesselsperre.test.mjs
  *
- * Pruefsatz zu stre-T-230: EIN ZURUECKGEHALTENER SCHLUESSEL WIRD DEM KUNDEN
- * GEZEIGT.
+ * Pruefsatz zu stre-T-230 und MO-148: EIN ZURUECKGEHALTENER SCHLUESSEL FUEHRT
+ * ZU EINER NACHFRAGE, UND NUR EIN BESTAETIGTER VERLUST WIRD DEM KUNDEN GEZEIGT.
  *
  *   node scripts/stream/stream-schluesselsperre.test.mjs
  *
@@ -13,9 +13,12 @@
  * WARUM. Seit RG-326 (clou-T-482) antwortet `get_stream_key` mit HTTP 409
  * "Stream key withheld", wenn die Foundry-Kennung dieser Welt nicht mehr an
  * das Beneos-Konto gebunden ist. Vorher schrieb `ensureStreamKey` das nur in
- * die Konsole, und der Kunde sah keinen Grund fuer fehlende Karten. Jetzt
- * reicht das Modul den Servertext an `clearStaleEntitlement` (MO-046) weiter,
- * das den Hinweis zum neuen Anmelden zeigt.
+ * die Konsole, und der Kunde sah keinen Grund fuer fehlende Karten. Seit
+ * MO-148 fragt das Modul bei 409 (ausser reason "busy") per
+ * `BeneosCloud.bindungPruefen` nach, mit der Anmeldeepoche von vor dem Abruf.
+ * Nur ein von check=1 bestaetigter Verlust entzieht und zeigt den Hinweis zum
+ * neuen Anmelden; 409 "withheld" allein ist ein Rennen auf dem Server, kein
+ * sicherer Verlust.
  *
  * Die Gegenfaelle halten fest, was bleiben muss: 200 und jeder andere Status
  * rufen nichts auf, Schluessel und Kennung bleiben stehen, und es gibt keinen
@@ -38,7 +41,7 @@ const einstellungen = {
 }
 installiereFoundry({ einstellungen })
 
-const t = pruefstand("stre-T-230: zurueckgehaltener Schluessel wird gezeigt")
+const t = pruefstand("stre-T-230/MO-148: zurueckgehaltener Schluessel fragt nach")
 
 // MO-148: eine 409 entzieht nicht mehr selbst, sie fragt mit check=1 nach
 // (BeneosCloud.bindungPruefen) und reicht die Anmeldeepoche von VOR dem Abruf
@@ -131,9 +134,9 @@ async function lauf(status, rumpf, { mitCloud = true, cloud = cloudAttrappe(), w
 }
 
 // Seit clou-T-531 traegt die 409 ein Feld `reason`. Der Block oben ist die
-// Antwort eines Altservers ohne dieses Feld; sie muss weiter zum neuen
-// Anmelden fuehren. Nur `busy` ist als harmlos bekannt, jeder andere Wert
-// wird behandelt wie kein Wert, das Modul raet nicht.
+// Antwort eines Altservers ohne dieses Feld; sie muss weiter zur Nachfrage
+// fuehren. Nur `busy` ist als harmlos bekannt, jeder andere Wert wird
+// behandelt wie kein Wert, das Modul raet nicht.
 const BESCHAEFTIGT = "Stream key temporarily unavailable, the account is busy. Please try again."
 
 {
