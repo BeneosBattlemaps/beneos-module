@@ -1,6 +1,7 @@
 import { BeneosUtility } from "./beneos_utility.js"
 import { BeneosCloudLogin } from "./beneos_cloud.js"
 import { herkunftSchluessel } from "./cloud-v2/origin-schluessel.mjs"
+import { sichtbarkeitsPruefer, sichtbareEintraege } from "./cloud-v2/sichtbarkeit.mjs"
 
 /********************************************************************************** */
 //const tokenDBURL = "https://www.beneos-database.com/data/tokens/beneos_tokens_database.json"
@@ -475,7 +476,11 @@ export class BeneosDatabaseHolder {
    * hands out a structuredClone of the whole category: cloning 700 entries to
    * find one maximum, once per card, would be the most expensive line in the
    * render. Memoised for the same reason, and cleared in loadDatabaseFiles(),
-   * the only place a catalog is replaced.
+   * the only place a catalog is replaced, and by the cloud whenever the
+   * visibility inputs change (MO-149).
+   *
+   * Only visible entries count (sichtbarkeit.mjs): a draft with a later date
+   * would otherwise take the chip from the real newest wave.
    */
   static beneosNewestReleaseMs(type) {
     if (!this._newestReleaseMs) this._newestReleaseMs = {}
@@ -485,8 +490,10 @@ export class BeneosDatabaseHolder {
                  : type === "spell" ? this.spellData?.content
                  : type === "bmap"  ? this.bmapData?.content
                  : null
+    const sichtbar = sichtbarkeitsPruefer(type)
     let max = null
     for (const key in (source || {})) {
+      if (!sichtbar(key)) continue
       if (this.beneosIsProvisional(source[key])) continue
       const ms = this.beneosParseDateMs(source[key]?.properties?.release_date)
       if (ms != null && (max === null || ms > max)) max = ms
@@ -1032,17 +1039,13 @@ export class BeneosDatabaseHolder {
   }
 
   /********************************************************************************** */
+  // Every catalog list in the module reads through here, so drafts are dropped
+  // once, at the source (MO-149, sichtbarkeit.mjs). Battlemaps pass unchanged.
   static getAll(type) {
-    if (type == "token") {
-      return structuredClone(this.tokenData.content)
-    }
-    if (type == "item") {
-      return structuredClone(this.itemData.content)
-    }
-    if (type == "spell") {
-      return structuredClone(this.spellData.content)
-    }
-    return structuredClone(this.bmapData.content)
+    if (type != "token" && type != "item" && type != "spell") return structuredClone(this.bmapData.content)
+    const content = this[`${type}Data`].content
+    if (!content) return structuredClone(content)
+    return structuredClone(Object.fromEntries(sichtbareEintraege(type, Object.entries(content))))
   }
 
   /********************************************************************************** */

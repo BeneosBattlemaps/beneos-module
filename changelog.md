@@ -11,6 +11,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: When Beneos Cloud cannot deliver a creature, item, spell or creature PDF right now, you now see a clear message instead of a generic error.
 - Fixed: The Beneos Cloud catalog no longer shows an outdated list of your assets after logging in, reconnecting or disconnecting.
 - Fixed: If your world loses its connection to your Beneos Cloud account during a session, you are now told right away instead of seeing repeated import errors.
+- Fixed: Unreleased content no longer appears in the search, the Loot Generator, the Magic Shop Generator or on the start page.
 
 ### 14.4.14 # unreleased
 

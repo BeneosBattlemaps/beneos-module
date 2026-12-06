@@ -1646,7 +1646,7 @@ export class BeneosCloud {
    */
   verwirfKatalog() {
     this._katalogAngewandt = (this._katalogLauf || 0) + 1
-    this.availableContent = { tokens: [], items: [], spells: [] }
+    this.setAvailableContent({ tokens: [], items: [], spells: [] })
   }
 
   /**
@@ -2103,6 +2103,7 @@ export class BeneosCloud {
 
   setAvailableContent(content) {
     this.availableContent = content
+    this._sichtbarkeitGeaendert()
   }
 
   getTokenTS(key) {
@@ -2241,6 +2242,11 @@ export class BeneosCloud {
   // get_content endpoint. Lets the search engine hide catalog entries that are
   // not assigned to any tier yet. Stored as normalised Sets. The server sends it
   // with every get_content answer; an answer without it keeps the last set.
+  //
+  // MO-149: a list with no entry in any type is ignored. It used to hide the
+  // whole library. Every accepted list is saved per world by the GM (only GM
+  // and assistant may write world settings in v13), so a world that starts
+  // without a connection still hides drafts.
   setPublishedSet(published) {
     if (!published || typeof published !== "object") return
     const toSet = (arr) => {
@@ -2252,16 +2258,62 @@ export class BeneosCloud {
       }
       return s
     }
-    this.publishedSet = {
+    const sets = {
       token: toSet(published.token),
       item:  toSet(published.item),
       spell: toSet(published.spell)
     }
+    if (!sets.token.size && !sets.item.size && !sets.spell.size) return
+    this.publishedSet = sets
+    this._sichtbarkeitGeaendert()
+    this._speichereVeroeffentlicht(sets)
+  }
+
+  _speichereVeroeffentlicht(sets) {
+    if (!game.user?.isGM) return
+    const neu = { token: [...sets.token].sort(), item: [...sets.item].sort(), spell: [...sets.spell].sort() }
+    try {
+      const alt = game.settings.get(BeneosUtility.moduleID(), "beneos-published-allowlist")
+      const gleich = ["token", "item", "spell"].every((t) => JSON.stringify(alt?.[t]) === JSON.stringify(neu[t]))
+      if (gleich) return
+      game.settings.set(BeneosUtility.moduleID(), "beneos-published-allowlist", { ...neu, stand: new Date().toISOString() })
+        ?.catch?.((e) => console.warn("BeneosModule: saving the published list failed", e))
+    } catch (e) {
+      console.warn("BeneosModule: saving the published list failed", e)
+    }
+  }
+
+  // Without a fresh list, take the one saved for this world. Read once: the
+  // setting only changes through setPublishedSet, which sets a fresh list anyway.
+  _ladeGespeicherteVeroeffentlichte() {
+    if (this._veroeffentlichtGeladen) return
+    let gespeichert
+    try { gespeichert = game.settings.get(BeneosUtility.moduleID(), "beneos-published-allowlist") }
+    catch (_e) { return }   // not registered yet: try again on the next call
+    this._veroeffentlichtGeladen = true
+    if (!gespeichert || typeof gespeichert !== "object") return
+    const sets = {}
+    for (const t of ["token", "item", "spell"]) {
+      sets[t] = new Set(Array.isArray(gespeichert[t]) ? gespeichert[t].filter((k) => typeof k === "string") : [])
+    }
+    if (!sets.token.size && !sets.item.size && !sets.spell.size) return
+    this.publishedSet = sets
+    this._sichtbarkeitGeaendert()
+  }
+
+  // The NEW chip remembers the newest visible release per catalog; whatever
+  // changes visibility has to clear that.
+  _sichtbarkeitGeaendert() {
+    game.beneos?.databaseHolder?.beneosResetNewestReleaseMs?.()
   }
 
   // True when the published allowlist is unknown (no gate yet) OR the key is in
   // it. Returns true on absence so a missing/old server never blanks the library.
+  // Open on purpose when neither a fresh nor a saved list exists: without
+  // beneos.cloud no install works anyway, an empty library would be worse, and
+  // the first successful connection corrects and saves the list (MO-149).
   isPublished(type, key) {
+    if (!this.publishedSet) this._ladeGespeicherteVeroeffentlichte()
     const set = this.publishedSet && this.publishedSet[type]
     if (!set) return true
     if (!key || typeof key !== "string") return true
@@ -2284,6 +2336,7 @@ export class BeneosCloud {
       return s
     }
     this.freeSet = { token: toSet(free.token), item: toSet(free.item), spell: toSet(free.spell) }
+    this._sichtbarkeitGeaendert()
   }
 
   // True when the asset is in the cloud Free tier. Returns null when the free

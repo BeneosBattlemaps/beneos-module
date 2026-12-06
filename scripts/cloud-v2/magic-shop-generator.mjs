@@ -14,6 +14,7 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { itemTooltipHtml } from "./item-tooltip.mjs"
+import { sichtbareEintraege } from "./sichtbarkeit.mjs"
 import {
   RARITY_WEIGHTS, RARITY_ORDER, RARITY_COLOR_CLASS, TIER_SHIFT,
   weightedPick, randomChoice, extractRarity, itemTier,
@@ -690,7 +691,9 @@ export class BeneosMagicShopGenerator extends HandlebarsApplicationMixin(Applica
     if (!content) return []
     // Drop the Deck of Many Things cards here, at the single source every shop
     // pool draws from, so they never surface in shop-type discovery or any roll.
-    return Object.entries(content).filter(([key]) => !DECK_OF_MANY_THINGS_KEYS.has(key))
+    // Drafts go the same way (MO-149, sichtbarkeit.mjs): this reads the stored
+    // catalog directly, not getAll.
+    return sichtbareEintraege("item", Object.entries(content)).filter(([key]) => !DECK_OF_MANY_THINGS_KEYS.has(key))
   }
 
   // Roll a healing potion appropriate for the shop tier mix. Skips

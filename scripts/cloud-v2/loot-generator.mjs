@@ -17,6 +17,7 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { itemTooltipHtml } from "./item-tooltip.mjs"
+import { sichtbareEintraege } from "./sichtbarkeit.mjs"
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api
 
@@ -808,10 +809,12 @@ export class BeneosLootGenerator extends HandlebarsApplicationMixin(ApplicationV
     return out
   }
 
+  // Reads the stored catalog directly, not getAll, so it filters drafts itself
+  // (MO-149, sichtbarkeit.mjs).
   #allItems() {
     const content = game.beneos?.databaseHolder?.itemData?.content
     if (!content) return []
-    return Object.entries(content)
+    return sichtbareEintraege("item", Object.entries(content))
   }
 
   #sleep(ms) {
