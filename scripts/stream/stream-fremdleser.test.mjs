@@ -639,4 +639,226 @@ t.abschnitt("stre-T-811: ein neues Sitzungszeichen erreicht synthetische Akteure
   Object.assign(game, welt)
 }
 
+t.abschnitt("stre-T-834: der Wechsel leitet die Adressen neu ab, ohne reset()")
+/*
+ * WARUM. `reset()` ist eine volle Vorbereitung samt System (dnd5e). Gemessen
+ * am 05.12.2026 in der Pruefwelt 30003 mit 4.961 geladenen
+ * Kompendiendokumenten: 13,8 bis 16,2 s je Wechsel, davon 9,4 s im reset()
+ * der Pack-Akteure und 2,7 s in dem der Pack-Gegenstaende
+ * (`beneos-stream-beta/.code-guardian-evidence/2026-12-05--stre-t834-messung`).
+ * Gebraucht wird davon nur das erneute Laufen der zwei Huellen um
+ * `prepareBaseData`. Der Wechsel stellt deshalb den Eingang der Huellen aus
+ * `_source` wieder her und ruft nur sie.
+ *
+ * Das Kundenverhalten bleibt: die Gleichwert-Proben vergleichen jedes
+ * Dokument mit einem Zwilling, der nach dem Wechsel ein echtes `reset()`
+ * bekommt. Die Token-Deltas behalten ihr `delta.reset()` (stre-T-808).
+ */
+{
+  const welt = { actors: game.actors, scenes: game.scenes, packs: game.packs, users: game.users }
+  const ANDERE = "https://gate2.beneos.stream"
+  const FRUEHER = "https://gate-alt.beneos.stream"
+  const wechsel = async (key) => { await haken.rufe("updateSetting", { key }) }
+  const resetVorher = Dokument.prototype.reset
+  let resets = 0
+
+  // Eingebettete Listen wie in Foundry: `metadata.embedded` nennt Art und Feld.
+  class SzeneMitKacheln extends Szene {
+    static metadata = { embedded: { Tile: "tiles" } }
+    reset() {
+      super.reset()
+      this.tiles = (this._source.tiles ?? []).map((q) => new Kachel("Tile", q))
+    }
+  }
+  class AkteurMitGegenstaenden extends Akteur {
+    static metadata = { embedded: { Item: "items" } }
+    reset() {
+      super.reset()
+      this.items = (this._source.items ?? []).map((q) => new Gegenstand("Item", q))
+    }
+  }
+  // Gegenstaende sind hier eingebettet; CONFIG.Item braucht die Huelle mit `img`.
+  const vorbereitet = (d) => JSON.stringify({ img: d.img, flags: d.flags })
+
+  try {
+    Dokument.prototype.reset = function zaehlend(...a) { resets++; return resetVorher.apply(this, a) }
+
+    /* Gleichwert: jede Quellform, jeder Wechsel, Welt und Kompendium gegen reset(). */
+    const formen = () => ({
+      frei: FREI(BILD),
+      altSchluessel: MIT(ALTER, BILD),
+      frueherHost: TOR(BILD).replace(GATE, FRUEHER),
+      fremd: "https://fremd.example/c/x/y.webp",
+      lokal: "modules/beneos-module/pruef/lokal.webp",
+      leer: "",
+    })
+    const faelle = [
+      ["Schluessel A nach B", () => { schluessel = NEU }, SETTING.key],
+      ["Basis gate nach gate2", () => { einstellungen[SETTING.base] = ANDERE }, SETTING.base],
+      ["Schluessel entfernt", () => { schluessel = "" }, SETTING.key],
+      ["Download-Betrieb", () => { einstellungen[SETTING.mode] = false; schluessel = NEU }, SETTING.key],
+    ]
+    for (const [name, aendern, einstellung] of faelle) {
+      schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE; einstellungen[SETTING.mode] = true
+      const quellen = Object.entries(formen()).map(([form, img], i) => [form, {
+        _id: `gleichwert${String(i).padStart(5, "0")}`, img, flags: matFlags(img),
+      }])
+      const weltDocs = quellen.map(([, q]) => new Akteur("Actor", kopie(q)))
+      const packDocs = quellen.map(([, q]) => new Akteur("Actor", kopie(q)))
+      game.actors = weltDocs; game.scenes = []; game.users = []
+      game.packs = [{ documentName: "Actor", contents: packDocs }]
+      aendern()
+      resets = 0
+      await wechsel(`${MODULE_ID}.${einstellung}`)
+      const resetsImWechsel = resets
+      const zwillinge = quellen.map(([, q]) => new Akteur("Actor", kopie(q)))
+      const abweichend = quellen
+        .filter((_, i) => vorbereitet(weltDocs[i]) !== vorbereitet(zwillinge[i]) || vorbereitet(packDocs[i]) !== vorbereitet(zwillinge[i]))
+        .map(([form]) => form)
+      t.gleich(`T-834 Gleichwert ${name}: Welt und Kompendium wie nach reset()`, abweichend.join(",") || "keine", "keine")
+      t.gleich(`T-834 Tempo ${name}: kein reset() an Welt- und Kompendiumdokumenten`, resetsImWechsel, 0)
+    }
+    schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE; einstellungen[SETTING.mode] = true
+
+    /* Eingebettet: Kachel in einer Packszene, Gegenstand in einem Packakteur. */
+    const neuePacks = () => {
+      const szene = new SzeneMitKacheln("Scene", { _id: "packszene000834", flags: {},
+        tiles: [{ _id: "packkachel00834", flags: matFlags(FREI(KLANG)) }] })
+      const akteur = new AkteurMitGegenstaenden("Actor", { _id: "packakteur00834", img: "",
+        items: [{ _id: "packgegenst0834", img: FREI(BILD) }] })
+      game.actors = []; game.scenes = []; game.users = []
+      game.packs = [{ documentName: "Scene", contents: [szene] }, { documentName: "Actor", contents: [akteur] }]
+      // Getter: ein reset() baut die Kinder neu, eine gehaltene Referenz waere veraltet.
+      return { get kachel() { return szene.tiles[0] }, get gegenstand() { return akteur.items[0] } }
+    }
+    let e = neuePacks()
+    t.gleich("T-834 Vorbedingung eingebettet: Kachel und Gegenstand tragen den alten Schluessel",
+      `${zaehle(audio(e.kachel))} ${zaehle(e.gegenstand.img)}`, "1 1")
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-834 eingebettet Schluessel: Kachel und Gegenstand tragen den neuen",
+      `${zaehle(audio(e.kachel), NEU)} ${zaehle(e.gegenstand.img, NEU)} ${zaehle(audio(e.kachel)) + zaehle(e.gegenstand.img)}`, "1 1 0")
+    einstellungen[SETTING.base] = ANDERE
+    await wechsel(`${MODULE_ID}.${SETTING.base}`)
+    t.gleich("T-834 eingebettet Basis: Kachel und Gegenstand tragen die neue Basis",
+      `${audio(e.kachel).startsWith(ANDERE)} ${e.gegenstand.img.startsWith(ANDERE)}`, "true true")
+    einstellungen[SETTING.base] = GATE
+    schluessel = SCHLUESSEL
+
+    // Gegenprobe: eine fremde Einstellung leitet auch eingebettet nichts neu ab.
+    e = neuePacks()
+    schluessel = NEU
+    await wechsel("core.fremdeEinstellung")
+    t.gleich("T-834 fremde Einstellung: Kachel und Gegenstand behalten den alten Schluessel",
+      `${zaehle(audio(e.kachel))} ${zaehle(e.gegenstand.img)}`, "1 1")
+    schluessel = SCHLUESSEL
+
+    /*
+     * Ein noch nicht gebautes Delta bleibt ungebaut (stre-T-811, Kalt-Review
+     * T-834). Wie Foundry 14: das Token nennt `{ ActorDelta: "delta" }` in
+     * `metadata.embedded`, und schon das Lesen von `delta` baut es
+     * (`ActorDeltaField`). Die Szene steigt ueber ihre Metadaten in die Token.
+     */
+    let gebaut = 0
+    class FaulesToken extends Dokument {
+      static metadata = { embedded: { ActorDelta: "delta" } }
+      get isLinked() { return false }
+      get isLazyDelta() { return true }
+      get delta() { gebaut++; return { reset() {} } }
+    }
+    class SzeneMitToken extends Szene {
+      static metadata = { embedded: { Token: "tokens" } }
+      reset() {
+        super.reset()
+        this.tokens = (this._source.tokens ?? []).map((q) => new FaulesToken("Token", q))
+      }
+    }
+    const faulSzene = new SzeneMitToken("Scene", { _id: "faulszene00834", flags: {}, tokens: [{ _id: "faultoken00834", flags: {} }] })
+    game.actors = []; game.scenes = [faulSzene]; game.packs = []; game.users = []
+    gebaut = 0
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-834 Foundry 14: ein noch nicht gebautes Delta baut auch das Neuableiten nicht", gebaut, 0)
+    schluessel = SCHLUESSEL
+
+    // Dasselbe mit Ring und leerem Subjekt: die abgeleitete Adresse fuehrte
+    // sonst in reset(), und `Token#prepareData` liest `this.actor`, baut also.
+    class FaulesRingToken extends FaulesToken {
+      reset() { gebaut++ }
+    }
+    const ringQuelle = { _id: "faulring000834", flags: {}, texture: { src: FREI(BILD) }, ring: { subject: { texture: "" } } }
+    const ringToken = Object.assign(Object.create(FaulesRingToken.prototype), {
+      documentName: "Token", _source: kopie(ringQuelle), id: ringQuelle._id, flags: {},
+      texture: { src: TOR(BILD) }, ring: { subject: { texture: TOR(BILD) } },
+    })
+    const ringSzene = new SzeneMitToken("Scene", { _id: "ringszene00834", flags: {}, tokens: [] })
+    ringSzene.tokens = [ringToken]
+    game.scenes = [ringSzene]
+    gebaut = 0
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-834 Foundry 14: ein faules Token mit abgeleiteter Ringadresse wird nicht zurueckgesetzt", gebaut, 0)
+    schluessel = SCHLUESSEL
+
+    /*
+     * Eine abgeleitete Adresse (Kalt-Review T-834): Foundry leitet
+     * `User.avatar` aus `character.img` ab, wenn die eigene Quelle leer ist,
+     * ebenso `Token.ring.subject.texture` und `TableResult.img`. Die Quelle
+     * ist keine Adresse, das vorbereitete Feld aber eine; dann bekommt dieses
+     * Dokument wie vor T-834 `reset()`, und es gleicht seinem Zwilling.
+     */
+    class Nutzer extends Dokument {
+      reset() {
+        this.flags = kopie(this._source.flags ?? {})
+        this.avatar = this._source.avatar || this._source.charakterBild || null
+        this.prepareBaseData()
+      }
+    }
+    const configUser = globalThis.CONFIG.User
+    globalThis.CONFIG.User = { documentClass: Nutzer }
+    installStreamLeinwand()
+    for (const [name, aendern, einstellung] of [
+      ["Schluessel A nach B", () => { schluessel = NEU }, SETTING.key],
+      ["Basis gate nach gate2", () => { einstellungen[SETTING.base] = ANDERE }, SETTING.base],
+      ["Schluessel entfernt", () => { schluessel = "" }, SETTING.key],
+    ]) {
+      schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE
+      const quelle = { _id: "nutzer000000834", avatar: "", charakterBild: FREI(BILD) }
+      const n = new Nutzer("User", kopie(quelle))
+      game.actors = []; game.scenes = []; game.packs = []; game.users = [n]
+      const vorher = n.avatar
+      aendern()
+      await wechsel(`${MODULE_ID}.${einstellung}`)
+      const zwilling = new Nutzer("User", kopie(quelle))
+      // Gleich dem Zwilling und nicht mehr der alte Wert: der Wechsel hat gewirkt.
+      t.gleich(`T-834 abgeleitete Adresse ${name}: der Avatar gleicht dem reset()-Zwilling`,
+        `${n.avatar === zwilling.avatar} ${n.avatar !== vorher}`, "true true")
+    }
+    globalThis.CONFIG.User = configUser
+    schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE
+
+    /* Ein Effekt setzt einen Wert ohne Adresse ueber eine Quelle mit Adresse: er bleibt stehen. */
+    const mitEffekt = new Akteur("Actor", { _id: "miteffekt000834", img: FREI(BILD) })
+    mitEffekt.img = "icons/effekt/verwandelt.webp"
+    game.actors = [mitEffekt]; game.scenes = []; game.packs = []; game.users = []
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-834 Effekt: ein vorbereiteter Wert ohne Adresse ueber einer Adressquelle bleibt stehen", mitEffekt.img, "icons/effekt/verwandelt.webp")
+    schluessel = SCHLUESSEL
+
+    /* Ohne Adresse in der Quelle bleibt ein vorbereiteter Wert stehen (vom System abgeleitet). */
+    const abgeleitet = new Akteur("Actor", { _id: "abgeleitet00834", img: "modules/pruef/quelle.webp" })
+    abgeleitet.img = "systems/pruef/abgeleitet.webp"
+    game.actors = [abgeleitet]; game.scenes = []; game.packs = []; game.users = []
+    schluessel = NEU
+    await wechsel(`${MODULE_ID}.${SETTING.key}`)
+    t.gleich("T-834 abgeleitet: ein Feld ohne Adresse in der Quelle bleibt bytegleich", abgeleitet.img, "systems/pruef/abgeleitet.webp")
+    schluessel = SCHLUESSEL
+  } finally {
+    Dokument.prototype.reset = resetVorher
+    schluessel = SCHLUESSEL; einstellungen[SETTING.base] = GATE; einstellungen[SETTING.mode] = true
+    Object.assign(game, welt)
+  }
+}
+
 t.ende()

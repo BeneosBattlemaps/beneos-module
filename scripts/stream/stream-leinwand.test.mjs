@@ -418,6 +418,8 @@ console.log("Die Huelle um prepareBaseData")
   let resets = 0
   class Kachel {
     static schema = schema(["texture"])
+    // Wie in Foundry: das Neuableiten (stre-T-834) waehlt die Felder nach der Art.
+    get documentName() { return "Tile" }
     constructor(src) { this._source = { texture: { src } } }
     prepareBaseData() { this.texture = { src: this._source.texture.src } }
     reset() { resets++; this.prepareBaseData() }
@@ -462,12 +464,16 @@ console.log("Die Huelle um prepareBaseData")
   const altScenes = game.scenes
   game.scenes = [k]
   const feuere = (key) => { for (const f of haken.updateSetting ?? []) f({ key }) }
-  resets = 0; feuere(`${MODULE_ID}.${SETTING.key}`)
-  gleich("Schluesselwechsel: neu vorbereitet", resets, 1)
-  resets = 0; feuere(`${MODULE_ID}.${SETTING.base}`)
-  gleich("Basiswechsel: neu vorbereitet", resets, 1)
-  resets = 0; feuere(`${MODULE_ID}.irgendwas`)
-  gleich("fremde Einstellung: nicht neu vorbereitet", resets, 0)
+  // Die Wirkung, nicht der Weg (stre-T-834): ein veralteter vorbereiteter Wert
+  // traegt danach die Toradresse von heute, ohne reset().
+  const veraltet = "https://gate2.beneos.stream/a/pk_veraltet/beneos_bm_0113/4k/karte.webp"
+  resets = 0; k.texture.src = veraltet; feuere(`${MODULE_ID}.${SETTING.key}`)
+  gleich("Schluesselwechsel: neu vorbereitet", `${k.texture.src === MIT} ${resets}`, "true 0")
+  resets = 0; k.texture.src = veraltet; feuere(`${MODULE_ID}.${SETTING.base}`)
+  gleich("Basiswechsel: neu vorbereitet", `${k.texture.src === MIT} ${resets}`, "true 0")
+  resets = 0; k.texture.src = veraltet; feuere(`${MODULE_ID}.irgendwas`)
+  gleich("fremde Einstellung: nicht neu vorbereitet", `${k.texture.src === veraltet} ${resets}`, "true 0")
+  k.texture.src = MIT
 
   /*
    * DAS SCHREIBNETZ (Kalt-Review 16.11.2026, Befund 2). Fremde Schreiber
@@ -675,6 +681,7 @@ console.log("Die Huelle um prepareBaseData")
    */
   class Gegenstand {
     static schema = schema(["img"])
+    get documentName() { return "Item" }
     constructor(img) { this._source = { img } }
     prepareBaseData() { this.img = this._source.img }
     reset() { resets++; this.prepareBaseData() }
@@ -696,8 +703,12 @@ console.log("Die Huelle um prepareBaseData")
   game.journal = [new Gegenstand(OHNE)]
   game.cards = [new Gegenstand(OHNE)]
   game.messages = [new Gegenstand(OHNE)]
+  const sieben = [game.items, game.tables, game.macros, game.users, game.journal, game.cards, game.messages].map((s) => s[0])
+  for (const d of sieben) d.prepareBaseData()
+  for (const d of sieben) d.img = veraltet
   resets = 0; feuere(`${MODULE_ID}.${SETTING.key}`)
-  gleich("B1 Schluesselwechsel: Gegenstaende, Tabellen, Makros, Nutzer, Tagebuch, Karten, Nachrichten neu vorbereitet", resets, 7)
+  gleich("B1 Schluesselwechsel: Gegenstaende, Tabellen, Makros, Nutzer, Tagebuch, Karten, Nachrichten neu vorbereitet",
+    `${sieben.filter((d) => d.img === MIT).length} ${resets}`, "7 0")
   Object.assign(game, altWelt)
 
   game.scenes = altScenes
