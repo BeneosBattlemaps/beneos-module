@@ -175,15 +175,25 @@ abschnitt("Neu planen beim Start")
   // Abbruch und Fortsetzen: Endzustand gleich dem eines Laufs ohne Abbruch.
   globalThis.fetch = async () => antwort()
   const ref = welt(["ca", "cb", "cc"])
+  meldungen.length = 0
   await BeneosUmstellungWindow._onStart.call(await geoeffnet(ref))
   const soll = zustand(ref)
+  // stre-T-837: ein Lauf ohne Abbruch meldet weiter die Erfolgszeile.
+  gleich("ohne Abbruch: Erfolgszeile Done mit count 3, kein Stopped",
+    JSON.stringify(meldungen), JSON.stringify([["info", 'BENEOS.Stream.Umstellung.Done {"count":3}']]))
 
   const w = welt(["ca", "cb", "cc"])
   const f = await geoeffnet(w)
   let n = 0
   globalThis.fetch = async () => { if (++n === 2) f.steuerung.abort(); return antwort() }
+  meldungen.length = 0
   await BeneosUmstellungWindow._onStart.call(f)
   gleich("Abbruch: nicht alle umgestellt", w.actors.some((a) => istLokal(a.data.prototypeToken.texture.src)), true)
+  // stre-T-837: Nach Stop keine Erfolgszeile, sondern eine eigene Warnung mit
+  // der Zahl der wirklich umgestellten Eintraege.
+  const umgestellt = w.actors.filter((a) => !istLokal(a.data.prototypeToken.texture.src)).length
+  gleich("Abbruch: genau eine Warnung Stopped mit der Zahl der umgestellten, keine Erfolgszeile",
+    JSON.stringify(meldungen), JSON.stringify([["warn", `BENEOS.Stream.Umstellung.Stopped {"count":${umgestellt}}`]]))
   globalThis.fetch = async () => antwort()
   f.stand = { ...(await planer(w)()), stellen: 1 } // Neuzeichnen nach dem Lauf plant wieder
   await BeneosUmstellungWindow._onStart.call(f)
@@ -324,6 +334,23 @@ abschnitt("Karten ohne ladbares Manifest: der richtige Grund (stre-T-788)")
     else if (lang !== "en" && wert === en[schluessel]) fehler.push(`${lang} unuebersetzt`)
   }
   gleich(`M4 Sprachen: ${schluessel} in allen ${modul.languages.length} Dateien`, fehler.join(", "), "")
+}
+
+abschnitt("Abbruchmeldung in allen Sprachen (stre-T-837)")
+{
+  const { readFileSync } = await import("node:fs")
+  const modul = JSON.parse(readFileSync(new URL("../../module.json", import.meta.url), "utf8"))
+  const en = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"))
+  const schluessel = "BENEOS.Stream.Umstellung.Stopped"
+  const fehler = []
+  for (const { lang, path } of modul.languages) {
+    const wert = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8"))[schluessel]
+    if (typeof wert !== "string" || !wert.trim()) fehler.push(`${lang} fehlt`)
+    else if (/[–—]/.test(wert)) fehler.push(`${lang} Gedankenstrich`)
+    else if (!wert.includes("{count}")) fehler.push(`${lang} ohne {count}`)
+    else if (lang !== "en" && wert === en[schluessel]) fehler.push(`${lang} unuebersetzt`)
+  }
+  gleich(`S1 Sprachen: ${schluessel} in allen ${modul.languages.length} Dateien`, fehler.join(", "), "")
 }
 
 ende()
