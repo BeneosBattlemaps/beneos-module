@@ -469,6 +469,73 @@ function tiefeKopie(wert) {
 }
 
 /**
+ * Die eingebetteten Listen eines Dokuments als `[feld, unterart]`: aus
+ * `metadata.embedded` der Klasse, ohne Metadaten aus `EINGEBETTET`.
+ */
+function eingebetteteListen(doc, art) {
+  const eingebettet = doc?.constructor?.metadata?.embedded
+  return eingebettet && typeof eingebettet === "object"
+    ? Object.entries(eingebettet).map(([unterart, feld]) => [feld, unterart])
+    : Object.entries(EINGEBETTET[art] ?? {})
+}
+
+/**
+ * Die eingebetteten Arten, deren Effekte erst die Vorbereitung des Eltern
+ * anwendet: dnd5e wendet die Verzauberung eines Gegenstands im Akteur nur bei
+ * `actor._embeddedPreparation` an (`Item5e#prepareEmbeddedDocuments`), ein
+ * `reset()` des Gegenstands allein liesse sie fallen. Ein Token wendet seine
+ * Effekte selbst an und steht deshalb NICHT darin: sonst bekaeme die ganze
+ * Szene `reset()`, und unter Foundry 14 baute das jedes faule Delta
+ * (Kalt-Review T-854, Zusage von stre-T-811).
+ */
+const EFFEKT_DURCH_ELTERN = Object.freeze({ "Actor": Object.freeze(["Item"]) })
+
+/** Der Wert am Punktpfad, ohne Wurf bei fehlender Stufe. */
+function anPfad(wurzel, pfad) {
+  let wert = wurzel
+  for (const t of pfad.split(".")) wert = wert?.[t]
+  return wert
+}
+
+/** Ob ein Effekt ein Leinwandfeld mit Adresse in Quelle oder Wert setzt, nur dieses Dokument. */
+function eigenerEffektAufLeinwand(doc, art) {
+  const ueber = doc.overrides
+  if (!ueber || typeof ueber !== "object") return false
+  for (const pfad of LEINWAND_FELDER[art] ?? []) {
+    if (anPfad(ueber, pfad) === undefined) continue
+    // Ohne Adresse auf beiden Seiten hat die Huelle nichts umgeschrieben, und
+    // `neuAbleiten` laesst das Feld stehen wie `reset()`. Gemessen am
+    // 05.12.2026 in der Pruefwelt 30003: 27 dnd5e-Verzauberungen auf `img` in
+    // 19 Packakteuren, keine mit Adresse; sie bleiben ohne `reset()`.
+    if (istAdresse(anPfad(doc._source, pfad)) || istAdresse(anPfad(doc, pfad))) return true
+  }
+  return false
+}
+
+/**
+ * Ob ein Effekt ein Leinwandfeld mit Adresse setzt, an diesem Dokument oder an
+ * einem eingebetteten aus `EFFEKT_DURCH_ELTERN` (stre-T-854). Foundry fuehrt
+ * jedes von einem Effekt gesetzte Feld in `overrides`
+ * (`Actor#applyActiveEffects`, dnd5e `Item5e#applyActiveEffects`). Nur lesend;
+ * ein Wurf zaehlt als "ja", dann bekommt das Dokument `reset()`.
+ */
+function effektAufLeinwand(doc, art) {
+  if (!doc || typeof doc !== "object") return false
+  try {
+    if (eigenerEffektAufLeinwand(doc, art)) return true
+    const unterarten = EFFEKT_DURCH_ELTERN[art] ?? []
+    if (!unterarten.length) return false
+    for (const [feld, unterart] of eingebetteteListen(doc, art)) {
+      if (!unterarten.includes(unterart)) continue
+      const kinder = doc[feld]
+      if (!kinder || typeof kinder[Symbol.iterator] !== "function" || typeof kinder === "string") continue
+      for (const kind of kinder) if (eigenerEffektAufLeinwand(kind, kind?.documentName ?? unterart)) return true
+    }
+  } catch (_) { return true }
+  return false
+}
+
+/**
  * Leitet die Adressen eines vorbereiteten Dokuments neu ab, samt seiner
  * eingebetteten Dokumente, ohne `reset()` (stre-T-834).
  *
@@ -494,6 +561,14 @@ function tiefeKopie(wert) {
  *   `Token.ring.subject.texture` aus `texture.src`, `User.avatar` aus
  *   `character.img`, `TableResult.img` aus dem Zieldokument. Neu ableiten
  *   kann das nur die Vorbereitung selbst; es sind wenige Dokumente.
+ * - VON EINEM EFFEKT GESETZT (stre-T-854, Kalt-Review T-834): Foundry wendet
+ *   Effekte nach `prepareBaseData` an, also nach der Huelle
+ *   (`Actor#prepareEmbeddedDocuments` ruft `applyActiveEffects`, der ein
+ *   Schemafeld wie `img` per `applyField` setzt). Nach `reset()` steht dort
+ *   der Effektwert, und ein Wert im Modus Addieren haengt an der Quelle. Steht
+ *   ein Leinwandfeld mit Adresse in `overrides`, bekommt das Dokument deshalb
+ *   `reset()`. Ein verzauberter Gegenstand zaehlt beim Akteur, weil dnd5e die
+ *   Verzauberung nur in dessen `reset()` neu anwendet (`EFFEKT_DURCH_ELTERN`).
  * - Ein Namensraum der fremden Leser wird als tiefe Kopie der Quelle neu
  *   gesetzt, wie `_initialize` es tut. Teilt er sich das Objekt schon mit der
  *   Quelle, bleibt er stehen (siehe `fremdLeserVorbereiten`).
@@ -510,6 +585,12 @@ function neuAbleiten(doc, art = doc?.documentName, tiefe = 0) {
   if (!doc || typeof doc !== "object" || !doc._source || typeof doc._source !== "object") return 1
   let fehler = 0
   try {
+    // Ein Effekt auf einem Leinwandfeld: die Vorbereitung selbst (stre-T-854).
+    // Ein noch nicht gebautes Delta nicht, siehe unten.
+    if (doc.isLazyDelta !== true && effektAufLeinwand(doc, art)) {
+      doc.reset()
+      return 0
+    }
     const klasse = doc.constructor
     let felder = LEINWAND_FELDER[art] ? FELDER_JE_KLASSE.get(klasse) : undefined
     if (LEINWAND_FELDER[art] && !felder) {
@@ -557,11 +638,7 @@ function neuAbleiten(doc, art = doc?.documentName, tiefe = 0) {
   // Der Abstieg ist ebenso gefangen: ein Wurf darf die Sammlungen, Token und
   // Packs danach nicht aufhalten (Kalt-Review T-834).
   try {
-    const eingebettet = doc.constructor?.metadata?.embedded
-    const listen = eingebettet && typeof eingebettet === "object"
-      ? Object.entries(eingebettet).map(([unterart, feld]) => [feld, unterart])
-      : Object.entries(EINGEBETTET[art] ?? {})
-    for (const [feld, unterart] of listen) {
+    for (const [feld, unterart] of eingebetteteListen(doc, art)) {
       // `TokenDocument` nennt sein `ActorDelta` als einzelnes eingebettetes
       // Dokument. VOR dem Zugriff ausgelassen: unter Foundry 14 baut schon das
       // Lesen von `token.delta` ein noch nicht gebautes Delta samt synthetischem
