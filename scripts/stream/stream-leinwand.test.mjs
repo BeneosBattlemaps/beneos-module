@@ -35,7 +35,7 @@ import {
   schluesselfreiAdresse,
   SETTING,
 } from "./stream-settings.mjs"
-import { LEINWAND_FELDER, leinwandFelder, installStreamLeinwand } from "./stream-leinwand.mjs"
+import { LEINWAND_FELDER, leinwandFelder, installStreamLeinwand, heilRechner } from "./stream-leinwand.mjs"
 import { MODULE_ID } from "./stream-settings.mjs"
 
 const GATE = "https://gate2.beneos.stream"
@@ -675,6 +675,68 @@ console.log("Die Huelle um prepareBaseData")
   gleich("B1 Anlegen: fremde Adresse, nichts gesetzt", gesetzt, null)
 
   /*
+   * stre-T-855: DER WERT EINER EFFEKTAENDERUNG. `changes[].value` stand nicht
+   * im Netz; ein Effekt, der `img` auf den vorbereiteten Wert setzt, brachte
+   * den Schluessel nach `_source`. Gefaltet wird nur ein Wert, dessen Ziel
+   * eine Huelle wieder ladbar macht (stre-T-128). Foundry 14 fuehrt die Liste
+   * unter `system.changes`.
+   */
+  const fx = (key, value) => ({ key, mode: 5, value })
+  gleich("T-855 Netz, Effekt: changes[].value auf img wird schluesselfrei",
+    upd("ActiveEffect", { changes: [fx("img", MIT)] }).changes[0].value, OHNE)
+  gleich("T-855 Netz, Effekt: system.changes wie Foundry 14",
+    upd("ActiveEffect", { system: { changes: [fx("img", MIT)] } }).system.changes[0].value, OHNE)
+  // Ein Token-Ziel traegt im Effekt `token.` (Foundry 14 actor.mjs:248, Kalt-Review T-855).
+  gleich("T-855 Netz, Effekt: flaches system.changes, Ziel token.texture.src",
+    upd("ActiveEffect", { "system.changes": [fx("token.texture.src", MIT)] })["system.changes"][0].value, OHNE)
+  gleich("T-855 Netz, Effekt: Ziel token.ring.subject.texture",
+    upd("ActiveEffect", { system: { changes: [fx("token.ring.subject.texture", MIT)] } }).system.changes[0].value, OHNE)
+  gleich("T-855 Gegenprobe: texture.src ohne token. ist kein Tokenziel und bleibt",
+    upd("ActiveEffect", { changes: [fx("texture.src", MIT)] }).changes[0].value, MIT)
+  gleich("T-855 Netz, Akteur: effects[].changes[] eingebettet",
+    upd("Actor", { effects: [{ _id: "e", changes: [fx("img", MIT)] }] }).effects[0].changes[0].value, OHNE)
+  gleich("T-855 Netz, Akteur: items[].effects[].changes[] zwei Ebenen tief",
+    upd("Actor", { items: [{ _id: "i", effects: [{ _id: "e", changes: [fx("img", MIT)] }] }] }).items[0].effects[0].changes[0].value, OHNE)
+  // Den Prototyp bereitet keine Huelle vor; gefaltet luede er nicht (Kalt-Review T-855).
+  gleich("T-855 Gegenprobe: ein Effekt auf den Prototyp behaelt die Toradresse",
+    upd("ActiveEffect", { changes: [fx("prototypeToken.texture.src", MIT)] }).changes[0].value, MIT)
+  gleich("T-855 Gegenprobe: ein Ziel ohne Leinwandhuelle behaelt den Wert",
+    upd("ActiveEffect", { changes: [fx("system.details.biography", MIT)] }).changes[0].value, MIT)
+  gleich("T-855 Gegenprobe: Zahl und Formel bleiben",
+    JSON.stringify(upd("ActiveEffect", { changes: [fx("img", 5), fx("img", "@abilities.str.mod")] }).changes.map((c) => c.value)),
+    JSON.stringify([5, "@abilities.str.mod"]))
+  schluessel = ""
+  gleich("T-855 Gegenprobe: ohne Schluessel bleibt der Wert",
+    upd("ActiveEffect", { changes: [fx("img", MIT)] }).changes[0].value, MIT)
+  schluessel = SCHLUESSEL
+  gesetzt = null
+  ruf("preCreateActiveEffect", { _source: { name: "e", changes: [fx("img", MIT), fx("system.hp", "3")] },
+    updateSource(d) { gesetzt = d } }, {}, {}, "nutzer")
+  gleich("T-855 Anlegen eines Effekts: die ganze Liste, nur der Bildwert gefaltet",
+    JSON.stringify(gesetzt), JSON.stringify({ changes: [fx("img", OHNE), fx("system.hp", "3")] }))
+  gesetzt = null
+  ruf("preCreateActiveEffect", { _source: { name: "e", system: { changes: [fx("img", MIT)] } },
+    updateSource(d) { gesetzt = d } }, {}, {}, "nutzer")
+  gleich("T-855 Anlegen wie Foundry 14: system.changes",
+    JSON.stringify(gesetzt), JSON.stringify({ "system.changes": [fx("img", OHNE)] }))
+  gesetzt = null
+  ruf("preCreateActor", { _source: { name: "a", effects: [{ _id: "e1", changes: [fx("img", MIT)] }],
+    items: [{ _id: "i1", img: OHNE, effects: [{ _id: "e2", changes: [fx("img", MIT)] }] }] },
+  updateSource(d) { gesetzt = d } }, {}, {}, "nutzer")
+  gleich("T-855 Anlegen eines Akteurs: Effektwerte eingebettet, zwei Ebenen",
+    JSON.stringify(gesetzt), JSON.stringify({
+      items: [{ _id: "i1", effects: [{ _id: "e2", changes: [fx("img", OHNE)] }] }],
+      effects: [{ _id: "e1", changes: [fx("img", OHNE)] }],
+    }))
+  // Der Startlauf (stream-felderheilen.mjs) migriert gespeicherte Effektwerte
+  // NICHT still (Auftrag stre-T-855); der Bedarf geht als Zahl an orch.
+  const heile = heilRechner()
+  gleich("T-855 Startlauf: ein gespeicherter Effektwert wird nicht still migriert",
+    JSON.stringify(heile("ActiveEffect", { changes: [fx("img", MIT)] })), "{}")
+  gleich("T-855 Startlauf: eingebettet ebenso",
+    JSON.stringify(heile("Actor", { effects: [{ _id: "e", changes: [fx("img", MIT)] }] })), "{}")
+
+  /*
    * Die Anzeige: ein Gegenstand mit schluesselfreiem Bild bekommt vorbereitet
    * die Toradresse von heute. Ohne diesen Weg braeche das Bild, sobald das
    * Netz schreibt (Bestandspflicht).
@@ -721,7 +783,7 @@ console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
  * Von Hand nachgezogen, siehe Kopf. Weicht die gezaehlte Zahl ab, ist der Lauf
  * mittendrin gestorben oder ein Block ist still weggefallen.
  */
-const ERWARTET = 214
+const ERWARTET = 230
 if (aussagen !== ERWARTET) {
   console.log(`ROT  erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)
