@@ -1708,10 +1708,43 @@ export function szenenZuRelease(releaseDir, variant) {
  */
 const zustandCache = new Map()
 let warmlaufLaeuft = false
+// Ein Aufruf waehrend eines Laufs (stre-T-858): der laufende Lauf haengt genau
+// einen Durchgang an, statt den Aufruf zu verschlucken. Der Weltstart ruft
+// nach dem Vorratsdialog noch einmal, und was `vorratHeilen` geholt hat, muss
+// im Cache ankommen.
+let warmNochmal = false
+// Wahr nach dem ersten vollstaendigen Durchgang. Bis dahin heisst "nicht im
+// Cache" nur "noch nicht gewaermt", danach "nichts Gestreamtes".
+let warmFertig = false
+
+// Freigabe zwischen den Szenen, wie im Heillauf (`stream-felderheilen.mjs`).
+// Mit Manifest im Speicher loest `szenenzustand` nur als Microtask auf und
+// gibt den Haupt-Thread nie frei; 436 Szenen liefen dann am Stueck, parallel
+// zu den Schluessellaeufen des Weltstarts.
+const WARM_FREIGABE_MS = 50
+const warmWarte = (ms) => new Promise((weiter) => setTimeout(weiter, ms))
 
 /** Synchron, fuer Kontextmenue und Listenmarkierung. Unbekannt heisst: noch nicht gewaermt. */
 export function zustandAusCache(sceneId) {
   return zustandCache.get(String(sceneId)) || null
+}
+
+/** Ist der Cache einmal ueber alle Szenen gelaufen? */
+export function warmlaufFertig() {
+  return warmFertig
+}
+
+/**
+ * Traegt der Ordner eine Streamszene, deren Zustand noch nicht gewaermt ist?
+ *
+ * Nur bis zum ersten vollstaendigen Durchgang (stre-T-858): solange zeigt der
+ * Ordner "Keep all offline", und der Dialog rechnet selbst. Danach gilt allein
+ * der Cache, sonst stuende der Punkt an jedem Ordner mit einer Szene, deren
+ * Karte das Manifest nicht kennt.
+ */
+export function ordnerNochKalt(szenen) {
+  if (warmFertig) return false
+  return (szenen ?? []).some(s => !zustandCache.has(String(s?.id)) && streamAdressenVon(s).length > 0)
 }
 
 /**
@@ -1719,26 +1752,43 @@ export function zustandAusCache(sceneId) {
  *
  * Mehrere Aufrufe gleichzeitig werden zusammengefasst: das Zeichnen der
  * Seitenleiste feuert bei jeder Dokumentaenderung, und ein Warmlauf je
- * Tastendruck waere teurer als der Nutzen.
+ * Tastendruck waere teurer als der Nutzen. Zusammengefasst heisst seit
+ * stre-T-858: hoechstens ein weiterer Durchgang, nicht keiner.
+ *
+ * @param {{uhr?: () => number, freigeben?: () => Promise<void>}} optionen
+ *   fuer den Pruefsatz einspeisbar
  */
-export async function warmeZustaende() {
-  if (warmlaufLaeuft) return { uebersprungen: true }
+export async function warmeZustaende({ uhr = Date.now, freigeben = () => warmWarte(0) } = {}) {
+  if (warmlaufLaeuft) { warmNochmal = true; return { uebersprungen: true, nachgemerkt: true } }
   if (!streamEnabled()) return { uebersprungen: "kein-streaming" }
   warmlaufLaeuft = true
   let gefunden = 0
+  let durchgaenge = 0
   try {
-    for (const scene of game.scenes ?? []) {
-      const zustand = await szenenzustand(scene)
-      if (!zustand.bekannt) { zustandCache.delete(String(scene.id)); continue }
-      zustandCache.set(String(scene.id), zustand)
-      gefunden++
-    }
+    do {
+      warmNochmal = false
+      durchgaenge++
+      gefunden = 0
+      let frei = uhr()
+      for (const scene of game.scenes ?? []) {
+        const zustand = await szenenzustand(scene)
+        if (!zustand.bekannt) zustandCache.delete(String(scene.id))
+        else { zustandCache.set(String(scene.id), zustand); gefunden++ }
+        const jetzt = uhr()
+        // Nach der Freigabe neu messen: eine gedrosselte oder volle
+        // Ereignisschleife zaehlt sonst in die naechste Scheibe, und der Lauf
+        // gaebe nach jeder Szene frei (Kalt-Review stre-T-858).
+        if (jetzt - frei > WARM_FREIGABE_MS) { await freigeben(); frei = uhr() }
+      }
+      warmFertig = true
+    } while (warmNochmal)
   } catch (err) {
     console.warn("Beneos Stream | Warmlauf der Offline-Zustaende abgebrochen", err)
   } finally {
     warmlaufLaeuft = false
+    warmNochmal = false
   }
-  return { gefunden, szenen: game.scenes?.size ?? 0 }
+  return { gefunden, szenen: game.scenes?.size ?? 0, durchgaenge }
 }
 
 /**
