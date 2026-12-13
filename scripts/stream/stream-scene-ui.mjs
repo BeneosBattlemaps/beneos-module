@@ -87,14 +87,23 @@ function formatiere(key, werte, fallback) {
  *
  * Dasselbe Muster wie `BENEOS.Cloud.Update.IntroDetail` und
  * `...IntroDetailPlural` in beneos_cloud.js: der Grundschluessel traegt die
- * Einzahl, der mit `Plural` jede andere Zahl. Sprachen mit mehr als zwei Formen
- * (pl, cs, ru) bekommen damit nur zwei; ihre Mehrzahl steht in der Form, die
- * fuer fuenf und mehr gilt.
+ * Einzahl, der mit `Plural` jede andere Zahl.
+ *
+ * Dazu die Form fuer wenige (stre-T-871): pl und cs beugen nach 2 bis 4 anders
+ * als nach 5 ("3 mapy", "5 map"). Welche Zahl das ist, sagt Intl.PluralRules
+ * mit der Kategorie "few"; pl nimmt sie auch bei 22 bis 24, cs nicht. Der
+ * Schluessel `FolderIntroFew` steht in jeder Sprachdatei, eigen nur in pl und
+ * cs, sonst mit dem Text der Mehrzahl, damit ru, das "few" ebenfalls kennt,
+ * unveraendert bleibt. Fehlt er, faellt der Satz auf die Mehrzahl zurueck.
+ * Die Einzahl bleibt an n === 1 und nicht an "one", sonst laese ru bei 21 die
+ * Einzahl.
  */
-export function ordnerEinleitung(n) {
-  return n === 1
-    ? formatiere("BENEOS.Stream.Offline.FolderIntro", { n }, "{n} map will be fetched for offline use.")
-    : formatiere("BENEOS.Stream.Offline.FolderIntroPlural", { n }, "{n} maps will be fetched for offline use.")
+export function ordnerEinleitung(n, sprache = globalThis.game?.i18n?.lang) {
+  if (n === 1) return formatiere("BENEOS.Stream.Offline.FolderIntro", { n }, "{n} map will be fetched for offline use.")
+  const mehrzahl = formatiere("BENEOS.Stream.Offline.FolderIntroPlural", { n }, "{n} maps will be fetched for offline use.")
+  let form = "other"
+  try { form = new Intl.PluralRules(sprache || "en").select(n) } catch (_) { /* unbekannte Sprache: Mehrzahl */ }
+  return form === "few" ? formatiere("BENEOS.Stream.Offline.FolderIntroFew", { n }, mehrzahl) : mehrzahl
 }
 
 let stilGesetzt = false
