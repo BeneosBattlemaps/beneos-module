@@ -1210,10 +1210,44 @@ abschnitt("stre-T-684: eine Kreatur, die das Tor nicht traegt, installiert nicht
     EINSTELLUNGEN[SETTING.mode] = false
     try {
       r = await fahre(false, NAME, leer())
-      g("Cloud ohne Bild, ohne Streaming: der Install laeuft wie heute",
-        `${r.weiter}|${r.ordner}|${r.fehler}`, "true|4|")
+      g("Cloud ohne Bild, ohne Streaming: Abbruch mit Meldung, kein Ordner, ohne Tor (T-865)",
+        `${r.weiter}|${r.ordner}|${r.fehler}|${r.schluss}|${nimmAbrufe().length}`,
+        `false|0|BENEOS.Cloud.Notification.CreatureNotAvailable|Pruefwesen|${KENNUNG}|false|0`)
     } finally {
       EINSTELLUNGEN[SETTING.mode] = true
+    }
+
+    // stre-T-865: der download-Betrieb. Der Server stellt manche Konten so
+    // ein; gemessen am 05.12.2026 auf 30003 lief Priest dort still durch
+    // (leerer Ordner, Karte "fertig"). Ohne Tor, denn download fragt keins.
+    const modusVorher = EINSTELLUNGEN[SETTING.installMode]
+    EINSTELLUNGEN[SETTING.installMode] = "download"
+    try {
+      stelle()
+      r = await fahre(false, NAME, leer())
+      g("T-865 download, Cloud ohne Bild: Abbruch mit Meldung, kein Ordner, Karte zurueck",
+        `${r.weiter}|${r.ordner}|${r.fehler}|${r.schluss}`,
+        `false|0|BENEOS.Cloud.Notification.CreatureNotAvailable|Pruefwesen|${KENNUNG}|false`)
+
+      stelle()
+      r = await fahre()
+      g("T-865 download, mit Bildern: der Install laeuft wie heute und fragt das Tor nicht",
+        `${r.weiter}|${r.ordner}|${r.fehler}|${nimmAbrufe().length}`, "true|4||0")
+
+      stelle()
+      let gezaehltD = 0
+      const zaehlerD = cloudT.updateInstalledAssets
+      cloudT.updateInstalledAssets = () => { gezaehltD++ }
+      try {
+        r = await fahre(true, NAME, leer())
+      } finally {
+        cloudT.updateInstalledAssets = zaehlerD
+      }
+      g("T-865 download im Stapel: kein Ordner, eine Meldung, Zaehler genau einmal, Bilanz zaehlt sie",
+        `${r.weiter}|${r.ordner}|${r.fehler}|${gezaehltD}|${cloudT.importErrors.map((e) => `${e?.kind}|${e?.key}`).join(",")}`,
+        `false|0|BENEOS.Cloud.Notification.CreatureNotAvailable|Pruefwesen|1|token|${KENNUNG}`)
+    } finally {
+      EINSTELLUNGEN[SETTING.installMode] = modusVorher
     }
 
     stelle({ liste: true })

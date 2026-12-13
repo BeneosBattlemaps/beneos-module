@@ -2144,7 +2144,7 @@ export class BeneosCloud {
   meldeKreaturNichtVerfuegbar(key, tokenData, isBatch = false) {
     if (!key) return
     const name = String(tokenData?.actorJSON?.name || "") || key
-    console.warn(`[Beneos Cloud] Token ${key}: neither pose list nor token image at the gate; nothing installed.`)
+    console.warn(`[Beneos Cloud] Token ${key}: neither pose list nor a usable token image; nothing installed.`)
     ui.notifications.error(
       game.i18n.format("BENEOS.Cloud.Notification.CreatureNotAvailable", { name })
     )
@@ -4353,17 +4353,23 @@ export class BeneosCloud {
        * nur einen leeren Ordner an und meldete der Karte "fertig". Von den
        * 752 Kreaturen im Katalog trugen 749 eine Liste; die drei ohne Liste
        * gaben auch fuer das Token 404, keine davon installierte mit Inhalt.
+       *
+       * Die leere Bilderliste gilt in JEDER Betriebsart, stre-T-865: im
+       * download-Betrieb und ohne Streaming lief Priest genauso still durch,
+       * nur ohne Tor. Ohne Liste und ohne Bild gibt es nirgends etwas zu
+       * installieren. Mit Liste (nur im Streambetrieb) bleibt alles wie es war.
        */
+      const bilder = tokenData?.tokenImages
+      const ohneBild = Array.isArray(bilder) && bilder.length === 0
+      if (posenVorab === null && ohneBild) {
+        this.meldeKreaturNichtVerfuegbar(tokenKey, tokenData, isBatch)
+        continue
+      }
       if (streamt && posenVorab === null) {
-        const bilder = tokenData?.tokenImages
-        const erstesToken = Array.isArray(bilder) && bilder.length === 0
-          ? null
-          : bilder?.[0]?.token?.filename
-        const amTor = erstesToken === null
-          ? false
-          : _beneosKreaturDateiOk(erstesToken)
-            ? await kreaturAmTor(`${KREATUR_PRAEFIX}${tokenKey}`, erstesToken)
-            : null
+        const erstesToken = bilder?.[0]?.token?.filename
+        const amTor = _beneosKreaturDateiOk(erstesToken)
+          ? await kreaturAmTor(`${KREATUR_PRAEFIX}${tokenKey}`, erstesToken)
+          : null
         if (amTor === false) {
           this.meldeKreaturNichtVerfuegbar(tokenKey, tokenData, isBatch)
           continue
