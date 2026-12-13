@@ -650,13 +650,23 @@ export async function nachzugRiegelNehmen(zweck = "") {
  * Jetzt endet das Warten, sobald die Marke nicht mehr besetzt ist, also
  * spaetestens nach Ablauf ihrer Frist, und `nachzugRiegelNehmen` uebernimmt
  * sie dann wie jede abgelaufene Marke.
+ *
+ * DER RUECKLAUF WIRD VOR DEM ERSTEN VERSUCH ERKANNT, UND NACH DER FRIST KOMMT
+ * KEIN VERSUCH MEHR (stre-T-867). Bis dahin versuchte der Nachzug es zuerst
+ * und meldete am besetzten Riegel "laeuft schon in einer anderen Sitzung",
+ * obwohl der Ruecklauf ihn hielt; nach abgelaufener Frist kam dieselbe Zeile
+ * ein zweites Mal hinter der Warnung, denn der Riegel war ja noch besetzt.
+ * Jetzt steht in diesem Fall genau die Warnung.
  */
 export async function nachzugRiegelNehmenNachRuecklauf({ schritt = 2000, frist = RIEGEL_FRIST_MS } = {}) {
-  const marke = await nachzugRiegelNehmen()
-  if (marke) return marke
-  if (riegelZweck(riegelLesen()) !== RUECKLAUF_ZWECK) return ""
-  const frei = await riegelAbwarten({ schritt, frist, solange: (steht) => riegelZweck(steht) === RUECKLAUF_ZWECK })
-  if (!frei) console.warn("Beneos Stream | Adressnachzug: der Ruecklauf der fremden Flags gab den Riegel nicht frei")
+  const steht = riegelLesen()
+  if (riegelZweck(steht) === RUECKLAUF_ZWECK && riegelEntscheid(steht) === "besetzt") {
+    const frei = await riegelAbwarten({ schritt, frist, solange: (marke) => riegelZweck(marke) === RUECKLAUF_ZWECK })
+    if (!frei) {
+      console.warn("Beneos Stream | Adressnachzug: der Ruecklauf der fremden Flags gab den Riegel nicht frei, der Nachzug sagt ab")
+      return ""
+    }
+  }
   return nachzugRiegelNehmen()
 }
 

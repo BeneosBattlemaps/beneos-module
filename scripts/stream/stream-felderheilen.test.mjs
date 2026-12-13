@@ -126,15 +126,17 @@ function verschmelze(ziel, teil) {
  * `updateEmbeddedDocuments`, die in die Quelle schreiben wie Foundry, und ein
  * Protokoll jeder Schreibung.
  */
-function dokument(art, quelle, protokoll, { wirft = false } = {}) {
+function dokument(art, quelle, protokoll, { wirft = false, halt = null } = {}) {
   return {
     documentName: art, id: quelle._id, _source: quelle,
     async update(a) {
+      if (halt) await halt()
       if (wirft) throw new Error(`abgelehnt ${MIT(BILD)} ${ALT_ZONE} schluessel ${SCHLUESSEL}`)
       protokoll.push([quelle._id, art, a])
       verschmelze(quelle, a)
     },
     async updateEmbeddedDocuments(klasse, teile) {
+      if (halt) await halt()
       if (wirft) throw new Error(`abgelehnt ${MIT(BILD)} ${ALT_ZONE} schluessel ${SCHLUESSEL}`)
       protokoll.push([quelle._id, klasse, teile])
       const feld = { Tile: "tiles", Token: "tokens", AmbientSound: "sounds", PlaylistSound: "sounds", Note: "notes", Level: "levels" }[klasse]
@@ -146,8 +148,12 @@ function dokument(art, quelle, protokoll, { wirft = false } = {}) {
   }
 }
 
-/** Eine Welt mit je einem Fall; die Quellen liegen in `quellen` zum Vergleich. */
-function welt({ wirftBei = "" } = {}) {
+/**
+ * Eine Welt mit je einem Fall; die Quellen liegen in `quellen` zum Vergleich.
+ * `haltBei` ist ein Haltepunkt (stre-T-867): `{ id, fn }` laesst `fn` laufen,
+ * bevor das Dokument `id` geschrieben wird, also mitten in dessen Scheibe.
+ */
+function welt({ wirftBei = "", haltBei = null } = {}) {
   const protokoll = []
   const quellen = {
     a1: { _id: "a1", img: MIT(BILD), prototypeToken: { texture: { src: MIT(BILD) } } },
@@ -170,7 +176,8 @@ function welt({ wirftBei = "" } = {}) {
     p1: { _id: "p1", sounds: [{ _id: "ps1", path: MIT(KLANG) }, { _id: "ps2", path: FREI(KLANG) }] },
     n1: { _id: "n1", avatar: MIT(BILD) },
   }
-  const mach = (art, id) => dokument(art, quellen[id], protokoll, { wirft: id === wirftBei })
+  const mach = (art, id) => dokument(art, quellen[id], protokoll,
+    { wirft: id === wirftBei, halt: haltBei?.id === id ? haltBei.fn : null })
   globalThis.game.actors = [mach("Actor", "a1"), mach("Actor", "a2"), mach("Actor", "a3"), mach("Actor", "a4")]
   globalThis.game.scenes = [mach("Scene", "s1")]
   globalThis.game.playlists = [mach("Playlist", "p1")]
@@ -557,6 +564,29 @@ if (typeof felderHeilen === "function") {
       pause: inErsterPause(() => { einstellungen[SETTING.felderGeheilt] = "" }) })))
     t.gleich("T-859 geteilter Fehler: ein fremd geleerter Merker bleibt am Ende leer",
       `${b.grund}|${b.fehler}|${einstellungen[SETTING.felderGeheilt]}`, "gelaufen|0|")
+  }
+  {
+    // (d2) stre-T-867, DAS SCHLUSSLESEN. Die andere Leitung merkt ihren Fehler
+    // waehrend der LETZTEN Scheibe, nach dem letzten Lesen in der Pause. Nur
+    // das Lesen vor dem Schluss-merkerSetzen sieht ihn; ohne es setzte der
+    // Lauf die Fassung, und das Dokument mit dem Fehler behielte den Schluessel.
+    // Der Haltepunkt sitzt vor dem Schreiben von n1, dem letzten Dokument.
+    zuruecksetzen()
+    welt({ haltBei: { id: "n1", fn: () => { einstellungen[SETTING.felderGeheilt] = "9.1.0|3|p1|f" } } })
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: endlichePause() })))
+    t.gleich("T-867 Schlusslesen: ein fremdes |f in der letzten Scheibe laesst den Merker am Ende leer",
+      `${b.grund}|${b.fehler}|${b.pausen?.length}|${einstellungen[SETTING.felderGeheilt]}`, "gelaufen|0|3|")
+  }
+  {
+    // (d3) Gegenwert: eine fremde Fortsetzung ohne Fehler in der letzten
+    // Scheibe; der Lauf setzt am Ende die Fassung.
+    zuruecksetzen()
+    welt({ haltBei: { id: "n1", fn: () => { einstellungen[SETTING.felderGeheilt] = "9.1.0|3|p1" } } })
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: endlichePause() })))
+    t.gleich("T-867 Schlusslesen Gegenwert: eine fremde Fortsetzung ohne Fehler, am Ende steht die Fassung",
+      `${b.grund}|${b.fehler}|${einstellungen[SETTING.felderGeheilt]}`, "gelaufen|0|9.1.0")
   }
   {
     // (f) Der eigene Fehler bleibt, wenn die andere Leitung die Fassung setzt.
