@@ -10,7 +10,7 @@
  *
  * Dieser Satz zaehlt jeden Anker beider Tabellen mit `ankerBefunde` aus
  * `tools/lib/ersetze.mjs`, also mit genau dem Zaehler der Baenke, in unter
- * einer Sekunde. Der Vorhaken faehrt ihn ueber `waehle`, sobald ein Commit
+ * einer Sekunde Rechenzeit. Der Vorhaken faehrt ihn ueber `waehle`, sobald ein Commit
  * eine Datei seiner Lesemenge beruehrt: beide Tabellen und jede geankerte
  * Datei.
  *
@@ -32,6 +32,10 @@
  * blieb bei 280 bis 359 ms (ohne Last rund 210 ms). Ein langsamer Zaehler kostet
  * dagegen Rechenzeit: die Sabotage MO-126 i (1 ms je ersetze-Aufruf, rund 2800
  * Aufrufe) bleibt rot. Die Wanduhr steht nur noch als Information in der Ausgabe.
+ * Die Grenze: Warten auf Kindprozesse, Platte oder Netz zaehlt nicht. Ein
+ * Zaehler, der je Datei einen Prozess startet, bleibt gruen (gemessen mit 113
+ * Kindprozessen: Wanduhr 3023 ms, Rechenzeit 687 ms). Solche Kosten zeigt nur
+ * die Wanduhr in der Ausgabe.
  *
  *   node tools/haken/sabotage-anker.test.mjs
  *
@@ -72,20 +76,22 @@ const benchBefunde = [
   ...ankerBefunde(bench.SABOTAGEN.map((s) => s.ersetze), lies, liegt).map(zeile("S")),
   ...ankerBefunde(bench.AUFRUFPROBEN.map((a) => a.gegen ?? []), lies, liegt).map(zeile("A")),
 ]
-const dauer = Math.round(rechenzeit())
 const wand = Math.round(performance.now())
+// 300 ms Warten unmittelbar vor der Messung, die die Grenze vergleicht: misst
+// `dauer` Rechenzeit, waechst sie dabei nicht. Misst sie die Wanduhr (Helfer
+// oder diese Zeile), steht der Abstand bei rund 300 ms, und die Grenze wuerde
+// wieder unter Last rot. 300 statt 100 ms, weil die Rechenzeit ohne Last bis
+// rund 80 ms ueber der Wanduhr liegt (Nebenfaeden).
+const vorWarten = rechenzeit()
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300)
+const dauer = Math.round(rechenzeit())
 
 p.abschnitt(`Die Tabellen: Stream ${stream.SABOTAGEN.length}, Bench ${bench.SABOTAGEN.length} Sabotagen und ${bench.AUFRUFPROBEN.length} Aufrufproben`)
 p.gleich("Stream-Bank: kein Anker mit falscher Trefferzahl", streamBefunde.join(" | "), "")
 p.gleich("Bench-Bank: kein Anker mit falscher Trefferzahl", benchBefunde.join(" | "), "")
 p.gleich("die Pruefung beider Tabellen braucht unter 1000 ms Rechenzeit seit dem Start", dauer < 1000, true)
-console.log(`       gemessen ${dauer} ms Rechenzeit seit dem Start (Wanduhr ${wand} ms), ${texte.size} Dateien gelesen`)
-// Die Messung selbst: 100 ms Warten kosten keine Rechenzeit. Misst sie die
-// Wanduhr, stehen hier rund 100 ms, und die Grenze oben wuerde wieder unter Last rot.
-const vorWarten = rechenzeit()
-Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
-const warten = Math.round(rechenzeit() - vorWarten)
-p.gleich("die Grenze misst Rechenzeit: 100 ms Warten zaehlen nicht", warten < 50, true)
+console.log(`       gemessen ${dauer} ms Rechenzeit seit dem Start (Wanduhr ${wand} ms vor 300 ms Warten), ${texte.size} Dateien gelesen`)
+p.gleich("die Grenze misst Rechenzeit: 300 ms Warten zaehlen nicht", dauer - vorWarten < 50, true)
 
 // ------------------------------------------------------------ der Zaehler
 
