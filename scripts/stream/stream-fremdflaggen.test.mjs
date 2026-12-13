@@ -31,8 +31,8 @@
  */
 import { installiereFoundry, pruefstand } from "../../tools/lib/foundry-attrappe.mjs"
 
-const { SETTING, assetUrl, platzhalterAdresse, MODULE_ID, nachzugRiegelNehmenNachRuecklauf, nachzugRiegelLoesen } =
-  await import("./stream-settings.mjs")
+const { SETTING, assetUrl, platzhalterAdresse, MODULE_ID, nachzugRiegelNehmenNachRuecklauf, nachzugRiegelLoesen,
+  RIEGEL_FRIST_FUER_PRUEFSATZ } = await import("./stream-settings.mjs")
 
 const GATE = "https://stream.beneos-battlemaps.com"
 const SCHLUESSEL = "pk_pruefsatz_fremdflaggen"
@@ -568,6 +568,38 @@ if (typeof nachzugRiegelNehmenNachRuecklauf === "function") {
   t.gleich("W5: endet der Ruecklauf nicht in der Frist, sagt der Nachzug ab", dritte, "")
   t.gleich("W5: die Frist begrenzt das Warten", Date.now() - anfang < 1000, true)
   t.gleich("W5: das Ende der Frist wird gemeldet", dritteZeilen.some((z) => z.includes("gab den Riegel nicht frei")), true)
+  einstellungen[SETTING.nachzugRiegel] = ""
+
+  /*
+   * stre-T-859: EINE VERWAISTE MARKE DES RUECKLAUFS. Ein Neuladen mitten im
+   * Ruecklauf laesst sie liegen; sie laeuft 100 ms nach Beginn des Wartens ab.
+   * Gewartet wird nach ihrem Alter, nicht die volle Frist ab dem eigenen
+   * Beginn, und danach kommt genau ein Versuch, der sie uebernimmt. Bis
+   * stre-T-859 wartete der Nachzug hier die 5000 ms ab und sagte dann ab.
+   */
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now() - RIEGEL_FRIST_FUER_PRUEFSATZ + 100}|zufall|fremdflaggen`
+  const verwaistBeginn = Date.now()
+  // Die Uebernahme selbst wartet 1500 ms auf die Verteilung (RIEGEL_WARTE_MS).
+  const { wert: vierte, zeilen: vierteZeilen } = await mitschnitt(() => nachzugRiegelNehmenNachRuecklauf({ schritt: 10, frist: 5000 }))
+  t.gleich("T-859: eine verwaiste Ruecklaufmarke wird nach ihrem Ablauf uebernommen", !!vierte && vierte !== "ohne-riegel", true)
+  t.gleich("T-859: gewartet wird nach dem Alter der Marke, nicht die eigene Frist", Date.now() - verwaistBeginn < 4000, true)
+  t.gleich("T-859: die Uebernahme wird gemeldet", vierteZeilen.some((z) => z.includes("Alte Riegelmarke")), true)
+  await nachzugRiegelLoesen(vierte)
+  // Gegenwert: ein fremder Adressnachzug mit ebenso alter Marke wird nicht abgewartet.
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now() - RIEGEL_FRIST_FUER_PRUEFSATZ + 100}|zufall`
+  const { wert: fuenfte } = await mitschnitt(() => nachzugRiegelNehmenNachRuecklauf({ schritt: 10, frist: 5000 }))
+  t.gleich("T-859 Gegenwert: haelt ein fremder Nachzug den Riegel, sagt der Nachzug weiter ab", fuenfte, "")
+  einstellungen[SETTING.nachzugRiegel] = ""
+  /*
+   * Gegenwert waehrend des Wartens (Kalt-Review W2): der Ruecklauf endet, und
+   * ein fremder Nachzug nimmt den Riegel mit einer Marke, die bald ablaeuft.
+   * Gewartet wird nur auf den Ruecklauf; der Nachzug sagt ab, statt auch den
+   * fremden Nachzug abzuwarten und dessen Marke zu uebernehmen.
+   */
+  einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|zufall|fremdflaggen`
+  setTimeout(() => { einstellungen[SETTING.nachzugRiegel] = `dritte|${Date.now() - RIEGEL_FRIST_FUER_PRUEFSATZ + 100}|zufall` }, 30)
+  const { wert: sechste } = await mitschnitt(() => nachzugRiegelNehmenNachRuecklauf({ schritt: 10, frist: 5000 }))
+  t.gleich("T-859 Gegenwert: uebernimmt ein fremder Nachzug waehrend des Wartens, sagt der Nachzug ab", sechste, "")
   einstellungen[SETTING.nachzugRiegel] = ""
 }
 /*

@@ -641,21 +641,49 @@ export async function nachzugRiegelNehmen(zweck = "") {
  * Ruecklauf ihn freigibt, hoechstens die Riegelfrist, und versucht es dann
  * einmal. Haelt ein anderer Adressnachzug den Riegel, bleibt es beim Absagen:
  * der zieht dieselben Adressen nach.
+ *
+ * NACH DEM ALTER DER MARKE, UND DANACH GENAU EIN VERSUCH (stre-T-859). Bis
+ * dahin zaehlte die Frist ab dem Beginn des Wartens und endete mit einer
+ * Absage. Eine Marke, die ein Neuladen mitten im Ruecklauf liegen liess, hielt
+ * den Nachzug so die volle Frist auf, und danach fiel er fuer diesen
+ * Schluesselwechsel ganz aus (gemessen in RG-60 auf 30004, stre-T-068 B1).
+ * Jetzt endet das Warten, sobald die Marke nicht mehr besetzt ist, also
+ * spaetestens nach Ablauf ihrer Frist, und `nachzugRiegelNehmen` uebernimmt
+ * sie dann wie jede abgelaufene Marke.
  */
 export async function nachzugRiegelNehmenNachRuecklauf({ schritt = 2000, frist = RIEGEL_FRIST_MS } = {}) {
   const marke = await nachzugRiegelNehmen()
   if (marke) return marke
-  const lies = () => { try { return String(read(SETTING.nachzugRiegel, "") || "") } catch (_e) { return "" } }
-  if (riegelZweck(lies()) !== RUECKLAUF_ZWECK) return ""
+  if (riegelZweck(riegelLesen()) !== RUECKLAUF_ZWECK) return ""
+  const frei = await riegelAbwarten({ schritt, frist, solange: (steht) => riegelZweck(steht) === RUECKLAUF_ZWECK })
+  if (!frei) console.warn("Beneos Stream | Adressnachzug: der Ruecklauf der fremden Flags gab den Riegel nicht frei")
+  return nachzugRiegelNehmen()
+}
+
+function riegelLesen() {
+  try { return String(read(SETTING.nachzugRiegel, "") || "") } catch (_e) { return "" }
+}
+
+/**
+ * Wartet, bis der Riegel nicht mehr besetzt ist (frei oder abgelaufen nach
+ * `riegelEntscheid`), bis `solange` fuer die stehende Marke nein sagt oder bis
+ * `frist` ab jetzt um ist. Nimmt den Riegel nicht; das tut danach der Aufrufer
+ * mit `nachzugRiegelNehmen`, und nur dort wird eine alte Marke uebernommen.
+ * Gemeinsam fuer den Adressnachzug und den Heillauf (stre-T-859), damit es
+ * eine Wartelogik gibt und nicht zwei.
+ *
+ * @returns {Promise<boolean>} true, wenn das Warten nicht an der Frist endete
+ */
+export async function riegelAbwarten({ schritt = 2000, frist = RIEGEL_FRIST_MS, solange = () => true } = {}) {
+  const haelt = () => {
+    const steht = riegelLesen()
+    return riegelEntscheid(steht) === "besetzt" && solange(steht)
+  }
   const beginn = Date.now()
-  while (riegelZweck(lies()) === RUECKLAUF_ZWECK && Date.now() - beginn < frist) {
+  while (haelt() && Date.now() - beginn < frist) {
     await new Promise((weiter) => setTimeout(weiter, schritt))
   }
-  if (riegelZweck(lies()) === RUECKLAUF_ZWECK) {
-    console.warn("Beneos Stream | Adressnachzug: der Ruecklauf der fremden Flags gab den Riegel nicht frei")
-    return ""
-  }
-  return nachzugRiegelNehmen()
+  return !haelt()
 }
 
 export async function nachzugRiegelNehmenFuerPruefsatz() { return nachzugRiegelNehmen() }

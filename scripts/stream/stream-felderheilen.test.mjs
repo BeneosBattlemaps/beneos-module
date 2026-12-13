@@ -23,7 +23,7 @@
 import { installiereFoundry, pruefstand } from "../../tools/lib/foundry-attrappe.mjs"
 
 const { SETTING, assetUrl, platzhalterAdresse, MODULE_ID, nachzugRiegelNehmenNachRuecklauf,
-  RIEGEL_WARTE_FUER_PRUEFSATZ } = await import("./stream-settings.mjs")
+  RIEGEL_WARTE_FUER_PRUEFSATZ, RIEGEL_FRIST_FUER_PRUEFSATZ } = await import("./stream-settings.mjs")
 
 // DIE RIEGELWARTEZEIT LAEUFT HIER OHNE WARTEN. Jede Riegelnahme wartet 1,5 s
 // auf die Verteilung der Marke; in der Attrappe gilt eine Einstellung sofort,
@@ -52,9 +52,21 @@ installiereFoundry({ einstellungen })
 let fassung = "9.1.0"
 globalThis.game.modules.set(MODULE_ID, { get version() { return fassung } })
 
+/*
+ * DAS WARTEN AM RIEGEL IST HIER AUF 3 S BEGRENZT (stre-T-859). Seit der
+ * Heillauf auf einen besetzten Riegel wartet, statt anzuhalten, wartete jede
+ * Probe hinter einer liegengebliebenen eigenen Marke die volle Riegelfrist von
+ * 10 min; zwei Sabotagen (Riegel nicht geloest) liefen so in die Zeitgrenze
+ * des Sabotagelaeufers statt rot zu werden. Die Proben, die das Warten selbst
+ * pruefen, brauchen hoechstens 100 ms. Eine Probe kann `riegelFrist` selbst setzen.
+ */
+const MIT_WARTEGRENZE = (heilen) => typeof heilen === "function"
+  ? (optionen = {}) => heilen({ riegelFrist: 3000, ...optionen })
+  : heilen
 let felderHeilen = null
 try {
   ({ felderHeilen } = await import("./stream-felderheilen.mjs"))
+  felderHeilen = MIT_WARTEGRENZE(felderHeilen)
 } catch (_e) {
   felderHeilen = null
 }
@@ -273,7 +285,8 @@ if (typeof felderHeilen === "function") {
     const fremd = `fremd|${Date.now()}|x`
     einstellungen[SETTING.nachzugRiegel] = fremd
     const { protokoll } = welt()
-    const { wert: b } = await mitschnitt(() => felderHeilen())
+    // Seit stre-T-859 wartet der Lauf; mit kurzer Wartegrenze haelt er an wie vorher.
+    const { wert: b } = await mitschnitt(() => felderHeilen({ riegelTakt: 10, riegelFrist: 50 }))
     t.gleich("Riegel besetzt: nichts geschrieben, Grund riegel", `${protokoll.length}|${b.grund}`, "0|riegel")
     t.gleich("Riegel besetzt: kein Merker", einstellungen[SETTING.felderGeheilt], "")
     t.gleich("Riegel besetzt: die fremde Riegelmarke bleibt", einstellungen[SETTING.nachzugRiegel], fremd)
@@ -298,7 +311,10 @@ if (typeof felderHeilen === "function") {
   // Mit Frist: ein Lauf, der nie in die Pause kommt, haelt den Pruefsatz nicht an.
   const bisPause = (h) => Promise.race([h.da, new Promise((fertig) => setTimeout(fertig, 5000))])
   let probeNr = 0
-  const frisch = () => import(`./stream-felderheilen.mjs?probe=${++probeNr}`)
+  const frisch = async () => {
+    const mod = await import(`./stream-felderheilen.mjs?probe=${++probeNr}`)
+    return { ...mod, felderHeilen: MIT_WARTEGRENZE(mod.felderHeilen) }
+  }
   // EINE PAUSE MIT GRENZE fuer jeden Lauf, der bis zum Ende laufen soll. Kommt
   // der Lauf nicht voran (etwa eine Fortsetzung, die immer an derselben Stelle
   // ansetzt), kreiste er sonst ohne Ende und hielte den Pruefsatz an, statt eine
@@ -387,7 +403,9 @@ if (typeof felderHeilen === "function") {
   t.abschnitt("Nebenlaeufe: Nachzug, Doppellauf, Weltstart")
   {
     // Plan-Review P1: ein Adressnachzug, der in der Pause wartet, bekommt den
-    // Riegel; der Heillauf haelt dann an und setzt beim naechsten Start fort.
+    // Riegel. Der Heillauf wartet seit stre-T-859 auf ihn; gibt der Nachzug
+    // den Riegel bis zur Wartegrenze nicht frei, haelt er an und setzt beim
+    // naechsten Start fort.
     zuruecksetzen()
     const { quellen } = welt()
     let nachzug = null
@@ -395,13 +413,159 @@ if (typeof felderHeilen === "function") {
       if (nachzug !== null) return
       nachzug = await nachzugRiegelNehmenNachRuecklauf({ schritt: 10, frist: 50 })
     })
-    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(), pause })))
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(), pause,
+      riegelTakt: 10, riegelFrist: 50 })))
     t.gleich("Nachzug in der Pause: er bekommt den Riegel", typeof nachzug === "string" && nachzug !== "", true)
     t.gleich("Nachzug in der Pause: der Heillauf haelt an", `${b.grund}|${b.offen}`, "riegel|true")
     t.gleich("Nachzug in der Pause: der Riegel bleibt beim Nachzug", einstellungen[SETTING.nachzugRiegel], nachzug)
     t.gleich("Nachzug in der Pause: der Merker traegt die Fortsetzung",
       String(einstellungen[SETTING.felderGeheilt]).startsWith("9.1.0|"), true)
     t.gleich("Nachzug in der Pause: der Rest wartet auf den naechsten Start", hatSchluessel(quellen.p1), true)
+  }
+
+  /*
+   * stre-T-859: EINE MARKE, DIE EIN NEULADEN LIEGEN LIESS. Sie traegt den
+   * Zweck des Ruecklaufs und laeuft 100 ms nach dem Start ab. Der Lauf wartet
+   * auf ihren Ablauf, uebernimmt sie und heilt in derselben Sitzung zu Ende.
+   * Bis stre-T-859 hielt er mit `riegel` an, und die Heilung rutschte eine
+   * Sitzung weiter (RG-60 auf 30004).
+   */
+  {
+    zuruecksetzen()
+    const { quellen } = welt()
+    einstellungen[SETTING.nachzugRiegel] = `verwaist|${Date.now() - RIEGEL_FRIST_FUER_PRUEFSATZ + 100}|x|fremdflaggen`
+    const { wert: b, zeilen } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: endlichePause(), riegelTakt: 10 })))
+    t.gleich("T-859 verwaiste Marke: der Lauf wartet sie ab und heilt in derselben Sitzung zu Ende",
+      `${b.grund}|${hatSchluessel(quellen)}|${einstellungen[SETTING.felderGeheilt]}`, "gelaufen|false|9.1.0")
+    t.gleich("T-859 verwaiste Marke: die Uebernahme wird gemeldet", zeilen.some((z) => z.includes("Alte Riegelmarke")), true)
+    t.gleich("T-859 verwaiste Marke: der Riegel ist danach frei", einstellungen[SETTING.nachzugRiegel], "")
+  }
+  /*
+   * Gegenwert: ein LEBENDER Nachzug haelt den Riegel und gibt ihn nach 60 ms
+   * frei. Der Lauf ueberholt ihn nicht (nichts geschrieben, solange er haelt)
+   * und heilt danach zu Ende.
+   */
+  {
+    zuruecksetzen()
+    const { protokoll, quellen } = welt()
+    const nachzugMarke = `nachzug|${Date.now()}|x`
+    einstellungen[SETTING.nachzugRiegel] = nachzugMarke
+    let geschriebenWaehrendNachzug = -1
+    setTimeout(() => { geschriebenWaehrendNachzug = protokoll.length; einstellungen[SETTING.nachzugRiegel] = "" }, 60)
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: endlichePause(), riegelTakt: 10 })))
+    t.gleich("T-859 lebender Nachzug: der Lauf schreibt nichts, solange der Nachzug haelt", geschriebenWaehrendNachzug, 0)
+    t.gleich("T-859 lebender Nachzug: danach heilt der Lauf zu Ende",
+      `${b.grund}|${hatSchluessel(quellen)}|${einstellungen[SETTING.felderGeheilt]}`, "gelaufen|false|9.1.0")
+  }
+  /*
+   * ZWEI SPIELLEITUNGEN (stre-T-859): zwei Laeufe in zwei Seiten (zwei frische
+   * Module, je ein eigener Doppellauf-Merker) auf derselben Welt. Sie wechseln
+   * sich unter dem Riegel ab, und keine Scheibe laeuft doppelt: jede
+   * Schreibung (Dokument und Art) kommt genau einmal vor.
+   */
+  {
+    zuruecksetzen()
+    const { protokoll, quellen } = welt()
+    // Jedes Dokument mit Fund und Budget 0: jede Scheibe ist genau ein Dokument
+    // unter dem Riegel. Mit Scheiben ohne Fund warteten beide Laeufe in der
+    // Pause aufeinander, und wer danach schrieb, war Zufall.
+    for (const id of ["a2", "a3", "a4"]) quellen[id].img = MIT(BILD)
+    const [eins, zwei] = [await frisch(), await frisch()]
+    // Die Pause dauert, bis die andere Leitung den Riegel genommen hat (der
+    // eigene ist vor der Pause geloest), hoechstens 1 s. Mit einer festen
+    // Pause von 5 ms holte sich unter Last der erste Lauf den Riegel zurueck,
+    // bevor der wartende nachsah (gemessen: 3 von 6 parallelen Laeufen).
+    const bisAndererHaelt = async () => {
+      const beginn = Date.now()
+      while (einstellungen[SETTING.nachzugRiegel] === "" && Date.now() - beginn < 1000) {
+        await new Promise((weiter) => setTimeout(weiter, 1))
+      }
+    }
+    const lauf = (mod) => bisEnde(mod.felderHeilen({ budgetMs: 0, uhr: uhrJe1000(), pause: endlichePause(bisAndererHaelt), riegelTakt: 1 }))
+    const { wert: [b1, b2] } = await mitschnitt(() => Promise.all([lauf(eins), lauf(zwei)]))
+    const schreibungen = protokoll.map(([id, art]) => `${id}:${art}`)
+    t.gleich("T-859 zwei Leitungen: alles geheilt, der Merker traegt die Fassung",
+      `${hatSchluessel(quellen)}|${einstellungen[SETTING.felderGeheilt]}`, "false|9.1.0")
+    t.gleich("T-859 zwei Leitungen: keine Schreibung doppelt", new Set(schreibungen).size, schreibungen.length)
+    // `riegel` im Bericht heisst: dieser Lauf hat den Riegel genommen, also geschrieben.
+    t.gleich("T-859 zwei Leitungen: beide nehmen abwechselnd den Riegel", `${b1.riegel}|${b2.riegel}`, "true|true")
+    t.gleich("T-859 zwei Leitungen: beide Laeufe enden ohne Fehler, einer gelaufen, einer gelaufen oder erledigt",
+      [b1, b2].every((b) => ["gelaufen", "erledigt"].includes(b.grund) && b.fehler === 0), true)
+  }
+  /*
+   * DIE GEMEINSAME FORTSETZUNG (stre-T-859, Kalt-Review W2). Was eine andere
+   * Leitung in der Pause in den Merker schreibt, bestimmt, wo dieser Lauf
+   * weitermacht, ob er endet und ob ein Fehler erhalten bleibt. In der ersten
+   * Pause steht der eigene Merker auf "9.1.0|1|a3"; die Pause ersetzt ihn
+   * einmal durch den Wert einer gedachten zweiten Leitung.
+   */
+  const inErsterPause = (fn) => { let getan = false; return endlichePause(() => { if (!getan) { getan = true; fn() } }) }
+  {
+    // (a) Die andere Leitung ist schon hinter a3: a3 wird hier nicht geschrieben.
+    zuruecksetzen()
+    const { protokoll, quellen } = welt()
+    quellen.a3.img = MIT(BILD)
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: inErsterPause(() => { einstellungen[SETTING.felderGeheilt] = "9.1.0|1|a4" }) })))
+    t.gleich("T-859 gemeinsame Fortsetzung: der Lauf setzt hinter der Stelle der anderen Leitung an",
+      `${b.grund}|${protokoll.some(([id]) => id === "a3")}`, "gelaufen|false")
+  }
+  {
+    // (b) Die andere Leitung hat die Fassung gesetzt: der Lauf endet, ohne weiter zu schreiben.
+    zuruecksetzen()
+    const { protokoll } = welt()
+    let inPause = -1
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: inErsterPause(() => { inPause = protokoll.length; einstellungen[SETTING.felderGeheilt] = "9.1.0" }) })))
+    t.gleich("T-859 gemeinsame Fortsetzung: fertig gesetzt heisst erledigt, nichts mehr geschrieben",
+      `${b.grund}|${b.offen}|${protokoll.length === inPause}|${einstellungen[SETTING.felderGeheilt]}`, "erledigt|false|true|9.1.0")
+  }
+  {
+    // (c) Waehrend des Wartens am Riegel ist die andere Leitung bis a4 gekommen:
+    // a1, an dem der Lauf wartete, wird nicht noch einmal geschrieben.
+    zuruecksetzen()
+    const { protokoll } = welt()
+    einstellungen[SETTING.nachzugRiegel] = `andere|${Date.now()}|x`
+    setTimeout(() => { einstellungen[SETTING.felderGeheilt] = "9.1.0|1|a4"; einstellungen[SETTING.nachzugRiegel] = "" }, 30)
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: endlichePause(), riegelTakt: 10 })))
+    t.gleich("T-859 gemeinsame Fortsetzung: nach dem Warten setzt der Lauf an der Stelle der anderen Leitung an",
+      `${b.grund}|${protokoll.some(([id]) => id === "a1")}`, "gelaufen|false")
+  }
+  /*
+   * DIE GETEILTE FEHLERKENNUNG (Kalt-Review W1). Hatte die andere Leitung
+   * einen Fehler, beginnt der naechste Start von vorn, auch wenn dieser Lauf
+   * fehlerfrei endet. Vorher setzte er die Fassung, und das Dokument mit dem
+   * Fehler behielt den Schluessel, bis eine neue Fassung kam.
+   */
+  {
+    // (d) Die andere Leitung merkt ihren Fehler mit `|f`.
+    zuruecksetzen()
+    welt()
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: inErsterPause(() => { einstellungen[SETTING.felderGeheilt] = "9.1.0|1|a3|f" }) })))
+    t.gleich("T-859 geteilter Fehler: ein fremdes |f laesst den Merker am Ende leer",
+      `${b.grund}|${b.fehler}|${einstellungen[SETTING.felderGeheilt]}`, "gelaufen|0|")
+  }
+  {
+    // (e) Die andere Leitung hat ihren Lauf mit Fehler beendet und den Merker geleert.
+    zuruecksetzen()
+    welt()
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: inErsterPause(() => { einstellungen[SETTING.felderGeheilt] = "" }) })))
+    t.gleich("T-859 geteilter Fehler: ein fremd geleerter Merker bleibt am Ende leer",
+      `${b.grund}|${b.fehler}|${einstellungen[SETTING.felderGeheilt]}`, "gelaufen|0|")
+  }
+  {
+    // (f) Der eigene Fehler bleibt, wenn die andere Leitung die Fassung setzt.
+    zuruecksetzen()
+    welt({ wirftBei: "a1" })
+    const { wert: b } = await mitschnitt(() => bisEnde(felderHeilen({ budgetMs: 2500, uhr: uhrJe1000(),
+      pause: inErsterPause(() => { einstellungen[SETTING.felderGeheilt] = "9.1.0" }) })))
+    t.gleich("T-859 geteilter Fehler: der eigene Fehler leert den fremd gesetzten Merker",
+      `${b.grund}|${b.fehler > 0}|${einstellungen[SETTING.felderGeheilt]}`, "erledigt|true|")
   }
   {
     zuruecksetzen()

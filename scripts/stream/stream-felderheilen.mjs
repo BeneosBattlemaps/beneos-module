@@ -57,8 +57,20 @@
  * `flaggenUmstellen`, und loest ihn vor jeder Pause. Ein Nachzug, der auf den
  * Ruecklauf wartet (`nachzugRiegelNehmenNachRuecklauf`), sieht alle 2000 ms
  * nach; die Pause ist laenger, also findet er den Riegel darin frei. Der Lauf
- * trifft danach auf den besetzten Riegel, haelt mit `riegel` an und setzt beim
- * naechsten Start fort.
+ * trifft danach auf den besetzten Riegel und WARTET (stre-T-859), bis er nicht
+ * mehr besetzt ist, in Schritten von `PAUSE_MS` auf derselben Wartefunktion
+ * wie der Nachzug (`riegelAbwarten`), hoechstens die Riegelfrist. Danach setzt
+ * er in derselben Sitzung fort. Bis dahin hielt er an und setzte erst beim
+ * naechsten Start fort; eine Marke, die ein Neuladen liegen liess, schob die
+ * Heilung so eine ganze Sitzung weiter (RG-60, stre-T-068 B1). Ist die Frist
+ * um und der Riegel noch besetzt, haelt er wie bisher mit `riegel` an.
+ *
+ * ZWEI SPIELLEITUNGEN TEILEN SICH DEN FORTSCHRITT (stre-T-859). Geschrieben
+ * wird nur unter dem Riegel, und die Fortsetzung steht vor jedem Loesen im
+ * Merker. Nach jeder Pause und jedem Warten liest der Lauf deshalb den Merker
+ * neu und setzt an der Fortsetzung an, die dort steht, auch wenn die andere
+ * Leitung sie geschrieben hat; hat sie die Fassung schon gesetzt, endet er mit
+ * `erledigt`. So laeuft keine Scheibe doppelt.
  *
  * GRENZEN. Kompendien fasst er nicht an: sie zu laden kostet Zeit, und beim
  * Importieren faltet das Netz. HTML und das `src` einer Bildseite bleiben bei
@@ -85,7 +97,7 @@
  * Pruefsatz: `stream-felderheilen.test.mjs`.
  */
 import { MODULE_ID, SETTING, streamKey, weltSammlungen,
-         nachzugRiegelNehmen, nachzugRiegelLoesen, RUECKLAUF_ZWECK } from "./stream-settings.mjs"
+         nachzugRiegelNehmen, nachzugRiegelLoesen, riegelAbwarten, RUECKLAUF_ZWECK } from "./stream-settings.mjs"
 import { heilRechner, eingebetteteFelder } from "./stream-leinwand.mjs"
 import { TOR_IM_TEXT, maskiere } from "./stream-tormaske.mjs"
 
@@ -246,7 +258,7 @@ async function scheibe(lauf, ab) {
  *   pausen:number[], fehlerTexte:{art:string, id:string, text:string}[]}>}
  */
 export async function felderHeilen({ trocken = false, budgetMs = BUDGET_MS, uhr = () => Date.now(),
-  pause = warte, freigeben = () => warte(0) } = {}) {
+  pause = warte, freigeben = () => warte(0), riegelTakt = PAUSE_MS, riegelFrist } = {}) {
   const bericht = { dokumente: 0, stellen: 0, fehler: 0, trocken, offen: false, riegel: false, grund: "",
     scheiben: [], pausen: [], fehlerTexte: [] }
   if (!globalThis.game?.user?.isGM) { bericht.grund = "kein gm"; return bericht }
@@ -260,6 +272,43 @@ export async function felderHeilen({ trocken = false, budgetMs = BUDGET_MS, uhr 
 
   const lauf = { sammlungen: sammlungenDesLaufs(), rechne: heilRechner(), bericht, trocken, budgetMs, uhr,
     freigeben, riegel: { marke: "" } }
+  /*
+   * Die gemeinsame Fortsetzung nach einer Pause oder einem Warten (stre-T-859):
+   * die aus dem Merker, wenn er fuer diese Fassung eine fuehrt, sonst die
+   * eigene. `null` heisst, eine andere Leitung hat die Fassung schon gesetzt.
+   */
+  /*
+   * Die Fehlerkennung ist geteilt wie die Fortsetzung: traegt der Merker
+   * dieser Fassung ein `|f`, oder hat eine andere Leitung ihn nach einem
+   * Fehler geleert, beginnt der naechste Start von vorn, auch wenn dieser
+   * Lauf selbst ohne Fehler blieb.
+   */
+  let fehlerGeteilt = fehlerFrueher
+  let merkerGesehen = !trocken && merker.fassung === fassung && merker.weiter !== null
+  const gemeinsamLesen = () => {
+    const gemeinsam = merkerLesen()
+    if (gemeinsam.fassung === fassung) {
+      merkerGesehen = true
+      if (gemeinsam.fehler) fehlerGeteilt = true
+    } else if (merkerGesehen && gemeinsam.fassung === "") {
+      fehlerGeteilt = true
+    }
+    return gemeinsam
+  }
+  const fortsetzung = (eigene) => {
+    if (trocken) return eigene
+    const gemeinsam = gemeinsamLesen()
+    if (gemeinsam.fassung !== fassung) return eigene
+    if (gemeinsam.fertig) return null
+    return gemeinsam.weiter ?? eigene
+  }
+  const erledigtVonAnderer = async () => {
+    // Ein eigener Fehler darf unter dem fremden Abschluss nicht verschwinden.
+    if (fehlerGeteilt || bericht.fehler > 0) await merkerSetzen("", bericht)
+    bericht.grund = "erledigt"
+    bericht.offen = false
+    return bericht
+  }
   if (!trocken) laufend = true
   try {
     for (;;) {
@@ -268,22 +317,32 @@ export async function felderHeilen({ trocken = false, budgetMs = BUDGET_MS, uhr 
       const ergebnis = await scheibe(lauf, ab)
       bericht.scheiben.push({ ms: Date.now() - t0, dokumente: bericht.dokumente - vorher })
       if (ergebnis.riegelBesetzt) {
-        // Ein anderer Lauf (der Nachzug) hat den Riegel. Die Fortsetzung vor
-        // der letzten Pause steht im Merker; im ersten Durchgang bleibt er.
-        bericht.grund = "riegel"
-        bericht.offen = bericht.scheiben.length > 1
-        return bericht
+        // Ein anderer Lauf hat den Riegel: der Nachzug, eine zweite Leitung
+        // oder eine liegengebliebene Marke. Warten, dann weiter (stre-T-859).
+        const frei = await riegelAbwarten({ schritt: riegelTakt, ...(riegelFrist === undefined ? {} : { frist: riegelFrist }) })
+        if (!frei) {
+          // Die Fortsetzung vor der letzten Pause steht im Merker; im ersten
+          // Durchgang bleibt er.
+          bericht.grund = "riegel"
+          bericht.offen = bericht.scheiben.length > 1
+          return bericht
+        }
+        ab = fortsetzung(ergebnis.weiter)
+        if (!ab) return await erledigtVonAnderer()
+        continue
       }
       if (!ergebnis.weiter) break
       // Die Fortsetzung VOR der Pause: bricht die Welt darin ab, setzt der
       // naechste Start hier an.
       await merkerSetzen(`${fassung}|${ergebnis.weiter[0]}|${ergebnis.weiter[1]}`
-        + `${fehlerFrueher || bericht.fehler > 0 ? "|f" : ""}`, bericht)
+        + `${fehlerGeteilt || bericht.fehler > 0 ? "|f" : ""}`, bericht)
+      merkerGesehen = true
       if (lauf.riegel.marke) { await nachzugRiegelLoesen(lauf.riegel.marke); lauf.riegel.marke = "" }
       const p0 = Date.now()
       await pause(PAUSE_MS)
       bericht.pausen.push(Date.now() - p0)
-      ab = ergebnis.weiter
+      ab = fortsetzung(ergebnis.weiter)
+      if (!ab) return await erledigtVonAnderer()
     }
   } finally {
     if (lauf.riegel.marke) await nachzugRiegelLoesen(lauf.riegel.marke)
@@ -291,8 +350,10 @@ export async function felderHeilen({ trocken = false, budgetMs = BUDGET_MS, uhr 
   }
 
   if (!trocken) {
-    // Ein Fehler irgendwo im Durchgang: der naechste Start beginnt von vorn.
-    await merkerSetzen(fehlerFrueher || bericht.fehler > 0 ? "" : fassung, bericht)
+    // Ein Fehler irgendwo im Durchgang, auch bei einer anderen Leitung: der
+    // naechste Start beginnt von vorn.
+    gemeinsamLesen()
+    await merkerSetzen(fehlerGeteilt || bericht.fehler > 0 ? "" : fassung, bericht)
   }
   bericht.grund = "gelaufen"
   const laengste = bericht.scheiben.reduce((m, x) => Math.max(m, x.ms), 0)
