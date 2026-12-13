@@ -196,6 +196,10 @@ async function scheibe(lauf, ab) {
   const { sammlungen, rechne, bericht, trocken, budgetMs, uhr, freigeben, riegel } = lauf
   const beginn = uhr()
   let frei = beginn
+  // Die Wartezeit der Freigaben gehoert nicht zur Arbeit der Scheibe: bei
+  // voller Ereignisschleife endete die Scheibe sonst frueher, und der Lauf
+  // braucht mehr Durchgaenge (stre-T-866, gleiche Klasse wie stre-T-858).
+  let gewartet = 0
   // Jede Scheibe nimmt mindestens ein Dokument; sonst stuende ein Budget unter
   // der Dauer eines Dokuments fuer immer an derselben Stelle.
   let erstes = true
@@ -208,9 +212,15 @@ async function scheibe(lauf, ab) {
     const anfang = s === ab[0] && ab[1] ? Math.max(0, dokumente.findIndex((d) => d?.id === ab[1])) : 0
     for (let i = anfang; i < dokumente.length; i++) {
       const jetzt = uhr()
-      if (!trocken && !erstes && jetzt - beginn > budgetMs) return { weiter: [s, dokumente[i]?.id ?? ""] }
+      if (!trocken && !erstes && jetzt - beginn - gewartet > budgetMs) return { weiter: [s, dokumente[i]?.id ?? ""] }
       erstes = false
-      if (jetzt - frei > FREIGABE_MS) { await freigeben(); frei = jetzt }
+      if (jetzt - frei > FREIGABE_MS) {
+        await freigeben()
+        // Nach der Freigabe neu messen, sonst zaehlt ihre Dauer in die
+        // naechste Freigabe und ins Budget.
+        frei = uhr()
+        gewartet += frei - jetzt
+      }
       const doc = dokumente[i]
       try {
         const art = doc?.documentName
