@@ -121,12 +121,23 @@ function ensureStyle() {
     }
 
     /* Die Vorschau vor dem Ordnergriff. Bewusst schmucklos: sie hat genau eine
-       Aufgabe, naemlich eine Zahl zu zeigen, bevor Gigabyte fliessen. */
+       Aufgabe, naemlich eine Zahl zu zeigen, bevor Gigabyte fliessen.
+       Grund und Schrift setzt sie selbst (stre-T-857): die Token unten sind
+       fuer dunklen Grund gemacht, und unter einem V1-Dialog erbte der
+       Kartenname Foundrys Schwarz auf Pergament. Seit dem Wechsel auf den
+       Beneos-Bestaetigungsdialog bleibt die Regel, damit die Vorschau in
+       keinem Fenster vom Grund des Fensters abhaengt. */
+    .beneos-offline-vorschau {
+      background: var(--bc-bg-panel); color: var(--bc-text);
+      padding: var(--bc-space-2) var(--bc-space-3); border-radius: var(--bc-edge);
+    }
     .beneos-offline-vorschau .bo-liste {
       list-style: none; margin: 6px 0; padding: 0;
       max-height: 220px; overflow-y: auto;
       scrollbar-width: thin; scrollbar-color: var(--bc-border-control) transparent;
-      border: 1px solid var(--bc-border); border-radius: var(--bc-edge);
+      /* Der Rahmen eines Scrollbereichs ist Nicht-Text und braucht 3:1
+         (stre-T-857); die Haarlinie --bc-border hatte 1.2:1. */
+      border: 1px solid var(--bc-border-control); border-radius: var(--bc-edge);
     }
     .beneos-offline-vorschau .bo-liste li {
       display: flex; justify-content: space-between; gap: 12px;
@@ -198,6 +209,18 @@ function markiere(html) {
   }
 }
 
+/*
+ * Die Ordnerdialoge laufen im Beneos-Bestaetigungsdialog (stre-T-857): Rahmen,
+ * Kopf und Knopfleiste kommen aus `.beneos-confirm` in css/beneos-cloud.css,
+ * die Hauptaktion in Gold. Foundrys V1-Dialog brachte grauen Denim-Rahmen und
+ * graue Knoepfe ("nicht Windows-grau", Betreiberurteil zum Bild von b57a2a31).
+ * Ja und Nein tragen `icon: ""`: DialogV2.confirm setzt sonst Haken und Kreuz
+ * neben die Beschriftung, und Icons neben Text sind verboten (Abnahme zum Bild
+ * von 11f145d5). Ein leerer Wert reicht, Foundry haengt das <i> nur bei einem
+ * wahren `icon` an.
+ */
+const BESTAETIGUNG = ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"]
+
 /**
  * Der Ordner, mit Vorschau vor dem Zugriff.
  *
@@ -213,6 +236,9 @@ function markiere(html) {
  * oder ob er umplanen muss.
  */
 async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
+  // Der Bestaetigungsdialog nimmt dem Inhalt jeden Abstand; Grund, Abstand und
+  // Listenstil kommen nur aus diesem Stil, also vor dem Oeffnen einhaengen.
+  ensureStyle()
   const v = await szenenVorschau(szenen)
   if (!v.karten.length) {
     ui.notifications?.info(localize("BENEOS.Stream.Offline.FolderEmpty",
@@ -258,11 +284,14 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
         "This does not fit your offline quota. Remove other maps first.")}</p>`}
     </div>`
 
-  const bestaetigt = await Dialog.confirm({
-    title: localize(titelSchluessel || "BENEOS.Stream.Offline.FolderTitle",
-      titelErsatz || "Keep this folder offline?"),
+  const bestaetigt = await foundry.applications.api.DialogV2.confirm({
+    window: { title: localize(titelSchluessel || "BENEOS.Stream.Offline.FolderTitle",
+      titelErsatz || "Keep this folder offline?") },
+    classes: BESTAETIGUNG,
     content: inhalt,
-    yes: () => true, no: () => false, defaultYes: false,
+    // Passt der Ordner nicht ins Kontingent, ist Ja gesperrt (Kopfkommentar);
+    // die Wache unten bleibt fuer den Fall, dass Foundry die Sperre nicht kennt.
+    yes: { default: false, disabled: !v.passt, icon: "" }, no: { default: true, icon: "" },
   })
   if (!bestaetigt) return
   if (!v.passt) return   // Der Knopf laesst sich klicken, die Grenze bleibt.
@@ -297,15 +326,17 @@ async function ordnerFreigeben(szenen, { titelSchluessel, titelErsatz } = {}) {
   const v = await szenenVorschau(szenen)
   const dran = v.karten.filter(k => k.zugesagt)
   if (!dran.length) return
+  ensureStyle()
 
   const bytes = dran.reduce((s, k) => s + (Number(k.bytes) || 0), 0)
-  const bestaetigt = await Dialog.confirm({
-    title: localize(titelSchluessel || "BENEOS.Stream.Offline.ReleaseFolderTitle",
-      titelErsatz || "Remove offline data?"),
-    content: `<p>${formatiere("BENEOS.Stream.Offline.ReleaseFolderBody",
+  const bestaetigt = await foundry.applications.api.DialogV2.confirm({
+    window: { title: localize(titelSchluessel || "BENEOS.Stream.Offline.ReleaseFolderTitle",
+      titelErsatz || "Remove offline data?") },
+    classes: BESTAETIGUNG,
+    content: `<div class="beneos-offline-vorschau"><p>${formatiere("BENEOS.Stream.Offline.ReleaseFolderBody",
       { n: dran.length, size: menge(bytes) },
-      "{n} maps ({size}) will be removed from this browser. They keep streaming as before.")}</p>`,
-    yes: () => true, no: () => false, defaultYes: false,
+      "{n} maps ({size}) will be removed from this browser. They keep streaming as before.")}</p></div>`,
+    yes: { default: false, icon: "" }, no: { default: true, icon: "" },
   })
   if (!bestaetigt) return
 
