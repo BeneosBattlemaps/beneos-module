@@ -80,6 +80,23 @@ function formatiere(key, werte, fallback) {
   return String(fallback).replace(/\{(\w+)\}/g, (_, n) => String(werte?.[n] ?? ""))
 }
 
+/**
+ * Der Einleitungssatz des Ordnerdialogs, Einzahl und Mehrzahl getrennt
+ * (stre-T-870). Bis dahin las ein Ordner mit einer Karte "1 maps will be
+ * fetched".
+ *
+ * Dasselbe Muster wie `BENEOS.Cloud.Update.IntroDetail` und
+ * `...IntroDetailPlural` in beneos_cloud.js: der Grundschluessel traegt die
+ * Einzahl, der mit `Plural` jede andere Zahl. Sprachen mit mehr als zwei Formen
+ * (pl, cs, ru) bekommen damit nur zwei; ihre Mehrzahl steht in der Form, die
+ * fuer fuenf und mehr gilt.
+ */
+export function ordnerEinleitung(n) {
+  return n === 1
+    ? formatiere("BENEOS.Stream.Offline.FolderIntro", { n }, "{n} map will be fetched for offline use.")
+    : formatiere("BENEOS.Stream.Offline.FolderIntroPlural", { n }, "{n} maps will be fetched for offline use.")
+}
+
 let stilGesetzt = false
 
 /**
@@ -256,12 +273,9 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
     hinweise.push(formatiere("BENEOS.Stream.Offline.FolderAlready", { n: v.schonDa },
       "{n} of them are already offline and cost nothing more."))
   }
-  if (v.kreaturBytes > 0) {
-    // Kreaturen stehen neben der Summe, nicht darin: sie zaehlen nicht aufs
-    // Offline-Kontingent (Betreiberentscheid 04.12.2026, stre-T-844).
-    hinweise.push(formatiere("BENEOS.Stream.Offline.FolderCreatures", { size: menge(v.kreaturBytes) },
-      "Plus about {size} for the creatures on these maps. They do not count toward your offline quota."))
-  }
+  // Kein Hinweis zu den Kreaturen: sie kosten kein Kontingent und werden still
+  // mitgeladen (Betreiberentscheide 04.12. und 05.12.2026, stre-T-844 und
+  // stre-T-870). Die Vorschau rechnet die Kreaturen weiter, der Dialog nennt sie nicht.
   if (v.ohneKarte > 0) {
     // Szenen ohne bekannte Karte sind der Normalfall bei allem, was nicht von
     // Beneos kommt. Sie zu verschweigen liesse den Spielleiter raten, warum
@@ -272,8 +286,7 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
 
   const inhalt = `
     <div class="beneos-offline-vorschau">
-      <p>${formatiere("BENEOS.Stream.Offline.FolderIntro", { n: v.offen },
-        "{n} maps will be fetched for offline use.")}</p>
+      <p>${ordnerEinleitung(v.offen)}</p>
       <ul class="bo-liste">${zeilen}</ul>
       <p class="bo-summe">
         <strong>${menge(v.bytes)}</strong>
