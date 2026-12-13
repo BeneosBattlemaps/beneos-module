@@ -860,6 +860,7 @@
   "BENEOS.Cloud.Notification.ImportingBattlemap": "Importuji battlemapu z Beneos Cloud.",
   "BENEOS.Cloud.Notification.ImportErrorToken": "Chyba při importu tokenu z Beneos Cloud.",
   "BENEOS.Cloud.Notification.InstallFailed": "Instalace {name} se nezdařila. Nic nebylo nainstalováno. Zkus to znovu, a pokud selhání pokračuje, kontaktuj podporu a uveď tento název.",
+  "BENEOS.Cloud.Notification.CreatureNotAvailable": "{name} zatím není k dispozici. Nic nebylo nainstalováno. Zkus to znovu později.",
   "BENEOS.Cloud.Notification.RefusedWhich": "Týká se: {name}.",
   "BENEOS.Cloud.Notification.TopDownMissing": "Beneos: varianta Top-Down není pro {name} dostupná, přepínám na 2.5D. Přeinstaluj tento token, aby se stáhla z cloudu.",
   "BENEOS.Cloud.Notification.UploadFailed": "Beneos: nahrávání {filename} selhalo, soubor neskončil na disku. Zkontroluj oprávnění a volné místo v datové složce Foundry a přeinstaluj.",
