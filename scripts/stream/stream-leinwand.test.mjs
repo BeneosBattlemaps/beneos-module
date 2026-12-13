@@ -35,7 +35,7 @@ import {
   schluesselfreiAdresse,
   SETTING,
 } from "./stream-settings.mjs"
-import { LEINWAND_FELDER, leinwandFelder, installStreamLeinwand, heilRechner } from "./stream-leinwand.mjs"
+import { LEINWAND_FELDER, leinwandFelder, installStreamLeinwand, heilRechner, zeichenNachziehen } from "./stream-leinwand.mjs"
 import { MODULE_ID } from "./stream-settings.mjs"
 
 const GATE = "https://gate2.beneos.stream"
@@ -461,6 +461,47 @@ console.log("Die Huelle um prepareBaseData")
     sz.thumb, MIT)
   gleich("Szene wie Foundry 14: die veralteten Getter werden nicht gelesen", sz.zugriffe, 0)
 
+  /*
+   * DER NACHZUG DES ZEICHENS (stre-T-860, Befund B3 aus stre-T-068). Unter
+   * Foundry 14 meldete `zeichenNachziehen` die Verfallswarnungen
+   * Scene#background und Scene#foreground: es reichte die volle Feldliste
+   * an `leinwandFelder`, nicht die des Schemas. Zwei Werte, nach Faehigkeit
+   * verzweigt wie stre-T-850 (`sceneBackgroundSrcs`): die Szene wie Foundry 14
+   * liest die Getter nie und zieht die Stufe nach, die Szene wie Foundry 13
+   * mit beiden Feldern im Schema bleibt wie bisher.
+   */
+  {
+    class Stufe {
+      static schema = schema(["background", "foreground"])
+      constructor(src) { this.background = { src }; this.foreground = { src } }
+    }
+    class Szene13 {
+      static schema = schema(["background", "foreground", "thumb"])
+      constructor(src) { this.background = { src }; this.foreground = src; this.thumb = src }
+    }
+    const altSzenen = game.scenes, altLevel = CONFIG.Level, altSzeneKlasse = CONFIG.Scene
+    CONFIG.Level = { documentClass: Stufe }
+    const sz14 = new Szene14(OHNE, OHNE)
+    sz14.thumb = OHNE
+    sz14.levels = [new Stufe(OHNE)]
+    game.scenes = [sz14]
+    zeichenNachziehen()
+    gleich("Nachzug, Szene wie Foundry 14: die veralteten Getter werden nicht gelesen", sz14.zugriffe, 0)
+    gleich("Nachzug, Szene wie Foundry 14: der Hintergrund der Stufe wird nachgezogen", sz14.levels[0].background.src, MIT)
+    gleich("Nachzug, Szene wie Foundry 14: der Vordergrund der Stufe wird nachgezogen", sz14.levels[0].foreground.src, MIT)
+    gleich("Nachzug, Szene wie Foundry 14: das Vorschaubild wird nachgezogen", sz14.thumb, MIT)
+    CONFIG.Scene = { documentClass: Szene13 }
+    delete CONFIG.Level
+    const sz13 = new Szene13(OHNE)
+    game.scenes = [sz13]
+    zeichenNachziehen()
+    gleich("Nachzug, Gegenwert Szene wie Foundry 13: Hintergrund wie bisher nachgezogen", sz13.background.src, MIT)
+    gleich("Nachzug, Gegenwert Szene wie Foundry 13: Vordergrund wie bisher nachgezogen", sz13.foreground, MIT)
+    game.scenes = altSzenen
+    CONFIG.Scene = altSzeneKlasse
+    if (altLevel) CONFIG.Level = altLevel
+  }
+
   const altScenes = game.scenes
   game.scenes = [k]
   const feuere = (key) => { for (const f of haken.updateSetting ?? []) f({ key }) }
@@ -783,7 +824,7 @@ console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
  * Von Hand nachgezogen, siehe Kopf. Weicht die gezaehlte Zahl ab, ist der Lauf
  * mittendrin gestorben oder ein Block ist still weggefallen.
  */
-const ERWARTET = 230
+const ERWARTET = 236
 if (aussagen !== ERWARTET) {
   console.log(`ROT  erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)
