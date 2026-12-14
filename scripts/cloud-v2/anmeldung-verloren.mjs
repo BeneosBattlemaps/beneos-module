@@ -36,3 +36,20 @@ export function anmeldungVerloren({ hatteZugang, foundryId, gemeldetFuer }) {
   if (gemeldetFuer === foundryId) return { hinweis: null, merken: null }
   return { hinweis: "ohne", merken: foundryId }
 }
+
+/**
+ * Ob eine beantwortete Anfrage sagt, dass die Cloud diese Foundry-Kennung
+ * nicht kennt (MO-142). check=1 antwortet "User not found in Beneos Cloud",
+ * get_content, get_token, get_item und get_spell "User not found"
+ * (foundry-manager.php). Eine solche Antwort allein entzieht noch nichts: das
+ * Modul fragt dann frisch mit check=1 nach (BeneosCloud.bindungPruefen).
+ *
+ * Until clou-T-853, a server-side failure in the quarantine check also answers
+ * 'User not found'; the client cannot tell it apart. MO-140 switches to reason binding_lost.
+ *
+ * @param {object|null|undefined} daten  die JSON-Antwort der Cloud
+ * @returns {boolean}
+ */
+export function anmeldungUnbekannt(daten) {
+  return String(daten?.information || "").startsWith("User not found")
+}
