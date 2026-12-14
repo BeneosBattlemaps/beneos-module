@@ -86,12 +86,35 @@ const git = (...a) => execFileSync("git", ["-C", WURZEL, ...a], { encoding: "utf
  * nicht pruefbar war, auch wenn andere Befunde haben; ohne den Blick auf ihre
  * Zaehlzeile hiess das "nicht gemessen", und die Marke trug kein Rot
  * (erster voller Lauf MO-086: Befunde 7, nicht pruefbar 3).
+ *
+ * Ein Anker mit falscher Trefferzahl im Baum ist rot (stre-T-852): Die Bank
+ * meldet ihn als nicht pruefbar, gemeint ist aber ein Defekt der Bank selbst.
+ * So blieb S071 nach 24b21385 still, die Marke trug nur "nicht gemessen".
+ * Die Form der Zeile kommt aus `ersetze()` in tools/lib/ersetze.mjs, der
+ * Kopf ist S<n> (Stream-Bank), B<n> (Bench-Bank) oder "Aufruf ..." mit
+ * "Gegenprobe:" (Aufrufprobe der Bench-Bank). Fehlt ein Anker nur im alten
+ * Stand, sagt das ueber den Baum nichts; das bleibt nicht gemessen.
  */
+const ANKERFEHLER = /^\s*NICHT PRUEFBAR (?:[SB]\d+ [^:\n]*: (?!im alten Stand )|Aufruf [^:\n]*: Gegenprobe: )[^:\n]+: (?:Anker \d+x statt \d+x|soll neu entstehen, liegt aber schon)/m
+
 export function urteil(art, rc, aus = "") {
   if (rc === 0) return "ok"
   if (art === "bank" && /\bBefunde [1-9]\d*/.test(aus)) return "rot"
+  if (art === "bank" && ANKERFEHLER.test(aus)) return "rot"
   if (rc === 2 && art !== "hart") return "nicht gemessen"
   return "rot"
+}
+
+/**
+ * Der Eintrag eines roten Satzes in der Marke. Bei einer Bank die Zaehlzeile
+ * und, falls vorhanden, der erste Ankerfehler: "Befunde 0" allein erklaert
+ * kein Rot (stre-T-852, Kalt-Review).
+ */
+export function rotEintrag(satz, art, rc, aus = "") {
+  if (art !== "bank") return `${satz}: Austritt ${rc}`
+  const zaehl = (/Befunde \d+, nicht pruefbar \d+/.exec(aus) ?? [""])[0]
+  const anker = (ANKERFEHLER.exec(aus)?.[0] ?? "").trim().replace(/^NICHT PRUEFBAR /, "")
+  return `${satz}: Austritt ${rc} (${zaehl})${anker ? `; ${anker}` : ""}`
 }
 
 /**
@@ -213,7 +236,7 @@ function hauptprogramm(argv) {
     }
     const u = urteil(art, rc, aus)
     const sek = ((Date.now() - s0) / 1000).toFixed(1)
-    if (u === "rot") rot.push(`${satz}: Austritt ${rc}${art === "bank" ? ` (${(/Befunde \d+, nicht pruefbar \d+/.exec(aus) ?? [""])[0]})` : ""}`)
+    if (u === "rot") rot.push(rotEintrag(satz, art, rc, aus))
     if (u === "nicht gemessen") nichtGemessen.push(satz)
     for (const b of befunde) rot.push(`Lesemenge: ${b}`)
     melde(`${u === "ok" && !befunde.length ? "ok   " : u === "nicht gemessen" ? "N.G. " : "ROT  "} ${satz} (${sek} s)`)

@@ -349,6 +349,31 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
     rg.urteil("bank", 2, "1274.1 s, Befunde 7, nicht pruefbar 3"), "rot")
   p.gleich("Gegenwert: eine Bank nur mit nicht pruefbaren Sabotagen ist nicht gemessen",
     rg.urteil("bank", 2, "12.0 s, Befunde 0, nicht pruefbar 1"), "nicht gemessen")
+  // stre-T-852: S071 brach mit 24b21385 still, die Bank meldete den Anker nur
+  // als nicht pruefbar. Ein Anker mit falscher Zahl im Baum ist ein Defekt der
+  // Bank, kein fehlender Messwert. Die Fehlertexte kommen aus ersetze()
+  // selbst, damit eine neue Form dort diese Proben rot macht.
+  const { ersetze } = await import(pathToFileURL(join(HIER, "..", "lib", "ersetze.mjs")).href)
+  const fehl0 = ersetze(() => "a", [["scripts/stream/stream-offline.mjs", "streamBase, VIDEO_EXT", ""]], () => true).fehler
+  const fehl2 = ersetze(() => "x x", [["tools/pruefe-beta-zip.mjs", "x", ""]], () => true).fehler
+  const fehlNeu = ersetze(() => "", [["tools/x.mjs", null, ""]], () => true).fehler
+  const ankerZeile = (kopf, fehler) => `  NICHT PRUEFBAR ${kopf}: ${fehler}\n12.0 s, Befunde 0, nicht pruefbar 1`
+  p.gleich("eine Stream-Bank mit einem Anker 0x statt 1x ist rot, nicht ungemessen",
+    rg.urteil("bank", 2, ankerZeile("S071 geteilt", fehl0)), "rot")
+  p.gleich("eine Bench-Bank mit einem Anker 2x statt 1x ist rot",
+    rg.urteil("bank", 2, ankerZeile("B12 paket-grenze", fehl2)), "rot")
+  p.gleich("eine Aufrufprobe, deren Gegenprobe-Anker 0x trifft, ist rot",
+    rg.urteil("bank", 2, ankerZeile("Aufruf v15-globale --foundry <LEER>", `Gegenprobe: ${fehl0}`)), "rot")
+  p.gleich("Gegenwert: eine getoetete Aufrufprobe ist nicht gemessen",
+    rg.urteil("bank", 2, ankerZeile("Aufruf v15-globale --foundry <LEER>", "Gegenprobe: getoetet nach 60 s")), "nicht gemessen")
+  p.gleich("eine Neuanlage auf eine liegende Datei ist rot",
+    rg.urteil("bank", 2, ankerZeile("S900 neu", fehlNeu)), "rot")
+  p.gleich("Gegenwert: ein Anker, der nur im alten Stand fehlt, ist nicht gemessen",
+    rg.urteil("bank", 2, ankerZeile("S071 geteilt", `im alten Stand ${fehl0}`)), "nicht gemessen")
+  p.gleich("der rote Eintrag der Marke nennt den Ankerfehler",
+    rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 2, ankerZeile("S071 geteilt", fehl0)).includes("S071 geteilt: scripts/stream/stream-offline.mjs: Anker 0x statt 1x"), true)
+  p.gleich("Gegenwert: ohne Ankerfehler traegt der Eintrag nur die Zaehlzeile",
+    rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 1, "5.0 s, Befunde 1, nicht pruefbar 0"), "tools/stream-sabotagen.mjs: Austritt 1 (Befunde 1, nicht pruefbar 0)")
   p.gleich("das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende",
     rg.auszug("bank", ["  BEFUND S1 a: x", ...Array(20).fill("  ok y"), "Befunde 1, nicht pruefbar 0"].join("\n")).includes("  BEFUND S1 a: x"), true)
   // MO-090: Die gemeinsame Marke liest die Pruefzeit-Wache, sie gehoert allein
