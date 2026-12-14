@@ -4,6 +4,11 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
+### Unreleased
+
+**Fixed**
+- Fixed: When Beneos Cloud cannot deliver a creature, item, spell or creature PDF right now, you now see a clear message instead of a generic error.
+
 ### 14.5.0-beta.13 # 2026-12-05
 
 Everything from the customer line up to 14.4.14 is now in the beta.
