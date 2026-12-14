@@ -817,10 +817,10 @@ export class BeneosNativeBattlemapInstaller {
     // gewoehnliche Fehlerbehandlung zustaendig, die nach dem ersten
     // fehlgeschlagenen Abruf greift.
     if (navigator.onLine === false) {
-      const satz = game.i18n?.localize?.("BENEOS.InstallNoNetwork")
-      const text = (satz && satz !== "BENEOS.InstallNoNetwork")
-        ? satz
-        : `Beneos: "${this.label || this.packageId}" cannot be installed, there is `
+      const label = this.label || this.packageId
+      const text = game.i18n?.has?.("BENEOS.InstallNoNetwork")
+        ? game.i18n.format("BENEOS.InstallNoNetwork", { label })
+        : `Beneos: "${label}" cannot be installed, there is `
           + "no network connection. Nothing was written to your world.";
       ui.notifications?.warn?.(text)
       console.debug(`Beneos Installer | ${this.packageId}: aborted before start, browser reports no network`)

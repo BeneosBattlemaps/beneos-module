@@ -1020,7 +1020,10 @@ export class BeneosRepairDialog {
       ui.notifications?.warn(`Beneos Asset Repair | entity not found: ${target.type}:${target.id}`);
       return false;
     }
-    const confirmKey = `BENEOS.AssetWatcher.Repair.ConfirmDelete${target.type === "JournalEntry" ? "Journal" : target.type}`;
+    // The language files name two types shorter than Foundry does (MO-151):
+    // ConfirmDeleteJournal and ConfirmDeleteTable. Other types use their name.
+    const suffix = { JournalEntry: "Journal", RollTable: "Table" }[target.type] ?? target.type;
+    const confirmKey = `BENEOS.AssetWatcher.Repair.ConfirmDelete${suffix}`;
     const ok = await this._confirm(confirmKey, { name: target.name }, "fa-trash-alt");
     if (!ok) return false;
     if (!_wasDeleted(await doc.delete(), doc.id)) return _notApplied(data.fileName);

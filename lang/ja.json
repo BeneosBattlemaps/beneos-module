@@ -247,6 +247,8 @@
   "BENEOS.Cloud.Bmap.PoiInstall.NotFound": "このリリースはまだBENEOSクラウドのカタログにありません。クラウドブラウザを開きます。",
   "BENEOS.Cloud.Bmap.Install.UntitledPage": "無題のページ {n}",
   "BENEOS.Cloud.Bmap.PoiInstall.NoAccess": "このリリースをインストールするには、有効な Beneos Battlemaps メンバーシップが必要です。",
+  "BENEOS.Cloud.Bmap.PoiInstall.NoNetwork": "この目的地はまだインストールされておらず、ネットワークに接続されていないため取得できません。接続し直してから、もう一度ピンをクリックしてください。",
+  "BENEOS.InstallNoNetwork": "Beneos: ネットワークに接続されていないため「{label}」をインストールできません。ワールドには何も書き込まれていません。",
   "BENEOS.Cloud.Bmap.PoiInstall.InstallerMissing": "BENEOSインストーラーの準備ができていません。少し待ってから再度お試しください。",
   "BENEOS.Cloud.Bmap.PoiInstall.WindowMissing": "BENEOSクラウドウィンドウを利用できません。",
   "BENEOS.Cloud.Bmap.Release.UnlockCta": "ロック解除",
