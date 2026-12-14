@@ -8,6 +8,9 @@
  * Der Dialog baut den Schluessel aus dem Dokumenttyp, en.json fuehrt die
  * Tabelle aber als ConfirmDeleteTable. Geprueft wird fuer jeden Typ, den der
  * Dialog loeschen kann, dass der Schluessel in jeder Sprachdatei steht.
+ *
+ * Die Probe nennt lang/ woertlich im new URL(); tools/haken/betroffen.mjs
+ * waehlt sie deshalb bei jeder Sprachdatei und beim Dialog.
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -78,11 +81,15 @@ async function schluesselFuer(entityType) {
 const fehltIn = (key) => Object.keys(sprachen).filter((l) => !(key in sprachen[l]))
 
 // Die Typen, die _resolveDoc aufloest, also alle, die der Dialog loeschen kann.
-const LOESCHBAR = ["Scene", "Actor", "JournalEntry", "Playlist", "RollTable"]
+// Aus dem Quelltext gelesen: ein neuer Typ dort laeuft hier ohne Handpflege mit.
+const quelle = readFileSync(new URL("./beneos-asset-repair-dialog.js", import.meta.url), "utf8")
+const rumpf = quelle.slice(quelle.indexOf("static _resolveDoc("))
+const LOESCHBAR = [...rumpf.slice(0, rumpf.indexOf("\n  static ", 1)).matchAll(/case "(\w+)":/g)].map((m) => m[1])
 
 test("Gegenprobe: die Pruefung erkennt einen fehlenden Schluessel", () => {
   assert.equal(Object.keys(sprachen).length >= 14, true, "alle Sprachdateien geladen")
   assert.deepEqual(fehltIn("BENEOS.AssetWatcher.Repair.ConfirmDeleteGibtEsNicht").length, Object.keys(sprachen).length)
+  assert.ok(LOESCHBAR.length >= 5 && LOESCHBAR.includes("RollTable"), `Typen aus _resolveDoc: ${LOESCHBAR}`)
 })
 
 for (const typ of LOESCHBAR) {
@@ -94,9 +101,17 @@ for (const typ of LOESCHBAR) {
   })
 }
 
-test("RollTable: der Kunde liest den Satz zur Rolltabelle, nicht den Schluessel", async () => {
-  const key = await schluesselFuer("RollTable")
-  const text = game.i18n.format(key, { name: "Wild Magic" })
-  assert.doesNotMatch(text, /BENEOS\./)
-  assert.match(text, /roll table/)
+test("RollTable: der Kunde liest im Dialog den Satz zur Rolltabelle, nicht den Schluessel", async () => {
+  // Die echte _confirm laeuft; der Dialog merkt sich seinen Inhalt und lehnt ab.
+  const vorher = globalThis.Dialog
+  let inhalt = null
+  globalThis.Dialog = class { constructor(opts) { this.opts = opts } render() { inhalt = this.opts.content; this.opts.buttons.no.callback() } }
+  try {
+    const ok = await BeneosRepairDialog._actionDeleteEntity({ entityType: "RollTable", entityId: "d1", entityName: "Wild Magic" })
+    assert.equal(ok, false)
+  } finally { globalThis.Dialog = vorher }
+  assert.ok(inhalt, "Bestaetigung gezeigt")
+  assert.doesNotMatch(inhalt, /BENEOS\./)
+  assert.match(inhalt, /roll table/)
+  assert.match(inhalt, /Wild Magic/)
 })

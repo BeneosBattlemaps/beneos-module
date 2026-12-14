@@ -52,10 +52,6 @@ const _kindLabel = (kind) =>
 const _entityTypeLabel = (type) =>
   _l(`BENEOS.AssetWatcher.Dialog.EntityType.${type}`, type);
 
-// Suffix of BENEOS.AssetWatcher.Repair.ConfirmDelete<suffix> per document
-// type; a type missing here uses its own name.
-const CONFIRM_DELETE_SUFFIX = { JournalEntry: "Journal", RollTable: "Table" };
-
 const _scopeLabel = (scope) =>
   scope === "scene"
     ? _l("BENEOS.AssetWatcher.Repair.ScopeValueScene", "this scene")
@@ -801,8 +797,10 @@ export class BeneosRepairDialog {
       ui.notifications?.warn(`Beneos Asset Repair | entity not found: ${target.type}:${target.id}`);
       return false;
     }
-    // The language files name two types shorter than Foundry does (MO-151).
-    const confirmKey = `BENEOS.AssetWatcher.Repair.ConfirmDelete${CONFIRM_DELETE_SUFFIX[target.type] ?? target.type}`;
+    // The language files name two types shorter than Foundry does (MO-151):
+    // ConfirmDeleteJournal and ConfirmDeleteTable. Other types use their name.
+    const suffix = { JournalEntry: "Journal", RollTable: "Table" }[target.type] ?? target.type;
+    const confirmKey = `BENEOS.AssetWatcher.Repair.ConfirmDelete${suffix}`;
     const ok = await this._confirm(confirmKey, { name: target.name }, "fa-trash-alt");
     if (!ok) return false;
     await doc.delete();
