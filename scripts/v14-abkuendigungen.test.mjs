@@ -297,3 +297,64 @@ test("Praefix: v14-Szene liest den Praefix an der Startebene, nicht an firstLeve
     delete globalThis.game
   }
 })
+
+/*
+ * stre-T-850: Die Erkennung des Praefix las nur die Startebene. Gemessen am
+ * 05.12.2026 in v14 14.371 (Wegwerf-Ablage, Stand 76b6da4f): Startebene ohne
+ * Bild, zweite Ebene mit Beneos-Karte, Ergebnis "", die Reparatur faellt aus.
+ * Jede Ebene ist ein Zeugnis dafuer, wo die Assets liegen; die Startebene geht
+ * vor, damit Fall B (Startebene != firstLevel) bleibt, wie er ist.
+ */
+const EBENEN = new URL("./beneos-scene-levels.mjs", import.meta.url)
+
+test("Praefix: Startebene ohne Bild, zweite Ebene mit Karte liefert deren Praefix (stre-T-850)", async () => {
+  hooksAttrappe()
+  const { szene, zaehler } = ebenenReparaturSzene([
+    { id: "haupt", sort: 0, bg: null },
+    { id: "zwei", sort: 1, bg: "a2/beneos_assets/beneos_battlemaps/x.webp" }
+  ], "haupt")
+  globalThis.game = { actors: [], scenes: [szene] }
+  try {
+    const { beneosGetAssetPrefix } = await import(`${PFAD.href}?t850a`)
+    assert.equal(beneosGetAssetPrefix(), "a2/")
+    assert.equal(zaehler.zugriffe, 0, "Scene#background darf unter v14 nicht gelesen werden")
+  } finally {
+    delete globalThis.game
+  }
+})
+
+test("Praefix: tragen zwei Ebenen ein Praefix, gewinnt die Startebene (stre-T-850)", async () => {
+  hooksAttrappe()
+  const { szene, zaehler } = ebenenReparaturSzene([
+    { id: "erd", sort: 0, bg: "erd/beneos_assets/a.webp" },
+    { id: "kel", sort: 1, bg: "kel/beneos_assets/b.webp" }
+  ], "kel")
+  globalThis.game = { actors: [], scenes: [szene] }
+  try {
+    const { beneosGetAssetPrefix } = await import(`${PFAD.href}?t850b`)
+    assert.equal(beneosGetAssetPrefix(), "kel/")
+    assert.equal(zaehler.zugriffe, 0)
+  } finally {
+    delete globalThis.game
+  }
+})
+
+test("Ebenen-Helfer: sceneBackgroundSrcs weicht ueber die Faehigkeit, nie ueber Scene#background in v14 (stre-T-850)", async () => {
+  const { sceneBackgroundSrcs } = await import(EBENEN.href)
+  // v13: keine Ebenen, der Hintergrund liegt auf der Szene.
+  assert.deepEqual(sceneBackgroundSrcs({ background: { src: "v13.webp" } }), ["v13.webp"])
+  // Nur eine Startebene ohne Sammlung (Form der Attrappe v14Szene).
+  const { szene: eine, zaehler: z1 } = v14Szene("eine.webp")
+  assert.deepEqual(sceneBackgroundSrcs(eine), ["eine.webp"])
+  assert.equal(z1.zugriffe, 0)
+  // Mehrere Ebenen: Startebene zuerst, danach nach sort.
+  const { szene: viele, zaehler: z2 } = ebenenReparaturSzene([
+    { id: "a", sort: 0, bg: "a.webp" },
+    { id: "b", sort: 1, bg: null },
+    { id: "c", sort: 2, bg: "c.webp" }
+  ], "c")
+  assert.deepEqual(sceneBackgroundSrcs(viele), ["c.webp", "a.webp", null])
+  assert.equal(z2.zugriffe, 0)
+  // Ohne Szene: leer, kein Wurf.
+  assert.deepEqual(sceneBackgroundSrcs(null), [])
+})

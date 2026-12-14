@@ -387,19 +387,6 @@ export class BeneosUtility {
       }
     })
 
-    // Server-time cursor for delta content fetches. Stored as Unix
-    // seconds (from the server's clock, returned in the get_content
-    // response). Empty/0 = first run, full catalog fetch; non-zero =
-    // next fetch only asks for assets updated since this timestamp.
-    // Client-scoped because each Foundry instance fetches independently.
-    game.settings.register(BeneosUtility.moduleID(), 'beneos-cloud-last-content-fetch-server-time', {
-      name: 'Beneos Cloud delta-fetch cursor (server time)',
-      scope: 'client',
-      config: false,
-      type: Number,
-      default: 0
-    })
-
     // Stage 13a: hidden Creator-Mode toggle for the Beneos design team.
     // When enabled, prototypeToken-Scale-Änderungen on Beneos creatures
     // get auto-persisted into flags.world.beneos.rendering via the
@@ -1248,6 +1235,8 @@ export class BeneosUtility {
   /********************************************************************************** */
   /* V14: the Level the scene opens on (initialLevel), so reading and writing  */
   /* always hit the same Level. V13 has no levels and keeps it on the scene.    */
+  /* Deliberately not every Level: a question any Level can answer (asset      */
+  /* prefix) uses sceneBackgroundSrcs instead (stre-T-850).                     */
   static getSceneBackgroundSrc(scene) {
     const main = sceneMainLevel(scene);
     if (main) return main.background?.src;

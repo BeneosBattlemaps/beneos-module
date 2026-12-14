@@ -35,7 +35,7 @@ import {
   schluesselfreiAdresse,
   SETTING,
 } from "./stream-settings.mjs"
-import { LEINWAND_FELDER, leinwandFelder, installStreamLeinwand } from "./stream-leinwand.mjs"
+import { LEINWAND_FELDER, leinwandFelder, installStreamLeinwand, heilRechner, zeichenNachziehen } from "./stream-leinwand.mjs"
 import { MODULE_ID } from "./stream-settings.mjs"
 
 const GATE = "https://gate2.beneos.stream"
@@ -418,6 +418,8 @@ console.log("Die Huelle um prepareBaseData")
   let resets = 0
   class Kachel {
     static schema = schema(["texture"])
+    // Wie in Foundry: das Neuableiten (stre-T-834) waehlt die Felder nach der Art.
+    get documentName() { return "Tile" }
     constructor(src) { this._source = { texture: { src } } }
     prepareBaseData() { this.texture = { src: this._source.texture.src } }
     reset() { resets++; this.prepareBaseData() }
@@ -459,15 +461,60 @@ console.log("Die Huelle um prepareBaseData")
     sz.thumb, MIT)
   gleich("Szene wie Foundry 14: die veralteten Getter werden nicht gelesen", sz.zugriffe, 0)
 
+  /*
+   * DER NACHZUG DES ZEICHENS (stre-T-860, Befund B3 aus stre-T-068). Unter
+   * Foundry 14 meldete `zeichenNachziehen` die Verfallswarnungen
+   * Scene#background und Scene#foreground: es reichte die volle Feldliste
+   * an `leinwandFelder`, nicht die des Schemas. Zwei Werte, nach Faehigkeit
+   * verzweigt wie stre-T-850 (`sceneBackgroundSrcs`): die Szene wie Foundry 14
+   * liest die Getter nie und zieht die Stufe nach, die Szene wie Foundry 13
+   * mit beiden Feldern im Schema bleibt wie bisher.
+   */
+  {
+    class Stufe {
+      static schema = schema(["background", "foreground"])
+      constructor(src) { this.background = { src }; this.foreground = { src } }
+    }
+    class Szene13 {
+      static schema = schema(["background", "foreground", "thumb"])
+      constructor(src) { this.background = { src }; this.foreground = src; this.thumb = src }
+    }
+    const altSzenen = game.scenes, altLevel = CONFIG.Level, altSzeneKlasse = CONFIG.Scene
+    CONFIG.Level = { documentClass: Stufe }
+    const sz14 = new Szene14(OHNE, OHNE)
+    sz14.thumb = OHNE
+    sz14.levels = [new Stufe(OHNE)]
+    game.scenes = [sz14]
+    zeichenNachziehen()
+    gleich("Nachzug, Szene wie Foundry 14: die veralteten Getter werden nicht gelesen", sz14.zugriffe, 0)
+    gleich("Nachzug, Szene wie Foundry 14: der Hintergrund der Stufe wird nachgezogen", sz14.levels[0].background.src, MIT)
+    gleich("Nachzug, Szene wie Foundry 14: der Vordergrund der Stufe wird nachgezogen", sz14.levels[0].foreground.src, MIT)
+    gleich("Nachzug, Szene wie Foundry 14: das Vorschaubild wird nachgezogen", sz14.thumb, MIT)
+    CONFIG.Scene = { documentClass: Szene13 }
+    delete CONFIG.Level
+    const sz13 = new Szene13(OHNE)
+    game.scenes = [sz13]
+    zeichenNachziehen()
+    gleich("Nachzug, Gegenwert Szene wie Foundry 13: Hintergrund wie bisher nachgezogen", sz13.background.src, MIT)
+    gleich("Nachzug, Gegenwert Szene wie Foundry 13: Vordergrund wie bisher nachgezogen", sz13.foreground, MIT)
+    game.scenes = altSzenen
+    CONFIG.Scene = altSzeneKlasse
+    if (altLevel) CONFIG.Level = altLevel
+  }
+
   const altScenes = game.scenes
   game.scenes = [k]
   const feuere = (key) => { for (const f of haken.updateSetting ?? []) f({ key }) }
-  resets = 0; feuere(`${MODULE_ID}.${SETTING.key}`)
-  gleich("Schluesselwechsel: neu vorbereitet", resets, 1)
-  resets = 0; feuere(`${MODULE_ID}.${SETTING.base}`)
-  gleich("Basiswechsel: neu vorbereitet", resets, 1)
-  resets = 0; feuere(`${MODULE_ID}.irgendwas`)
-  gleich("fremde Einstellung: nicht neu vorbereitet", resets, 0)
+  // Die Wirkung, nicht der Weg (stre-T-834): ein veralteter vorbereiteter Wert
+  // traegt danach die Toradresse von heute, ohne reset().
+  const veraltet = "https://gate2.beneos.stream/a/pk_veraltet/beneos_bm_0113/4k/karte.webp"
+  resets = 0; k.texture.src = veraltet; feuere(`${MODULE_ID}.${SETTING.key}`)
+  gleich("Schluesselwechsel: neu vorbereitet", `${k.texture.src === MIT} ${resets}`, "true 0")
+  resets = 0; k.texture.src = veraltet; feuere(`${MODULE_ID}.${SETTING.base}`)
+  gleich("Basiswechsel: neu vorbereitet", `${k.texture.src === MIT} ${resets}`, "true 0")
+  resets = 0; k.texture.src = veraltet; feuere(`${MODULE_ID}.irgendwas`)
+  gleich("fremde Einstellung: nicht neu vorbereitet", `${k.texture.src === veraltet} ${resets}`, "true 0")
+  k.texture.src = MIT
 
   /*
    * DAS SCHREIBNETZ (Kalt-Review 16.11.2026, Befund 2). Fremde Schreiber
@@ -669,12 +716,75 @@ console.log("Die Huelle um prepareBaseData")
   gleich("B1 Anlegen: fremde Adresse, nichts gesetzt", gesetzt, null)
 
   /*
+   * stre-T-855: DER WERT EINER EFFEKTAENDERUNG. `changes[].value` stand nicht
+   * im Netz; ein Effekt, der `img` auf den vorbereiteten Wert setzt, brachte
+   * den Schluessel nach `_source`. Gefaltet wird nur ein Wert, dessen Ziel
+   * eine Huelle wieder ladbar macht (stre-T-128). Foundry 14 fuehrt die Liste
+   * unter `system.changes`.
+   */
+  const fx = (key, value) => ({ key, mode: 5, value })
+  gleich("T-855 Netz, Effekt: changes[].value auf img wird schluesselfrei",
+    upd("ActiveEffect", { changes: [fx("img", MIT)] }).changes[0].value, OHNE)
+  gleich("T-855 Netz, Effekt: system.changes wie Foundry 14",
+    upd("ActiveEffect", { system: { changes: [fx("img", MIT)] } }).system.changes[0].value, OHNE)
+  // Ein Token-Ziel traegt im Effekt `token.` (Foundry 14 actor.mjs:248, Kalt-Review T-855).
+  gleich("T-855 Netz, Effekt: flaches system.changes, Ziel token.texture.src",
+    upd("ActiveEffect", { "system.changes": [fx("token.texture.src", MIT)] })["system.changes"][0].value, OHNE)
+  gleich("T-855 Netz, Effekt: Ziel token.ring.subject.texture",
+    upd("ActiveEffect", { system: { changes: [fx("token.ring.subject.texture", MIT)] } }).system.changes[0].value, OHNE)
+  gleich("T-855 Gegenprobe: texture.src ohne token. ist kein Tokenziel und bleibt",
+    upd("ActiveEffect", { changes: [fx("texture.src", MIT)] }).changes[0].value, MIT)
+  gleich("T-855 Netz, Akteur: effects[].changes[] eingebettet",
+    upd("Actor", { effects: [{ _id: "e", changes: [fx("img", MIT)] }] }).effects[0].changes[0].value, OHNE)
+  gleich("T-855 Netz, Akteur: items[].effects[].changes[] zwei Ebenen tief",
+    upd("Actor", { items: [{ _id: "i", effects: [{ _id: "e", changes: [fx("img", MIT)] }] }] }).items[0].effects[0].changes[0].value, OHNE)
+  // Den Prototyp bereitet keine Huelle vor; gefaltet luede er nicht (Kalt-Review T-855).
+  gleich("T-855 Gegenprobe: ein Effekt auf den Prototyp behaelt die Toradresse",
+    upd("ActiveEffect", { changes: [fx("prototypeToken.texture.src", MIT)] }).changes[0].value, MIT)
+  gleich("T-855 Gegenprobe: ein Ziel ohne Leinwandhuelle behaelt den Wert",
+    upd("ActiveEffect", { changes: [fx("system.details.biography", MIT)] }).changes[0].value, MIT)
+  gleich("T-855 Gegenprobe: Zahl und Formel bleiben",
+    JSON.stringify(upd("ActiveEffect", { changes: [fx("img", 5), fx("img", "@abilities.str.mod")] }).changes.map((c) => c.value)),
+    JSON.stringify([5, "@abilities.str.mod"]))
+  schluessel = ""
+  gleich("T-855 Gegenprobe: ohne Schluessel bleibt der Wert",
+    upd("ActiveEffect", { changes: [fx("img", MIT)] }).changes[0].value, MIT)
+  schluessel = SCHLUESSEL
+  gesetzt = null
+  ruf("preCreateActiveEffect", { _source: { name: "e", changes: [fx("img", MIT), fx("system.hp", "3")] },
+    updateSource(d) { gesetzt = d } }, {}, {}, "nutzer")
+  gleich("T-855 Anlegen eines Effekts: die ganze Liste, nur der Bildwert gefaltet",
+    JSON.stringify(gesetzt), JSON.stringify({ changes: [fx("img", OHNE), fx("system.hp", "3")] }))
+  gesetzt = null
+  ruf("preCreateActiveEffect", { _source: { name: "e", system: { changes: [fx("img", MIT)] } },
+    updateSource(d) { gesetzt = d } }, {}, {}, "nutzer")
+  gleich("T-855 Anlegen wie Foundry 14: system.changes",
+    JSON.stringify(gesetzt), JSON.stringify({ "system.changes": [fx("img", OHNE)] }))
+  gesetzt = null
+  ruf("preCreateActor", { _source: { name: "a", effects: [{ _id: "e1", changes: [fx("img", MIT)] }],
+    items: [{ _id: "i1", img: OHNE, effects: [{ _id: "e2", changes: [fx("img", MIT)] }] }] },
+  updateSource(d) { gesetzt = d } }, {}, {}, "nutzer")
+  gleich("T-855 Anlegen eines Akteurs: Effektwerte eingebettet, zwei Ebenen",
+    JSON.stringify(gesetzt), JSON.stringify({
+      items: [{ _id: "i1", effects: [{ _id: "e2", changes: [fx("img", OHNE)] }] }],
+      effects: [{ _id: "e1", changes: [fx("img", OHNE)] }],
+    }))
+  // Der Startlauf (stream-felderheilen.mjs) migriert gespeicherte Effektwerte
+  // NICHT still (Auftrag stre-T-855); der Bedarf geht als Zahl an orch.
+  const heile = heilRechner()
+  gleich("T-855 Startlauf: ein gespeicherter Effektwert wird nicht still migriert",
+    JSON.stringify(heile("ActiveEffect", { changes: [fx("img", MIT)] })), "{}")
+  gleich("T-855 Startlauf: eingebettet ebenso",
+    JSON.stringify(heile("Actor", { effects: [{ _id: "e", changes: [fx("img", MIT)] }] })), "{}")
+
+  /*
    * Die Anzeige: ein Gegenstand mit schluesselfreiem Bild bekommt vorbereitet
    * die Toradresse von heute. Ohne diesen Weg braeche das Bild, sobald das
    * Netz schreibt (Bestandspflicht).
    */
   class Gegenstand {
     static schema = schema(["img"])
+    get documentName() { return "Item" }
     constructor(img) { this._source = { img } }
     prepareBaseData() { this.img = this._source.img }
     reset() { resets++; this.prepareBaseData() }
@@ -696,8 +806,12 @@ console.log("Die Huelle um prepareBaseData")
   game.journal = [new Gegenstand(OHNE)]
   game.cards = [new Gegenstand(OHNE)]
   game.messages = [new Gegenstand(OHNE)]
+  const sieben = [game.items, game.tables, game.macros, game.users, game.journal, game.cards, game.messages].map((s) => s[0])
+  for (const d of sieben) d.prepareBaseData()
+  for (const d of sieben) d.img = veraltet
   resets = 0; feuere(`${MODULE_ID}.${SETTING.key}`)
-  gleich("B1 Schluesselwechsel: Gegenstaende, Tabellen, Makros, Nutzer, Tagebuch, Karten, Nachrichten neu vorbereitet", resets, 7)
+  gleich("B1 Schluesselwechsel: Gegenstaende, Tabellen, Makros, Nutzer, Tagebuch, Karten, Nachrichten neu vorbereitet",
+    `${sieben.filter((d) => d.img === MIT).length} ${resets}`, "7 0")
   Object.assign(game, altWelt)
 
   game.scenes = altScenes
@@ -710,7 +824,7 @@ console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
  * Von Hand nachgezogen, siehe Kopf. Weicht die gezaehlte Zahl ab, ist der Lauf
  * mittendrin gestorben oder ein Block ist still weggefallen.
  */
-const ERWARTET = 214
+const ERWARTET = 236
 if (aussagen !== ERWARTET) {
   console.log(`ROT  erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)

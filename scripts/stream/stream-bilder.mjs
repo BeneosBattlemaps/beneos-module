@@ -69,7 +69,7 @@ import { medienAdresse } from "./stream-zeichen.mjs"
 import { ours, sammelSchluessel } from "./stream-fetch.mjs"
 import { reportFailure } from "./stream-report.mjs"
 import { isOffline } from "./stream-online.mjs"
-import { formAAdresse, MEDIEN_PAARE, srcsetTeile, srcsetTausch } from "./stream-html.mjs"
+import { formAAdresse, MEDIEN_PAARE, platzhalterMit, srcsetTeile, srcsetTausch } from "./stream-html.mjs"
 import { maskiere } from "./stream-tormaske.mjs"
 
 /**
@@ -741,7 +741,44 @@ function srcsetAnzeigen(el) {
   return true
 }
 
+/**
+ * Der Kontext einer Bildseite, mit Form (a) statt der rohen Adresse
+ * (stre-T-846).
+ *
+ * Foundry setzt `this.page.src` unveraendert in den Kontext (v13 und v14
+ * `JournalEntryPageImageSheet#_prepareContext`), die Vorlage macht daraus
+ * `<img src>`, und `#parsePartHTML` setzt das per `innerHTML`. Der Browser
+ * laedt die Adresse in diesem Augenblick, also VOR dem Render-Haken, der sie
+ * tauscht: gemessen am 04.12.2026 auf 30003 je Bildseite ein
+ * net::ERR_UNKNOWN_URL_SCHEME. Form (a) ist eine `data:`-Adresse und laedt
+ * nichts; den Tausch auf blob macht danach `beneosBildAusVorrat` wie bisher,
+ * ueber das Fragment (`formAAdresse`). Das Dokument bleibt unberuehrt, das
+ * Eingabefeld im Bearbeitenmodus liest `source.src`.
+ *
+ * Ohne Schluessel tauscht niemand; dann bleibt der Kontext, wie er war.
+ */
+export function bildseitenKontext(context) {
+  if (context && streamKey() && istPlatzhalter(context.src)) context.src = platzhalterMit(context.src)
+  return context
+}
+
+const MARKE_BILDSEITE = Symbol.for("beneos.stream.bilder.bildseite")
+
+/** Wickelt `_prepareContext` der Bildseite einmal, Muster wie `wickleExport`. */
+export function wickleBildseite(proto) {
+  if (!proto || Object.hasOwn(proto, MARKE_BILDSEITE)) return
+  const original = proto._prepareContext
+  if (typeof original !== "function") return
+  Object.defineProperty(proto, MARKE_BILDSEITE, { value: true })
+  proto._prepareContext = async function beneosBildseite(...args) {
+    return bildseitenKontext(await original.apply(this, args))
+  }
+}
+
 export function installStreamBilder() {
+  const bildseite = globalThis.foundry?.applications?.sheets?.journal?.JournalEntryPageImageSheet
+  if (typeof bildseite === "function") wickleBildseite(bildseite.prototype)
+  else console.warn("Beneos Stream | JournalEntryPageImageSheet fehlt, Bildseiten laden beneos:// direkt")
   // Vor den Flaechen: ein Haken, den der Riegel abweist, darf den Klick nicht
   // mitnehmen. Nur einmal, auch bei zweitem Einbau.
   if (!linkKlickAn && typeof globalThis.document?.addEventListener === "function") {

@@ -33,10 +33,11 @@ import { MODULE_ID, SETTING, streamEnabled, localCacheEnabled, assetUrl, zerlege
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
-         deckungDesVorrats, pruefsummeVon, vorratsSchluessel } from "./stream-fetch.mjs"
+         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
+import { BESTAETIGUNG, INHALT, knopf, dialogStil } from "./stream-dialog.mjs"
 
 /**
  * Die haeufigste Einzelursache aus der Gruendeliste von `offlineHalten`.
@@ -81,34 +82,81 @@ export const VERFALL_TAGE = 14
 const TAG_MS = 24 * 60 * 60 * 1000
 
 /**
- * Das Kontingent, solange das Tor keines nennt.
+ * Das Kontingent: sieben Gigabyte fuer jeden Kunden, sofort.
  *
- * Betreiberentscheidung vom 29.08.2026: drei Gigabyte zu Beginn, plus ein
- * halbes je vollem Monat Mitgliedschaft, gedeckelt bei sieben. Berechnet wird
- * das in der Cloud beim Bau des Berechtigungssatzes; bis das steht, gilt hier
- * der Startwert fuer alle.
+ * Betreiberentscheidung vom 05.12.2026 (stre-T-876). Sie ersetzt die vom
+ * 29.08.2026, die mit drei Gigabyte begann und je vollem Monat Mitgliedschaft
+ * ein halbes dazugab, gedeckelt bei sieben. Eine Staffel gibt es nicht mehr.
  *
  * Sieben Gigabyte sind nicht willkuerlich: es ist der Anteil des gemessenen
  * Browserkontingents von rund zehn, den die Hausordnung in `stream-fetch.mjs`
  * fuer offline gehaltene Dateien reserviert.
  */
-export const KONTINGENT_VORGABE = 3 * 1024 * 1024 * 1024
-export const KONTINGENT_DECKEL = 7 * 1024 * 1024 * 1024
+const KONTINGENT_BYTES = 7 * 1024 * 1024 * 1024
 
 /**
  * Wie viel dieser Kunde offline halten darf.
  *
- * Liest den Wert aus dem Berechtigungssatz, sobald das Tor ihn mitliefert, und
- * faellt sonst auf den Startwert zurueck. Die Trennung steht hier und nicht
- * beim Aufrufer, damit spaeter genau eine Stelle zu aendern ist.
+ * Bis stre-T-876 las diese Stelle `BeneosStream._offlineBytes`, einen Wert,
+ * den die Cloud kuenftig liefern sollte. Er darf nach dem Entscheid vom
+ * 05.12.2026 weder unter sieben senken noch darueber heben, also bliebe von
+ * ihm nichts als eine Klammer auf genau sieben; gelesen wird er deshalb nicht
+ * mehr. Die Funktion bleibt die eine Stelle, an der sich der Wert aendert.
+ *
+ * Das Tor zaehlt das Kontingent selbst und lehnt mit 409 `quota` ab
+ * (`beneos-stream-worker`, `kontingentVon`). Beide muessen dieselbe Zahl
+ * tragen, sonst zeigt die Leiste mehr Platz, als das Tor zusagt. Am 05.12.2026
+ * rechnet das Tor noch die alte Staffel und kennt je Konto einen Wert
+ * `offline.bytes`, der auch unter sieben liegen kann; beides zieht der
+ * Worker-Teil von stre-T-876 nach, und er muss vor oder mit diesem Stand
+ * ausgeliefert werden.
+ *
+ * SEIT stre-T-878 der kleinere Wert aus sieben Gigabyte und dem Anteil
+ * `KEEP_ANTEIL` des tatsaechlichen Browserspeichers (Betreiberentscheid
+ * 05.12.2026). Die Hausordnung in `stream-fetch.mjs` haelt gehaltene Karten
+ * bei genau diesem Anteil an; ein Rechner mit sechs Gigabyte Browserspeicher
+ * haelt also 4,2, und die Leiste zeigte vorher trotzdem sieben. Das Tor kennt
+ * den Browser nicht und bleibt bei sieben, darum lehnt `karteZusagen` selbst
+ * ab, wenn der Browser die engere Grenze zieht.
+ *
+ * Synchron, weil sieben Aufrufer synchron lesen (Leiste, Anzeige, Fenster,
+ * Kontextmenue). Den Browserspeicher misst `kontingentMessen()` vorher und
+ * legt ihn hier ab.
  */
 export function kontingent() {
-  try {
-    const b = Number(globalThis.BeneosStream?._offlineBytes)
-    if (b > 0) return Math.min(b, KONTINGENT_DECKEL)
-  } catch (_) { }
-  return KONTINGENT_VORGABE
+  return kontingentAus(gemesseneQuota)
 }
+
+/** Rein: die Grenze zu einer gemessenen Quota; ohne Messung sieben Gigabyte. */
+export function kontingentAus(quota) {
+  const q = Number(quota)
+  if (!Number.isFinite(q) || q <= 0) return KONTINGENT_BYTES
+  return Math.min(KONTINGENT_BYTES, Math.floor(q * KEEP_ANTEIL))
+}
+
+/**
+ * Die zuletzt gemessene Quota des Ursprungs, 0 vor der ersten Messung.
+ *
+ * Ein Messfehler laesst den letzten Wert stehen, statt auf sieben
+ * zurueckzufallen: die Quota eines Ursprungs aendert sich selten, und eine
+ * schon bekannte, ehrlich kleinere Grenze darf ein einzelner Fehlschlag nicht
+ * wieder hochsetzen. Ohne jede Messung (keine API, erster Aufruf wirft) gilt
+ * der Auftrag: sieben.
+ */
+let gemesseneQuota = 0
+
+/** Misst den Browserspeicher und gibt das Kontingent danach zurueck. */
+export async function kontingentMessen() {
+  try {
+    const est = await globalThis.navigator?.storage?.estimate?.()
+    const q = Number(est?.quota)
+    if (Number.isFinite(q) && q > 0) gemesseneQuota = q
+  } catch (_e) { /* letzter Wert bleibt, siehe oben */ }
+  return kontingent()
+}
+
+/** Nur fuer Pruefsaetze: vergisst die Messung, als waere das Modul frisch. */
+export function kontingentVergessenFuerPruefsatz() { gemesseneQuota = 0 }
 
 /**
  * Das Warnfenster, und warum es die halbe Frist ist.
@@ -823,7 +871,7 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   // Das ist Komfort, keine Sicherung: wer seinen Schluessel kennt, kann am
   // Modul vorbei holen. Die verbindliche Grenze zieht das Tor.
   const schon = vorratsstand().bytes
-  const grenze = kontingent()
+  const grenze = await kontingentMessen()
   // Die noch fehlenden geteilten Dateien zaehlen mit. Sie liegen sonst im
   // Speicher, ohne dass das Kontingent sie kennt.
   const braucht = (Number(bytes) || 0) + geteiltNeuBytes
@@ -848,6 +896,16 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   // besser als gar keine.
   const zuEng = braucht > 0 && schon + braucht > grenze
 
+  // AUSNAHME seit stre-T-878: zieht der Browserspeicher die engere Grenze, hat
+  // die Schaetzung das letzte Wort. Das Tor kennt den Browser nicht und sagte
+  // zu, die Hausordnung in `stream-fetch.mjs` hielte die Karte dann trotzdem
+  // nicht (`deckelErreicht`). Abgelehnt wird vor dem Tor, damit nichts gebucht
+  // wird, und mit derselben Grenze, die die Leiste zeigt.
+  if (zuEng && grenze < KONTINGENT_BYTES) {
+    const frei = Math.max(0, grenze - schon)
+    return { ok: false, grund: "kontingent", belegt: schon, grenze, braucht, frei }
+  }
+
   // Das Tor fragen, BEVOR ein Byte fliesst. Sagt es nein, wird nicht geholt.
   const zusage = await torFragen(kartenWeg(release, variant, karte), "POST")
   if (!zusage.ok && zuEng && zusage.grund === "kein-netz") {
@@ -862,10 +920,16 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   }
   if (!zusage.ok) {
     if (zusage.status === 409 && zusage.inhalt?.reason === "quota") {
+      // Die Meldung nennt nie mehr Platz, als die Leiste zeigt (stre-T-878):
+      // das Tor rechnet mit sieben, der Browser kann enger sein.
+      const torGrenze = Number(zusage.inhalt.quota)
+      const torFrei = Number(zusage.inhalt.free)
       return {
         ok: false, grund: "kontingent",
-        belegt: zusage.inhalt.used, grenze: zusage.inhalt.quota,
-        braucht: zusage.inhalt.needs, frei: zusage.inhalt.free,
+        belegt: zusage.inhalt.used,
+        grenze: Number.isFinite(torGrenze) ? Math.min(torGrenze, grenze) : grenze,
+        braucht: zusage.inhalt.needs,
+        frei: Number.isFinite(torFrei) ? Math.min(torFrei, Math.max(0, grenze - schon)) : Math.max(0, grenze - schon),
       }
     }
     return { ok: false, grund: zusage.grund || "tor-abgelehnt", status: zusage.status }
@@ -1063,7 +1127,7 @@ export async function karteLoesen(release, variant, karte) {
  * `forget()` loescht den Installationsvermerk. Ohne ihn kennt
  * `releaseOfflineStand()` das Release nicht mehr, es verschwindet aus dem
  * Offline-Reiter, und seine Karten sind ueber die Oberflaeche nicht mehr
- * anzuklicken. Beim Tor bleiben sie trotzdem gebucht. Bei 3 GB Kontingent und
+ * anzuklicken. Beim Tor bleiben sie trotzdem gebucht. Bei 7 GB Kontingent und
  * Karten zu rund 70 MB kostet jedes Entfernen-und-neu-Installieren also
  * dauerhaft Platz ohne sichtbare Ursache.
  *
@@ -1322,7 +1386,9 @@ export async function szenenzustand(scene) {
   const karte = await karteZuSzene(scene)
   if (!karte) return { bekannt: false }
   const zugesagt = istZugesagt(karte.release, karte.variant, karte.karte)
-  const frei = Math.max(0, kontingent() - vorratsstand().bytes)
+  // stre-T-878: vorher messen, damit Kontextmenue und Meldung dieselbe Grenze
+  // nennen wie die Leiste.
+  const frei = Math.max(0, (await kontingentMessen()) - vorratsstand().bytes)
   // Dieselbe Rechnung wie in `szenenVorschau`: was diese Karte wirklich kostet,
   // sind ihre eigenen Bytes plus die geteilten Dateien, die noch nicht liegen.
   const schonGeteilt = liesGeteilt()
@@ -1463,7 +1529,9 @@ export async function szenenVorschau(szenen) {
   for (const k of offen) for (const u of k.kreaturen || []) kreaturen.add(u)
   const kreaturStand = kreaturKosten([...kreaturen])
 
-  const frei = Math.max(0, kontingent() - vorratsstand().bytes)
+  // stre-T-878: vorher messen, damit Kontextmenue und Meldung dieselbe Grenze
+  // nennen wie die Leiste.
+  const frei = Math.max(0, (await kontingentMessen()) - vorratsstand().bytes)
   return {
     kreaturBytes: kreaturStand.bytes,
     kreaturDateien: kreaturStand.dateien,
@@ -1607,7 +1675,7 @@ export function vorratsanzeige(belegt, grenze) {
     belegtText: gb(b),
     grenzeText: gb(g),
     // Kurzform fuer die Ergebnisleiste, nur Gigabyte (Betreibervorgabe
-    // 2026-11-04): "0 / 3 GB", "1.4 / 3 GB". Eine Nachkommastelle, eine
+    // 2026-11-04): "0 / 7 GB", "1.4 / 7 GB". Eine Nachkommastelle, eine
     // glatte Zahl ohne ".0".
     kurzText: `${gbZahl(b)} / ${gbZahl(g)} GB`,
   }
@@ -1708,10 +1776,43 @@ export function szenenZuRelease(releaseDir, variant) {
  */
 const zustandCache = new Map()
 let warmlaufLaeuft = false
+// Ein Aufruf waehrend eines Laufs (stre-T-858): der laufende Lauf haengt genau
+// einen Durchgang an, statt den Aufruf zu verschlucken. Der Weltstart ruft
+// nach dem Vorratsdialog noch einmal, und was `vorratHeilen` geholt hat, muss
+// im Cache ankommen.
+let warmNochmal = false
+// Wahr nach dem ersten vollstaendigen Durchgang. Bis dahin heisst "nicht im
+// Cache" nur "noch nicht gewaermt", danach "nichts Gestreamtes".
+let warmFertig = false
+
+// Freigabe zwischen den Szenen, wie im Heillauf (`stream-felderheilen.mjs`).
+// Mit Manifest im Speicher loest `szenenzustand` nur als Microtask auf und
+// gibt den Haupt-Thread nie frei; 436 Szenen liefen dann am Stueck, parallel
+// zu den Schluessellaeufen des Weltstarts.
+const WARM_FREIGABE_MS = 50
+const warmWarte = (ms) => new Promise((weiter) => setTimeout(weiter, ms))
 
 /** Synchron, fuer Kontextmenue und Listenmarkierung. Unbekannt heisst: noch nicht gewaermt. */
 export function zustandAusCache(sceneId) {
   return zustandCache.get(String(sceneId)) || null
+}
+
+/** Ist der Cache einmal ueber alle Szenen gelaufen? */
+export function warmlaufFertig() {
+  return warmFertig
+}
+
+/**
+ * Traegt der Ordner eine Streamszene, deren Zustand noch nicht gewaermt ist?
+ *
+ * Nur bis zum ersten vollstaendigen Durchgang (stre-T-858): solange zeigt der
+ * Ordner "Keep all offline", und der Dialog rechnet selbst. Danach gilt allein
+ * der Cache, sonst stuende der Punkt an jedem Ordner mit einer Szene, deren
+ * Karte das Manifest nicht kennt.
+ */
+export function ordnerNochKalt(szenen) {
+  if (warmFertig) return false
+  return (szenen ?? []).some(s => !zustandCache.has(String(s?.id)) && streamAdressenVon(s).length > 0)
 }
 
 /**
@@ -1719,26 +1820,43 @@ export function zustandAusCache(sceneId) {
  *
  * Mehrere Aufrufe gleichzeitig werden zusammengefasst: das Zeichnen der
  * Seitenleiste feuert bei jeder Dokumentaenderung, und ein Warmlauf je
- * Tastendruck waere teurer als der Nutzen.
+ * Tastendruck waere teurer als der Nutzen. Zusammengefasst heisst seit
+ * stre-T-858: hoechstens ein weiterer Durchgang, nicht keiner.
+ *
+ * @param {{uhr?: () => number, freigeben?: () => Promise<void>}} optionen
+ *   fuer den Pruefsatz einspeisbar
  */
-export async function warmeZustaende() {
-  if (warmlaufLaeuft) return { uebersprungen: true }
+export async function warmeZustaende({ uhr = Date.now, freigeben = () => warmWarte(0) } = {}) {
+  if (warmlaufLaeuft) { warmNochmal = true; return { uebersprungen: true, nachgemerkt: true } }
   if (!streamEnabled()) return { uebersprungen: "kein-streaming" }
   warmlaufLaeuft = true
   let gefunden = 0
+  let durchgaenge = 0
   try {
-    for (const scene of game.scenes ?? []) {
-      const zustand = await szenenzustand(scene)
-      if (!zustand.bekannt) { zustandCache.delete(String(scene.id)); continue }
-      zustandCache.set(String(scene.id), zustand)
-      gefunden++
-    }
+    do {
+      warmNochmal = false
+      durchgaenge++
+      gefunden = 0
+      let frei = uhr()
+      for (const scene of game.scenes ?? []) {
+        const zustand = await szenenzustand(scene)
+        if (!zustand.bekannt) zustandCache.delete(String(scene.id))
+        else { zustandCache.set(String(scene.id), zustand); gefunden++ }
+        const jetzt = uhr()
+        // Nach der Freigabe neu messen: eine gedrosselte oder volle
+        // Ereignisschleife zaehlt sonst in die naechste Scheibe, und der Lauf
+        // gaebe nach jeder Szene frei (Kalt-Review stre-T-858).
+        if (jetzt - frei > WARM_FREIGABE_MS) { await freigeben(); frei = uhr() }
+      }
+      warmFertig = true
+    } while (warmNochmal)
   } catch (err) {
     console.warn("Beneos Stream | Warmlauf der Offline-Zustaende abgebrochen", err)
   } finally {
     warmlaufLaeuft = false
+    warmNochmal = false
   }
-  return { gefunden, szenen: game.scenes?.size ?? 0 }
+  return { gefunden, szenen: game.scenes?.size ?? 0, durchgaenge }
 }
 
 /**
@@ -2083,11 +2201,18 @@ export async function heilbarkeit(stand) {
   // Der Deckel. `offlineHalten` meldet ihn als `deckelErreicht` und laesst die
   // Bytes liegen, ohne einen Fehlschlag zu zaehlen; wer erst holt und dann
   // rechnet, meldet dem Kunden deshalb einen Erfolg, den es nicht gab.
-  let frei = Infinity
+  //
+  // Die Grenze ist seit stre-T-878 `kontingent()`, dieselbe wie in Leiste und
+  // Zusage: der kleinere Wert aus sieben Gigabyte und 0,7 x Browserspeicher.
+  // Bis dahin stand hier die volle Browserquota, ohne Anteil und ohne Deckel;
+  // das Heilen bot damit mehr an, als die Leiste zeigte. Abgezogen wird, was
+  // der Speicher wirklich haelt (`gehalten`), nicht die Summe je Karte.
+  let gehalten = 0
   try {
     const lage = await speicherLage()
-    if (Number(lage?.kontingent) > 0) frei = Number(lage.kontingent) - Number(lage.gehalten || 0)
-  } catch (_e) { /* nicht messbar, dann nicht sperren */ }
+    gehalten = Number(lage?.gehalten) || 0
+  } catch (_e) { /* nicht messbar, dann zaehlt nur die Grenze */ }
+  const frei = (await kontingentMessen()) - gehalten
   if (frei <= 0) return alles("kontingent-voll")
 
   // Teilweise geht auch. Was ins verbleibende Kontingent passt, wird angeboten;
@@ -2142,7 +2267,7 @@ function zusagenStreng() {
  * freigibt: `raumSchaffen` laesst gehaltene Ware absichtlich stehen, und
  * `offlineFreigeben` wird ueber die Zusagenliste angestossen, in der die Datei
  * nicht mehr steht. Der Platz bleibt dann dauerhaft belegt und zaehlt gegen
- * das Kontingent des Kunden, das in der Grundausstattung drei Gigabyte betraegt.
+ * das Kontingent des Kunden, das sieben Gigabyte betraegt.
  *
  * GEMESSEN am 2026-08-31 im Pruefstand V13: vier Dateien aus einem Release,
  * zusammen 16.279.444 Bytes, Alter 1,3 Tage, bei leerer Zusagenliste. Die
@@ -2679,11 +2804,14 @@ export async function meldeFehlendenVorrat(bericht) {
     ui.notifications?.warn(`Beneos: ${fehlend.length} offline map(s) missing from browser storage.`)
     return false
   }
+  // Beneos-Dialogstil und kein Icon neben den Knoepfen (stre-T-868, stream-dialog.mjs).
+  dialogStil()
   const ja = await D.confirm({
+    classes: BESTAETIGUNG,
     window: { title: localize("BENEOS.Stream.Offline.MissingTitle", "Offline maps are missing") },
-    content: text,
-    yes: { label: localize("BENEOS.Stream.Offline.FetchNow", "Fetch now"), default: true },
-    no: { label: localize("BENEOS.Stream.Offline.Later", "Later"), default: false },
+    content: `<div class="${INHALT}">${text}</div>`,
+    yes: knopf({ label: localize("BENEOS.Stream.Offline.FetchNow", "Fetch now"), default: true }),
+    no: knopf({ label: localize("BENEOS.Stream.Offline.Later", "Later"), default: false }),
     rejectClose: false,
   }).catch(() => false)
   if (ja !== true) return false

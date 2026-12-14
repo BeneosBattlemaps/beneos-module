@@ -1849,8 +1849,12 @@ async function alleImSpeicherBei(urls, an) {
    * mehr ansehen, ohne dass etwas nachlaedt. Sieben Zehntel lassen bei einem
    * gemessenen Kontingent von rund 10 GB etwa 3 GB fuer den Alltag, und das ist
    * ein Vielfaches dessen, was eine Sitzung braucht.
+   *
+   * Exportiert seit stre-T-878: `kontingent()` in `stream-offline.mjs` nennt
+   * den kleineren Wert aus sieben Gigabyte und diesem Anteil, damit die Leiste
+   * nicht mehr verspricht, als dieser Deckel haelt.
    */
-  const KEEP_ANTEIL = 0.7
+  export const KEEP_ANTEIL = 0.7
 
   /**
    * Was der Speicher gerade haelt, getrennt nach den beiden Arten.

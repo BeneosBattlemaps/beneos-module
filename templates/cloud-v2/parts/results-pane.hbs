@@ -17,16 +17,24 @@
   {{#if showResultsMeta}}
     <div class="bc-results-meta">
       {{!-- Der Offline-Vorrat, seit 2026-11-04 links in dieser Leiste, wo
-            frueher die Trefferzahl stand, und nur noch Symbol und Menge in
-            Gigabyte (Betreibervorgabe: Text minimieren). Nur auf dem
+            frueher die Trefferzahl stand, und nur noch Wort und Menge in
+            Gigabyte (Betreibervorgabe: Text minimieren). Seit 05.12.2026
+            steht das Wort "Offline" statt des Festplatten-Icons, denn ein
+            Icon neben einer Zahl sagt nicht, wofuer sie steht (stre-T-873).
+            Das Wort steht hier und nicht im Kurztext, weil
+            `vorratsanzeige` nur rechnet und keine Sprache kennt. Nur auf dem
             Maps-Reiter. Der Tooltip sagt weiter, wozu das gut ist, und der
             Knopf oeffnet den Offline-Vorrat mit aufgeschlagener Erklaerung,
-            siehe `BENEOS.Stream.Doku.*`. --}}
+            siehe `BENEOS.Stream.Doku.*`.
+            Der zugaengliche Name ist der sichtbare Text (WCAG 2.5.3, stre-T-875),
+            "What is this?" steht nur als aria-description. Kein
+            aria-describedby: Foundrys TooltipManager entfernt es beim
+            Verlassen des Tooltips (v13 tooltip-manager.mjs:240/294). --}}
       {{#if offlineVorrat}}
         <button type="button" class="bc-offline-bar" data-bc-offline-doku
                 data-tooltip="{{offlineVorrat.hinweis}}"
-                aria-label="{{localize "BENEOS.Stream.Doku.Summary"}}">
-          <i class="fa-regular fa-hard-drive"></i>
+                aria-description="{{localize "BENEOS.Stream.Doku.Summary"}}">
+          <span class="bc-offline-wort">{{localize "BENEOS.Stream.Offline.BarLabel"}}</span>
           <span class="bc-offline-zahlen{{#if offlineVorrat.knapp}} bc-offline-knapp{{/if}}">{{offlineVorrat.kurzText}}</span>
         </button>
       {{/if}}

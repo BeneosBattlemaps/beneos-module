@@ -14,7 +14,7 @@ import { schluesselfreiAdresse, leinwandAdresse, streamKey, schluesselStellen } 
 import { htmlSchluesselfrei, formAAdresse, nurBildadressenGetauscht } from "./stream/stream-html.mjs";
 import { inDerKette, entsperre, sperre } from "./kompendium-riegel.mjs";
 import { einmalHinweis } from "./kompendium-wartehinweis.mjs";
-import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
+import { sceneBackgroundSrcs, sceneLevels } from "./beneos-scene-levels.mjs";
 import { htmlMediaSrcs, markdownMediaSrcs, replaceHtmlMediaSrcs, replaceMarkdownMediaSrcs } from "./beneos-html-media.mjs";
 
 const MODULE_ID = "beneos-module";
@@ -82,12 +82,14 @@ export function beneosGetAssetPrefix() {
     if (p !== null) { _cachedPrefix = p; return p; }
   }
   for (const scene of game.scenes ?? []) {
-    // V14 keeps the background on the Level and deprecates Scene#background;
-    // V13 has no levels. Same branch as BeneosUtility.getSceneBackgroundSrc.
-    const main = sceneMainLevel(scene);
-    const bg = main ? main.background?.src : scene.background?.src;
-    const p = _probe(bg);
-    if (p !== null) { _cachedPrefix = p; return p; }
+    // Every Level is evidence of where the assets live, main Level first
+    // (stre-T-850: a main Level without a map hid the prefix of the others).
+    // BeneosUtility.getSceneBackgroundSrc stays on the main Level on purpose:
+    // it is the read half of updateSceneBackgroundSrc.
+    for (const bg of sceneBackgroundSrcs(scene)) {
+      const p = _probe(bg);
+      if (p !== null) { _cachedPrefix = p; return p; }
+    }
   }
   return "";
 }

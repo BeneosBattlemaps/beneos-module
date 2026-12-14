@@ -25,8 +25,9 @@
  */
 
 import { streamEnabled } from "./stream-settings.mjs"
+import { zahlform } from "../zahlform.mjs"
 import {
-  zustandAusCache, schalteKarte, warmeZustaende,
+  zustandAusCache, schalteKarte, warmeZustaende, ordnerNochKalt,
   szenenVorschau, szenenZusagen, szenenLoesen, szenenImOrdner,
 } from "./stream-offline.mjs"
 
@@ -80,6 +81,31 @@ function formatiere(key, werte, fallback) {
   return String(fallback).replace(/\{(\w+)\}/g, (_, n) => String(werte?.[n] ?? ""))
 }
 
+/**
+ * Der Einleitungssatz des Ordnerdialogs, Einzahl und Mehrzahl getrennt
+ * (stre-T-870). Bis dahin las ein Ordner mit einer Karte "1 maps will be
+ * fetched".
+ *
+ * Dasselbe Muster wie `BENEOS.Cloud.Update.IntroDetail` und
+ * `...IntroDetailPlural` in beneos_cloud.js: der Grundschluessel traegt die
+ * Einzahl, der mit `Plural` jede andere Zahl.
+ *
+ * Dazu die Form fuer wenige (stre-T-871): pl und cs beugen nach 2 bis 4 anders
+ * als nach 5 ("3 mapy", "5 map"). Welche Zahl das ist, sagt Intl.PluralRules
+ * mit der Kategorie "few"; pl nimmt sie auch bei 22 bis 24, cs nicht. Der
+ * Schluessel `FolderIntroFew` steht in jeder Sprachdatei, eigen nur in pl und
+ * cs, sonst mit dem Text der Mehrzahl, damit ru, das "few" ebenfalls kennt,
+ * unveraendert bleibt. Fehlt er, faellt der Satz auf die Mehrzahl zurueck.
+ * Die Einzahl bleibt an n === 1 und nicht an "one", sonst laese ru bei 21 die
+ * Einzahl.
+ */
+export function ordnerEinleitung(n, sprache = globalThis.game?.i18n?.lang) {
+  const form = zahlform(n, sprache)
+  if (form === "eins") return formatiere("BENEOS.Stream.Offline.FolderIntro", { n }, "{n} map will be fetched for offline use.")
+  const mehrzahl = formatiere("BENEOS.Stream.Offline.FolderIntroPlural", { n }, "{n} maps will be fetched for offline use.")
+  return form === "wenige" ? formatiere("BENEOS.Stream.Offline.FolderIntroFew", { n }, mehrzahl) : mehrzahl
+}
+
 let stilGesetzt = false
 
 /**
@@ -121,12 +147,23 @@ function ensureStyle() {
     }
 
     /* Die Vorschau vor dem Ordnergriff. Bewusst schmucklos: sie hat genau eine
-       Aufgabe, naemlich eine Zahl zu zeigen, bevor Gigabyte fliessen. */
+       Aufgabe, naemlich eine Zahl zu zeigen, bevor Gigabyte fliessen.
+       Grund und Schrift setzt sie selbst (stre-T-857): die Token unten sind
+       fuer dunklen Grund gemacht, und unter einem V1-Dialog erbte der
+       Kartenname Foundrys Schwarz auf Pergament. Seit dem Wechsel auf den
+       Beneos-Bestaetigungsdialog bleibt die Regel, damit die Vorschau in
+       keinem Fenster vom Grund des Fensters abhaengt. */
+    .beneos-offline-vorschau {
+      background: var(--bc-bg-panel); color: var(--bc-text);
+      padding: var(--bc-space-2) var(--bc-space-3); border-radius: var(--bc-edge);
+    }
     .beneos-offline-vorschau .bo-liste {
       list-style: none; margin: 6px 0; padding: 0;
       max-height: 220px; overflow-y: auto;
       scrollbar-width: thin; scrollbar-color: var(--bc-border-control) transparent;
-      border: 1px solid var(--bc-border); border-radius: var(--bc-edge);
+      /* Der Rahmen eines Scrollbereichs ist Nicht-Text und braucht 3:1
+         (stre-T-857); die Haarlinie --bc-border hatte 1.2:1. */
+      border: 1px solid var(--bc-border-control); border-radius: var(--bc-edge);
     }
     .beneos-offline-vorschau .bo-liste li {
       display: flex; justify-content: space-between; gap: 12px;
@@ -198,6 +235,18 @@ function markiere(html) {
   }
 }
 
+/*
+ * Die Ordnerdialoge laufen im Beneos-Bestaetigungsdialog (stre-T-857): Rahmen,
+ * Kopf und Knopfleiste kommen aus `.beneos-confirm` in css/beneos-cloud.css,
+ * die Hauptaktion in Gold. Foundrys V1-Dialog brachte grauen Denim-Rahmen und
+ * graue Knoepfe ("nicht Windows-grau", Betreiberurteil zum Bild von b57a2a31).
+ * Ja und Nein tragen `icon: ""`: DialogV2.confirm setzt sonst Haken und Kreuz
+ * neben die Beschriftung, und Icons neben Text sind verboten (Abnahme zum Bild
+ * von 11f145d5). Ein leerer Wert reicht, Foundry haengt das <i> nur bei einem
+ * wahren `icon` an.
+ */
+const BESTAETIGUNG = ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-confirm"]
+
 /**
  * Der Ordner, mit Vorschau vor dem Zugriff.
  *
@@ -213,6 +262,9 @@ function markiere(html) {
  * oder ob er umplanen muss.
  */
 async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
+  // Der Bestaetigungsdialog nimmt dem Inhalt jeden Abstand; Grund, Abstand und
+  // Listenstil kommen nur aus diesem Stil, also vor dem Oeffnen einhaengen.
+  ensureStyle()
   const v = await szenenVorschau(szenen)
   if (!v.karten.length) {
     ui.notifications?.info(localize("BENEOS.Stream.Offline.FolderEmpty",
@@ -230,12 +282,9 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
     hinweise.push(formatiere("BENEOS.Stream.Offline.FolderAlready", { n: v.schonDa },
       "{n} of them are already offline and cost nothing more."))
   }
-  if (v.kreaturBytes > 0) {
-    // Kreaturen stehen neben der Summe, nicht darin: sie zaehlen nicht aufs
-    // Offline-Kontingent (Betreiberentscheid 04.12.2026, stre-T-844).
-    hinweise.push(formatiere("BENEOS.Stream.Offline.FolderCreatures", { size: menge(v.kreaturBytes) },
-      "Plus about {size} for the creatures on these maps. They do not count toward your offline quota."))
-  }
+  // Kein Hinweis zu den Kreaturen: sie kosten kein Kontingent und werden still
+  // mitgeladen (Betreiberentscheide 04.12. und 05.12.2026, stre-T-844 und
+  // stre-T-870). Die Vorschau rechnet die Kreaturen weiter, der Dialog nennt sie nicht.
   if (v.ohneKarte > 0) {
     // Szenen ohne bekannte Karte sind der Normalfall bei allem, was nicht von
     // Beneos kommt. Sie zu verschweigen liesse den Spielleiter raten, warum
@@ -246,8 +295,7 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
 
   const inhalt = `
     <div class="beneos-offline-vorschau">
-      <p>${formatiere("BENEOS.Stream.Offline.FolderIntro", { n: v.offen },
-        "{n} maps will be fetched for offline use.")}</p>
+      <p>${ordnerEinleitung(v.offen)}</p>
       <ul class="bo-liste">${zeilen}</ul>
       <p class="bo-summe">
         <strong>${menge(v.bytes)}</strong>
@@ -258,11 +306,14 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
         "This does not fit your offline quota. Remove other maps first.")}</p>`}
     </div>`
 
-  const bestaetigt = await Dialog.confirm({
-    title: localize(titelSchluessel || "BENEOS.Stream.Offline.FolderTitle",
-      titelErsatz || "Keep this folder offline?"),
+  const bestaetigt = await foundry.applications.api.DialogV2.confirm({
+    window: { title: localize(titelSchluessel || "BENEOS.Stream.Offline.FolderTitle",
+      titelErsatz || "Keep this folder offline?") },
+    classes: BESTAETIGUNG,
     content: inhalt,
-    yes: () => true, no: () => false, defaultYes: false,
+    // Passt der Ordner nicht ins Kontingent, ist Ja gesperrt (Kopfkommentar);
+    // die Wache unten bleibt fuer den Fall, dass Foundry die Sperre nicht kennt.
+    yes: { default: false, disabled: !v.passt, icon: "" }, no: { default: true, icon: "" },
   })
   if (!bestaetigt) return
   if (!v.passt) return   // Der Knopf laesst sich klicken, die Grenze bleibt.
@@ -297,15 +348,17 @@ async function ordnerFreigeben(szenen, { titelSchluessel, titelErsatz } = {}) {
   const v = await szenenVorschau(szenen)
   const dran = v.karten.filter(k => k.zugesagt)
   if (!dran.length) return
+  ensureStyle()
 
   const bytes = dran.reduce((s, k) => s + (Number(k.bytes) || 0), 0)
-  const bestaetigt = await Dialog.confirm({
-    title: localize(titelSchluessel || "BENEOS.Stream.Offline.ReleaseFolderTitle",
-      titelErsatz || "Remove offline data?"),
-    content: `<p>${formatiere("BENEOS.Stream.Offline.ReleaseFolderBody",
+  const bestaetigt = await foundry.applications.api.DialogV2.confirm({
+    window: { title: localize(titelSchluessel || "BENEOS.Stream.Offline.ReleaseFolderTitle",
+      titelErsatz || "Remove offline data?") },
+    classes: BESTAETIGUNG,
+    content: `<div class="beneos-offline-vorschau"><p>${formatiere("BENEOS.Stream.Offline.ReleaseFolderBody",
       { n: dran.length, size: menge(bytes) },
-      "{n} maps ({size}) will be removed from this browser. They keep streaming as before.")}</p>`,
-    yes: () => true, no: () => false, defaultYes: false,
+      "{n} maps ({size}) will be removed from this browser. They keep streaming as before.")}</p></div>`,
+    yes: { default: false, icon: "" }, no: { default: true, icon: "" },
   })
   if (!bestaetigt) return
 
@@ -441,7 +494,10 @@ export function installStreamSceneUi() {
         if (!streamEnabled()) return false
         const f = ordnerVon(li); if (!f) return false
         const z = zaehlung(f)
-        return z.bekannt > 0 && z.zugesagt < z.bekannt
+        // Kurz nach dem Weltstart ist der Cache noch kalt (stre-T-858). Ein
+        // fehlender Punkt saehe aus wie ein Defekt; ein zu frueh gezeigter
+        // schadet nicht, weil der Dialog ueber `szenenVorschau` selbst rechnet.
+        return (z.bekannt > 0 && z.zugesagt < z.bekannt) || ordnerNochKalt(szenenImOrdner(f))
       },
       callback: li => {
         const f = ordnerVon(li)

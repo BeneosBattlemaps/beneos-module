@@ -32,7 +32,7 @@
  * `VERBOTEN` in `stream-bilder.mjs` (OP-PRJ-177) bleibt unberuehrt.
  */
 
-import { schluesselfreiAdresse, leinwandAdresse, streamKey, MODULE_ID, SETTING, FREMD_LESER, weltSammlungen } from "./stream-settings.mjs"
+import { schluesselfreiAdresse, leinwandAdresse, streamKey, MODULE_ID, SETTING, FREMD_LESER, weltSammlungen, istPlatzhalter, erlaubteBasis } from "./stream-settings.mjs"
 import { medienAdresse } from "./stream-zeichen.mjs"
 
 /**
@@ -114,6 +114,9 @@ export function leinwandFelder(art, doc, felder = LEINWAND_FELDER[art]) {
  */
 function felderImSchema(art, klasse) {
   const felder = LEINWAND_FELDER[art]
+  // Eine Art ohne Leinwandfelder hat nichts zu filtern; ohne diese Zeile warf
+  // der Nachzug je Dokument einen verschluckten TypeError (Kalt-Review stre-T-860).
+  if (!felder) return felder
   const schema = klasse?.schema
   if (typeof schema?.getField !== "function") return felder
   return felder.filter((pfad) => !!schema.getField(pfad.split(".")[0]))
@@ -320,6 +323,55 @@ export function falteWerte(art, daten) {
 }
 
 /**
+ * DIE ZIELE EINER EFFEKTAENDERUNG, deren Wert das Netz faltet (stre-T-855):
+ * die Leinwandfelder der Arten, auf die ein Effekt wirkt. Nur ein Wert, den
+ * danach eine Huelle wieder ladbar macht (`beneosLeinwandEffekt` in
+ * `installStreamLeinwand`); ein Wert auf einem anderen Feld behaelt die
+ * Toradresse wie jedes nicht vorbereitete Feld (stre-T-128). Darum
+ * `LEINWAND_FELDER` und nicht `SCHREIB_FELDER`: den Prototyp eines Akteurs
+ * bereitet keine Huelle vor, ein gefalteter Effektwert darauf luede nicht
+ * (Kalt-Review stre-T-855). Ein Token-Ziel traegt im Effekt den Praefix
+ * `token.`; Foundry 14 nimmt ihn ab und gibt die Aenderung an das Token
+ * (`client/documents/actor.mjs:248`). Ohne Praefix waere `texture.src` ein
+ * Feld des Akteurs, und das gibt es nicht.
+ */
+const EFFEKT_ZIELE = Object.freeze([...new Set([
+  ...(LEINWAND_FELDER.Actor ?? []), ...(LEINWAND_FELDER.Item ?? []),
+  ...(LEINWAND_FELDER.Token ?? []).map((pfad) => `token.${pfad}`),
+])])
+
+/**
+ * Faltet an Ort und Stelle den Wert jeder Effektaenderung, deren Ziel in
+ * `EFFEKT_ZIELE` steht (stre-T-855). Foundry 13 fuehrt die Liste als
+ * `changes`, Foundry 14 als `system.changes` (`common/documents/
+ * active-effect.mjs`, Migration und Shim); beide Formen, auch flach und als
+ * Operator. Rein, ohne Foundry.
+ *
+ * Ein Zeichen statt des Schluessels hat das Zeichennetz vorher schon zur
+ * Schluesselform gemacht (`ohneZeichen`, eingebaut vor diesem Netz in
+ * `beneos-stream.mjs`); gemessen am 05.12.2026 in der Pruefwelt 30003 kam ein
+ * vorbereiteter Bildwert so mit Schluessel in `preUpdateActiveEffect` an.
+ *
+ * @returns {number} wie viele Werte umgeschrieben wurden
+ */
+export function schreibEffektWerte(daten) {
+  let zahl = 0
+  try {
+    for (const roh of [daten?.changes, operatorWert(daten?.system)?.changes, daten?.["system.changes"]]) {
+      const liste = operatorWert(roh)
+      if (!Array.isArray(liste)) continue
+      for (const aenderung of liste) {
+        if (!aenderung || typeof aenderung !== "object") continue
+        if (!EFFEKT_ZIELE.includes(operatorWert(aenderung.key))) continue
+        if (typeof operatorWert(aenderung.value) !== "string") continue
+        zahl += falteAlles(aenderung, "value", 0)
+      }
+    }
+  } catch (_) { /* das Speichern geht vor */ }
+  return zahl
+}
+
+/**
  * Setzt in den VORBEREITETEN Flags der geprueften fremden Leser die Toradresse
  * mit dem Schluessel von heute ein (stre-T-686). Nur ganze Werte: was
  * `leinwandAdresse(schluesselfreiAdresse(wert))` aendert, also die
@@ -423,8 +475,17 @@ export function installFremdLeser() {
  */
 export function zeichenNachziehen() {
   let zahl = 0
+  // Nur die Felder, die das Schema der Art fuehrt, wie im Einbau
+  // (stre-T-860, Befund B3 aus stre-T-068). Die volle Liste las unter Foundry
+  // 14 die veralteten Getter Scene#background und Scene#foreground, jeder
+  // Takt loggte zwei Verfallswarnungen je Szene, und ab Foundry 16 fehlen die
+  // Getter. Verzweigt nach Faehigkeit, nicht nach Version, wie stre-T-850:
+  // Foundry 14 traegt Hintergrund und Vordergrund in den Stufen (`Level`),
+  // Foundry 13 im Szenenschema, dort bleibt alles wie bisher.
+  const felderJe = {}
+  const felder = (art) => (felderJe[art] ??= felderImSchema(art, globalThis.CONFIG?.[art]?.documentClass))
   const besuche = (art, doc) => {
-    try { zahl += leinwandFelder(art, doc) } catch (_) { /* naechstes Dokument */ }
+    try { zahl += leinwandFelder(art, doc, felder(art)) } catch (_) { /* naechstes Dokument */ }
     for (const [feld, unterart] of Object.entries(EINGEBETTET[art] ?? {})) {
       for (const kind of doc?.[feld] ?? []) besuche(unterart, kind)
     }
@@ -445,12 +506,234 @@ export function zeichenNachziehen() {
   return zahl
 }
 
+/**
+ * Ob ein Quellwert eine Adresse ist, die eine der zwei Huellen um
+ * `prepareBaseData` umschreiben kann: die schluesselfreie Form oder ein Host
+ * der Zone, heute oder unter einer frueheren Basis. Alles andere haben die
+ * Huellen nie veraendert.
+ */
+function istAdresse(wert) {
+  if (typeof wert !== "string" || !wert) return false
+  if (istPlatzhalter(wert)) return true
+  let host = ""
+  try { host = new URL(wert).host } catch (_) { return false }
+  return !!host && !!erlaubteBasis(`https://${host}`)
+}
+
+/** Die Felder je Dokumentklasse, einmal ermittelt (`felderImSchema`). */
+const FELDER_JE_KLASSE = new WeakMap()
+
+/** Die tiefe Kopie, die Foundry beim Vorbereiten von `_source.flags` zieht. */
+function tiefeKopie(wert) {
+  const deepClone = globalThis.foundry?.utils?.deepClone
+  return typeof deepClone === "function" ? deepClone(wert) : structuredClone(wert)
+}
+
+/**
+ * Die eingebetteten Listen eines Dokuments als `[feld, unterart]`: aus
+ * `metadata.embedded` der Klasse, ohne Metadaten aus `EINGEBETTET`.
+ */
+function eingebetteteListen(doc, art) {
+  const eingebettet = doc?.constructor?.metadata?.embedded
+  return eingebettet && typeof eingebettet === "object"
+    ? Object.entries(eingebettet).map(([unterart, feld]) => [feld, unterart])
+    : Object.entries(EINGEBETTET[art] ?? {})
+}
+
+/**
+ * Die eingebetteten Arten, deren Effekte erst die Vorbereitung des Eltern
+ * anwendet: dnd5e wendet die Verzauberung eines Gegenstands im Akteur nur bei
+ * `actor._embeddedPreparation` an (`Item5e#prepareEmbeddedDocuments`), ein
+ * `reset()` des Gegenstands allein liesse sie fallen. Ein Token wendet seine
+ * Effekte selbst an und steht deshalb NICHT darin: sonst bekaeme die ganze
+ * Szene `reset()`, und unter Foundry 14 baute das jedes faule Delta
+ * (Kalt-Review T-854, Zusage von stre-T-811).
+ */
+const EFFEKT_DURCH_ELTERN = Object.freeze({ "Actor": Object.freeze(["Item"]) })
+
+/** Der Wert am Punktpfad, ohne Wurf bei fehlender Stufe. */
+function anPfad(wurzel, pfad) {
+  let wert = wurzel
+  for (const t of pfad.split(".")) wert = wert?.[t]
+  return wert
+}
+
+/** Ob ein Effekt ein Leinwandfeld mit Adresse in Quelle oder Wert setzt, nur dieses Dokument. */
+function eigenerEffektAufLeinwand(doc, art) {
+  const ueber = doc.overrides
+  if (!ueber || typeof ueber !== "object") return false
+  for (const pfad of LEINWAND_FELDER[art] ?? []) {
+    if (anPfad(ueber, pfad) === undefined) continue
+    // Ohne Adresse auf beiden Seiten hat die Huelle nichts umgeschrieben, und
+    // `neuAbleiten` laesst das Feld stehen wie `reset()`. Gemessen am
+    // 05.12.2026 in der Pruefwelt 30003: 27 dnd5e-Verzauberungen auf `img` in
+    // 19 Packakteuren, keine mit Adresse; sie bleiben ohne `reset()`.
+    if (istAdresse(anPfad(doc._source, pfad)) || istAdresse(anPfad(doc, pfad))) return true
+  }
+  return false
+}
+
+/**
+ * Ob ein Effekt ein Leinwandfeld mit Adresse setzt, an diesem Dokument oder an
+ * einem eingebetteten aus `EFFEKT_DURCH_ELTERN` (stre-T-854). Foundry fuehrt
+ * jedes von einem Effekt gesetzte Feld in `overrides`
+ * (`Actor#applyActiveEffects`, dnd5e `Item5e#applyActiveEffects`). Nur lesend;
+ * ein Wurf zaehlt als "ja", dann bekommt das Dokument `reset()`.
+ */
+function effektAufLeinwand(doc, art) {
+  if (!doc || typeof doc !== "object") return false
+  try {
+    if (eigenerEffektAufLeinwand(doc, art)) return true
+    const unterarten = EFFEKT_DURCH_ELTERN[art] ?? []
+    if (!unterarten.length) return false
+    for (const [feld, unterart] of eingebetteteListen(doc, art)) {
+      if (!unterarten.includes(unterart)) continue
+      const kinder = doc[feld]
+      if (!kinder || typeof kinder[Symbol.iterator] !== "function" || typeof kinder === "string") continue
+      for (const kind of kinder) if (eigenerEffektAufLeinwand(kind, kind?.documentName ?? unterart)) return true
+    }
+  } catch (_) { return true }
+  return false
+}
+
+/**
+ * Leitet die Adressen eines vorbereiteten Dokuments neu ab, samt seiner
+ * eingebetteten Dokumente, ohne `reset()` (stre-T-834).
+ *
+ * WARUM NICHT `reset()`. Das ist eine volle Vorbereitung samt System. Gemessen
+ * am 05.12.2026 in der Pruefwelt 30003 mit 4.961 geladenen
+ * Kompendiendokumenten: 13,8 bis 16,2 s je Wechsel von Basis oder Schluessel,
+ * synchron auf jedem Client; davon 9,4 s im `reset()` der Pack-Akteure, 2,7 s
+ * in dem der Pack-Gegenstaende und 1,4 s in dem der Weltakteure.
+ *
+ * WIE. Gebraucht wird nur das erneute Laufen der zwei Huellen, und beide sind
+ * rein: `leinwandFelder` und `fremdLeserVorbereiten`. Ihr Eingang ist der
+ * Quellwert, also wird er aus `_source` wiederhergestellt, und danach laufen
+ * genau sie. Das Ergebnis ist dasselbe wie nach `reset()`; der Pruefsatz
+ * vergleicht jede Quellform mit einem Zwilling, der `reset()` bekommt.
+ *
+ * - Ein Leinwandfeld wird nur wiederhergestellt, wenn sein Quellwert eine
+ *   Adresse ist und der vorbereitete Wert auch (oder gleich der Quelle). Einen
+ *   anderen Quellwert hat die Huelle nie umgeschrieben, und ein vorbereiteter
+ *   Wert ohne Adresse stammt von System oder Effekt; beides bleibt stehen.
+ * - TRAEGT EIN FELD EINE ADRESSE, DIE NICHT AUS SEINER QUELLE STAMMT, bekommt
+ *   dieses eine Dokument wie bisher `reset()` (Kalt-Review T-834). Foundry
+ *   leitet solche Felder aus anderen vorbereiteten Adressen ab:
+ *   `Token.ring.subject.texture` aus `texture.src`, `User.avatar` aus
+ *   `character.img`, `TableResult.img` aus dem Zieldokument. Neu ableiten
+ *   kann das nur die Vorbereitung selbst; es sind wenige Dokumente.
+ * - VON EINEM EFFEKT GESETZT (stre-T-854, Kalt-Review T-834): Foundry wendet
+ *   Effekte nach `prepareBaseData` an, also nach der Huelle
+ *   (`Actor#prepareEmbeddedDocuments` ruft `applyActiveEffects`, der ein
+ *   Schemafeld wie `img` per `applyField` setzt). Nach `reset()` steht dort
+ *   der Effektwert, und ein Wert im Modus Addieren haengt an der Quelle. Steht
+ *   ein Leinwandfeld mit Adresse in `overrides`, bekommt das Dokument deshalb
+ *   `reset()`. Ein verzauberter Gegenstand zaehlt beim Akteur, weil dnd5e die
+ *   Verzauberung nur in dessen `reset()` neu anwendet (`EFFEKT_DURCH_ELTERN`).
+ *   Im `reset()` laeuft die Effekthuelle (`beneosLeinwandEffekt`, stre-T-855)
+ *   mit, ein Effektwert mit Adresse traegt danach die Toradresse von heute.
+ * - Ein Namensraum der fremden Leser wird als tiefe Kopie der Quelle neu
+ *   gesetzt, wie `_initialize` es tut. Teilt er sich das Objekt schon mit der
+ *   Quelle, bleibt er stehen (siehe `fremdLeserVorbereiten`).
+ * - Eingebettet wird ueber `metadata.embedded` der Klasse gestiegen, also in
+ *   jede Liste, die `reset()` des Elterndokuments neu vorbereitet haette, auch
+ *   in Regionen oder Seiten mit fremden Flags; ohne Metadaten ueber
+ *   `EINGEBETTET`.
+ *
+ * @returns {number} wie viele Dokumente geworfen haben
+ */
+function neuAbleiten(doc, art = doc?.documentName, tiefe = 0) {
+  if (tiefe > EBENEN) return 0
+  // Ohne Quelle gibt es nichts abzuleiten; das ist kein Dokument und zaehlt als Fehlschlag.
+  if (!doc || typeof doc !== "object" || !doc._source || typeof doc._source !== "object") return 1
+  let fehler = 0
+  try {
+    // Ein Effekt auf einem Leinwandfeld: die Vorbereitung selbst (stre-T-854).
+    // Ein noch nicht gebautes Delta nicht, siehe unten.
+    if (doc.isLazyDelta !== true && effektAufLeinwand(doc, art)) {
+      doc.reset()
+      return 0
+    }
+    const klasse = doc.constructor
+    let felder = LEINWAND_FELDER[art] ? FELDER_JE_KLASSE.get(klasse) : undefined
+    if (LEINWAND_FELDER[art] && !felder) {
+      felder = felderImSchema(art, klasse)
+      FELDER_JE_KLASSE.set(klasse, felder)
+    }
+    const quelle = doc._source
+    let abgeleitet = false
+    for (const pfad of felder ?? []) {
+      const teile = pfad.split(".")
+      const letztes = teile.pop()
+      let q = quelle
+      let ziel = doc
+      for (const t of teile) { q = q?.[t]; ziel = ziel?.[t] }
+      if (typeof ziel !== "object" || ziel === null) continue
+      const vorbereitet = ziel[letztes]
+      if (!istAdresse(q?.[letztes])) {
+        if (istAdresse(vorbereitet)) abgeleitet = true
+        continue
+      }
+      if (vorbereitet !== q[letztes] && !istAdresse(vorbereitet)) continue
+      ziel[letztes] = q[letztes]
+    }
+    // Eine abgeleitete Adresse: die Vorbereitung selbst, nur fuer dieses
+    // Dokument; sie bereitet auch seine eingebetteten Dokumente neu vor.
+    // Nicht bei einem noch nicht gebauten Delta (Foundry 14): `Token#prepareData`
+    // liest `this.actor` und baute es samt synthetischem Akteur (Kalt-Review
+    // T-834, Zusage von stre-T-811). Beim spaeteren Bau ruft Foundry selbst
+    // `token.reset()` (`_onDeltaMaterialized`), dann mit den neuen Einstellungen.
+    if (abgeleitet && doc.isLazyDelta !== true) {
+      doc.reset()
+      return 0
+    }
+    if (felder?.length) leinwandFelder(art, doc, felder)
+    const flaggen = doc.flags
+    let fremd = false
+    for (const ns of FREMD_LESER) {
+      if (!quelle?.flags || !Object.hasOwn(quelle.flags, ns) || !flaggen || typeof flaggen !== "object") continue
+      if (flaggen[ns] === quelle.flags[ns]) continue
+      flaggen[ns] = tiefeKopie(quelle.flags[ns])
+      fremd = true
+    }
+    if (fremd) fremdLeserVorbereiten(doc)
+  } catch (_) { return 1 }
+  // Der Abstieg ist ebenso gefangen: ein Wurf darf die Sammlungen, Token und
+  // Packs danach nicht aufhalten (Kalt-Review T-834).
+  try {
+    for (const [feld, unterart] of eingebetteteListen(doc, art)) {
+      // `TokenDocument` nennt sein `ActorDelta` als einzelnes eingebettetes
+      // Dokument. VOR dem Zugriff ausgelassen: unter Foundry 14 baut schon das
+      // Lesen von `token.delta` ein noch nicht gebautes Delta samt synthetischem
+      // Akteur (`ActorDeltaField`, Kalt-Review T-834; Zusage von stre-T-811).
+      // `Scene.reset()` laesst es ebenso aus (`sceneReset`); den synthetischen
+      // Akteur behandelt die Tokenschleife in `neuVorbereiten`.
+      if (unterart === "ActorDelta") continue
+      // Sonst nur Listen.
+      const kinder = doc[feld]
+      if (!kinder || typeof kinder[Symbol.iterator] !== "function" || typeof kinder === "string") continue
+      for (const kind of kinder) fehler += neuAbleiten(kind, kind?.documentName ?? unterart, tiefe + 1)
+    }
+  } catch (_) { fehler++ }
+  return fehler
+}
+
 /** Die Einstellungen, aus denen `leinwandAdresse` die Toradresse baut. */
 const EINSTELLUNGEN = new Set([SETTING.key, SETTING.base, SETTING.mode].map((s) => `${MODULE_ID}.${s}`))
 let hakenGesetzt = false
 
 /** Markiert einen Prototyp, damit ein zweiter Einbau nicht doppelt wickelt. */
 const MARKE = Symbol.for("beneos.stream.leinwand")
+/** Dasselbe fuer die Effekthuelle (stre-T-855). */
+const MARKE_EFFEKT = Symbol.for("beneos.stream.leinwand.effekt")
+
+/** Die Leinwandfelder, die ein Effekt gesetzt hat, noch einmal durch `leinwandFelder` (stre-T-855). */
+function effektFelder(art, doc, felder) {
+  const ueber = doc?.overrides
+  if (!ueber || typeof ueber !== "object") return 0
+  const getroffen = (felder ?? []).filter((pfad) => anPfad(ueber, pfad) !== undefined)
+  return getroffen.length ? leinwandFelder(art, doc, getroffen) : 0
+}
 
 /**
  * Wickelt `prepareBaseData` der Dokumentklassen aus `CONFIG`.
@@ -470,14 +753,36 @@ export function installStreamLeinwand() {
   for (const art of Object.keys(LEINWAND_FELDER)) {
     const klasse = globalThis.CONFIG?.[art]?.documentClass
     const proto = klasse?.prototype
-    if (!proto || Object.hasOwn(proto, MARKE)) continue
-    const vorher = proto.prepareBaseData
+    if (!proto) continue
     const felder = felderImSchema(art, klasse)
-    Object.defineProperty(proto, MARKE, { value: true })
-    proto.prepareBaseData = function beneosLeinwand(...args) {
-      const r = vorher?.apply(this, args)
-      try { leinwandFelder(art, this, felder) } catch (_) { /* ein Feld darf die Vorbereitung nicht aufhalten */ }
-      return r
+    if (!Object.hasOwn(proto, MARKE)) {
+      const vorher = proto.prepareBaseData
+      Object.defineProperty(proto, MARKE, { value: true })
+      proto.prepareBaseData = function beneosLeinwand(...args) {
+        const r = vorher?.apply(this, args)
+        try { leinwandFelder(art, this, felder) } catch (_) { /* ein Feld darf die Vorbereitung nicht aufhalten */ }
+        return r
+      }
+    }
+    /*
+     * DIE EFFEKTHUELLE (stre-T-855). Foundry wendet Effekte nach
+     * `prepareBaseData` an (13: `Actor#prepareEmbeddedDocuments`; 14 zweimal,
+     * Phase `initial` und `final`, auch am Token; dnd5e `Item5e`). Ein
+     * Effektwert `beneos://...` bliebe roh, und das Bild luede nicht. Nach dem
+     * Original laufen deshalb genau die Leinwandfelder, die in `overrides`
+     * stehen, noch einmal durch `leinwandFelder`. Ohne Effekt auf einem
+     * Bildfeld ist das ein Objektzugriff je Feld. Ein zweiter Lauf trifft den
+     * schon umgeschriebenen Wert und laesst ihn stehen (`leinwandAdresse`
+     * schreibt nur einen Platzhalter um, `zeichenAdresse` ist idempotent).
+     */
+    if (typeof proto.applyActiveEffects === "function" && !Object.hasOwn(proto, MARKE_EFFEKT)) {
+      const effekteVorher = proto.applyActiveEffects
+      Object.defineProperty(proto, MARKE_EFFEKT, { value: true })
+      proto.applyActiveEffects = function beneosLeinwandEffekt(...args) {
+        const r = effekteVorher.apply(this, args)
+        try { effektFelder(art, this, felder) } catch (_) { /* ein Feld darf die Vorbereitung nicht aufhalten */ }
+        return r
+      }
     }
   }
   installFremdLeser()
@@ -486,8 +791,10 @@ export function installStreamLeinwand() {
    * DER SCHLUESSEL KANN SPAETER KOMMEN ODER WECHSELN, und die Basis auch. Eine
    * Welt, die ihn erst im `ready` bekommt, hat ihre Dokumente ohne ihn
    * vorbereitet, und nach einer Rotation tragen die vorbereiteten Felder den
-   * alten. Beides heilt ein erneutes Vorbereiten, und `reset()` tut genau das.
-   * Die Basis gehoert dazu: `schluesselfreiAdresse` laesst einen fremden Host
+   * alten. Beides heilt ein erneutes Laufen der zwei Huellen. Seit stre-T-834
+   * leitet `neuAbleiten` dafuer nur die Adressen aus `_source` neu ab; ein
+   * `reset()` je Dokument kostete mit 4.961 geladenen Kompendiendokumenten
+   * rund 14 s je Wechsel. Die Basis gehoert dazu: `schluesselfreiAdresse` laesst einen fremden Host
    * stehen, und ein vorbereitetes Feld mit der alten Basis kaeme an einer
    * Schreibstelle samt Schluessel auf die Platte. Die Haken nur einmal.
    *
@@ -509,20 +816,22 @@ export function installStreamLeinwand() {
   if (hakenGesetzt) return
   hakenGesetzt = true
   const neuVorbereiten = (setting) => {
+    // Fehlschlaege werden gezaehlt und einmal gemeldet: ein Weg, der nach
+    // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
+    // stre-T-834: Adressen neu ableiten statt `reset()`, siehe `neuAbleiten`.
+    // `neuAbleiten` faengt je Dokument selbst; ein Dokument darf die anderen nicht aufhalten.
+    let fehler = 0
     if (!EINSTELLUNGEN.has(setting?.key)) return
     for (const sammlung of [...weltSammlungen(), game.users]) {
-      for (const d of sammlung ?? []) {
-        try { d.reset() } catch (_) { /* ein Dokument darf die anderen nicht aufhalten */ }
-      }
+      for (const d of sammlung ?? []) fehler += neuAbleiten(d)
     }
     // Den synthetischen Akteur setzt nur `ActorDelta.reset()` zurueck. Ein
     // verknuepfter Token zeigt den Akteur aus `game.actors`, der ist schon neu.
     // Ein noch nicht gebautes Delta (Foundry 14, `isLazyDelta`) bleibt
     // ungebaut: der Zugriff baute es, und es entsteht spaeter ohnehin mit den
     // neuen Einstellungen (stre-T-811, Kalt-Review).
-    // Fehlschlaege werden gezaehlt und einmal gemeldet: ein reset(), das nach
-    // einem Foundry-Update systematisch wirft, bliebe sonst unsichtbar.
-    let fehler = 0
+    // Hier bleibt `reset()`: gemessen 0,28 s fuer 65 Deltas (stre-T-834), und
+    // `ActorDelta.reset()` baut den synthetischen Akteur aus Basis und Delta neu.
     for (const szene of game.scenes ?? []) {
       for (const t of szene?.tokens ?? []) {
         try { if (!t.isLinked && !t.isLazyDelta) t.delta?.reset() } catch (_) { fehler++ }
@@ -530,11 +839,9 @@ export function installStreamLeinwand() {
     }
     // `contents` fuehrt nur, was schon geladen ist; der Index ist nicht vorbereitet.
     for (const pack of game.packs ?? []) {
-      for (const d of pack?.contents ?? []) {
-        try { d.reset() } catch (_) { fehler++ }
-      }
+      for (const d of pack?.contents ?? []) fehler += neuAbleiten(d, d?.documentName ?? pack?.documentName)
     }
-    if (fehler > 0) console.warn(`Beneos Stream | Neuvorbereiten: ${fehler} Token oder Kompendiumdokumente nicht zurueckgesetzt`)
+    if (fehler > 0) console.warn(`Beneos Stream | Neuvorbereiten: ${fehler} Dokumente oder Token nicht neu vorbereitet`)
   }
   Hooks.on("createSetting", neuVorbereiten)
   Hooks.on("updateSetting", neuVorbereiten)
@@ -587,7 +894,7 @@ export function installStreamLeinwand() {
  * Heilung gespeicherter Dokumente im Startlauf (`stream-felderheilen.mjs`).
  * Eine zweite Kopie der Regel gibt es damit nicht.
  */
-function schreibNetz() {
+function schreibNetz({ effektWerte = true } = {}) {
   const felderJe = {}
   for (const art of Object.keys(SCHREIB_FELDER)) {
     const vorbereitet = felderImSchema(art, globalThis.CONFIG?.[art]?.documentClass)
@@ -617,7 +924,21 @@ function schreibNetz() {
     // Die eigenen Flags (stre-T-122 B) und die der geprueften fremden Leser
     // (stre-T-686); andere fremde bleiben, siehe FLAGGEN_FELDER.
     try { zahl += schreibFlaggen(daten, art) } catch (_) { /* das Speichern geht vor */ }
+    // Der Wert einer Effektaenderung (stre-T-855).
+    if (effektWerte && art === "ActiveEffect") zahl += schreibEffektWerte(daten)
     return zahl
+  }
+  /*
+   * Die Effektaenderungen einer Quelle als ganzes Feld, gefaltet in einer
+   * Kopie; nur wenn sich ein Wert aendert. Ein ArrayField wird ganz ersetzt,
+   * unter dem Pfad, den die Quelle fuehrt (Foundry 14 `system.changes`).
+   */
+  const effektTeil = (quelle) => {
+    const pfad = Array.isArray(quelle?.system?.changes) ? "system.changes" : "changes"
+    const liste = pfad === "changes" ? quelle?.changes : quelle.system.changes
+    if (!Array.isArray(liste)) return {}
+    const kopie = JSON.parse(JSON.stringify(liste))
+    return schreibEffektWerte({ changes: kopie }) > 0 ? { [pfad]: kopie } : {}
   }
   // Die Elemente eines eingebetteten Feldes, jedes mit den Feldern seiner Art.
   const eingebettet = (art, daten, tiefe) => {
@@ -661,6 +982,9 @@ function schreibNetz() {
    */
   const teilFuer = (art, quelle, tiefe) => {
     const neu = { ...geaendert(quelle, felderJe[art] ?? []), ...falteWerte(art, quelle) }
+    if (effektWerte && art === "ActiveEffect") {
+      try { Object.assign(neu, effektTeil(quelle)) } catch (_) { /* das Anlegen geht vor */ }
+    }
     /*
      * Die eingebetteten Listen: `updateSource` gleicht Elemente ueber ihre
      * `_id` ab und laesst die uebrigen stehen, gemessen am 16.11.2026 in
@@ -694,10 +1018,16 @@ function schreibNetz() {
  * Anlegen. Einmal je Lauf gebaut, weil die Feldliste je Art aus `CONFIG`
  * gelesen wird. Die Quelle bleibt unberuehrt.
  *
+ * AUSGENOMMEN SIND DIE WERTE VON EFFEKTAENDERUNGEN (stre-T-855). Das Netz
+ * faltet sie beim Aendern und Anlegen; gespeicherte Werte umzuschreiben waere
+ * eine Migration, und die verlangt einen Entscheid statt eines stillen
+ * Startlaufs (Auftrag stre-T-855, Bedarf an orch gemeldet). Ein gespeicherter
+ * Platzhalter laedt ohnehin, die Effekthuelle bereitet ihn vor.
+ *
  * @returns {(art: string, quelle: object) => object} leer, wenn nichts zu falten ist
  */
 export function heilRechner() {
-  const { teilFuer } = schreibNetz()
+  const { teilFuer } = schreibNetz({ effektWerte: false })
   return (art, quelle) => teilFuer(art, quelle, 0)
 }
 

@@ -27,3 +27,22 @@ export function sceneLevels(scene) {
   const ordered = levels.sorted ?? [...levels.values()];
   return main ? [main, ...ordered.filter((l) => l !== main)] : [...ordered];
 }
+
+/**
+ * The background path of every Level, main Level first (stre-T-850). For a
+ * question that any Level can answer, such as where the Beneos assets live.
+ * A reader that must hit the same Level a writer writes uses sceneMainLevel.
+ *
+ * The branch goes by capability: a Level collection, else a main Level alone,
+ * else the V13 scene field. Scene#background is never read on V14, where it
+ * is a deprecated getter (since 14, until 16) that only mirrors firstLevel.
+ * V14 keeps at least one Level per scene, so the scene field is V13 only.
+ */
+export function sceneBackgroundSrcs(scene) {
+  if (!scene) return [];
+  const levels = sceneLevels(scene);
+  if (levels.length) return levels.map((l) => l.background?.src ?? null);
+  const main = sceneMainLevel(scene);
+  if (main) return [main.background?.src ?? null];
+  return [scene.background?.src ?? null];
+}

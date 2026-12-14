@@ -4,6 +4,15 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
+### Unreleased
+
+**Fixed**
+- Fixed: When Beneos Cloud cannot deliver a creature, item, spell or creature PDF right now, you now see a clear message instead of a generic error.
+- Fixed: The Beneos Cloud catalog no longer shows an outdated list of your assets after logging in, reconnecting or disconnecting.
+- Fixed: If your world loses its connection to your Beneos Cloud account during a session, you are now told right away instead of seeing repeated import errors.
+- Fixed: Starting a world in streaming mode no longer signs you out of Beneos Cloud by mistake while your world is still linked to your account.
+- Fixed: After you sign in to Beneos Cloud during a session, a world with streaming turned on now streams maps right away instead of after the next reload.
+
 ### 14.5.0-beta.13 # 2026-12-05
 
 Everything from the customer line up to 14.4.14 is now in the beta.
