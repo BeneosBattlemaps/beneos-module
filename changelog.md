@@ -4,6 +4,11 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
+### 14.4.15 # unreleased
+
+**Fixes**
+- Fixed: Deleting a roll table in the asset repair window now shows a proper confirmation message instead of a raw text key.
+
 ### 14.4.13 # 2026-11-26
 
 **Fixes**
