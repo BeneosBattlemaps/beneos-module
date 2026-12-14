@@ -14,7 +14,7 @@
  */
 
 import { downloadMode, MODULE_ID } from "./stream-settings.mjs"
-import { alleKarten, vorratsstand, verfallsstand, kontingent, VERFALL_TAGE,
+import { alleKarten, vorratsstand, verfallsstand, kontingentMessen, VERFALL_TAGE,
          karteLoesen, pruefeVorrat, vorratHeilen, ziehKarteNach,
          heilbarkeit, meldeHeilung, meldeSperre } from "./stream-offline.mjs"
 import { speicherLage } from "./stream-fetch.mjs"
@@ -160,7 +160,9 @@ export class BeneosOfflineWindow extends HandlebarsApplicationMixin(ApplicationV
 
   async _prepareContext() {
     const vorrat = vorratsstand()
-    const grenze = kontingent()
+    // stre-T-878: vorher messen, die Grenze ist der kleinere Wert aus sieben
+    // Gigabyte und 0,7 x Browserspeicher.
+    const grenze = await kontingentMessen()
     const frist = verfallsstand()
     const stand = await pruefeVorrat()
     const lage = await speicherLage()

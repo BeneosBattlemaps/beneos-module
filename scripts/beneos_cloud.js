@@ -12,6 +12,7 @@ import { packNeedsV14Migration, migrateActorForV14 } from "./cloud-v2/beneos-v14
 import {
   ansichtGeprueft,
   journalbildImSpiegel,
+  kreaturAmTor,
   posenliste,
   posenVergessen,
   tokenbildImSpiegel,
@@ -25,10 +26,12 @@ import {
   zerlegeAdresse,
 } from "./stream/stream-settings.mjs"
 import { karteGibtEs, kartenVergessen } from "./stream/stream-karten.mjs"
+import { zahlform } from "./zahlform.mjs"
 import { inDerKette, entsperre, sperre, sperreNach, wartetAufNutzer } from "./kompendium-riegel.mjs"
 import { wartehinweis, installWartehinweis } from "./kompendium-wartehinweis.mjs"
 import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
-import { anmeldungVerloren } from "./cloud-v2/anmeldung-verloren.mjs"
+import { nichtVeroeffentlicht } from "./cloud-v2/nicht-veroeffentlicht.mjs"
+import { anmeldungVerloren, anmeldungUnbekannt } from "./cloud-v2/anmeldung-verloren.mjs"
 import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
 import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } from "./stream/kreatur-ziele.mjs"
 // Nicht pack.importDocument: Monk's Enhanced Journal 14.02 bricht es auf V14, siehe die Datei.
@@ -815,8 +818,11 @@ async function _beneosRefreshOpenPackWindows(pack) {
 }
 
 // A refused import, put into words the user can act on. The server answers a
-// refusal with `reason: "loyalty" | "tier"`; anything older answers without one
-// and we keep the previous generic wording.
+// refusal with `reason: "loyalty" | "tier"`. An asset with `published = 0`
+// comes back as 403 with `information: "Asset not published"` and no reason
+// until clou-T-845 adds `reason: "not_published"`; nichtVeroeffentlicht()
+// takes both (MO-133). Any other answer without a reason keeps the previous
+// generic wording.
 //
 // Until 2026-08-24 every refusal produced the same "Error importing token"
 // regardless of cause, so a supporter who ran into a reward from a month they
@@ -826,11 +832,12 @@ async function _beneosRefreshOpenPackWindows(pack) {
 // Absage. Gemessen vorher: eine abgelehnte Kreatur meldete nur "Error importing
 // token from Beneos Cloud.", und wer zehn Kreaturen auf einmal installiert,
 // erfaehrt daraus nicht, welche fehlt. Der Zusatz haengt an EINEM Textbaustein
-// und gilt deshalb fuer alle drei Absagegruende zugleich.
+// und gilt deshalb fuer alle Absagegruende zugleich.
 function _beneosRefusalMessage(kind, data, key = "") {
   const reason = String(data?.reason || "")
   let text
-  if (reason === "loyalty") text = game.i18n.localize("BENEOS.Cloud.Notification.RefusedLoyalty")
+  if (nichtVeroeffentlicht(data)) text = game.i18n.localize("BENEOS.Cloud.Notification.RefusedNotPublished")
+  else if (reason === "loyalty") text = game.i18n.localize("BENEOS.Cloud.Notification.RefusedLoyalty")
   else if (reason === "tier") text = game.i18n.localize("BENEOS.Cloud.Notification.RefusedTier")
   else text = game.i18n.localize(`BENEOS.Cloud.Notification.ImportError${kind}`)
   if (!key) return text
@@ -1138,6 +1145,9 @@ export class BeneosCloudLogin extends FormApplication {
               // Strip any token-looking fields if they ever appear.
               access_token: data.access_token ? "<redacted>" : undefined
             })
+            // MO-142: the epoch moves before the first write, so a binding check sent
+            // before this sign-in cannot sign the world out while it is still writing.
+            game.beneos.cloud.anmeldungBeginnt()
             await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-foundry-id", userId)
             // MO-045: this world's own sign-in, a switch of account is wanted here.
             await game.beneos.cloud.uebernehmeKontoRef(data, { eigeneAnmeldung: true })
@@ -1159,6 +1169,14 @@ export class BeneosCloudLogin extends FormApplication {
             // F7: re-point the ScenePacker session + drop stale caches so the
             // re-render below shows unlocked install buttons without a reload.
             game.beneos.cloud.refreshCloudBrowseSession()
+            // MO-150: a world in streaming mode without a stream key gets it now,
+            // not at the next reload. Not awaited: the sign-in does not wait for
+            // the gate. A new key also reloads the release list of an open cloud
+            // window, which until then came from the cloud.
+            globalThis.BeneosStream?.schluesselNachAnmeldung?.()
+              .then((neu) => { if (neu) game.beneos.cloudWindowV2?.releasesNeuLaden?.() })
+              // No error text: it can carry an address with the key.
+              .catch(() => console.warn("Beneos Stream | Schluessel nach der Anmeldung nicht geholt"))
             ui.notifications.info(game.i18n.localize("BENEOS.Cloud.Notification.Connected"))
             // Fix #B-5d / Issue #A5: no more `window.location.reload()`. Refresh the
             // available-content map and re-render the open search-engine in place.
@@ -1781,10 +1799,28 @@ export class BeneosCloud {
    * The Foundry ID itself is kept. A fresh sign-in reuses it and rebinds the
    * same identity, which keeps the world's install history meaningful.
    *
+   * MO-142: the catalog goes too (verwirfKatalog), also for a player, because
+   * it is session state and not a world setting. Two callers that lose the
+   * binding at the same time (a catalog fetch and an import) share one run,
+   * so the GM reads one notice. The window is redrawn last, after the patron
+   * flags and the browse caches are cleared, so it never shows the old state.
+   *
    * @param {string} serverInformation  the server's own wording, for the log
+   * @returns {Promise<void>}
    */
-  async clearStaleEntitlement(serverInformation = "") {
+  clearStaleEntitlement(serverInformation = "") {
+    if (this._entzugLaeuft) return this._entzugLaeuft
+    this._entzugLaeuft = this._entziehe(serverInformation).finally(() => {
+      this._entzugLaeuft = null
+      game.beneos?.cloudWindowV2?.render?.({ parts: ["home", "sidebar", "results", "footer"] })
+    })
+    return this._entzugLaeuft
+  }
+
+  // The body of clearStaleEntitlement; call that one, it guards against re-entry.
+  async _entziehe(serverInformation) {
     this.setLoginStatus(false)
+    this.verwirfKatalog()
     this.lastLoginPayload = null
     if (!game.user?.isGM) return          // world settings are GM-writable only
 
@@ -1827,6 +1863,7 @@ export class BeneosCloud {
     } catch (e) {
       console.warn("BENEOS Cloud | could not remember the sign-in notice", e)
     }
+    this._verlustGemeldet = true
     ui.notifications?.warn?.(game.i18n.localize(hinweis === "patron" ? "BENEOS.Cloud.SessionExpired" : "BENEOS.Cloud.SignInLost"))
   }
 
@@ -1903,6 +1940,60 @@ export class BeneosCloud {
     if (hinweis) ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.AccountRebound"))
   }
 
+  /**
+   * Empties the catalog and voids every catalog fetch started before this
+   * point (MO-139 run numbers), so a fetch still in flight cannot refill it
+   * with the access this world just lost. Used by disconnect and
+   * clearStaleEntitlement; both redraw the window themselves.
+   */
+  verwirfKatalog() {
+    this._katalogAngewandt = (this._katalogLauf || 0) + 1
+    this.availableContent = { tokens: [], items: [], spells: [] }
+  }
+
+  /**
+   * MO-142: a request answered "User not found" during a session. That answer
+   * may be old (sent before a fresh sign-in) or passing, so it decides nothing
+   * by itself. A fresh check=1, the same authority as at world start, does:
+   * only its "User not found" withdraws the sign-in and empties the catalog.
+   * Any other answer, an HTTP error or a network failure changes nothing.
+   *
+   * MO-148: a caller whose own request was on its way before this check (the
+   * stream key fetch) passes the sign-in epoch it read before that request.
+   * A sign-in that began in between then wins, also over a "User not found".
+   *
+   * @param {object} [opts]
+   * @param {number} [opts.epoche]  sign-in epoch to compare against; default: now
+   * @returns {Promise<boolean>} true when the binding is confirmed lost
+   */
+  async bindungPruefen({ epoche = this.anmeldeEpoche() } = {}) {
+    const userId = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-foundry-id")
+    if (!userId) return false
+    // Confirmed and reported in this session, no sign-in since: a loop over
+    // many keys costs one check, one withdrawal and one redraw, not one per key.
+    if (this._verlustGemeldet && !this.isLoggedIn()) return true
+    const { url, init } = foundryManagerAnfrage(BeneosUtility.cloudBase(), { check: 1 }, userId, { init: { credentials: 'same-origin' } })
+    try {
+      const response = await fetch(url, init)
+      if (!response.ok) return false
+      if (!anmeldungUnbekannt(await response.json())) return false
+    } catch (err) {
+      console.warn("BENEOS Cloud | could not re-check the binding", err)
+      return false
+    }
+    // A sign-in while the check (or the caller's own request) was on its way
+    // wins over the check's answer.
+    if (this.anmeldeEpoche() !== epoche) return false
+    await this.clearStaleEntitlement("User not found")
+    // Every caller that gets true stays silent, so the session is told here
+    // when clearStaleEntitlement was not (a player, or a world told before).
+    if (!this._verlustGemeldet) {
+      this._verlustGemeldet = true
+      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.SignInLost"))
+    }
+    return true
+  }
+
   async disconnect() {
     this.setLoginStatus(false)
     await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-foundry-id", "")
@@ -1917,7 +2008,7 @@ export class BeneosCloud {
     this.refreshCloudBrowseSession()
     // Fix #B-5d / Issue #A5: no full GUI reload. Clear the available-content map,
     // surface a notification, and re-render the V2 window if it's open.
-    this.availableContent = { tokens: [], items: [], spells: [] }
+    this.verwirfKatalog()
     ui.notifications.info(game.i18n.localize("BENEOS.Cloud.Notification.Disconnected"))
     const v2 = game.beneos?.cloudWindowV2
     if (v2) {
@@ -2134,6 +2225,29 @@ export class BeneosCloud {
     game.beneos?.cloudWindowV2?.notifyInstallEnded?.(key, false)
   }
 
+  // stre-T-684: die Kreatur ist am Tor noch nicht zu haben, und der Install
+  // hat deshalb nichts geschrieben. Ein eigener Satz und nicht InstallFailed:
+  // erneut versuchen hilft hier erst, wenn die Dateien nachgeliefert sind.
+  // Die Karte springt zurueck wie bei meldeInstallationGescheitert, ein
+  // wartender Wurf auf die Leinwand wird verworfen, und im Stapel geht sie
+  // in importErrors und in den Zaehler, damit die Bilanz am Ende kommt.
+  meldeKreaturNichtVerfuegbar(key, tokenData, isBatch = false) {
+    if (!key) return
+    const name = String(tokenData?.actorJSON?.name || "") || key
+    console.warn(`[Beneos Cloud] Token ${key}: neither pose list nor a usable token image; nothing installed.`)
+    ui.notifications.error(
+      game.i18n.format("BENEOS.Cloud.Notification.CreatureNotAvailable", { name })
+    )
+    game.beneos?.cloudWindowV2?.notifyInstallEnded?.(key, false)
+    this.discardPendingCanvasDrops(key)
+    if (isBatch) {
+      this.importErrors.push({ kind: "token", key, missing: ["not available yet"] })
+      // Wie _beneosSkipKreatur: im Stapel muss jede Kreatur den Zaehler
+      // erreichen, sonst kommt die Stapelbilanz nie (Kalt-Review T-684).
+      this.updateInstalledAssets()
+    }
+  }
+
   // Wave B-9-fix-41: cloud item / spell dropped on a character sheet.
   // Mirrors handlePendingCanvasDrop. The dropActorSheetData hook in
   // beneos_module.js calls this with the dropped-on actor and the
@@ -2335,57 +2449,36 @@ export class BeneosCloud {
     return false
   }
 
+  /**
+   * MO-142: a sign-in that writes several settings before setLoginStatus(true)
+   * calls this first. A binding check sent before the sign-in then compares
+   * against the new epoch and changes nothing.
+   */
+  anmeldungBeginnt() {
+    this._anmeldeEpoche = (this._anmeldeEpoche || 0) + 1
+  }
+
+  /**
+   * MO-148: the current sign-in epoch, for callers outside this class that
+   * read it before their own request and hand it to bindungPruefen.
+   * @returns {number}
+   */
+  anmeldeEpoche() {
+    return this._anmeldeEpoche || 0
+  }
+
   setLoginStatus(status) {
+    // MO-142: a sign-in starts a new epoch. A binding check sent before it
+    // cannot sign the world out, and a later loss is reported again.
+    if (status) {
+      this._anmeldeEpoche = (this._anmeldeEpoche || 0) + 1
+      this._verlustGemeldet = false
+    }
     this.cloudConnected = status
-    // Reset Tier-3 delta cursor on every auth-status change so the next
-    // checkAvailableContent fetches a full catalog. Logins and logouts
-    // both signal that the user's Patreon entitlements may have shifted
-    // since the last sync — a stale delta cursor would leave the catalog
-    // with gaps and trigger Out-of-Sync pills on every card.
-    try {
-      game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", 0)
-    } catch (e) { /* setting not registered yet during module init */ }
   }
 
   setAvailableContent(content) {
     this.availableContent = content
-  }
-
-  // Delta-merge: when checkAvailableContent fetched with a `since` cursor,
-  // the server's payload contains only the assets updated since that
-  // cursor. Replacing this.availableContent wholesale would shrink the
-  // catalog to those few entries, so we merge: existing assets keep
-  // their place, updated/added assets overwrite by `key`. Fully
-  // backwards-compatible with the full-listing path (delta=false) by
-  // delegating to setAvailableContent there.
-  mergeAvailableContent(deltaContent) {
-    if (!deltaContent || typeof deltaContent !== "object") return
-    const mergeList = (existing, incoming) => {
-      const out = Array.isArray(existing) ? existing.slice() : []
-      if (!Array.isArray(incoming) || !incoming.length) return out
-      const indexByKey = new Map()
-      for (let i = 0; i < out.length; i++) {
-        const k = out[i]?.key
-        if (typeof k === "string") indexByKey.set(k.toLowerCase().replaceAll("-", "_"), i)
-      }
-      for (const entry of incoming) {
-        const k = entry?.key
-        if (typeof k !== "string") continue
-        const nk = k.toLowerCase().replaceAll("-", "_")
-        if (indexByKey.has(nk)) {
-          out[indexByKey.get(nk)] = entry
-        } else {
-          out.push(entry)
-          indexByKey.set(nk, out.length - 1)
-        }
-      }
-      return out
-    }
-    this.availableContent = {
-      tokens: mergeList(this.availableContent?.tokens, deltaContent.tokens),
-      items:  mergeList(this.availableContent?.items,  deltaContent.items),
-      spells: mergeList(this.availableContent?.spells, deltaContent.spells)
-    }
   }
 
   getTokenTS(key) {
@@ -2522,8 +2615,8 @@ export class BeneosCloud {
 
   // Published-asset allowlist (filename-keyed per type), delivered by the cloud
   // get_content endpoint. Lets the search engine hide catalog entries that are
-  // not assigned to any tier yet. Stored as normalised Sets; only refreshed on
-  // a full fetch (the server sends `published: null` on delta polls).
+  // not assigned to any tier yet. Stored as normalised Sets. The server sends it
+  // with every get_content answer; an answer without it keeps the last set.
   setPublishedSet(published) {
     if (!published || typeof published !== "object") return
     const toSet = (arr) => {
@@ -2553,8 +2646,8 @@ export class BeneosCloud {
 
   // Free allowlist (assets in any "Free" tier), delivered by get_content. The
   // single dynamic source of truth for free status: change the Free tier in the
-  // admin panel and the next full fetch reflects it. Only refreshed on a full
-  // fetch (server sends `free: null` on delta polls).
+  // admin panel and the next fetch reflects it. Sent with every get_content
+  // answer like the published allowlist; an answer without it keeps the last set.
   setFreeSet(free) {
     if (!free || typeof free !== "object") return
     const toSet = (arr) => {
@@ -2657,32 +2750,19 @@ export class BeneosCloud {
   // function still no-ops gracefully on network/server errors; callers are not
   // forced to handle them. In-dubio-pro-reo: a UI that wants to be optimistic
   // can simply not await and render with the empty initial shape from #B1.
+  //
+  // MO-139: every call fetches the FULL catalog, which replaces the old one. A
+  // delta (`since`) can only add, never remove, so an asset the account lost
+  // stayed in the catalog. Calls overlap (login, e-mail sign-in, auto-heal,
+  // resync), so each call takes a run number when it STARTS, and an answer is
+  // applied only if no later-started call was applied before it. Otherwise an
+  // older answer arriving last would bring back an outdated entitlement state.
+  // A failed later call applies nothing, so the older answer still counts.
   async checkAvailableContent() {
+    const lauf = this._katalogLauf = (this._katalogLauf || 0) + 1
     let userId = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-foundry-id")
-    // Tier 3 delta-fetch: include the previously stored server-time cursor
-    // so the API can return only assets updated since the last visit.
-    // First-run / never-fetched yields cursor=0, which the server treats
-    // as "send full catalog". `since` is intentionally an absolute server-
-    // time value (not the local clock) — see beneos-cloud-last-content-
-    // fetch-server-time setting registration in beneos_utility.js.
-    // Tier-3 delta only works as an INCREMENT on an already-populated in-memory
-    // catalog. availableContent is a per-session field (resets to empty on every
-    // Foundry reload) while the cursor is PERSISTED in settings, so the first
-    // fetch of a fresh session must be FULL: otherwise the server returns only a
-    // delta and mergeAvailableContent merges it into an empty list, leaving almost
-    // every asset falsely reading as "out of sync" until an auto-resync fires.
-    // Force a full fetch until the catalog is populated this session.
-    let sinceTs = 0
-    const ac = this.availableContent
-    const populated = !!(ac && ((ac.tokens?.length || 0) + (ac.items?.length || 0) + (ac.spells?.length || 0)) > 0)
-    if (populated) {
-      try {
-        const v = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time")
-        if (typeof v === "number" && v > 0) sinceTs = v
-      } catch (e) { /* setting not registered yet */ }
-    }
     const { url, init } = foundryManagerAnfrage(BeneosUtility.cloudBase(),
-      { get_content: 1, since: sinceTs > 0 ? sinceTs : undefined }, userId, { init: { credentials: 'same-origin' } })
+      { get_content: 1 }, userId, { init: { credentials: 'same-origin' } })
     try {
       const response = await fetch(url, init)
       // Stage 9: classify reachability before parsing the body.
@@ -2690,40 +2770,30 @@ export class BeneosCloud {
       const data = await response.json()
       BeneosUtility.debugMessage("BENEOS Cloud available content", data)
       if (data.result == 'OK') {
+        // A later-started call was applied already: this answer is older.
+        if (lauf < (this._katalogAngewandt || 0)) return data
+        this._katalogAngewandt = lauf
         BeneosUtility.debugMessage("Available content: ", data.data)
-        // Delta vs full: on a delta response we merge into the existing
-        // catalog so the search-engine UI keeps the assets that didn't
-        // change. On a full response (no `since` or pre-Tier3 server) we
-        // replace as before.
-        if (data.data?.delta === true) {
-          game.beneos.cloud.mergeAvailableContent(data.data)
-        } else {
-          game.beneos.cloud.setAvailableContent(data.data)
-        }
-        // Published allowlist: only present on a full fetch; kept across delta
-        // polls so the search engine can hide not-yet-published catalog entries.
+        game.beneos.cloud.setAvailableContent(data.data)
+        // Published allowlist: sent with every answer. An answer
+        // without it keeps the last set, so the search engine can still hide
+        // not-yet-published catalog entries.
         if (data.data?.published) {
           game.beneos.cloud.setPublishedSet(data.data.published)
         }
-        // Free allowlist (dynamic Free-tier membership) — same full-fetch contract.
+        // Free allowlist (dynamic Free-tier membership), same contract.
         if (data.data?.free) {
           game.beneos.cloud.setFreeSet(data.data.free)
         }
-        // Loyalty allowlist (monthly rewards without a tier link) — same contract.
+        // Loyalty allowlist (monthly rewards without a tier link), same contract.
         // Drives the reason the creature-installer shows for an unreachable token.
         if (data.data?.loyalty) {
           game.beneos.cloud.setLoyaltySet(data.data.loyalty)
         }
-        // Lock the cursor to the server's clock so the next fetch is
-        // resistant to local-clock drift. If the server (pre-Tier3) did
-        // not echo serverTime we leave the cursor untouched, which means
-        // the next call also asks for a full listing — safe fallback.
-        const serverTime = data.data?.serverTime
-        if (typeof serverTime === "number" && serverTime > 0) {
-          try {
-            game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", serverTime)
-          } catch (e) { /* setting not registered yet */ }
-        }
+      } else if (anmeldungUnbekannt(data)) {
+        // MO-142: the binding may be gone. A fresh check=1 decides, not this
+        // answer, so no run-number test is needed here.
+        await this.bindungPruefen()
       }
       return data
     } catch (err) {
@@ -3698,10 +3768,16 @@ export class BeneosCloud {
         ? `<p class="bc-update-skipped-note">${escapeHTML(game.i18n.format("BENEOS.Cloud.Update.SkippedRenamedDetail", { count: skippedRenamed.length }))}</p>`
         : ""
 
-      const introKey = updatable.length === 1
-        ? "BENEOS.Cloud.Update.IntroDetail"
-        : "BENEOS.Cloud.Update.IntroDetailPlural"
-      const introText = game.i18n.format(introKey, { actorCount: updatable.length, name: compendiumName })
+      // Drei Formen statt zwei (stre-T-872): pl, cs und ru beugen nach 2 bis 4
+      // anders als nach 5. zahlform steht in zahlform.mjs. Jeder Schluessel
+      // steht woertlich im Aufruf, damit stream-sprachen-bench seine Platzhalter
+      // gegen den Aufrufer pruefen kann.
+      const introForm = zahlform(updatable.length)
+      const introText = introForm === "eins"
+        ? game.i18n.format("BENEOS.Cloud.Update.IntroDetail", { actorCount: updatable.length, name: compendiumName })
+        : introForm === "wenige"
+          ? game.i18n.format("BENEOS.Cloud.Update.IntroDetailFew", { actorCount: updatable.length, name: compendiumName })
+          : game.i18n.format("BENEOS.Cloud.Update.IntroDetailPlural", { actorCount: updatable.length, name: compendiumName })
 
       const content = `
         <div class="bc-update-dialog">
@@ -4309,6 +4385,48 @@ export class BeneosCloud {
       const posenVorab = streamt
         ? await posenliste(`${KREATUR_PRAEFIX}${tokenKey}`)
         : null
+      /*
+       * KEINE LISTE UND KEIN TOKEN AM TOR: NICHT INSTALLIEREN, stre-T-684.
+       *
+       * Die Cloud kann eine Kreatur ausliefern, deren Dateien der Spiegel
+       * noch nicht traegt (gemessen an `000-srd_priest`, 01.12. und
+       * 05.12.2026). Ohne diese Frage entstanden Akteur und Journal mit
+       * Adressen, die nie laden, und der Klick blieb fuer den Kunden ohne
+       * Ergebnis. Die Frage steht VOR dem ersten Ordner, also vor jeder
+       * Datei und jedem Dokument; nur das Entsperren der Kompendien liegt
+       * davor, und das finally sperrt sie wieder. Nur ein belegtes "fehlt"
+       * (Token 404) haelt an; "nicht geprueft" installiert wie bisher, die
+       * Begruendung steht an `kreaturAmTor`.
+       *
+       * Belegt ist das "fehlt" auch, wenn die Cloud KEIN Bild liefert: eine
+       * leere Bilderliste heisst `nb_variants` 0 (foundry-manager.php,
+       * get_token), und ohne Liste gibt es dann nichts zu installieren.
+       * Gemessen auf 30003 am 05.12.2026: Priest kam so, der Install legte
+       * nur einen leeren Ordner an und meldete der Karte "fertig". Von den
+       * 752 Kreaturen im Katalog trugen 749 eine Liste; die drei ohne Liste
+       * gaben auch fuer das Token 404, keine davon installierte mit Inhalt.
+       *
+       * Die leere Bilderliste gilt in JEDER Betriebsart, stre-T-865: im
+       * download-Betrieb und ohne Streaming lief Priest genauso still durch,
+       * nur ohne Tor. Ohne Liste und ohne Bild gibt es nirgends etwas zu
+       * installieren. Mit Liste (nur im Streambetrieb) bleibt alles wie es war.
+       */
+      const bilder = tokenData?.tokenImages
+      const ohneBild = Array.isArray(bilder) && bilder.length === 0
+      if (posenVorab === null && ohneBild) {
+        this.meldeKreaturNichtVerfuegbar(tokenKey, tokenData, isBatch)
+        continue
+      }
+      if (streamt && posenVorab === null) {
+        const erstesToken = bilder?.[0]?.token?.filename
+        const amTor = _beneosKreaturDateiOk(erstesToken)
+          ? await kreaturAmTor(`${KREATUR_PRAEFIX}${tokenKey}`, erstesToken)
+          : null
+        if (amTor === false) {
+          this.meldeKreaturNichtVerfuegbar(tokenKey, tokenData, isBatch)
+          continue
+        }
+      }
       try {
         await foundry.applications.apps.FilePicker.implementation.createDirectory("data", "beneos_assets");
       } catch (err) {
@@ -5095,7 +5213,10 @@ export class BeneosCloud {
           await game.beneos.cloud.importTokenToCompendium({ [`${cloudKey}`]: data.data.token }, event, isBatch)
         } else {
           console.warn("[Beneos Cloud] Error in importing Token from BeneosCloud", data, tokenKey)
-          ui.notifications.error(_beneosRefusalMessage("Token", data, tokenKey))
+          // MO-142: a confirmed lost binding already told the GM to sign in again.
+          if (!(anmeldungUnbekannt(data) && await game.beneos.cloud.bindungPruefen())) {
+            ui.notifications.error(_beneosRefusalMessage("Token", data, tokenKey))
+          }
           BeneosAnalytics.trackAssetRefused?.("token", tokenKey, data?.reason)
           // Fix #B-1d: drop any pending canvas drops on server reject; user
           // already saw the error notification, no second one needed.
@@ -5145,7 +5266,10 @@ export class BeneosCloud {
           await game.beneos.cloud.importItemToCompendium({ [`${itemKey}`]: data.data.item }, event, isBatch)
         } else {
           console.warn("[Beneos Cloud] Error in importing Item from BeneosCloud", data, itemKey)
-          ui.notifications.error(_beneosRefusalMessage("Item", data, itemKey))
+          // MO-142: a confirmed lost binding already told the GM to sign in again.
+          if (!(anmeldungUnbekannt(data) && await game.beneos.cloud.bindungPruefen())) {
+            ui.notifications.error(_beneosRefusalMessage("Item", data, itemKey))
+          }
           BeneosAnalytics.trackAssetRefused?.("item", itemKey, data?.reason)
           // Wave B-9-fix-41: clear any pending actor-sheet drops for this key
           // so they don't dangle waiting for an install that never happened.
@@ -5190,7 +5314,10 @@ export class BeneosCloud {
           await game.beneos.cloud.importSpellToCompendium({ [`${spellKey}`]: data.data.spell }, event, isBatch)
         } else {
           console.warn("[Beneos Cloud] Error in importing Spell from BeneosCloud", data, spellKey)
-          ui.notifications.error(_beneosRefusalMessage("Spell", data, spellKey))
+          // MO-142: a confirmed lost binding already told the GM to sign in again.
+          if (!(anmeldungUnbekannt(data) && await game.beneos.cloud.bindungPruefen())) {
+            ui.notifications.error(_beneosRefusalMessage("Spell", data, spellKey))
+          }
           BeneosAnalytics.trackAssetRefused?.("spell", spellKey, data?.reason)
           // Wave B-9-fix-41: drop pending actor-sheet drops on failure.
           game.beneos.cloud.discardPendingItemDrops?.(spellKey)

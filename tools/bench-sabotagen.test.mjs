@@ -129,7 +129,7 @@ p.abschnitt("Hauptprogramm-Weichen ueber eine Junction (MO-129)")
   const echt = join(ort, "echt"), link = join(ort, "link")
   let angelegt = false
   try {
-    for (const datei of ["bench-sabotagen.mjs", "regression.mjs", "lib/kindlauf.mjs", "lib/ersetze.mjs", "haken/lesemenge.mjs"]) {
+    for (const datei of ["bench-sabotagen.mjs", "regression.mjs", "lib/kindlauf.mjs", "lib/ersetze.mjs", "lib/bankkopf.mjs", "haken/lesemenge.mjs"]) {
       mkdirSync(dirname(join(echt, "tools", datei)), { recursive: true })
       copyFileSync(join(WURZEL, "tools", datei), join(echt, "tools", datei))
     }

@@ -61,10 +61,18 @@
  */
 
 import { downloadMode, MODULE_ID, SETTING } from "./stream-settings.mjs"
+import { BESTAETIGUNG, INHALT, knopf, dialogStil } from "./stream-dialog.mjs"
 
 const DialogV2 = () => foundry.applications?.api?.DialogV2
 
 const t = (key) => game.i18n?.localize?.(key) ?? key
+
+/**
+ * Der Schlusssatz des Streamwegs nennt den Eintrag, ueber den eine Welt mit
+ * schon installierten Inhalten umgestellt wird (stre-T-838). Der Name kommt aus
+ * dem Menueeintrag selbst und wird nicht ein zweites Mal gepflegt.
+ */
+const existing = () => game.i18n.format("BENEOS.Stream.Intro.Existing", { menu: t("BENEOS.Stream.Umstellung.MenuName") })
 
 /** Hat diese Welt die Erklaerung schon gesehen? */
 export function introSeen() {
@@ -114,15 +122,21 @@ export async function explainOnce() {
     <p>${t("BENEOS.Stream.Intro.Players")}</p>
     <p>${t("BENEOS.Stream.Intro.Cost")}</p>
     <p>${t("BENEOS.Stream.Intro.Offline")}</p>
-    <p>${t("BENEOS.Stream.Intro.Existing")}</p>`
+    <p>${existing()}</p>`
 
   // rejectClose: false, weil das Schliessen ueber das Kreuz dasselbe bedeutet
   // wie der Knopf, naemlich gelesen. Ohne diese Zeile wirft DialogV2 beim
   // Schliessen, und die Erklaerung kaeme bei jedem Weltstart wieder.
+  // Beneos-Dialogstil und kein Icon neben "Got it" (stre-T-868, stream-dialog.mjs).
+  // action "yes": `.beneos-confirm` faerbt nur diese Aktion gold, und "Got it"
+  // ist der einzige, also der Hauptknopf (Betreiberentscheid 05.12.2026). Der
+  // Rueckgabewert von prompt wird hier nicht ausgewertet.
+  dialogStil()
   const gezeigt = await D.prompt({
+    classes: BESTAETIGUNG,
     window: { title: t("BENEOS.Stream.Intro.Title") },
-    content,
-    ok: { label: t("BENEOS.Stream.Intro.Ok") },
+    content: `<div class="${INHALT}">${content}</div>`,
+    ok: knopf({ label: t("BENEOS.Stream.Intro.Ok"), action: "yes" }),
     rejectClose: false,
   }).then(() => true).catch(() => false)
 

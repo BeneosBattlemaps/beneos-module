@@ -48,7 +48,7 @@ import { beimWeltstart, meldeFehlendenVorrat, meldeVerfall, karteZusagen, karteL
          istZugesagt, alleKarten, vorratsstand, verfallsstand, pruefeVorrat, VERFALL_TAGE,
          karteZuSzene, szenenzustand, zustandAusCache, warmeZustaende, ziehZustandNach,
          schalteKarte, verwaisteLoesen, geteilteLuecken, geteilteWaisen, geteilterStand, indexVergessen,
-         vorratHeilen, warnungGezaehlt, kreaturenNachziehen, sollNachziehen } from "./stream-offline.mjs"
+         vorratHeilen, warnungGezaehlt, kreaturenNachziehen, sollNachziehen, kontingentMessen } from "./stream-offline.mjs"
 
 Hooks.once("init", () => {
   registerStreamSettings()
@@ -198,6 +198,8 @@ Hooks.once("init", () => {
   // dieselbe Frage laden dazu ein, sie unterschiedlich zu beantworten.
   const api = {
     enabled: () => streamEnabled(),
+    /** MO-150: nach der Anmeldung den Schluessel holen, siehe unten. */
+    schluesselNachAnmeldung: () => schluesselNachAnmeldung(),
     host: () => streamHost(),
     base: () => streamBase(),
     releaseFromPackage,
@@ -306,18 +308,28 @@ Hooks.once("init", () => {
  * erst die Journalheilung, dann die Umstellung der Altseiten auf Form (a),
  * damit das Ergebnis der Heilung gleich mit umgestellt wird.
  *
- * Zweimal gerufen und einmal gelaufen: vor dem Modusriegel, wenn der Schluessel
- * schon da ist, und im Modusblock nach `ensureStreamKey()`, fuer eine Welt, die
- * ihren Schluessel erst in diesem `ready` holt.
+ * Dreimal gerufen und einmal gelaufen: vor dem Modusriegel, wenn der Schluessel
+ * schon da ist, im Modusblock nach `ensureStreamKey()`, fuer eine Welt, die
+ * ihren Schluessel erst in diesem `ready` holt, und nach der Anmeldung in
+ * `schluesselNachAnmeldung` (MO-150), wenn der Schluessel erst in der Sitzung
+ * kommt. Wer nach dem ersten Ruf kommt, bekommt dessen laufendes Promise und
+ * wartet darauf: Weltstart und Anmeldung koennen zusammenfallen, und die
+ * Einrichtung danach gehoert hinter die Schluessellaeufe (Kalt-Review MO-150).
  *
  * Bilder im Journaltext, die vor dem 25.08.2026 installiert wurden, zeigen
  * noch auf die Platte statt auf das Gate; die Heilung zieht sie gerade. Danach
  * finden beide Laeufe nichts mehr und kosten einen Durchlauf.
  */
 let schluesselGelaufen = false
+let schluesselLauf = null
 async function schluesselLaeufe() {
-  if (schluesselGelaufen || !game.user?.isGM || !streamKey()) return
+  if (schluesselGelaufen || !game.user?.isGM || !streamKey()) return schluesselLauf
   schluesselGelaufen = true
+  schluesselLauf = schluesselLaeufeRumpf()
+  return schluesselLauf
+}
+
+async function schluesselLaeufeRumpf() {
   try {
     await globalThis.beneosAssetPathRepair?.heileJournalGateAdressen?.()
   } catch (err) {
@@ -394,6 +406,48 @@ async function weltstartStream() {
     return
   }
 
+  await einrichtungNachSchluessel()
+}
+
+/**
+ * MO-150: DER SCHLUESSEL KOMMT MIT DER ANMELDUNG. Bis dahin holte nur der
+ * Weltstart ihn; eine Welt im Streammodus, die sich erst in der Sitzung
+ * anmeldete, blieb bis zum Neuladen ohne, und der Installer lud still alles
+ * herunter. Gerufen vom Poll-Abschluss in `beneos_cloud.js`.
+ *
+ * Nur beim GM, nur im Streammodus und nur, wenn noch kein Schluessel steht.
+ * Mit Schluessel bleibt es beim Weltstart: ein anderer Wert mitten in der
+ * Sitzung startete den Adressnachzug und setzte Auslieferungsweg und
+ * Einfuehrung neu, und darauf baut der Rest des Moduls nicht (Plan-Review
+ * MO-150 B7).
+ *
+ * Was am Schluessel haengt und zur Laufzeit prueft (fetch-Ersatz, Leinwand,
+ * Anzeige, Installer), greift von selbst, sobald er steht; der Modus war beim
+ * init schon an. Nachzuziehen ist nur der Teil des Weltstarts nach dem
+ * Schluessel, und der laeuft je Sitzung einmal.
+ *
+ * @returns {Promise<boolean>} true, wenn ein Schluessel neu kam
+ */
+async function schluesselNachAnmeldung() {
+  if (!streamMode() || !game.user?.isGM || streamKey()) return false
+  await ensureStreamKey({ nurOhneSchluessel: true })
+  if (!streamEnabled()) return false
+  await schluesselLaeufe()
+  await einrichtungNachSchluessel()
+  return true
+}
+
+/*
+ * Der Teil des Weltstarts, der einen Schluessel verlangt. Einmal je Sitzung:
+ * Weltstart und Anmeldung koennen beide hier ankommen (MO-150), und die
+ * Einfuehrung, die Speicherzusage und die Offline-Pruefung gehoeren je einmal
+ * dazu.
+ */
+let einrichtungGelaufen = false
+async function einrichtungNachSchluessel() {
+  if (einrichtungGelaufen) return
+  einrichtungGelaufen = true
+
   // Der Modus laesst sich auch mitten in einer Sitzung umlegen, und dann ist
   // `init` laengst vorbei. Ohne diese Zeile liefe die Welt genau wie vor dem
   // Fix vom 22.08.2026 weiter: Szenen zeichnen, Speicher bleibt leer, nichts
@@ -406,8 +460,45 @@ async function weltstartStream() {
     ui.notifications?.warn(text)
   }
 
+  // Der Offline-Vorrat: Uhr stellen, Verfall pruefen, Fehlendes melden.
+  //
+  // `berechtigt` heisst hier ausdruecklich mehr als "wir haben Internet". Es
+  // heisst, dass das Tor auf die Sonde geantwortet hat UND ein Schluessel
+  // gesetzt ist. Wer online ist, aber abgewiesen wird, hat keine gueltige
+  // Berechtigung gesehen, und fuer den soll die Frist weiterlaufen.
+  //
+  // Den Zustand je Szene vorwaermen, damit Kontextmenue und Listenmarkierung
+  // synchron antworten koennen (stre-T-858). Ohne await: die Welt soll nicht
+  // auf ein Manifest warten. Der Zeitpunkt ist gewaehlt:
+  //   - NACH `beimWeltstart`, denn `szenenzustand` liest den Vorrat
+  //     (`istZugesagt`, `vorratsstand`, `liesGeteilt`), und den raeumt
+  //     `beimWeltstart` erst auf (Waisen, Zusagen ohne Szene, Verfall). Ein
+  //     Cache aus dem alten Vorrat waere schlimmer als ein kalter.
+  //   - VOR den Dialogen, die auf den Spielleiter warten, dem Intro und der
+  //     Vorratsmeldung. Frueher begann das
+  //     Vorwaermen erst nach ihnen, und solange fehlte "Keep all offline".
+  // Nach dem Vorratsdialog laeuft es noch einmal: "Ja" holt Dateien nach.
+  // Jeder Durchgang zeichnet die Szenenliste neu, sonst bliebe die
+  // Markierung gehaltener Szenen bis zur naechsten Dokumentaenderung aus.
+  const vorwaermen = () => warmeZustaende().then(r => {
+    if (r?.gefunden) console.log(`Beneos Stream | Offline-Zustand fuer ${r.gefunden} von ${r.szenen} Szenen bereit`)
+    try { ui.scenes?.render(); ui.nav?.render() } catch (err) { console.warn("Beneos Stream | Szenenliste nach dem Vorwaermen nicht neu gezeichnet", err) }
+  }).catch(() => { })
+  let bericht = null
+  try {
+    bericht = await beimWeltstart({ berechtigt: streamState() === "online" && !!streamKey() })
+  } catch (err) {
+    console.warn("Beneos Stream | Offline-Pruefung uebersprungen", err)
+  }
+  vorwaermen()
+
   // Einmal je Welt erklaeren, was mit den schweren Dateien passiert. Danach nie
   // wieder, und der Weltstart laeuft unabhaengig vom Ausgang weiter.
+  //
+  // Seit stre-T-858 (Weg A) HINTER dem ersten Vorwaermen: das Intro wartet auf
+  // den Spielleiter, und solange blieb der Zustandscache leer. `beimWeltstart`
+  // liest weder das Intro noch die Speicherzusage (`heilbarkeit` fragt ueber
+  // `speicherLage` nur `estimate`), also darf es davor laufen.
   await explainOnce()
 
   // Direkt nach dem Dialog um die Speicherzusage bitten. Die Reihenfolge ist
@@ -426,6 +517,10 @@ async function weltstartStream() {
   } else {
     zusage = await sichereSpeicher()
   }
+
+  // stre-T-878: einmal je Weltstart den Browserspeicher messen, damit die
+  // Anzeige oben rechts und das Kontextmenue gleich die ehrliche Grenze lesen.
+  await kontingentMessen()
 
   const store = await storeStatus()
   console.log(
@@ -449,20 +544,17 @@ async function weltstartStream() {
   // `storeStatus().persisted`.
   // Die Journalheilung lief schon oben in `schluesselLaeufe` (stre-T-116).
 
-  // Der Offline-Vorrat: Uhr stellen, Verfall pruefen, Fehlendes melden.
-  //
-  // `berechtigt` heisst hier ausdruecklich mehr als "wir haben Internet". Es
-  // heisst, dass das Tor auf die Sonde geantwortet hat UND ein Schluessel
-  // gesetzt ist. Wer online ist, aber abgewiesen wird, hat keine gueltige
-  // Berechtigung gesehen, und fuer den soll die Frist weiterlaufen.
   try {
-    const bericht = await beimWeltstart({ berechtigt: streamState() === "online" && !!streamKey() })
     // Die Bedingung fragt jetzt den Melder, nicht die Rohliste: er entscheidet
     // zwischen Dialog, kurzer Meldung mit Grund und Schweigen. Gesperrtes muss
     // durch, sonst faellt der Fall "es fehlt etwas, geht aber gerade nicht"
     // still unter den Tisch.
     if (bericht?.stand?.fehlend?.length || bericht?.heilbar?.gesperrt?.length) {
-      await meldeFehlendenVorrat(bericht)
+      // Wahr nur, wenn "Ja" ueber `vorratHeilen` Dateien geholt hat; dann
+      // ein zweiter Durchgang, den ein noch laufender Lauf sich vormerkt.
+      // "Later" und eine Sperre aendern den Vorrat nicht (`meldeVerfall`
+      // meldet nur, ohne Nachlauf).
+      if (await meldeFehlendenVorrat(bericht)) vorwaermen()
     }
     else if (bericht?.verfallen) await meldeVerfall(bericht.verfallen)
     else if (bericht?.frist?.warnen) {
@@ -477,14 +569,6 @@ async function weltstartStream() {
   } catch (err) {
     console.warn("Beneos Stream | Offline-Pruefung uebersprungen", err)
   }
-
-  // Den Zustand je Szene vorwaermen, damit Kontextmenue und Listenmarkierung
-  // synchron antworten koennen. Ohne await: die Welt soll nicht auf ein
-  // Manifest warten, und bis der Spielleiter das erste Mal rechtsklickt,
-  // vergehen Sekunden.
-  warmeZustaende().then(r => {
-    if (r?.gefunden) console.log(`Beneos Stream | Offline-Zustand fuer ${r.gefunden} von ${r.szenen} Szenen bereit`)
-  }).catch(() => { })
 
   // Nur im Streaming-Betrieb. Im Download-Betrieb wurde oben gar nicht gefragt,
   // und der Grund steht dort schon in einer eigenen Zeile. Ohne diese Klammer

@@ -641,21 +641,59 @@ export async function nachzugRiegelNehmen(zweck = "") {
  * Ruecklauf ihn freigibt, hoechstens die Riegelfrist, und versucht es dann
  * einmal. Haelt ein anderer Adressnachzug den Riegel, bleibt es beim Absagen:
  * der zieht dieselben Adressen nach.
+ *
+ * NACH DEM ALTER DER MARKE, UND DANACH GENAU EIN VERSUCH (stre-T-859). Bis
+ * dahin zaehlte die Frist ab dem Beginn des Wartens und endete mit einer
+ * Absage. Eine Marke, die ein Neuladen mitten im Ruecklauf liegen liess, hielt
+ * den Nachzug so die volle Frist auf, und danach fiel er fuer diesen
+ * Schluesselwechsel ganz aus (gemessen in RG-60 auf 30004, stre-T-068 B1).
+ * Jetzt endet das Warten, sobald die Marke nicht mehr besetzt ist, also
+ * spaetestens nach Ablauf ihrer Frist, und `nachzugRiegelNehmen` uebernimmt
+ * sie dann wie jede abgelaufene Marke.
+ *
+ * DER RUECKLAUF WIRD VOR DEM ERSTEN VERSUCH ERKANNT, UND NACH DER FRIST KOMMT
+ * KEIN VERSUCH MEHR (stre-T-867). Bis dahin versuchte der Nachzug es zuerst
+ * und meldete am besetzten Riegel "laeuft schon in einer anderen Sitzung",
+ * obwohl der Ruecklauf ihn hielt; nach abgelaufener Frist kam dieselbe Zeile
+ * ein zweites Mal hinter der Warnung, denn der Riegel war ja noch besetzt.
+ * Jetzt steht in diesem Fall genau die Warnung.
  */
 export async function nachzugRiegelNehmenNachRuecklauf({ schritt = 2000, frist = RIEGEL_FRIST_MS } = {}) {
-  const marke = await nachzugRiegelNehmen()
-  if (marke) return marke
-  const lies = () => { try { return String(read(SETTING.nachzugRiegel, "") || "") } catch (_e) { return "" } }
-  if (riegelZweck(lies()) !== RUECKLAUF_ZWECK) return ""
-  const beginn = Date.now()
-  while (riegelZweck(lies()) === RUECKLAUF_ZWECK && Date.now() - beginn < frist) {
-    await new Promise((weiter) => setTimeout(weiter, schritt))
-  }
-  if (riegelZweck(lies()) === RUECKLAUF_ZWECK) {
-    console.warn("Beneos Stream | Adressnachzug: der Ruecklauf der fremden Flags gab den Riegel nicht frei")
-    return ""
+  const steht = riegelLesen()
+  if (riegelZweck(steht) === RUECKLAUF_ZWECK && riegelEntscheid(steht) === "besetzt") {
+    const frei = await riegelAbwarten({ schritt, frist, solange: (marke) => riegelZweck(marke) === RUECKLAUF_ZWECK })
+    if (!frei) {
+      console.warn("Beneos Stream | Adressnachzug: der Ruecklauf der fremden Flags gab den Riegel nicht frei, der Nachzug sagt ab")
+      return ""
+    }
   }
   return nachzugRiegelNehmen()
+}
+
+function riegelLesen() {
+  try { return String(read(SETTING.nachzugRiegel, "") || "") } catch (_e) { return "" }
+}
+
+/**
+ * Wartet, bis der Riegel nicht mehr besetzt ist (frei oder abgelaufen nach
+ * `riegelEntscheid`), bis `solange` fuer die stehende Marke nein sagt oder bis
+ * `frist` ab jetzt um ist. Nimmt den Riegel nicht; das tut danach der Aufrufer
+ * mit `nachzugRiegelNehmen`, und nur dort wird eine alte Marke uebernommen.
+ * Gemeinsam fuer den Adressnachzug und den Heillauf (stre-T-859), damit es
+ * eine Wartelogik gibt und nicht zwei.
+ *
+ * @returns {Promise<boolean>} true, wenn das Warten nicht an der Frist endete
+ */
+export async function riegelAbwarten({ schritt = 2000, frist = RIEGEL_FRIST_MS, solange = () => true } = {}) {
+  const haelt = () => {
+    const steht = riegelLesen()
+    return riegelEntscheid(steht) === "besetzt" && solange(steht)
+  }
+  const beginn = Date.now()
+  while (haelt() && Date.now() - beginn < frist) {
+    await new Promise((weiter) => setTimeout(weiter, schritt))
+  }
+  return !haelt()
 }
 
 export async function nachzugRiegelNehmenFuerPruefsatz() { return nachzugRiegelNehmen() }
@@ -785,9 +823,44 @@ async function _adressenNachziehen() {
  * `Access-Control-Allow-Origin: *` schickt und der Browser das mit
  * Anmeldedaten ablehnt.
  *
+ * NIE ZWEI ABRUFE ZUGLEICH (MO-150). Seit MO-150 ruft auch die Anmeldung
+ * (`schluesselNachAnmeldung` in `beneos-stream.mjs`), und die kann mit dem
+ * Weltstart zusammenfallen. Ein Ruf, der einen laufenden Abruf derselben
+ * Anmeldeepoche vorfindet, haengt sich an ihn an. Stammt der laufende aus
+ * einer aelteren Epoche, wartet der Ruf auf ihn und holt danach selbst: eine
+ * Anmeldung, die waehrend des Abrufs begann, bekaeme sonst dessen Antwort, und
+ * eine 409 von vor der Anmeldung liesse sie ohne Schluessel (MO-148). Gewartet
+ * wird in einer Schleife: waehrend des Wartens kann ein Ruf einer anderen
+ * Epoche den naechsten Abruf begonnen haben, und auch auf den wird gewartet.
+ *
+ * `nurOhneSchluessel` (die Anmeldung): brachte der abgewartete Abruf schon
+ * einen Schluessel, holt der Ruf keinen zweiten. Ein anderer Wert mitten in der
+ * Sitzung startete sonst den Adressnachzug (Plan-Review MO-150 B7).
+ *
+ * @param {{ nurOhneSchluessel?: boolean }} [optionen]
  * @returns {Promise<string>} der gueltige Schluessel, oder "" wenn es nicht ging
  */
-export async function ensureStreamKey() {
+export async function ensureStreamKey({ nurOhneSchluessel = false } = {}) {
+  const cloud = game.beneos?.cloud
+  const meineEpoche = cloud?.anmeldeEpoche?.() ?? 0
+  while (laufenderAbruf) {
+    const vorgaenger = laufenderAbruf
+    if (vorgaenger.epoche === meineEpoche) return vorgaenger.promise
+    await vorgaenger.promise.catch(() => {})
+  }
+  if (nurOhneSchluessel && streamKey()) return streamKey()
+  const eintrag = { epoche: meineEpoche, promise: null }
+  eintrag.promise = holeStreamKey().finally(() => {
+    if (laufenderAbruf === eintrag) laufenderAbruf = null
+  })
+  laufenderAbruf = eintrag
+  return eintrag.promise
+}
+
+/** Der laufende Abruf von `ensureStreamKey`, mit der Epoche, unter der er begann. */
+let laufenderAbruf = null
+
+async function holeStreamKey() {
   const vorhanden = streamKey()
 
   const welt = await weltKennung()
@@ -834,6 +907,10 @@ export async function ensureStreamKey() {
   if (vorhanden) body.set("vorhanden", vorhanden)
 
   try {
+    // MO-148: die Anmeldeepoche VOR dem Abruf. Eine Anmeldung, die beginnt,
+    // waehrend der Abruf unterwegs ist, gewinnt gegen seine 409 (siehe unten).
+    // Im try, damit auch ein Wurf hier in den Fehlerweg unten faellt.
+    const epoche = game.beneos?.cloud?.anmeldeEpoche?.() ?? 0
     const antwort = await fetch(`${basis}/api-scenepacker.php`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -842,25 +919,41 @@ export async function ensureStreamKey() {
     })
     const daten = await antwort.json()
     // stre-T-230: 409 heisst seit RG-326, der Server haelt den Schluessel
-    // zurueck, weil diese Foundry-Kennung nicht mehr an das Beneos-Konto
-    // gebunden ist. Nur die Konsole zu beschreiben liess den Kunden ohne
-    // Grund vor schwarzen Karten stehen. clearStaleEntitlement (MO-046) zeigt
-    // den Hinweis zum neuen Anmelden einmal je verlorener Bindung. Schluessel
-    // und Kennung bleiben stehen, und es gibt bewusst keinen zweiten Abruf:
-    // erst eine neue Anmeldung bindet die Kennung wieder.
+    // zurueck. Nur die Konsole zu beschreiben liess den Kunden ohne Grund vor
+    // schwarzen Karten stehen. Schluessel und Kennung bleiben stehen, und es
+    // gibt bewusst keinen zweiten Abruf.
+    //
+    // MO-148: 409 "withheld" ist KEINE SICHERE AUSSAGE UEBER EINEN VERLUST.
+    // Der Server antwortet so nur, wenn die Kennung beim Anmelden des Abrufs
+    // diesem Konto gehoerte und unter der Bindungssperre einen Augenblick
+    // spaeter nicht mehr (cloud-server database-manager.php
+    // streamKeyUnterBindung, api-scenepacker.php sp_action_get_stream_key):
+    // ein Rennen mit einer Umbindung oder Verdraengung. Eine wirklich
+    // ungebundene Kennung bekommt HTTP 200 "Unauthorized" und landet unten.
+    // Darum entscheidet hier, wie bei den Importen (MO-142), ein frisches
+    // check=1 ueber bindungPruefen. Die Epoche von vor dem Abruf geht mit, so
+    // gewinnt eine Anmeldung, die waehrend des Abrufs begann. Bestaetigt
+    // check=1 den Verlust, entzieht bindungPruefen und zeigt den Hinweis
+    // (einmal je verlorener Bindung, sonst SignInLost einmal je Sitzung).
     //
     // Seit clou-T-531 traegt dieselbe 409 auch "das Konto ist gerade
     // beschaeftigt", unterschieden im Feld reason. Nur reason "busy" ist
-    // harmlos: dann bleibt alles stehen, und der naechste Weltstart fragt
-    // erneut. "withheld", ein fehlendes reason (Altserver) und jeder
-    // unbekannte Wert fuehren zum neuen Anmelden, das Modul raet nicht.
+    // bekannt harmlos: dann bleibt alles stehen, und der naechste Weltstart
+    // fragt erneut. "withheld", ein fehlendes reason (Altserver) und jeder
+    // unbekannte Wert fuehren zur Nachfrage, das Modul raet nicht.
     if (antwort.status === 409) {
       if (daten?.reason === "busy") {
         console.warn("Beneos Stream | Schluessel vorlaeufig nicht verfuegbar:", daten?.message || 409)
         return vorhanden
       }
       console.warn("Beneos Stream | Schluessel zurueckgehalten:", daten?.message || 409)
-      await game.beneos?.cloud?.clearStaleEntitlement?.(daten?.message)
+      // Scheitert die Nachfrage selbst, bleibt alles stehen; der Fehlerweg
+      // unten ("konnte nicht geholt werden") wuerde den Abruf falsch benennen.
+      try {
+        await game.beneos?.cloud?.bindungPruefen?.({ epoche })
+      } catch (_err) {
+        console.warn("Beneos Stream | Bindung nicht nachgeprueft, es bleibt alles stehen")
+      }
       return vorhanden
     }
     if (daten?.status !== "ok" || !daten?.stream_key) {

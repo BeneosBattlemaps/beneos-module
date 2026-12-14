@@ -28,6 +28,7 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { V2_FILTER_DEFS } from "./filter-defs.mjs"
+import { installiereNacheinander } from "./bulk-lauf.mjs"
 import { herkunftIconUrl, herkunftFarbe } from "./origin-schluessel.mjs"
 import { BeneosAnalytics } from "../beneos_analytics.js"
 import { BeneosCloudLogin } from "../beneos_cloud.js"
@@ -51,7 +52,7 @@ import { ansicht } from "../stream/stream-posen.mjs"
 import { streamState } from "../stream/stream-online.mjs"
 import {
   releaseOfflineStand, vorratsanzeige, betriebsanzeige,
-  vorratsstand, vorratsHinweis, kontingent, szenenZuRelease, alleKarten, releaseLoesen,
+  vorratsstand, vorratsHinweis, kontingent, kontingentMessen, szenenZuRelease, alleKarten, releaseLoesen,
 } from "../stream/stream-offline.mjs"
 import { releaseOfflineSchalten } from "../stream/stream-scene-ui.mjs"
 import { BeneosOfflineWindow } from "../stream/stream-offline-window.mjs"
@@ -413,6 +414,9 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     // ist kein Fehler, dann liest sich jede Installation als vollstaendig.
     if (this.searchMode === "bmap") {
       try { await getPoiIndex() } catch (_e) { /* Abzeichen faellt auf vollstaendig zurueck */ }
+      // stre-T-878: die Offline-Leiste liest `kontingent()` synchron; vorher
+      // den Browserspeicher messen, sonst zeigt sie bis zur ersten Zusage 7 GB.
+      if (streamEnabled()) await kontingentMessen()
     }
     // Wave B-9-fix-36: surface the module version + tab-aware Patreon
     // URL to the footer template. Maps belongs to the BeneosBattlemaps
@@ -953,10 +957,10 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     return null
   }
 
-  // Tier-3 self-heal trigger. Called from #buildCards when too many
-  // cards land in the Out-of-Sync catch-all. Resets the delta cursor
-  // and re-fetches a full catalog. Debounced (30s) so a server that
-  // keeps returning a partial list can't trap us in a render-fetch loop.
+  // Self-heal trigger. Called from #buildCards when too many cards land in
+  // the Out-of-Sync catch-all. Re-fetches the full catalog. Debounced (30s)
+  // so a server that keeps returning a partial list can't trap us in a
+  // render-fetch loop.
   _triggerAutoHealCatalog(count) {
     const now = Date.now()
     if (this._lastAutoHealAt && (now - this._lastAutoHealAt) < 30000) return
@@ -964,7 +968,6 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     console.warn(`[Beneos Cloud] ${count} out-of-sync cards detected → forcing full catalog re-sync`)
     setTimeout(async () => {
       try {
-        await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", 0)
         await game.beneos.cloud.checkAvailableContent()
         try { this.render({ parts: ["results"] }) } catch (e) { /* render skipped */ }
       } catch (err) {
@@ -1262,12 +1265,10 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
         groupBulkKeys.view.push(card.key)
       }
     }
-    // Tier-3 self-heal: when too many cards land in the Out-of-Sync
-    // catch-all the cloud catalog is almost certainly stale (delta
-    // cursor stuck on a non-zero value). Reset the cursor and force a
-    // full re-fetch in the background; the next render picks up the
-    // fresh list. Debounced so it can't loop on a server that keeps
-    // returning a partial response.
+    // Self-heal: when too many cards land in the Out-of-Sync catch-all the
+    // cloud catalog is almost certainly stale. Force a full re-fetch in the
+    // background; the next render picks up the fresh list. Debounced so it
+    // can't loop on a server that keeps returning a partial response.
     if (outOfSyncCount > 5) this._triggerAutoHealCatalog(outOfSyncCount)
     // Wave B-8k-1: the "entire backlog" option scans the FULL unfiltered
     // raw dataset (already enriched-with-installed-flags by the early
@@ -3419,16 +3420,12 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
       // Drawer, wo die Kreatur ungefragt mitkommt.
       const vorgang = cloud.neuerErwerbsvorgang?.() ?? ""
       const kontext = { gated: true, surface: "search", interaction: vorgang }
-      await this.#withSuppressedInfoToasts(async () => {
-        for (const key of keys) {
-          if (this._bulkInstall?.cancelled) break
-          this.notifyInstallStarted?.(key)
-          if (type === "token") await cloud.importTokenFromCloud?.(key, undefined, false, kontext)
-          else if (type === "item")  await cloud.importItemFromCloud?.(key, undefined, false, kontext)
-          else if (type === "spell") await cloud.importSpellsFromCloud?.(key, undefined, false, kontext)
-          this.#tickInstallProgress()
-        }
-      })
+      await this.#withSuppressedInfoToasts(() => installiereNacheinander({
+        keys, type, cloud, kontext,
+        abgebrochen: () => !!this._bulkInstall?.cancelled,
+        beiStart: (key) => this.notifyInstallStarted?.(key),
+        beiTick: () => this.#tickInstallProgress(),
+      }))
     } finally {
       cloud.noWorldImport = prevNoWorldImport
     }
@@ -3607,15 +3604,12 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     if (!ok) return;
     const keys = [...this.selectedKeys]
     this.#showInstallProgress(keys.length)
-    await this.#withSuppressedInfoToasts(async () => {
-      for (const k of keys) {
-        this.notifyInstallStarted(k)
-        if (type === "token") await cloud.importTokenFromCloud?.(k, undefined, false, { gated: true })
-        else if (type === "item")  await cloud.importItemFromCloud?.(k, undefined, false, { gated: true })
-        else if (type === "spell") await cloud.importSpellsFromCloud?.(k, undefined, false, { gated: true })
-        this.#tickInstallProgress()
-      }
-    })
+    await this.#withSuppressedInfoToasts(() => installiereNacheinander({
+      keys, type, cloud, kontext: { gated: true },
+      abgebrochen: () => false,
+      beiStart: (key) => this.notifyInstallStarted(key),
+      beiTick: () => this.#tickInstallProgress(),
+    }))
     this.#hideInstallProgress()
   }
 
@@ -6136,23 +6130,23 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
   }
 
   // Manual escape hatch when the cloud catalog looks lopsided (Out-of-Sync
-  // pills everywhere, missing categories, etc.). Resets the Tier-3 delta
-  // cursor to zero, re-fetches the full content list, and re-renders the
-  // results area. Same effect as the auto-heal in #buildCards, just user-
-  // triggered.
+  // pills everywhere, missing categories, etc.). Re-fetches the full content
+  // list and re-renders the results area. Same effect as the auto-heal in
+  // #buildCards, just user-triggered.
   static async _onResyncCatalog(event, _target) {
     event.preventDefault()
-    try {
-      await game.settings.set(BeneosUtility.moduleID(), "beneos-cloud-last-content-fetch-server-time", 0)
-    } catch (e) { /* setting not registered yet */ }
     try {
       ui.notifications?.info?.(game.i18n.localize("BENEOS.Cloud.Filter.ResyncStarted")
         || "Beneos: re-syncing the cloud catalog…")
     } catch (e) { /* notifications not ready */ }
     try {
+      const warAngemeldet = !!game.beneos?.cloud?.isLoggedIn?.()
       await game.beneos?.cloud?.checkAvailableContent?.()
       try { this.render({ parts: ["results"] }) } catch (e) { /* render skipped */ }
-      ui.notifications?.info?.(game.i18n.localize("BENEOS.Cloud.Filter.ResyncDone")
+      // MO-142: the re-sync found the binding gone; the sign-in notice already
+      // told the GM, so "re-synced" would contradict it.
+      const verloren = warAngemeldet && !game.beneos?.cloud?.isLoggedIn?.()
+      if (!verloren) ui.notifications?.info?.(game.i18n.localize("BENEOS.Cloud.Filter.ResyncDone")
         || "Beneos: cloud catalog re-synced.")
     } catch (err) {
       console.warn("[Beneos Cloud] Manual catalog re-sync failed", err)
@@ -6287,6 +6281,23 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
   // #ensureReleasesLoaded runs from scratch.
   static _onRetryLoadReleases(event, target) {
     event.preventDefault()
+    this.releasesNeuLaden()
+  }
+
+  /**
+   * Releaseliste verwerfen und neu laden, zuerst wieder vom Tor. Gerufen vom
+   * Knopf "Retry" und seit MO-150 nach einem Stream-Schluessel, der mit der
+   * Anmeldung kam: die Liste stand bis dahin aus der Cloud im Zwischenspeicher
+   * (#ensureReleasesLoaded kehrt bei gesetztem Index sofort zurueck).
+   *
+   * Laeuft gerade eine Ladung, wird das Neuladen vorgemerkt und nach ihrem
+   * Ende nachgeholt. Sonst kehrte #ensureReleasesLoaded am Riegel
+   * `_releaseLoading` zurueck, und die alte Antwort fuellte danach den Index
+   * (Kalt-Review MO-150: Anmeldung oeffnet das Fenster, der Schluessel kommt,
+   * waehrend die Cloud-Liste noch laedt).
+   */
+  releasesNeuLaden() {
+    if (this._releaseLoading) { this._releaseNachladen = true; return }
     this._releaseLoadError  = null
     this._releaseNeedsLogin = false
     this._releaseQuelle     = null   // stre-T-115: zuerst wieder das Tor
@@ -6548,6 +6559,12 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
       }
     } finally {
       this._releaseLoading = false
+    }
+    // MO-150: waehrend der Ladung vorgemerktes Neuladen, siehe releasesNeuLaden.
+    if (this._releaseNachladen) {
+      this._releaseNachladen = false
+      this.releasesNeuLaden()
+      return
     }
     // Re-render once the fetch resolves so the freshly loaded cards
     // appear without the operator having to flip the view-toggle again.
