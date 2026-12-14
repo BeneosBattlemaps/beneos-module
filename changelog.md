@@ -4,6 +4,11 @@ All notable changes to this module will be documented in this file.
 
 ## Updates
 
+### 14.4.15 # unreleased
+
+**Fixes**
+- Fixed: The Creature Codex no longer shows the same spell twice for creatures that cast spells through their abilities.
+
 ### 14.4.13 # 2026-11-26
 
 **Fixes**
