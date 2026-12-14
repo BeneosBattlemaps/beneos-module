@@ -387,19 +387,6 @@ export class BeneosUtility {
       }
     })
 
-    // Server-time cursor for delta content fetches. Stored as Unix
-    // seconds (from the server's clock, returned in the get_content
-    // response). Empty/0 = first run, full catalog fetch; non-zero =
-    // next fetch only asks for assets updated since this timestamp.
-    // Client-scoped because each Foundry instance fetches independently.
-    game.settings.register(BeneosUtility.moduleID(), 'beneos-cloud-last-content-fetch-server-time', {
-      name: 'Beneos Cloud delta-fetch cursor (server time)',
-      scope: 'client',
-      config: false,
-      type: Number,
-      default: 0
-    })
-
     // Stage 13a: hidden Creator-Mode toggle for the Beneos design team.
     // When enabled, prototypeToken-Scale-Änderungen on Beneos creatures
     // get auto-persisted into flags.world.beneos.rendering via the
