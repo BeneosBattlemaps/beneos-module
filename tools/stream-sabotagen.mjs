@@ -380,6 +380,7 @@ const WACHE_MODUL = "tools/haken/wachen/modul.sh";
 const WACHE_STRE = "tools/haken/wachen/stre.sh";
 const ERSETZE_LIB = "tools/lib/ersetze.mjs";
 const BANKKOPF = "tools/lib/bankkopf.mjs";
+const ANKER_TEST = "tools/haken/sabotage-anker.test.mjs";
 const BANK_SELBST = "tools/stream-sabotagen.mjs";
 const WACHEN_TEST = "tools/haken/wachen.test.mjs";
 const REGRESSION = "tools/regression.mjs";
@@ -3702,7 +3703,9 @@ const SABOTAGEN = [
   { satz: "ankerbank", ziel: ["der Import laesst console.log unveraendert"], ersetze: [[BANK_SELBST, "export { SABOTAGEN };\n", "export { SABOTAGEN };\nlaufumgebung();\n"]] }, // MO-126 f
   { satz: "wachen", ziel: ["stre.sh faehrt mindestens 16 Saetze"], ersetze: [[WACHE_STRE, "  fahre \"tools/haken/sabotage-anker.test.mjs\" \"sabotage-anker.test.mjs\"", "  : fahre \"tools/haken/sabotage-anker.test.mjs\" \"sabotage-anker.test.mjs\""]] }, // MO-126 g
   { satz: "ankerbank", ziel: ["Bench-Bank: kein Anker mit falscher Trefferzahl"], ersetze: [[CLOUD, "return zerlegeAdresse(adresse) ? \"tor\" : \"oertlich\"", "return zerlegeAdresse(adresse) ? \"tor\" : \"ortlich\""]] }, // MO-126 h: Produktcode bricht einen Bench-Anker
-  { satz: "ankerbank", ziel: ["die Pruefung beider Tabellen endet unter 1000 ms seit dem Start"], ersetze: [[ERSETZE_LIB, "      r = ersetze(lies, liste, liegt)", "      r = ersetze(lies, liste, liegt); const t = Date.now(); while (Date.now() - t < 1) { /* langsam */ }"]] }, // MO-126 i: der Zaehler wird langsam
+  { satz: "ankerbank", ziel: ["die Pruefung beider Tabellen braucht unter 1000 ms Rechenzeit seit dem Start"], ersetze: [[ERSETZE_LIB, "      r = ersetze(lies, liste, liegt)", "      r = ersetze(lies, liste, liegt); const t = Date.now(); while (Date.now() - t < 1) { /* langsam */ }"]] }, // MO-126 i: der Zaehler wird langsam
+  { satz: "ankerbank", ziel: ["die Grenze misst Rechenzeit: 300 ms Warten zaehlen nicht"], ersetze: [[ANKER_TEST, "const rechenzeit = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000 }", "const rechenzeit = () => performance.now()"]] }, // MO-147: die Grenze misst wieder die Wanduhr, die unter Last waechst
+  { satz: "ankerbank", ziel: ["die Grenze misst Rechenzeit: 300 ms Warten zaehlen nicht"], ersetze: [[ANKER_TEST, "const dauer = Math.round(rechenzeit())", "const dauer = Math.round(performance.now())"]] }, // MO-147 Kalt-Review B1: nur der verglichene Wert misst wieder die Wanduhr
   { satz: "ankerbank", ziel: ["Gegenwert: anzahl 2 bei zwei Treffern ist kein Befund"], ersetze: [[ERSETZE_LIB, "    if (stellen.length !== anzahl) {", "    if (stellen.length !== 1) {"]] }, // MO-126 j: anzahl ignoriert
   // ---------------------------------------------------------------- planen (MO-129)
   // Der Nachtlauf startet nach dem Checkout die frische ps1 genau einmal neu
