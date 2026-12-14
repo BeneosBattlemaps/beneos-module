@@ -123,9 +123,17 @@ p.gleich("ungewaermte Streamszene: nach dem Durchgang gilt allein der Cache",
 p.abschnitt("Weltstart in beneos-stream.mjs")
 {
   const quelle = readFileSync(new URL("./beneos-stream.mjs", import.meta.url), "utf8")
-  const anfang = quelle.indexOf("async function weltstartStream")
-  const ende = quelle.indexOf("\n}\n", anfang)
-  const fn = anfang >= 0 && ende > anfang ? quelle.slice(anfang, ende) : ""
+  const rumpf = (name) => {
+    const anfang = quelle.indexOf(`async function ${name}(`)
+    const ende = quelle.indexOf("\n}\n", anfang)
+    return anfang >= 0 && ende > anfang ? quelle.slice(anfang, ende) : ""
+  }
+  // Seit MO-150 steht der Teil des Weltstarts nach dem Schluessel in
+  // einrichtungNachSchluessel; weltstartStream muss ihn als letzten Schritt rufen.
+  const welt = rumpf("weltstartStream").replace(/\/\/.*$/gm, "").trimEnd()
+  p.struktur("weltstartStream ruft einrichtungNachSchluessel als letzten Schritt",
+    welt.endsWith("await einrichtungNachSchluessel()"), true)
+  const fn = rumpf("einrichtungNachSchluessel")
   const vorrat = fn.indexOf("await beimWeltstart(")
   const dialog = fn.indexOf("meldeFehlendenVorrat(")
   const erst = fn.indexOf("vorwaermen()")
