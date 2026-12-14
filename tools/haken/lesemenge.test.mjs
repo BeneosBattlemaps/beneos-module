@@ -460,14 +460,21 @@ const datei = existsSync("cfg.local.json") ? "cfg.local.json" : "cfg.json"
 JSON.parse(readFileSync(datei, "utf8"))
 console.log("  ok   " + datei + " ist gueltig")
 `
-const E_SATZ = `import { existsSync } from "node:fs"
+// Die Werte werden verglichen, nicht nur ihr Dasein (Kalt-Review MO-136): die
+// Erwartung kommt ueber ERWARTET_*, die kein GIT_-Praefix tragen und deshalb
+// beim Satz ankommen. Fehlt sie, ist der Satz rot.
+const E_SATZ = `import { existsSync, realpathSync } from "node:fs"
 const fremd = Object.keys(process.env).filter((k) => k.startsWith("GIT_"))
+const gleich = (ist, soll) => {
+  try { return Boolean(ist && soll) && realpathSync.native(ist) === realpathSync.native(soll) } catch { return false }
+}
+const pruef = (name, soll) => gleich(process.env[name], process.env[soll]) ? "" : name + " ist " + (process.env[name] || "leer") + ", erwartet " + (process.env[soll] || "keine Erwartung")
 const befund = [
   existsSync(".git") ? "cwd traegt .git" : "",
   existsSync("cfg.local.json") ? "unverfolgte cfg.local.json liegt im cwd" : "",
-  existsSync(process.env.VORHAKEN_GIT_DIR || "?") ? "" : "VORHAKEN_GIT_DIR fehlt",
-  existsSync(process.env.VORHAKEN_GIT_INDEX || "?") ? "" : "VORHAKEN_GIT_INDEX fehlt",
-  process.env.BENEOS_PROGRAMMING ? "" : "BENEOS_PROGRAMMING fehlt",
+  pruef("VORHAKEN_GIT_DIR", "ERWARTET_GIT_DIR"),
+  pruef("VORHAKEN_GIT_INDEX", "ERWARTET_GIT_INDEX"),
+  pruef("BENEOS_PROGRAMMING", "ERWARTET_PROGRAMMIERORDNER"),
   fremd.length ? "GIT_* geerbt: " + fremd.join(",") : "",
 ].filter(Boolean)
 console.log(befund.length ? "  ROT  Umgebung: " + befund.join("; ") : "  ok   Umgebung")
@@ -487,8 +494,11 @@ try {
   schreib(r, "cfg.local.json", `{"lokal": true}\n`)
   // Ohne BENEOS_PROGRAMMING: --schreiben muss den Programmierordner selbst
   // herleiten (satzUmgebung), sonst ist e schon beim Messen rot.
+  // Erwartet ist der Elternordner des Wegwerf-Repos (zweimal dirname auf das
+  // common-dir r/.git), dazu dessen git-dir und Index.
   const { BENEOS_PROGRAMMING: _bp, ...ohneOrdner } = env
-  const { schreibRc, schreibAus } = karteSchreiben(r, ohneOrdner)
+  const erwartet = { ...ohneOrdner, ERWARTET_GIT_DIR: path.join(r, ".git"), ERWARTET_GIT_INDEX: path.join(r, ".git", "index"), ERWARTET_PROGRAMMIERORDNER: path.dirname(r) }
+  const { schreibRc, schreibAus } = karteSchreiben(r, erwartet)
   const karte = JSON.parse(lies(r, "tools/haken/lesemenge.json")).saetze
   t.gleich("Indexkopie: --schreiben endet mit 0 (e ist auch beim Messen gruen)", schreibRc === 0 ? 0 : `${schreibRc}: ${schreibAus.slice(-300)}`, 0)
   t.gleich("v traegt cfg.json und die Abwesenheitsprobe cfg.local.json (gemessen ohne die unverfolgte Datei)",
@@ -505,7 +515,7 @@ try {
   // setzt der Haken selbst, wenn es fehlt.
   schreib(r, "tools/e.test.mjs", `// vorgemerkt, damit e laeuft\n${E_SATZ}`)
   git(r, "add", "--", "tools/e.test.mjs")
-  const u = spawnSync("sh", ["tools/haken/pre-commit"], { cwd: r, env: { ...ohneOrdner, GIT_PROBE_MO136: "1" }, encoding: "utf8", timeout: 300000 })
+  const u = spawnSync("sh", ["tools/haken/pre-commit"], { cwd: r, env: { ...erwartet, GIT_PROBE_MO136: "1" }, encoding: "utf8", timeout: 300000 })
   git(r, "reset", "-q", "--hard", "HEAD")
   const uAus = `${u.stdout ?? ""}${u.stderr ?? ""}`
   t.gleich("satz_node: e laeuft in der Kopie ohne .git, ohne cfg.local.json, ohne GIT_*, mit VORHAKEN_GIT_DIR, VORHAKEN_GIT_INDEX und BENEOS_PROGRAMMING",

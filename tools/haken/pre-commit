@@ -197,7 +197,7 @@ then
   meld ""
   meld "pre-commit: ROT  der Index liess sich nicht ausspielen, kein Satz lief"
   sed -n '1,6p' "$TMP/fehler" >&2
-  meld "pre-commit: 1 Befund(e), Commit abgebrochen."
+  meld "pre-commit: $((ROT + 1)) Befund(e), Commit abgebrochen."
   meld "Bewusst umgehen: git commit --no-verify"
   exit 1
 fi
