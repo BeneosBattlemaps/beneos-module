@@ -1233,6 +1233,12 @@
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
+  "scripts/codex2/codex-zauber-doppelt.test.mjs": {
+   "lesemenge": [
+    "scripts/codex2/creature-codex.mjs",
+    "tools/lib/extract-method.mjs"
+   ]
+  },
   "scripts/creature-installer/anker.test.mjs": {
    "lesemenge": [
     "scripts/creature-installer/anker.mjs"
@@ -3518,6 +3524,7 @@
     "scripts/cloud-v2/konto-wechsel.test.mjs",
     "scripts/cloud-v2/loot-generator.mjs",
     "scripts/cloud-v2/magic-shop-generator.mjs",
+    "scripts/cloud-v2/netz-hinweis.test.mjs",
     "scripts/cloud-v2/nicht-ladbar.test.mjs",
     "scripts/cloud-v2/nicht-veroeffentlicht.mjs",
     "scripts/cloud-v2/origin-schluessel.mjs",
@@ -3549,6 +3556,7 @@
     "scripts/codex2/beneos-codex.mjs",
     "scripts/codex2/codex-sheet-wiring.mjs",
     "scripts/codex2/codex-sheet-wiring.test.mjs",
+    "scripts/codex2/codex-zauber-doppelt.test.mjs",
     "scripts/codex2/combat-autopilot-window.mjs",
     "scripts/codex2/combat-death-window.mjs",
     "scripts/codex2/combat-prompt-engine.mjs",
@@ -3588,6 +3596,7 @@
     "scripts/loot/set-bonus-calculator.mjs",
     "scripts/pact-wahl.mjs",
     "scripts/pact-wahl.test.mjs",
+    "scripts/reparatur-loeschtext.test.mjs",
     "scripts/reparatur-verweis.test.mjs",
     "scripts/shim.js",
     "scripts/stream/",
@@ -4302,6 +4311,7 @@
     "scripts/codex2/beneos-codex.mjs",
     "scripts/codex2/codex-sheet-wiring.mjs",
     "scripts/codex2/codex-sheet-wiring.test.mjs",
+    "scripts/codex2/codex-zauber-doppelt.test.mjs",
     "scripts/codex2/combat-autopilot-window.mjs",
     "scripts/codex2/combat-death-window.mjs",
     "scripts/codex2/combat-prompt-engine.mjs",
@@ -4748,6 +4758,7 @@
     "scripts/cloud-v2/konto-wechsel.test.mjs",
     "scripts/cloud-v2/loot-generator.mjs",
     "scripts/cloud-v2/magic-shop-generator.mjs",
+    "scripts/cloud-v2/netz-hinweis.test.mjs",
     "scripts/cloud-v2/nicht-ladbar.test.mjs",
     "scripts/cloud-v2/nicht-veroeffentlicht.mjs",
     "scripts/cloud-v2/origin-schluessel.mjs",
@@ -4779,6 +4790,7 @@
     "scripts/codex2/beneos-codex.mjs",
     "scripts/codex2/codex-sheet-wiring.mjs",
     "scripts/codex2/codex-sheet-wiring.test.mjs",
+    "scripts/codex2/codex-zauber-doppelt.test.mjs",
     "scripts/codex2/combat-autopilot-window.mjs",
     "scripts/codex2/combat-death-window.mjs",
     "scripts/codex2/combat-prompt-engine.mjs",
@@ -4819,6 +4831,7 @@
     "scripts/loot/set-bonus-calculator.mjs",
     "scripts/pact-wahl.mjs",
     "scripts/pact-wahl.test.mjs",
+    "scripts/reparatur-loeschtext.test.mjs",
     "scripts/reparatur-verweis.test.mjs",
     "scripts/shim.js",
     "scripts/stream/",
