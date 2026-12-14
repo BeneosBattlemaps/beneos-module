@@ -1168,6 +1168,12 @@
     "tools/lib/foundry-attrappe.mjs"
    ]
   },
+  "scripts/codex2/codex-zauber-doppelt.test.mjs": {
+   "lesemenge": [
+    "scripts/codex2/creature-codex.mjs",
+    "tools/lib/extract-method.mjs"
+   ]
+  },
   "scripts/creature-installer/anker.test.mjs": {
    "lesemenge": [
     "scripts/creature-installer/anker.mjs"
@@ -4177,6 +4183,7 @@
     "scripts/codex2/beneos-codex.mjs",
     "scripts/codex2/codex-sheet-wiring.mjs",
     "scripts/codex2/codex-sheet-wiring.test.mjs",
+    "scripts/codex2/codex-zauber-doppelt.test.mjs",
     "scripts/codex2/combat-autopilot-window.mjs",
     "scripts/codex2/combat-death-window.mjs",
     "scripts/codex2/combat-prompt-engine.mjs",
