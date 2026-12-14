@@ -252,7 +252,7 @@ fi
 if waehle "tools/stream-sprachen-bench/bench.mjs" lang templates scripts tools
 then
   meld "pre-commit: Sprach- oder Aufrufdateien vorgemerkt, die Sprachwache laeuft mit"
-  fahre "tools/stream-sprachen-bench/bench.mjs" "stream-sprachen-bench, 55 Saetze"
+  fahre "tools/stream-sprachen-bench/bench.mjs" "stream-sprachen-bench, 59 Saetze"
 fi
 
 # Die Schluesselpruefung der Sprachdateien (stre-T-496), wenn eine Sprachdatei

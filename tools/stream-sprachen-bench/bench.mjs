@@ -12,7 +12,8 @@
 // Sprachen vorliegen. Dieser Stand ist die Messung dazu.
 //
 // VIER AUSSAGEN, und die vierte kam am 07.11.2026 dazu:
-//   1. jeder Schluessel, den eine Streaming-Vorlage ruft, steht in en.json
+//   1. jeder Schluessel, den eine Streaming-Vorlage oder eine Vorlage des
+//      Cloud-Fensters (templates/cloud-v2, seit stre-T-874) ruft, steht in en.json
 //   2. jeder BENEOS.Stream.*-Schluessel steht in allen dreizehn Dateien
 //   3. keine Streaming-Vorlage traegt einen festen Text
 //   4. jeder Streamtext steht in der SCHREIBWEISE seiner Sprache
@@ -41,6 +42,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const WURZEL = join(HERE, "..", "..")
 const LANG = join(WURZEL, "lang")
 const VORLAGEN = join(WURZEL, "templates", "stream")
+const CLOUD_VORLAGEN = join(WURZEL, "templates", "cloud-v2")
 
 const zeigeListe = process.argv.includes("--liste")
 
@@ -77,11 +79,39 @@ console.log(`\n${dateien.length} Sprachdateien, ${vorlagen.length} Streaming-Vor
 
 console.log("\nJeder gerufene Schluessel steht in en.json")
 
+/*
+ * DER LESER KENNT BEIDE ANFUEHRUNGSZEICHEN (stre-T-874). Bis zum 05.12.2026
+ * las er nur `localize "K"`. Im Cloud-Fenster stehen 129 von 440 Aufrufen als
+ * `localize 'K'`, meist in einem Attribut, das selbst in doppelten
+ * Anfuehrungszeichen steht (`data-tooltip="{{localize 'K'}}"`). Ein
+ * Tippfehler dort waere unsichtbar geblieben.
+ *
+ * Er trifft auch Teilausdruecke wie `(localize "K")`. Ein Aufruf mit einem
+ * Ausdruck statt eines Schluessels (`localize this.labelKey`) laesst sich ohne
+ * Laufzeitdaten nicht pruefen; er wird gezaehlt und nicht beanstandet.
+ *
+ * Das Literal wird GANZ gelesen, nicht nur seine erlaubten Zeichen. Ein
+ * Leerzeichen am Ende, ein Doppelpunkt oder ein Umlaut im Schluessel faellt
+ * so am Vergleich mit en.json auf, statt still uebersprungen zu werden
+ * (Kalt-Review stre-T-874). Kommentare fallen vorher heraus wie in
+ * Abschnitt 3: ein stillgelegter Aufruf wird nie ausgeliefert.
+ */
+const RE_VORLAGE_SCHLUESSEL = /localize\s+(["'])((?:(?!\1)[^\r\n])*)\1/g
+const RE_VORLAGE_AUSDRUCK = /localize\s+(?!["'`])[^\s}]/g
+
+function vorlagenSchluessel(roh) {
+  const text = roh.replace(/\{\{!--[\s\S]*?--\}\}/g, "").replace(/\{\{![\s\S]*?\}\}/g, "")
+  return {
+    schluessel: [...text.matchAll(RE_VORLAGE_SCHLUESSEL)].map((m) => m[2]),
+    ausdruecke: (text.match(RE_VORLAGE_AUSDRUCK) || []).length,
+  }
+}
+
 const gerufen = new Map()
 for (const name of vorlagen) {
   const text = readFileSync(join(VORLAGEN, name), "utf8")
-  for (const treffer of text.matchAll(/localize\s+"([A-Za-z0-9._-]+)"/g)) {
-    if (!gerufen.has(treffer[1])) gerufen.set(treffer[1], name)
+  for (const k of vorlagenSchluessel(text).schluessel) {
+    if (!gerufen.has(k)) gerufen.set(k, name)
   }
 }
 
@@ -96,6 +126,93 @@ ok(`alle ${gerufen.size} gerufenen Schluessel sind in en.json bekannt`,
  */
 ok("der Leser findet ueberhaupt Schluessel in den Vorlagen", gerufen.size >= 10,
   `gefunden: ${gerufen.size}`)
+
+/*
+ * DAS CLOUD-FENSTER (stre-T-874). Seine Vorlagen rufen ueberwiegend
+ * BENEOS.Cloud.*, nicht BENEOS.Stream.*. Geprueft wird hier nur, dass jeder
+ * gerufene Schluessel in en.json steht, und das genuegt: dass jede Sprache
+ * genau die Schluessel von en.json traegt, erzwingt schon
+ * `tools/sprachschluessel.test.mjs`. Ein Schluessel, der in en steht, steht
+ * also in allen Sprachen.
+ *
+ * Die Festtextpruefung aus Abschnitt 3 gilt hier bewusst NICHT. Gemessen am
+ * 05.12.2026 traefe sie genau eine Stelle, das Abzeichen "TOP" in
+ * results-pane.hbs. Ob das ein Kundentext ist, der uebersetzt gehoert, ist
+ * eine Produktfrage und keine dieser Wache.
+ *
+ * Vorbestand am 05.12.2026 (77b4894c): 15 Vorlagen, 440 Aufrufe, 327
+ * Schluessel, keiner fehlt in en.json, 8 Ausdruecke.
+ */
+// Ein fehlender Ordner ist kein Absturz, sondern null Funde; die Gegenfrage
+// unten nennt ihn dann mit Zahl.
+function hbsUnter(ordner) {
+  const raus = []
+  let eintraege
+  try { eintraege = readdirSync(ordner, { withFileTypes: true }) } catch { return raus }
+  for (const e of eintraege) {
+    const voll = join(ordner, e.name)
+    if (e.isDirectory()) raus.push(...hbsUnter(voll))
+    else if (e.name.endsWith(".hbs")) raus.push(voll)
+  }
+  return raus.sort()
+}
+
+const cloudGerufen = new Map()
+let cloudAufrufe = 0
+let cloudZitiert = 0
+let cloudEinfach = 0
+let cloudAusdruecke = 0
+for (const datei of hbsUnter(CLOUD_VORLAGEN)) {
+  const text = readFileSync(datei, "utf8")
+  const name = datei.slice(CLOUD_VORLAGEN.length + 1).replace(/\\/g, "/")
+  const { schluessel, ausdruecke } = vorlagenSchluessel(text)
+  cloudAufrufe += schluessel.length
+  // Unabhaengige Rohzaehlung fuer die Gegenfrage unten, ohne Kommentare wie
+  // der Leser, aber mit einem eigenen, schlichteren Muster.
+  const ohneKommentar = text.replace(/\{\{!--[\s\S]*?--\}\}/g, "").replace(/\{\{![\s\S]*?\}\}/g, "")
+  cloudZitiert += (ohneKommentar.match(/localize\s+["']/g) || []).length
+  cloudEinfach += (ohneKommentar.match(/localize\s+'/g) || []).length
+  cloudAusdruecke += ausdruecke
+  for (const k of schluessel) if (!cloudGerufen.has(k)) cloudGerufen.set(k, name)
+}
+
+// Der feste Teil des Namens steht vor der ersten Zahl: tools/bench-sabotagen.mjs
+// findet eine Probe ueber diesen Teil, und "alle " traegt schon Satz 1.
+const cloudUnbekannt = [...cloudGerufen].filter(([k]) => !(k in en))
+ok(`im Cloud-Fenster ist jeder gerufene Schluessel in en.json bekannt `
+  + `(${cloudGerufen.size} Schluessel, ${cloudAufrufe} Aufrufe, ${cloudAusdruecke} Ausdruecke ungeprueft)`,
+  cloudUnbekannt.length === 0,
+  cloudUnbekannt.map(([k, d]) => `"${k}" (${d})`).join(", "))
+
+// Gegenfragen: Ein verbogener Pfad oder ein Leser, der eine Form auslaesst,
+// meldet null Unbekannte und sieht aus wie ein sauberer Lauf. Die zweite
+// vergleicht mit der Rohzaehlung, nicht mit einer festen Zahl: so bleibt sie
+// richtig, wenn das Fenster einmal nur noch eine Form benutzt.
+ok("der Leser findet im Cloud-Fenster mindestens 200 Schluessel", cloudGerufen.size >= 200,
+  `gefunden: ${cloudGerufen.size}`)
+ok("der Leser liest jeden zitierten Aufruf im Cloud-Fenster, auch mit einfachen Anfuehrungszeichen",
+  cloudEinfach > 0 && cloudAufrufe === cloudZitiert,
+  `einfach ${cloudEinfach}, zitiert ${cloudZitiert}, gelesen ${cloudAufrufe}`)
+
+/*
+ * Der Koeder haelt beide Werte fest: was in en.json steht, bleibt still, in
+ * jeder Form, die vorkommt; was fehlt oder ein Zeichen zu viel traegt, wird
+ * beanstandet; ein Ausdruck wird nur gezaehlt, ein Kommentar gar nicht.
+ */
+const KOEDER1_EN = { "V.Da": "x", "V.Einfach": "x", "V.Sub": "x" }
+const k1 = vorlagenSchluessel([
+  '<p>{{localize "V.Da"}}</p>',
+  `<b data-tooltip="{{localize 'V.Einfach'}}"></b>`,
+  '{{#if (eq a (localize "V.Sub"))}}x{{/if}}',
+  '<p>{{localize "V.Fehlt"}}</p>',
+  '<p>{{localize "V.Da "}}</p>',
+  '<p>{{localize this.key}}</p>',
+  '{{!-- frueher {{localize "V.Kommentar"}} --}}',
+].join("\n"))
+const k1Beanstandet = k1.schluessel.filter((k) => !(k in KOEDER1_EN))
+ok("der Koeder: genau V.Fehlt und \"V.Da \" beanstandet, fuenf Aufrufe gelesen, ein Ausdruck gezaehlt, kein Kommentar",
+  k1Beanstandet.join("|") === "V.Fehlt|V.Da " && k1.schluessel.length === 5 && k1.ausdruecke === 1,
+  `beanstandet [${k1Beanstandet.join("|")}], gelesen ${k1.schluessel.length}, Ausdruecke ${k1.ausdruecke}`)
 
 /* --------------------------------- 2. Jeder Stream-Schluessel in allen Sprachen */
 
