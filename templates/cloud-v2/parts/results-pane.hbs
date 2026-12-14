@@ -25,11 +25,15 @@
             `vorratsanzeige` nur rechnet und keine Sprache kennt. Nur auf dem
             Maps-Reiter. Der Tooltip sagt weiter, wozu das gut ist, und der
             Knopf oeffnet den Offline-Vorrat mit aufgeschlagener Erklaerung,
-            siehe `BENEOS.Stream.Doku.*`. --}}
+            siehe `BENEOS.Stream.Doku.*`.
+            Der zugaengliche Name ist der sichtbare Text (WCAG 2.5.3, stre-T-875),
+            "What is this?" steht nur als aria-description. Kein
+            aria-describedby: Foundrys TooltipManager entfernt es beim
+            Verlassen des Tooltips (v13 tooltip-manager.mjs:240/294). --}}
       {{#if offlineVorrat}}
         <button type="button" class="bc-offline-bar" data-bc-offline-doku
                 data-tooltip="{{offlineVorrat.hinweis}}"
-                aria-label="{{localize "BENEOS.Stream.Doku.Summary"}}">
+                aria-description="{{localize "BENEOS.Stream.Doku.Summary"}}">
           <span class="bc-offline-wort">{{localize "BENEOS.Stream.Offline.BarLabel"}}</span>
           <span class="bc-offline-zahlen{{#if offlineVorrat.knapp}} bc-offline-knapp{{/if}}">{{offlineVorrat.kurzText}}</span>
         </button>
