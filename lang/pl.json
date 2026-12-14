@@ -247,6 +247,8 @@
   "BENEOS.Cloud.Bmap.PoiInstall.NotFound": "Ten release nie jest jeszcze dostępny w katalogu chmury Beneos. Otwieram przeglądarkę chmury.",
   "BENEOS.Cloud.Bmap.Install.UntitledPage": "Strona bez tytułu {n}",
   "BENEOS.Cloud.Bmap.PoiInstall.NoAccess": "Do zainstalowania tego release wymagane jest aktywne członkostwo Beneos Battlemaps.",
+  "BENEOS.Cloud.Bmap.PoiInstall.NoNetwork": "To miejsce docelowe nie jest jeszcze zainstalowane, a bez połączenia sieciowego nie da się go pobrać. Połącz się ponownie i kliknij pinezkę jeszcze raz.",
+  "BENEOS.InstallNoNetwork": "Beneos: nie można zainstalować \"{label}\", brak połączenia sieciowego. W twoim świecie nic nie zostało zapisane.",
   "BENEOS.Cloud.Bmap.PoiInstall.InstallerMissing": "Instalator Beneos nie jest gotowy. Spróbuj ponownie za chwilę.",
   "BENEOS.Cloud.Bmap.PoiInstall.WindowMissing": "Okno chmury Beneos jest niedostępne.",
   "BENEOS.Cloud.Bmap.Release.UnlockCta": "Odblokuj",

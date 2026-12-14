@@ -247,6 +247,8 @@
   "BENEOS.Cloud.Bmap.PoiInstall.NotFound": "Aquesta release encara no està disponible al catàleg del núvol de Beneos. S'obrirà el navegador del núvol.",
   "BENEOS.Cloud.Bmap.Install.UntitledPage": "Pàgina sense títol {n}",
   "BENEOS.Cloud.Bmap.PoiInstall.NoAccess": "Cal una subscripció activa a Beneos Battlemaps per instal·lar aquesta release.",
+  "BENEOS.Cloud.Bmap.PoiInstall.NoNetwork": "Aquesta destinació encara no està instal·lada i no hi ha connexió de xarxa per descarregar-la. Torna a connectar-te i fes clic de nou a l'agulla.",
+  "BENEOS.InstallNoNetwork": "Beneos: no es pot instal·lar \"{label}\", no hi ha connexió de xarxa. No s'ha escrit res al teu món.",
   "BENEOS.Cloud.Bmap.PoiInstall.InstallerMissing": "L'instal·lador de Beneos no està a punt. Torna-ho a provar d'aquí a un moment.",
   "BENEOS.Cloud.Bmap.PoiInstall.WindowMissing": "La finestra del núvol de Beneos no està disponible.",
   "BENEOS.Cloud.Bmap.Release.UnlockCta": "Desbloqueja",
