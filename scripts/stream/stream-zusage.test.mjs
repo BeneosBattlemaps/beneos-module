@@ -395,4 +395,31 @@ abschnitt("Fenster und Weltstart melden dieselbe Lage gleich")
   await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
 }
 
+/**
+ * Das Kontingent ist fuer jeden Kunden gleich, seit dem Betreiberentscheid
+ * vom 05.12.2026 (stre-T-876): sieben Gigabyte, sofort, ohne Staffel nach
+ * Mitgliedsmonaten. Ein Wert der Cloud darf daran nichts aendern, weder nach
+ * unten noch ueber den Deckel. Zwei Werte, die das Ergebnis frueher veraendert
+ * haetten (keiner, 3 GB), und einer ueber dem Deckel.
+ */
+abschnitt("Kontingent: sieben Gigabyte fuer jeden Kunden")
+{
+  const { kontingent } = await import("./stream-offline.mjs")
+  const GIB = 1024 * 1024 * 1024
+  const hatte = Object.prototype.hasOwnProperty.call(globalThis, "BeneosStream")
+  const vorher = globalThis.BeneosStream
+  const mit = (wert) => {
+    globalThis.BeneosStream = wert === undefined ? {} : { _offlineBytes: wert }
+    return kontingent() / GIB
+  }
+  try {
+    gleich("Kontingent ohne Wert der Cloud: 7 GB", mit(undefined), 7)
+    gleich("Kontingent mit Cloudwert 3 GB: trotzdem 7 GB", mit(3 * GIB), 7)
+    gleich("Kontingent mit Cloudwert 9 GB: gedeckelt bei 7 GB", mit(9 * GIB), 7)
+  } finally {
+    if (hatte) globalThis.BeneosStream = vorher
+    else delete globalThis.BeneosStream
+  }
+}
+
 ende()
