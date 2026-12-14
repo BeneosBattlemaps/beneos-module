@@ -251,6 +251,29 @@ test("G9: alte check=1-Antwort landet mitten in der Anmeldung (pollForAccess): n
   assert.equal(hinweise(), 0, lage(c))
 })
 
+// MO-148: der 409-Weg des Stream-Schluessels merkt die Epoche VOR seinem
+// Abruf und reicht sie herein. Eine Anmeldung, die waehrend des Abrufs
+// begonnen hat, gewinnt dann auch gegen ein "User not found" aus check=1.
+test("G10: bindungPruefen mit einer Epoche von vor einer Anmeldung: nichts abgemeldet", async () => {
+  const c = await gefuellt()
+  const vorher = c.anmeldeEpoche()
+  c.anmeldungBeginnt()
+  assert.equal(await c.bindungPruefen({ epoche: vorher }), false, lage(c))
+  await ruhe()
+  assert.equal(anfragen.some((a) => a.art === "check"), true, lage(c))   // check=1 lief, die Epoche entschied
+  assert.equal(c.isLoggedIn(), true, lage(c))
+  assert.equal(tokens(c), "goblin,wolf", lage(c))
+  assert.equal(hinweise(), 0, lage(c))
+})
+
+test("G10 Gegenwert: bindungPruefen mit der aktuellen Epoche: Verlust bestaetigt, abgemeldet", async () => {
+  const c = await gefuellt()
+  assert.equal(await c.bindungPruefen({ epoche: c.anmeldeEpoche() }), true, lage(c))
+  await ruhe()
+  assert.equal(c.isLoggedIn(), false, lage(c))
+  assert.equal(tokens(c), "", lage(c))
+})
+
 test("G1: Netzfehler im Katalogabruf: Katalog und Anmeldung bleiben, kein check", async () => {
   const c = await gefuellt()
   const p = c.checkAvailableContent(); await ruhe()

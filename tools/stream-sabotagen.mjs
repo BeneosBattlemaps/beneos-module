@@ -217,12 +217,14 @@
  *
  * Seit stre-T-230 dazu `schluesselsperre`
  * (`scripts/stream/stream-schluesselsperre.test.mjs`): antwortet
- * get_stream_key mit 409, reicht ensureStreamKey den Servertext genau einmal
- * an clearStaleEntitlement weiter, behaelt Schluessel und Kennung und fragt
- * nicht ein zweites Mal; 200 und andere Status bleiben wie bisher. Traegt die
- * 409 reason "busy" (clou-T-531), bleibt es bei einer Konsolenzeile mit dem
- * Servertext; "withheld", kein reason und ein unbekannter Wert fuehren wie
- * bisher zum neuen Anmelden. An der Basis gibt es ihn nicht.
+ * get_stream_key mit 409, fragt ensureStreamKey seit MO-148 genau einmal per
+ * bindungPruefen nach, mit der Anmeldeepoche von vor dem Abruf; nur ein von
+ * check=1 bestaetigter Verlust entzieht und zeigt den Hinweis. Schluessel und
+ * Kennung bleiben stehen, es gibt keinen zweiten Abruf, und eine gescheiterte
+ * Nachfrage aendert nichts; 200 und andere Status bleiben wie bisher. Traegt
+ * die 409 reason "busy" (clou-T-531), bleibt es bei einer Konsolenzeile mit
+ * dem Servertext; "withheld", kein reason und ein unbekannter Wert fuehren zur
+ * Nachfrage. An der Basis gibt es ihn nicht.
  *
  * Seit stre-T-124 Teil M dazu `zeichen`
  * (`scripts/stream/stream-zeichen.test.mjs`): mit Sitzungszeichen steht der
@@ -1847,26 +1849,27 @@ const SABOTAGEN = [
   { satz: "fremdflaggen", ziel: ["T-801 ein Kind zaehlt genau einmal als Rest"], ersetze: [[FREMD, "|| (tiefe === 0 && ohne.has(k))", "|| false"]] }, // V23 Kinder auch in der Liste des Eltern
   { satz: "fremdflaggen", ziel: ["T-801 ein Kind zaehlt genau einmal als Rest"], ersetze: [[FREMD, "OHNE_JE_KLASSE.get(embedded)", "OHNE_JE_KLASSE.get(OHNE_JE_KLASSE)"], [FREMD, "OHNE_JE_KLASSE.set(embedded, ohne)", "OHNE_JE_KLASSE.set(OHNE_JE_KLASSE, ohne)"]] }, // V24 Zwischenspeicher ohne Klasse
   // stre-T-230: 409 aus get_stream_key wird dem Kunden gezeigt (Satz schluesselsperre).
-  { satz: "schluesselsperre", ziel: ["409: genau eine Meldung", "409: die Meldung traegt den Servertext", "409: die Konsole nennt den Grund"], ersetze: [[SETTINGS, "    if (antwort.status === 409) {\n", "    if (antwort.status === 400) {\n"]] },
-  { satz: "schluesselsperre", ziel: ["409: genau eine Meldung", "409: die Meldung traegt den Servertext"], ersetze: [[SETTINGS, "      await game.beneos?.cloud?.clearStaleEntitlement?.(daten?.message)\n", ""]] },
-  { satz: "schluesselsperre", ziel: ["409: die Meldung traegt den Servertext"], ersetze: [[SETTINGS, "clearStaleEntitlement?.(daten?.message)", "clearStaleEntitlement?.()"]] },
+  // MO-148: seither fragt die 409 per bindungPruefen mit der Epoche von vor dem Abruf nach.
+  { satz: "schluesselsperre", ziel: ["409: genau eine Meldung, als Nachfrage", "409: die Nachfrage traegt die Epoche von vor dem Abruf", "409: die Konsole nennt den Grund"], ersetze: [[SETTINGS, "    if (antwort.status === 409) {\n", "    if (antwort.status === 400) {\n"]] },
+  { satz: "schluesselsperre", ziel: ["409: genau eine Meldung, als Nachfrage", "409: die Nachfrage traegt die Epoche von vor dem Abruf"], ersetze: [[SETTINGS, "        await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n", ""]] },
+  { satz: "schluesselsperre", ziel: ["409: die Nachfrage traegt die Epoche von vor dem Abruf", "P1 Anmeldung waehrend des Abrufs: nichts entzogen"], ersetze: [[SETTINGS, "bindungPruefen?.({ epoche })", "bindungPruefen?.()"]] },
   { satz: "schluesselsperre", ziel: ["409: die Konsole nennt den Grund"], ersetze: [[SETTINGS, "Schluessel zurueckgehalten:\", daten?.message || 409)", "Schluessel zurueckgehalten:\", 409)"]] },
-  { satz: "schluesselsperre", ziel: ["409: der vorhandene Schluessel kommt zurueck", "409 ohne Cloud: der vorhandene Schluessel kommt zurueck"], ersetze: [[SETTINGS, "clearStaleEntitlement?.(daten?.message)\n      return vorhanden\n", "clearStaleEntitlement?.(daten?.message)\n      return \"\"\n"]] },
-  { satz: "schluesselsperre", ziel: ["409: der Schluessel bleibt stehen", "409: keine Einstellung wird geschrieben"], ersetze: [[SETTINGS, "clearStaleEntitlement?.(daten?.message)\n      return vorhanden\n", "clearStaleEntitlement?.(daten?.message)\n      await game.settings.set(MODULE_ID, SETTING.key, \"\")\n      return vorhanden\n"]] },
-  { satz: "schluesselsperre", ziel: ["409: die Kennung bleibt stehen", "409: keine Einstellung wird geschrieben"], ersetze: [[SETTINGS, "clearStaleEntitlement?.(daten?.message)\n      return vorhanden\n", "clearStaleEntitlement?.(daten?.message)\n      await game.settings.set(MODULE_ID, \"beneos-cloud-foundry-id\", \"\")\n      return vorhanden\n"]] },
-  { satz: "schluesselsperre", ziel: ["409: kein zweiter Abruf"], ersetze: [[SETTINGS, "clearStaleEntitlement?.(daten?.message)\n      return vorhanden\n", "clearStaleEntitlement?.(daten?.message)\n      await fetch(`${basis}/api-scenepacker.php`, { method: \"POST\", body, credentials: \"omit\" })\n      return vorhanden\n"]] },
+  { satz: "schluesselsperre", ziel: ["409: der vorhandene Schluessel kommt zurueck", "P4 Nachfrage scheitert: der vorhandene Schluessel kommt zurueck", "409 ohne Cloud: der vorhandene Schluessel kommt zurueck"], ersetze: [[SETTINGS, "es bleibt alles stehen\")\n      }\n      return vorhanden\n", "es bleibt alles stehen\")\n      }\n      return \"\"\n"]] },
+  { satz: "schluesselsperre", ziel: ["409: der Schluessel bleibt stehen", "409: keine Einstellung wird geschrieben"], ersetze: [[SETTINGS, "es bleibt alles stehen\")\n      }\n      return vorhanden\n", "es bleibt alles stehen\")\n      }\n      await game.settings.set(MODULE_ID, SETTING.key, \"\")\n      return vorhanden\n"]] },
+  { satz: "schluesselsperre", ziel: ["409: die Kennung bleibt stehen", "409: keine Einstellung wird geschrieben"], ersetze: [[SETTINGS, "es bleibt alles stehen\")\n      }\n      return vorhanden\n", "es bleibt alles stehen\")\n      }\n      await game.settings.set(MODULE_ID, \"beneos-cloud-foundry-id\", \"\")\n      return vorhanden\n"]] },
+  { satz: "schluesselsperre", ziel: ["409: kein zweiter Abruf"], ersetze: [[SETTINGS, "es bleibt alles stehen\")\n      }\n      return vorhanden\n", "es bleibt alles stehen\")\n      }\n      await fetch(`${basis}/api-scenepacker.php`, { method: \"POST\", body, credentials: \"omit\" })\n      return vorhanden\n"]] },
   { satz: "schluesselsperre", ziel: ["500: keine Meldung", "500: die Konsole meldet wie bisher", "403: keine Meldung", "403: die Konsole meldet wie bisher"], ersetze: [[SETTINGS, "    if (antwort.status === 409) {\n", "    if (antwort.status !== 200) {\n"]] },
   { satz: "schluesselsperre", ziel: ["200: keine Meldung"], ersetze: [[SETTINGS, "    if (antwort.status === 409) {\n", "    if (antwort.status < 600) {\n"]] },
-  { satz: "schluesselsperre", ziel: ["409 ohne Cloud: kein Fehlerweg"], ersetze: [[SETTINGS, "game.beneos?.cloud?.clearStaleEntitlement?.(", "game.beneos.cloud.clearStaleEntitlement("]] },
+  { satz: "schluesselsperre", ziel: ["409 ohne Cloud: keine gescheiterte Nachfrage"], ersetze: [[SETTINGS, "game.beneos?.cloud?.bindungPruefen?.(", "game.beneos.cloud.bindungPruefen("]] },
   // stre-T-230 Nachbau: reason "busy" fuehrt nicht zum neuen Anmelden, alles andere schon.
   { satz: "schluesselsperre", ziel: ["409 busy: keine Meldung", "409 busy: die Konsole nennt den Servertext"], ersetze: [[SETTINGS, "      if (daten?.reason === \"busy\") {\n", "      if (daten?.reason === \"nie\") {\n"]] },
-  { satz: "schluesselsperre", ziel: ["409: genau eine Meldung", "409 unbekannter Grund: genau eine Meldung"], ersetze: [[SETTINGS, "      if (daten?.reason === \"busy\") {\n", "      if (daten?.reason !== \"withheld\") {\n"]] },
-  { satz: "schluesselsperre", ziel: ["409 withheld: genau eine Meldung", "409 withheld: die Meldung traegt den Servertext"], ersetze: [[SETTINGS, "      if (daten?.reason === \"busy\") {\n", "      if (daten?.reason !== undefined) {\n"]] },
+  { satz: "schluesselsperre", ziel: ["409: genau eine Meldung, als Nachfrage", "409 unbekannter Grund: genau eine Meldung, als Nachfrage"], ersetze: [[SETTINGS, "      if (daten?.reason === \"busy\") {\n", "      if (daten?.reason !== \"withheld\") {\n"]] },
+  { satz: "schluesselsperre", ziel: ["409 withheld: genau eine Meldung, als Nachfrage", "409 withheld: die Nachfrage traegt die Epoche von vor dem Abruf"], ersetze: [[SETTINGS, "      if (daten?.reason === \"busy\") {\n", "      if (daten?.reason !== undefined) {\n"]] },
   { satz: "schluesselsperre", ziel: ["409 busy: die Konsole nennt den Servertext"], ersetze: [[SETTINGS, "vorlaeufig nicht verfuegbar:\", daten?.message || 409)", "vorlaeufig nicht verfuegbar:\", 409)"]] },
   { satz: "schluesselsperre", ziel: ["409 busy: der vorhandene Schluessel kommt zurueck"], ersetze: [[SETTINGS, "daten?.message || 409)\n        return vorhanden\n", "daten?.message || 409)\n        return \"\"\n"]] },
   { satz: "schluesselsperre", ziel: ["409 busy: Schluessel und Kennung bleiben stehen", "409 busy: keine Einstellung wird geschrieben"], ersetze: [[SETTINGS, "daten?.message || 409)\n        return vorhanden\n", "daten?.message || 409)\n        await game.settings.set(MODULE_ID, SETTING.key, \"\")\n        return vorhanden\n"]] },
   { satz: "schluesselsperre", ziel: ["409 busy: kein zweiter Abruf"], ersetze: [[SETTINGS, "daten?.message || 409)\n        return vorhanden\n", "daten?.message || 409)\n        await fetch(`${basis}/api-scenepacker.php`, { method: \"POST\", body, credentials: \"omit\" })\n        return vorhanden\n"]] },
-  { satz: "schluesselsperre", ziel: ["409 busy: keine Meldung"], ersetze: [[SETTINGS, "daten?.message || 409)\n        return vorhanden\n", "daten?.message || 409)\n        await game.beneos?.cloud?.clearStaleEntitlement?.(daten?.message)\n        return vorhanden\n"]] },
+  { satz: "schluesselsperre", ziel: ["409 busy: keine Meldung"], ersetze: [[SETTINGS, "daten?.message || 409)\n        return vorhanden\n", "daten?.message || 409)\n        await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n        return vorhanden\n"]] },
   // stre-T-122 A bis E: eigene Flags schluesselfrei (Satz flaggen).
   { satz: "flaggen", ziel: ["FLAGGEN_FELDER ist exportiert"], ersetze: [[LEINWAND, "export const FLAGGEN_FELDER = ", "export const FLAGGEN_FELDER_ALT = "], [FLAGG, "import { falteWerte, FLAGGEN_FELDER } from", "import { falteWerte, FLAGGEN_FELDER_ALT as FLAGGEN_FELDER } from"]] },
   { satz: "flaggen", ziel: ["falteWerte ist exportiert"], ersetze: [[LEINWAND, "export function falteWerte(", "export function falteWerteAlt("], [LEINWAND, "...falteWerte(art, quelle)", "...falteWerteAlt(art, quelle)"], [FLAGG, "import { falteWerte, FLAGGEN_FELDER } from", "import { falteWerteAlt as falteWerte, FLAGGEN_FELDER } from"]] },
@@ -3723,6 +3726,13 @@ const SABOTAGEN = [
   // Haupt- und Nebenknopf (Betreiberentscheid 05.12.2026 nach den Bildern).
   { satz: "dialog-icons", ziel: ["Intro: Got it ist der Hauptknopf (action yes)"], ersetze: [["scripts/stream/stream-intro.mjs", "    ok: knopf({ label: t(\"BENEOS.Stream.Intro.Ok\"), action: \"yes\" }),", "    ok: knopf({ label: t(\"BENEOS.Stream.Intro.Ok\") }),"]] },
   { satz: "dialog-icons", ziel: ["Offline-Rueckfrage: Later bleibt Nebenknopf (nicht action yes)"], ersetze: [["scripts/stream/stream-offline.mjs", "    no: knopf({ label: localize(\"BENEOS.Stream.Offline.Later\", \"Later\"), default: false }),", "    no: knopf({ label: localize(\"BENEOS.Stream.Offline.Later\", \"Later\"), default: false, action: \"yes\" }),"]] },
+  // MO-148: 409 withheld fragt per check=1 nach, mit der Epoche von vor dem Abruf (Satz schluesselsperre).
+  { satz: "schluesselsperre", ziel: ["409: genau eine Meldung, als Nachfrage", "P2 check=1 bestaetigt die Bindung: nichts entzogen"], ersetze: [[SETTINGS, "        await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n", "        await game.beneos?.cloud?.clearStaleEntitlement?.(daten?.message)\n"]] }, // MO-148 N Nachfrage weg
+  { satz: "schluesselsperre", ziel: ["P1 Anmeldung waehrend des Abrufs: nichts entzogen"], ersetze: [[SETTINGS, "    const epoche = game.beneos?.cloud?.anmeldeEpoche?.() ?? 0\n", ""], [SETTINGS, "      console.warn(\"Beneos Stream | Schluessel zurueckgehalten:\", daten?.message || 409)\n", "      console.warn(\"Beneos Stream | Schluessel zurueckgehalten:\", daten?.message || 409)\n      const epoche = game.beneos?.cloud?.anmeldeEpoche?.() ?? 0\n"]] }, // MO-148 L Epoche erst nach dem Abruf
+  { satz: "schluesselsperre", ziel: ["P3 check=1 bestaetigt den Verlust: genau ein Entzug", "409: die Nachfrage traegt die Epoche von vor dem Abruf"], ersetze: [[SETTINGS, "    const epoche = game.beneos?.cloud?.anmeldeEpoche?.() ?? 0\n", "    const epoche = 0\n"]] }, // MO-148 Z Epoche fest 0
+  { satz: "schluesselsperre", ziel: ["409 ohne Cloud: kein Fehlerweg"], ersetze: [[SETTINGS, "game.beneos?.cloud?.anmeldeEpoche?.()", "game.beneos.cloud.anmeldeEpoche()"]] }, // MO-148 O ohne optionale Kette
+  { satz: "schluesselsperre", ziel: ["P4 Nachfrage scheitert: kein Fehlerweg des Abrufs"], ersetze: [[SETTINGS, "      try {\n        await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n      } catch (_err) {\n        console.warn(\"Beneos Stream | Bindung nicht nachgeprueft, es bleibt alles stehen\")\n      }\n", "      await game.beneos?.cloud?.bindungPruefen?.({ epoche })\n"]] }, // MO-148 W eigenes try weg
+  { satz: "schluesselsperre", ziel: ["P4 Nachfrage scheitert: kein Wurf"], ersetze: [[SETTINGS, "      } catch (_err) {\n        console.warn(\"Beneos Stream | Bindung nicht nachgeprueft, es bleibt alles stehen\")\n      }\n", "      } catch (_err) {\n        throw _err\n      }\n"], [SETTINGS, "    console.warn(\"Beneos Stream | Schluessel konnte nicht geholt werden:\", e?.message || e)\n    return vorhanden\n", "    throw e\n"]] }, // MO-148 V Wurf geht nach aussen durch
 ];
 
 /*
