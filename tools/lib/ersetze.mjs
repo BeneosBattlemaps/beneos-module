@@ -35,7 +35,21 @@ export function ersetze(lies, liste, liegt) {
       neu.set(datei, rohErsatz)
       continue
     }
-    const text = neu.has(datei) ? neu.get(datei) : lies(datei)
+    // Ein leerer Anker trifft an jeder Stelle: die Suchschleife unten fuellte
+    // das Array bis zum RangeError (Slop-Audit 2026-12-03, Befund 56,
+    // stre-T-880).
+    if (rohAnker === "") return { fehler: `${datei}: leerer Anker` }
+    // Fehlt die Zieldatei im Baum, trifft der Anker 0 mal (stre-T-880). Bis
+    // hierher warf lies(), und die Bench-Bank meldete "Werkzeugfehler", den
+    // die Regression nur als nicht gemessen wertete. Jeder andere Lesefehler
+    // bleibt ein Wurf.
+    let text
+    try {
+      text = neu.has(datei) ? neu.get(datei) : lies(datei)
+    } catch (e) {
+      if (e?.code !== "ENOENT") throw e
+      return { fehler: `${datei}: Anker 0x statt ${anzahl}x (Datei fehlt)` }
+    }
     const eol = zeilenende(text)
     const anker = rohAnker.split(LF).join(eol)
     const ersatz = rohErsatz.split(LF).join(eol)
@@ -44,6 +58,12 @@ export function ersetze(lies, liste, liegt) {
     while (i >= 0) { stellen.push(i); i = text.indexOf(anker, i + anker.length) }
     if (stellen.length !== anzahl) {
       return { fehler: `${datei}: Anker ${stellen.length}x statt ${anzahl}x: ${rohAnker.slice(0, 70).replace(/\n/g, "\\n")}` }
+    }
+    // Liegt nr ausserhalb, war `at` undefined und das Ergebnis still unsinnig;
+    // eine kaputte Sabotage sah dann aus wie erkannt (Slop-Audit 2026-12-03,
+    // Befund 18, stre-T-880).
+    if (!Number.isInteger(nr) || nr < 1 || nr > anzahl) {
+      return { fehler: `${datei}: Stelle nr ${nr} ausserhalb 1 bis ${anzahl}` }
     }
     const at = stellen[nr - 1]
     neu.set(datei, text.slice(0, at) + ersatz + text.slice(at + anker.length))

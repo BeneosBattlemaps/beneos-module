@@ -302,12 +302,12 @@ fi
 # Laeufer selbst faehrt der Haken nicht, sie brauchen Minuten.
 #
 # Seit MO-086 fragt jeder der zwei Saetze einzeln nach seiner Lesemenge.
-if waehle "tools/lib/kindlauf.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
+if waehle "tools/lib/kindlauf.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then
   meld "pre-commit: Lesemenge des Sabotagelaeufers vorgemerkt, kindlauf laeuft mit"
   fahre "tools/lib/kindlauf.test.mjs" "kindlauf.test.mjs, 75 Saetze"
 fi
-if waehle "tools/bench-sabotagen.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
+if waehle "tools/bench-sabotagen.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then
   meld "pre-commit: Lesemenge des Bench-Laeufers vorgemerkt, bench-sabotagen laeuft mit"
   fahre "tools/bench-sabotagen.test.mjs" "bench-sabotagen.test.mjs"
@@ -418,10 +418,11 @@ fi
 # dieser, ein Stub ist; er ruft sich darum nicht selbst wieder auf.
 #
 # Seit MO-125 liest der Satz die Rotformen aus tools/lib/kindlauf.mjs und
-# tools/bench-sabotagen.mjs (mit dessen Import tools/lib/ersetze.mjs). In der
+# tools/bench-sabotagen.mjs (mit dessen Importen tools/lib/ersetze.mjs und,
+# seit stre-T-880, tools/lib/bankkopf.mjs). In der
 # Lesemenge ist er unbestimmt, also waehlt nur diese Zeile. Eine Strukturprobe
 # in vorhaken.test haelt fest, dass jede Datei seiner Importhuelle hier steht.
-if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/bench-sabotagen.mjs
+if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/bench-sabotagen.mjs
 then
   meld "pre-commit: Vorhaken oder seine Benches vorgemerkt, sein Satz laeuft mit"
   spur_node "tools/haken/vorhaken.test.mjs" "vorhaken.test.mjs"
