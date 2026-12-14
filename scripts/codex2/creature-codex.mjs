@@ -541,12 +541,14 @@ function _collectAbilities(actor, data, resolveItem = null) {
   // A spell copy made by a cast activity only gets a card when no visible card
   // of the same name exists: the feat that casts it (Misty Step), a real spell
   // (Shield) or an earlier copy (Fear cast by two activities). Cards that do
-  // not come from a copy are never dropped.
-  const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const vergeben = new Set(out.filter((k) => !cacheKarten.has(k)).map((k) => norm(k.name)));
+  // not come from a copy are never dropped. Letters of every script count, so
+  // translated names stay apart; a copy without a usable name is never merged.
+  const norm = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const vergeben = new Set(out.filter((k) => !cacheKarten.has(k)).map((k) => norm(k.name)).filter(Boolean));
   return out.filter((k) => {
     if (!cacheKarten.has(k)) return true;
     const name = norm(k.name);
+    if (!name) return true;
     if (vergeben.has(name)) return false;
     vergeben.add(name);
     return true;
@@ -555,9 +557,12 @@ function _collectAbilities(actor, data, resolveItem = null) {
 
 /** True for a dnd5e 5.x spell copy (flags.dnd5e.cachedFor) whose cast activity
  *  keeps it out of the spellbook. The dnd5e sheet hides such a copy
- *  (dnd5e 5.3.3, dnd5e.mjs:56279, linkedActivity.displayInSpellbook). Only the
- *  spellbook setting is read here: displayInSpellbook also needs canUse, so a
- *  card would vanish as soon as the uses of the activity are spent. */
+ *  (dnd5e 5.3.3, dnd5e.mjs:56279, linkedActivity.displayInSpellbook). Only
+ *  spell.spellbook is read here (operator decision, MO-153 Weg C).
+ *  displayInSpellbook also requires canUse (rider, attunement, identification,
+ *  level visibility; dnd5e.mjs:16743) and magicAvailable !== false, so the
+ *  codex can list a copy the sheet hides in those cases. A copy whose activity
+ *  no longer exists stays hidden, as on the sheet. */
 function _istVerborgenerCache(item) {
   if (!item?.flags?.dnd5e?.cachedFor) return false;
   return item.system?.linkedActivity?.spell?.spellbook !== true;

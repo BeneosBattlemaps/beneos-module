@@ -118,6 +118,39 @@ test("D4: echter Zauber und Kopie gleichen Namens ergeben eine Karte, die des ec
   assert.deepEqual(karten(a).filter((k) => k.name === "Shield").map((k) => k.id), ["s2"])
 })
 
+test("D1: eine Kopie ohne Aktivitaet (linkedActivity null) bekommt keine Karte", () => {
+  const a = kreatur([{ id: "s1", name: "Bane", type: "spell", cache: ["fx", "ax"] }])
+  assert.deepEqual(karten(a), [])
+})
+
+test("D3: Namen, die sich nur in Gross- und Kleinschreibung unterscheiden, gelten als gleich", () => {
+  const a = kreatur([
+    { id: "f1", name: "Misty step", type: "feat", act: "bonus", casts: [{ id: "a1", spellbook: true }] },
+    { id: "s1", name: "Misty Step", type: "spell", act: "bonus", cache: ["f1", "a1"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1"])
+})
+
+test("Namen in anderer Schrift oder ohne Namen werden nicht zusammengelegt", () => {
+  const a = kreatur([
+    { id: "f1", name: "Колдовство", type: "feat", casts: [{ id: "a1", spellbook: true }, { id: "a2", spellbook: true }, { id: "a3", spellbook: true }, { id: "a4", spellbook: true }] },
+    { id: "s1", name: "Щит", type: "spell", cache: ["f1", "a1"] },
+    { id: "s2", name: "火球", type: "spell", cache: ["f1", "a2"] },
+    { id: "s3", name: "", type: "spell", cache: ["f1", "a3"] },
+    { id: "s4", name: "", type: "spell", cache: ["f1", "a4"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1", "s1", "s2", "s3", "s4"])
+})
+
+test("D2 in anderer Schrift: zwei Kopien gleichen Namens ergeben eine Karte", () => {
+  const a = kreatur([
+    { id: "f1", name: "Колдовство", type: "feat", casts: [{ id: "a1", spellbook: true }, { id: "a2", spellbook: true }] },
+    { id: "s1", name: "Страх", type: "spell", cache: ["f1", "a1"] },
+    { id: "s2", name: "Страх", type: "spell", cache: ["f1", "a2"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1", "s1"])
+})
+
 test("G1: echte Zauber ohne Cast-Aktivitaet bleiben je genau einmal", () => {
   const a = kreatur([
     { id: "s1", name: "Bless", type: "spell" },

@@ -7,7 +7,7 @@ All notable changes to this module will be documented in this file.
 ### 14.4.15 # unreleased
 
 **Fixes**
-- Fixed: The Creature Codex no longer shows the same spell twice for creatures that cast spells through their abilities.
+- Fixed: The Creature Codex no longer shows the same spell twice, and no longer lists spells that the casting ability keeps out of the spellbook.
 
 ### 14.4.13 # 2026-11-26
 
