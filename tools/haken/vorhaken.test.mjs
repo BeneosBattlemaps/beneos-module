@@ -169,8 +169,12 @@ function baum() {
   git(["read-tree", "HEAD"])
   // Seit MO-136 faehrt der Kern jeden Satz aus einer Kopie des Index. Ein Stub
   // nur auf der Platte liefe dort nicht; es liefe der echte Satz aus HEAD.
+  // Nur Pfade, die HEAD kennt: eine Datei nur auf der Platte (etwa mitten in
+  // einem Merge) fehlt in der Kopie ohnehin, und ein --add machte sie zu einem
+  // neuen Satz ohne Eintrag in der Lesemenge.
   const stubBlob = git(["hash-object", "-w", "--stdin"], STUB).trim()
-  for (const p of stubs) git(["update-index", "--cacheinfo", `100644,${stubBlob},${p}`])
+  const inHead = new Set(git(["ls-files", "-z"]).split("\0"))
+  for (const p of stubs) if (inHead.has(p)) git(["update-index", "--cacheinfo", `100644,${stubBlob},${p}`])
   return { wt, env, git, stubs }
 }
 
