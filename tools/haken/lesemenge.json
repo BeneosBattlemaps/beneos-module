@@ -2882,6 +2882,7 @@
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
     "tools/lib/programmierordner.mjs",
+    "tools/paket-grenze-bench/bench.mjs",
     "tools/regression.mjs"
    ]
   },

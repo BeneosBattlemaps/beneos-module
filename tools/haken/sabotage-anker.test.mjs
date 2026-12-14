@@ -18,12 +18,11 @@
  * `sabotagen.mjs` endet, zaehlt in `tools/haken/lesemenge.mjs` als Satz mit
  * Sabotagelaeufer, und deren Zahl darf nur sinken.
  *
- * WARUM DER ARBEITSBAUM UND NICHT DER INDEX. Eine Indexkopie kostet gemessen
- * rund 0,8 s, und `git cat-file --batch` liest Pfade, die die Lesespur nicht
- * sieht. Die Grenze: eine fremde, nicht vorgemerkte Aenderung an einer
- * geankerten Datei kann einen Commit rot machen. Faelschlich gruen macht sie
- * ihn nur, wenn sie einen im Index gebrochenen Anker auf der Platte wieder
- * herstellt; das faengt die Regression.
+ * WARUM DIE PLATTE DER WURZEL UND KEIN `git cat-file`. `git cat-file --batch`
+ * liest Pfade, die die Lesespur nicht sieht. Der Satz liest die Dateien neben
+ * sich; seit MO-136 faehrt der Haken ihn aus seiner Indexkopie, die Platte
+ * dort ist also genau der vorgemerkte Stand, und eine fremde, nicht
+ * vorgemerkte Aenderung im Arbeitsbaum sieht er nicht mehr.
  *
  *   node tools/haken/sabotage-anker.test.mjs
  *

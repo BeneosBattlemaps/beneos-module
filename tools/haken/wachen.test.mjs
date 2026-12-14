@@ -479,9 +479,12 @@ p.gleich("alle Wachendateien laufen: Haken endet gruen", l7.rc, 0)
 p.gleich("ohne HEAD: Haken endet gruen", l8.rc, 0)
 p.gleich("ohne HEAD: die vorgemerkte Wache laeuft", l8.aus.includes("pre-commit: ok  probe-a"), true)
 p.gleich("Wachendatei nicht aus dem Index lesbar: Haken endet rot", l9.rc, 1)
-p.gleich("nicht lesbar: die Meldung nennt die Datei", l9.aus.includes("Wachendatei tools/haken/wachen/x.sh nicht aus dem Index lesbar"), true)
+// Seit MO-136 spielt der Kern den ganzen Index vor dem ersten Satz aus; ein
+// fehlender Blob bricht dort ab, und git nennt die Datei.
+p.gleich("nicht lesbar: die Indexkopie bricht ab und nennt die Datei",
+  l9.aus.includes("pre-commit: ROT  der Index liess sich nicht ausspielen, kein Satz lief") && l9.aus.includes("tools/haken/wachen/x.sh"), true)
 p.gleich("Index kaputt: Haken endet rot", l10.rc, 1)
-p.gleich("Index kaputt: die Liste gilt als nicht lesbar", l10.aus.includes("pre-commit: ROT  Liste der Wachendateien nicht lesbar"), true)
+p.gleich("Index kaputt: die Indexkopie bricht ab, kein Satz lief", l10.aus.includes("pre-commit: ROT  der Index liess sich nicht ausspielen, kein Satz lief"), true)
 p.gleich("exit 0 in einer Wachendatei: Haken endet rot", l11.rc, 1)
 p.gleich("exit 0: die Meldung nennt die Datei", l11.aus.includes("die Wachendatei tools/haken/wachen/b.sh hat den Haken vorzeitig beendet"), true)
 p.gleich("exit 0: die Datei lief wirklich", r11.marke("exit"), true)

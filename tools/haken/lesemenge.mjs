@@ -14,8 +14,7 @@
  *   --schreiben --nur <satz>...  misst nur die genannten Saetze und ersetzt
  *                 nur deren Eintraege; auch fuer einen neuen Satz ohne
  *                 Eintrag (MO-128). Der Haken nennt es bei Wachstum.
- *                 Beide schreiben nichts, wenn die Platte unter einer
- *                 gemessenen Menge vom Index abweicht (erst nach der Messung).
+ *                 Ein neuer Satz muss dafuer vorgemerkt sein.
  *   --pruefen     misst neu, rot wenn ein Satz mehr liest als eingetragen
  *                 Beide nehmen `--zeitgrenze <ms>` (stre-T-798); ohne gilt die
  *                 Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs.
@@ -46,9 +45,19 @@
  * unbestimmter Satz behaelt seinen alten Ausloeser im Haken; das ist die
  * Ausnahme mit Grund, die G11 erlaubt. Ihre Zahl darf nur sinken.
  *
+ * GEMESSEN WIRD IN EINER VOLLEN KOPIE DES INDEX (MO-136), genau dort, wo der
+ * Haken jeden Satz faehrt. Bis dahin mass --schreiben im Arbeitsbaum: ein Satz,
+ * der cfg.local.json bevorzugt, wenn sie da ist, bekam bei unverfolgter
+ * cfg.local.json eine Lesemenge ohne cfg.json, und eine vorgemerkte kaputte
+ * cfg.json waehlte ihn nie. In der Kopie fehlt jede unverfolgte Datei, und
+ * eine nur auf der Platte geaenderte steht in ihrer vorgemerkten Fassung. Die
+ * Wache "Platte weicht vom Index ab" aus MO-087 entfaellt damit: Kopie gleich
+ * Index. Die Umgebung eines Satzes ist die des Hakens (`satzUmgebung`).
+ *
  * Dieses Werkzeug importiert statisch nichts aus dem Repo: der Haken faehrt
  * es aus einer Indexkopie unter $TMP. Nur --schreiben und --pruefen laden
- * tools/lib/kindlauf.mjs fuer die Zeitgrenze; beide faehrt der Haken nicht.
+ * tools/lib/kindlauf.mjs fuer die Zeitgrenze und
+ * tools/lib/programmierordner.mjs fuer die Umgebung; beide faehrt der Haken nicht.
  */
 
 import { spawnSync, execFileSync } from "node:child_process"
@@ -448,12 +457,12 @@ export function decktLesen(menge, p, verfolgt) {
  * `zeit` (ms) hat keine Vorgabe: die Grenze steht einmal in kindlauf.mjs
  * (stre-T-798), und ohne Wert setzte spawnSync gar keine.
  */
-export function messen(wurzel, satz, { spur = path.join(HIER, "lesespur.mjs"), zeit } = {}) {
+export function messen(wurzel, satz, { spur = path.join(HIER, "lesespur.mjs"), zeit, umgebung = {} } = {}) {
   if (!Number.isInteger(zeit) || zeit < 1) throw new RangeError(`messen needs a limit in whole milliseconds from 1, got "${zeit}"`)
   const ordner = mkdtempSync(path.join(tmpdir(), "lesespur-"))
   const aus = path.join(ordner, "spur.jsonl")
   try {
-    const env = { ...ohneGit(), NODE_OPTIONS: `--import="${pathToFileURL(spur).href}"`, LESESPUR_AUS: aus }
+    const env = { ...ohneGit(), ...umgebung, NODE_OPTIONS: `--import="${pathToFileURL(spur).href}"`, LESESPUR_AUS: aus }
     const r = spawnSync(process.execPath, [satz], { cwd: wurzel, env, encoding: "utf8", timeout: zeit, maxBuffer: 64 * 1024 * 1024 })
     return { rc: r.status ?? (r.signal ? 128 : 1), aus: `${r.stdout ?? ""}${r.stderr ?? ""}`, eintraege: spurLesen(aus) }
   } finally {
@@ -580,25 +589,68 @@ async function grenzeAus(argv) {
   return laufGrenze("lesemenge", i < 0 ? null : (argv[i + 1] ?? ""))
 }
 
-function alleMessen(wurzel, melde, zeit, nur = null) {
+/**
+ * Spielt den Index der Wurzel ganz in ein Wegwerfverzeichnis aus (MO-136),
+ * wie der Haken im Abschnitt Indexkopie. Der Aufrufer loescht es.
+ */
+export function indexKopie(wurzel) {
+  const ziel = mkdtempSync(path.join(tmpdir(), "lesemenge-idx-"))
+  try {
+    git(wurzel, "checkout-index", "-a", "--ignore-skip-worktree-bits", "--prefix", `${norm(ziel)}/`)
+  } catch (e) {
+    rmSync(ziel, { recursive: true, force: true })
+    throw e
+  }
+  return ziel
+}
+
+/**
+ * Was ein Satz in der Indexkopie sonst nicht faende, wie im Haken (satz_node in
+ * tools/haken/pre-commit): das git-dir und den Index der Wurzel und den
+ * Programmierordner. Ein gesetztes BENEOS_PROGRAMMING bleibt.
+ */
+export async function satzUmgebung(wurzel) {
+  const u = {}
+  const gitDir = gitOrte(wurzel)?.[0]
+  if (gitDir) u.VORHAKEN_GIT_DIR = gitDir
+  try {
+    u.VORHAKEN_GIT_INDEX = execFileSync("git", ["-C", wurzel, "rev-parse", "--path-format=absolute", "--git-path", "index"],
+      { env: ohneGit(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+  } catch { /* ohne Repo kein Index; ein Satz, der ihn braucht, meldet das selbst */ }
+  if (process.env.BENEOS_PROGRAMMING) u.BENEOS_PROGRAMMING = process.env.BENEOS_PROGRAMMING
+  else {
+    const { programmierordner } = await import(new URL("../lib/programmierordner.mjs", import.meta.url).href)
+    const ordner = programmierordner(wurzel)
+    if (ordner) u.BENEOS_PROGRAMMING = ordner
+  }
+  return u
+}
+
+function alleMessen(wurzel, melde, zeit, nur = null, umgebung = {}) {
   const verfolgt = new Set(liste(wurzel, "index"))
   const orte = gitOrte(wurzel)
   const karte = {}
   const fehler = []
   melde(`lesemenge: Grenze je Satz ${zeit} ms`)
-  for (const { satz } of saetze(wurzel, "platte")) {
-    if (nur && !nur.includes(satz)) continue
-    const t0 = Date.now()
-    const lauf = messen(wurzel, satz, { zeit })
-    const s = ((Date.now() - t0) / 1000).toFixed(1)
-    if (lauf.rc !== 0 && lauf.rc !== 2) {
-      fehler.push(`${satz}: Austritt ${lauf.rc}`)
-      melde(`ROT       ${satz} (${s} s, Austritt ${lauf.rc})\n${lauf.aus.trim().split("\n").slice(-12).join("\n")}`)
-      continue
+  const kopie = indexKopie(wurzel)
+  try {
+    melde(`lesemenge: gemessen in einer Kopie des Index, ${verfolgt.size} Dateien`)
+    for (const { satz } of saetze(wurzel, "index")) {
+      if (nur && !nur.includes(satz)) continue
+      const t0 = Date.now()
+      const lauf = messen(kopie, satz, { zeit, umgebung })
+      const s = ((Date.now() - t0) / 1000).toFixed(1)
+      if (lauf.rc !== 0 && lauf.rc !== 2) {
+        fehler.push(`${satz}: Austritt ${lauf.rc}`)
+        melde(`ROT       ${satz} (${s} s, Austritt ${lauf.rc})\n${lauf.aus.trim().split("\n").slice(-12).join("\n")}`)
+        continue
+      }
+      karte[satz] = eintrag(kopie, satz, lauf, verfolgt, orte)
+      const e = karte[satz]
+      melde(`${e.unbestimmt ? "unbestimmt" : "gemessen  "} ${satz} (${s} s${e.lesemenge ? `, ${e.lesemenge.length} Pfade` : ""}${e.sabotage ? ", Sabotagelaeufer" : ""})`)
     }
-    karte[satz] = eintrag(wurzel, satz, lauf, verfolgt, orte)
-    const e = karte[satz]
-    melde(`${e.unbestimmt ? "unbestimmt" : "gemessen  "} ${satz} (${s} s${e.lesemenge ? `, ${e.lesemenge.length} Pfade` : ""}${e.sabotage ? ", Sabotagelaeufer" : ""})`)
+  } finally {
+    rmSync(kopie, { recursive: true, force: true })
   }
   return { karte, fehler, verfolgt }
 }
@@ -619,6 +671,7 @@ async function hauptprogramm(argv) {
   const wurzel = wurzelVon(process.cwd())
   const was = argv[0]
   let zeit = null
+  let umgebung = {}
   if (was === "--schreiben" || was === "--pruefen") {
     try {
       zeit = await grenzeAus(argv)
@@ -626,6 +679,7 @@ async function hauptprogramm(argv) {
       console.error(`lesemenge: ${e.message}`)
       return 64
     }
+    umgebung = await satzUmgebung(wurzel)
   }
   if (argv.includes("--nur") && was !== "--schreiben") {
     console.error("lesemenge: --nur gilt nur fuer --schreiben; --pruefen misst immer alle Saetze")
@@ -649,25 +703,16 @@ async function hauptprogramm(argv) {
     let alt = {}
     if (nur) {
       if (!nur.length) { console.error("lesemenge: --nur braucht mindestens einen Satz"); return 64 }
-      const bekannt = new Set(saetze(wurzel, "platte").map((s) => s.satz))
+      const bekannt = new Set(saetze(wurzel, "index").map((s) => s.satz))
       const fremd = nur.filter((s) => !bekannt.has(s))
-      if (fremd.length) { console.error(`lesemenge: kein Satz: ${fremd.join(", ")} (Liste: --liste --platte)`); return 64 }
+      if (fremd.length) { console.error(`lesemenge: kein Satz im Index: ${fremd.join(", ")} (Liste: --liste; ein neuer Satz und seine Wachendatei muessen vorgemerkt sein)`); return 64 }
       const k = existsSync(path.join(wurzel, DATEI)) ? karteLesen(readFileSync(path.join(wurzel, DATEI), "utf8")) : null
       if (!k?.saetze) { console.error(`lesemenge: --nur braucht eine lesbare ${DATEI}; ohne --nur neu schreiben`); return 1 }
       alt = k.saetze
     }
-    const { karte: gemessen, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit, nur)
+    const { karte: gemessen, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit, nur, umgebung)
     if (fehler.length) {
       console.error(`\nlesemenge: ${fehler.length} Satz/Saetze rot, ${DATEI} bleibt unveraendert. Eine Lesemenge eines roten Satzes ist keine.`)
-      return 1
-    }
-    // Gemessen wird die Platte, der Commit traegt den Index (Nachpruefung B5).
-    // Weicht die Platte unter einer gemessenen Menge ab (geloescht, geaendert),
-    // fehlte im Eintrag, was der Commit liest, und M daran waehlte den Satz nie.
-    const platte = vorgemerktAus(gitOder(wurzel, "", "diff", "--name-status", "-z", "--no-renames"))
-    const abweichend = [...new Set(Object.entries(gemessen).map(([satz, e]) => beruehrt([satz, ...(e.lesemenge ?? [])], platte)).filter(Boolean))]
-    if (abweichend.length) {
-      console.error(`\nlesemenge: Platte weicht vom Index ab: ${abweichend.join(", ")}. Vormerken oder verwerfen, dann messen; ${DATEI} bleibt unveraendert.`)
       return 1
     }
     const karte = { ...alt, ...gemessen }
@@ -684,7 +729,7 @@ async function hauptprogramm(argv) {
   if (was === "--pruefen") {
     const eingetragen = karteLesen(readFileSync(path.join(wurzel, DATEI), "utf8"))
     if (!eingetragen) { console.log(`ROT ${DATEI} nicht lesbar`); return 1 }
-    const { karte, fehler, verfolgt } = alleMessen(wurzel, (z) => console.error(z), zeit)
+    const { karte, fehler, verfolgt } = alleMessen(wurzel, (z) => console.error(z), zeit, null, umgebung)
     const befunde = [...fehler]
     for (const [satz, neu] of Object.entries(karte)) befunde.push(...abgleich(satz, eingetragen.saetze?.[satz], neu, verfolgt))
     for (const b of befunde) console.log(`ROT ${b}`)
