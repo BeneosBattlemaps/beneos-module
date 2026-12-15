@@ -15,8 +15,10 @@
  * Nachfix Weg 3 (clou-T-927a, 15.12.2026): faellt eine Kopie wegen einer
  * sichtbaren Karte gleichen Namens weg, uebernimmt diese Karte die Chips der
  * Kopie, ohne doppelte Beschriftung, ihre eigenen zuerst. Gemessen fehlte sonst
- * der SG-Chip bei Slow (SRD stone golem) und Sleep (SRD dust mephit). Eine
- * Kopie mit spellbook=false gibt nichts ab, das Blatt zeigt sie auch nicht.
+ * der SG-Chip bei Slow (SRD stone golem) und Sleep (SRD dust mephit). Die Chips
+ * gehen nur an den Sender der Kopie (cachedFor) oder an eine Kopie desselben
+ * Senders, nie an einen fremden Zauber gleichen Namens. Eine Kopie mit
+ * spellbook=false bekommt keine Karte und gibt keine Chips ab (Vorgabe orch).
  *
  * DIESER SATZ FAEHRT DEN ECHTEN CODE: _collectAbilities und seine reinen Helfer
  * werden aus creature-codex.mjs geschnitten (tools/lib/extract-method.mjs), weil
@@ -37,7 +39,7 @@ const PFLICHT = ["_collectAbilities", "_mapActivationToFilter", "_categoriesToFi
   "_legacyTypeToFilter", "_beneosAbilityFor", "_matchBeneosAbility"]
 // Helfer, die erst mit MO-153 entstehen. Fehlen sie (Stand vor dem Fix), laeuft
 // der Satz trotzdem, damit er dort rot an den Doppeln wird und nicht am Schnitt.
-const NEU = ["_istVerborgenerCache", "_chipsUebernehmen"]
+const NEU = ["_istVerborgenerCache", "_chipsUebernehmen", "_senderDerKopie"]
 const schnitte = [
   ...PFLICHT.map((n) => extractMethod(QUELLE, n, { minZeilen: 1, maxZeilen: 160 })),
   ...NEU.flatMap((n) => { try { return [extractMethod(QUELLE, n, { minZeilen: 1, maxZeilen: 40 })] } catch { return [] } }),
@@ -247,6 +249,25 @@ test("Weg 3: eine Kopie mit spellbook=false gibt keine Chips ab", () => {
     { id: "s2", name: "Guiding Bolt", type: "spell", cache: ["f2", "a2"], pills: ["DC 15 Wisdom Save"] },
   ])
   assert.deepEqual(chips(a, "s1"), ["120 ft"])
+})
+
+test("Weg 3: Chips gehen nur an den Sender der Kopie oder an eine Kopie desselben Senders", () => {
+  // Kalt-Review 15.12.: ein echter Zauber (DC aus dem Zauberwirken) und ein Gegenstand, der
+  // denselben Zauber mit eigenem SG wirkt (dnd5e-SRD: Necklace of Fireballs, DC 15). Die
+  // Karte des echten Zaubers darf den fremden SG nicht ohne Zuordnung tragen. Ebenso zwei
+  // Kopien gleichen Namens von verschiedenen Sendern.
+  const a = kreatur([
+    { id: "s9", name: "Fireball", type: "spell", pills: ["DC 19 Dexterity Save"] },
+    { id: "e1", name: "Necklace of Fireballs", type: "equipment", casts: [{ id: "a1", spellbook: true }] },
+    { id: "s1", name: "Fireball", type: "spell", cache: ["e1", "a1"], pills: ["DC 15 Dexterity Save"] },
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a2", spellbook: true }] },
+    { id: "f2", name: "Innate Spellcasting", type: "feat", casts: [{ id: "a3", spellbook: true }] },
+    { id: "s2", name: "Fear", type: "spell", cache: ["f1", "a2"], pills: ["DC 14 Wisdom Save"] },
+    { id: "s3", name: "Fear", type: "spell", cache: ["f2", "a3"], pills: ["DC 12 Wisdom Save"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["s9", "e1", "f1", "f2", "s2"])
+  assert.deepEqual(chips(a, "s9"), ["DC 19 Dexterity Save"])
+  assert.deepEqual(chips(a, "s2"), ["DC 14 Wisdom Save"])
 })
 
 test("Schluessel spellbook fehlt: in der Laufzeitform true, die Kopie bekommt ihre Karte", () => {
