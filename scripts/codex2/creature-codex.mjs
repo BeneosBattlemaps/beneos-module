@@ -502,8 +502,16 @@ function _collectAbilities(actor, data, resolveItem = null) {
   const out = [];
   // Card of a spell copy -> id of the item whose activity cast it (null if unreadable).
   const senderVon = new Map();
+  // Chips of hidden copies, handed to their caster after the loop. The dnd5e sheet shows
+  // such a copy's save at the caster's cast activity (dnd5e 5.3.3, dnd5e.mjs:15641-15649,
+  // 56484-56486), so the codex shows it on the caster's card. The copy gets no card.
+  const verborgen = [];
   for (const item of actor.items ?? []) {
-    if (_istVerborgenerCache(item)) continue;
+    if (_istVerborgenerCache(item)) {
+      const sender = _senderDerKopie(item);
+      if (sender && item.system?.linkedActivity) verborgen.push({ sender, pills: buildHeaderPills(item, actor) });
+      continue;
+    }
     const sys = item.system ?? {};
     // dnd5e 5.x stores activation either on system.activation or on the
     // first entry of system.activities (Map or plain object — handle both).
@@ -555,7 +563,7 @@ function _collectAbilities(actor, data, resolveItem = null) {
     const name = norm(k.name);
     if (name && !vergeben.has(name)) vergeben.set(name, k);
   }
-  return out.filter((k) => {
+  const karten = out.filter((k) => {
     if (!senderVon.has(k)) return true;
     const name = norm(k.name);
     if (!name) return true;
@@ -568,15 +576,20 @@ function _collectAbilities(actor, data, resolveItem = null) {
     vergeben.set(name, k);
     return true;
   });
+  for (const v of verborgen) {
+    const karte = karten.find((k) => k.id === v.sender);
+    if (karte) _chipsUebernehmen(karte, v);
+  }
+  return karten;
 }
 
 /** Adds the chips of a dropped spell copy to the card that stays in its place
  *  (MO-153 Weg 3, clou-T-927a). The feat that casts Slow carries "Recharge 5-6";
  *  the save DC sits only on the copy, so without this the codex lost it. The
  *  staying card keeps its own chips first; a label it already shows is not
- *  added again. Called only when the staying card has the same caster as the copy.
- *  A copy hidden by _istVerborgenerCache never reaches this point (it gets no card
- *  of its own, MO-153 Weg C). */
+ *  added again. Called only when the staying card has the same caster as the copy,
+ *  and for a copy hidden by _istVerborgenerCache with its caster's card (the copy
+ *  itself still gets no card, MO-153 Weg C). */
 function _chipsUebernehmen(karte, kopie) {
   const da = new Set((karte.pills ?? []).map((p) => p?.label));
   const dazu = [];
