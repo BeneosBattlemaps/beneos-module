@@ -545,16 +545,43 @@ function _collectAbilities(actor, data, resolveItem = null) {
   // (Shield) or an earlier copy (Fear cast by two activities). Cards that do
   // not come from a copy are never dropped. Letters of every script count, so
   // translated names stay apart; a copy without a usable name is never merged.
+  // The card that stays takes over the chips of the dropped copy (_chipsUebernehmen).
   const norm = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const vergeben = new Set(out.filter((k) => !cacheKarten.has(k)).map((k) => norm(k.name)).filter(Boolean));
+  const vergeben = new Map();
+  for (const k of out) {
+    if (cacheKarten.has(k)) continue;
+    const name = norm(k.name);
+    if (name && !vergeben.has(name)) vergeben.set(name, k);
+  }
   return out.filter((k) => {
     if (!cacheKarten.has(k)) return true;
     const name = norm(k.name);
     if (!name) return true;
-    if (vergeben.has(name)) return false;
-    vergeben.add(name);
+    const bleibt = vergeben.get(name);
+    if (bleibt) {
+      _chipsUebernehmen(bleibt, k);
+      return false;
+    }
+    vergeben.set(name, k);
     return true;
   });
+}
+
+/** Adds the chips of a dropped spell copy to the card that stays in its place
+ *  (MO-153 Weg 3, clou-T-927a). The feat that casts Slow carries "Recharge 5-6";
+ *  the save DC sits only on the copy, so without this the codex lost it. The
+ *  staying card keeps its own chips first; a label it already shows is not
+ *  added again. A copy hidden by _istVerborgenerCache never reaches this point,
+ *  because the dnd5e sheet does not show it either. */
+function _chipsUebernehmen(karte, kopie) {
+  const da = new Set((karte.pills ?? []).map((p) => p?.label));
+  const dazu = [];
+  for (const p of kopie.pills ?? []) {
+    if (!p?.label || da.has(p.label)) continue;
+    da.add(p.label);
+    dazu.push(p);
+  }
+  if (dazu.length) karte.pills = [...(karte.pills ?? []), ...dazu];
 }
 
 /** True for a dnd5e 5.x spell copy (flags.dnd5e.cachedFor) whose cast activity
