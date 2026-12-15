@@ -12,6 +12,12 @@
  * - und nur, wenn noch keine sichtbare Karte gleichen Namens dasteht.
  * Items ohne cachedFor (echte Zauber, Feats, Waffen) bleiben unberuehrt.
  *
+ * Nachfix Weg 3 (clou-T-927a, 15.12.2026): faellt eine Kopie wegen einer
+ * sichtbaren Karte gleichen Namens weg, uebernimmt diese Karte die Chips der
+ * Kopie, ohne doppelte Beschriftung, ihre eigenen zuerst. Gemessen fehlte sonst
+ * der SG-Chip bei Slow (SRD stone golem) und Sleep (SRD dust mephit). Eine
+ * Kopie mit spellbook=false gibt nichts ab, das Blatt zeigt sie auch nicht.
+ *
  * DIESER SATZ FAEHRT DEN ECHTEN CODE: _collectAbilities und seine reinen Helfer
  * werden aus creature-codex.mjs geschnitten (tools/lib/extract-method.mjs), weil
  * das Modul Foundry-Module hereinzieht, die Node nicht laden kann. Die Kreaturen
@@ -31,7 +37,7 @@ const PFLICHT = ["_collectAbilities", "_mapActivationToFilter", "_categoriesToFi
   "_legacyTypeToFilter", "_beneosAbilityFor", "_matchBeneosAbility"]
 // Helfer, die erst mit MO-153 entstehen. Fehlen sie (Stand vor dem Fix), laeuft
 // der Satz trotzdem, damit er dort rot an den Doppeln wird und nicht am Schnitt.
-const NEU = ["_istVerborgenerCache"]
+const NEU = ["_istVerborgenerCache", "_chipsUebernehmen"]
 const schnitte = [
   ...PFLICHT.map((n) => extractMethod(QUELLE, n, { minZeilen: 1, maxZeilen: 160 })),
   ...NEU.flatMap((n) => { try { return [extractMethod(QUELLE, n, { minZeilen: 1, maxZeilen: 40 })] } catch { return [] } }),
@@ -42,23 +48,27 @@ const ATTRAPPEN = `
   const _stripHtml = (s) => String(s ?? "");
   const _filterLabel = (k) => k;
   const tokenizeV13ToTacText = () => [];
-  const buildHeaderPills = () => [];
+  const buildHeaderPills = (item) => (item._pills ?? []).map((p) => ({ ...p }));
   const buildDamageLine = () => "";
 `
 const collect = new Function(`${ATTRAPPEN}\n${schnitte.join("\n")}\nreturn _collectAbilities;`)()
 
-/** Eine erfundene Kreatur. `items`: { id, name, type, act, casts:[{id, spellbook}], cache:[quelleId, aktId] } */
+/**
+ * Eine erfundene Kreatur. `items`: { id, name, type, act, casts:[{id, spellbook}], cache:[quelleId, aktId], pills:[label] }.
+ * Ein cast ohne `spellbook` traegt den Schluessel nicht (Rohform wie aus einer alten Datei).
+ */
 function kreatur(items) {
   const roh = items.map((x) => {
     const activities = {}
     for (const c of x.casts ?? []) {
-      activities[c.id] = { _id: c.id, type: "cast", activation: { type: x.act ?? "action" }, spell: { spellbook: c.spellbook } }
+      activities[c.id] = { _id: c.id, type: "cast", activation: { type: x.act ?? "action" }, spell: "spellbook" in c ? { spellbook: c.spellbook } : {} }
     }
     return {
       id: x.id, name: x.name, type: x.type, img: "",
       system: { activation: { type: x.act ?? "action" }, description: { value: "" }, activities },
       flags: x.cache ? { dnd5e: { cachedFor: `.Item.${x.cache[0]}.Activity.${x.cache[1]}` } } : {},
       _cache: x.cache,
+      _pills: (x.pills ?? []).map((label) => ({ label, kind: label.startsWith("DC ") ? "save" : "recharge" })),
     }
   })
   for (const it of roh) {
@@ -70,6 +80,25 @@ function kreatur(items) {
 }
 const karten = (a) => collect(a, {}, null)
 const anzahl = (a, name) => karten(a).filter((k) => k.name === name).length
+const chips = (a, id) => karten(a).find((k) => k.id === id)?.pills.map((p) => p.label)
+
+/**
+ * Die Laufzeitform einer Aktivitaet, wie Foundry sie baut: ActivityField.initialize
+ * macht ein DataModel (dnd5e 5.3.3, dnd5e.mjs:12694), dessen Konstruktor cleanData
+ * faehrt (Foundry v13 common/abstract/data.mjs:266), und ein fehlendes Feld bekommt
+ * seinen Anfangswert (common/data/fields.mjs:201). spell.spellbook hat initial true
+ * (dnd5e.mjs:15595).
+ */
+function laufzeitform(a) {
+  for (const it of a.items) {
+    for (const akt of Object.values(it.system.activities ?? {})) {
+      if (akt.type !== "cast") continue
+      akt.spell ??= {}
+      if (!("spellbook" in akt.spell)) akt.spell.spellbook = true
+    }
+  }
+  return a
+}
 
 test("D1: Kopie mit spellbook=false neben sichtbarem Zwilling ergibt eine Karte", () => {
   const a = kreatur([
@@ -166,4 +195,65 @@ test("G2: Kopie unter einer Sammel-Faehigkeit ohne Zwilling bleibt sichtbar", ()
     { id: "s1", name: "Lightning Bolt", type: "spell", cache: ["f1", "a1"] },
   ])
   assert.deepEqual(karten(a).map((k) => k.name), ["Spellcasting", "Lightning Bolt"])
+})
+
+test("Weg 3, Slow: die Faehigkeit behaelt ihren Recharge-Chip und bekommt den SG-Chip ihrer Kopie", () => {
+  const a = kreatur([
+    { id: "f1", name: "Slow", type: "feat", act: "bonus", casts: [{ id: "a1", spellbook: true }], pills: ["Recharge 5-6"] },
+    { id: "s1", name: "Slow", type: "spell", act: "bonus", cache: ["f1", "a1"], pills: ["DC 17 Wisdom Save"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1"])
+  assert.deepEqual(chips(a, "f1"), ["Recharge 5-6", "DC 17 Wisdom Save"])
+})
+
+test("Weg 3, Sleep: Daily und SG stehen auf der einen Karte", () => {
+  const a = kreatur([
+    { id: "s1", name: "Sleep", type: "spell", cache: ["f1", "a1"], pills: ["DC 10 Wisdom Save"] },
+    { id: "f1", name: "Sleep", type: "feat", casts: [{ id: "a1", spellbook: true }], pills: ["Daily"] },
+  ])
+  assert.deepEqual(chips(a, "f1"), ["Daily", "DC 10 Wisdom Save"])
+})
+
+test("Weg 3: eine Kopie ohne Chips laesst die Karte unveraendert", () => {
+  const a = kreatur([
+    { id: "f1", name: "Misty Step", type: "feat", act: "bonus", casts: [{ id: "a1", spellbook: true }], pills: ["Daily"] },
+    { id: "s1", name: "Misty Step", type: "spell", act: "bonus", cache: ["f1", "a1"] },
+  ])
+  assert.deepEqual(chips(a, "f1"), ["Daily"])
+})
+
+test("Weg 3: eine Beschriftung, die die Karte schon traegt, kommt nicht doppelt", () => {
+  const a = kreatur([
+    { id: "f1", name: "Slow", type: "feat", casts: [{ id: "a1", spellbook: true }], pills: ["DC 17 Wisdom Save", "Recharge 5-6"] },
+    { id: "s1", name: "Slow", type: "spell", cache: ["f1", "a1"], pills: ["DC 17 Wisdom Save", "60 ft"] },
+  ])
+  assert.deepEqual(chips(a, "f1"), ["DC 17 Wisdom Save", "Recharge 5-6", "60 ft"])
+})
+
+test("Weg 3: zwei Kopien gleichen Namens, die bleibende traegt die Chips beider", () => {
+  const a = kreatur([
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1", spellbook: true }, { id: "a2", spellbook: true }] },
+    { id: "s1", name: "Fear", type: "spell", cache: ["f1", "a1"] },
+    { id: "s2", name: "Fear", type: "spell", cache: ["f1", "a2"], pills: ["DC 13 Wisdom Save"] },
+  ])
+  assert.deepEqual(chips(a, "s1"), ["DC 13 Wisdom Save"])
+})
+
+test("Weg 3: eine Kopie mit spellbook=false gibt keine Chips ab", () => {
+  const a = kreatur([
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1", spellbook: true }] },
+    { id: "f2", name: "Holy Light", type: "feat", casts: [{ id: "a2", spellbook: false }] },
+    { id: "s1", name: "Guiding Bolt", type: "spell", cache: ["f1", "a1"], pills: ["120 ft"] },
+    { id: "s2", name: "Guiding Bolt", type: "spell", cache: ["f2", "a2"], pills: ["DC 15 Wisdom Save"] },
+  ])
+  assert.deepEqual(chips(a, "s1"), ["120 ft"])
+})
+
+test("Schluessel spellbook fehlt: in der Laufzeitform true, die Kopie bekommt ihre Karte", () => {
+  const a = laufzeitform(kreatur([
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1" }] },
+    { id: "s1", name: "Fireball", type: "spell", cache: ["f1", "a1"] },
+  ]))
+  assert.equal(a.items[1].system.linkedActivity.spell.spellbook, true)
+  assert.deepEqual(karten(a).map((k) => k.name), ["Spellcasting", "Fireball"])
 })
