@@ -148,8 +148,13 @@ function karteSchreiben(r, basis = env) {
     env: { ...basis, NODE_OPTIONS: `--import="${pathToFileURL(path.join(r, "tools/haken/lesespur.mjs")).href}"`, LESESPUR_AUS: path.join(r, "..", `${path.basename(r)}-aussen.jsonl`) },
   })
   rmSync(path.join(r, "..", `${path.basename(r)}-aussen.jsonl`), { force: true })
-  git(r, "add", "--", "tools/haken/lesemenge.json")
-  git(r, "commit", "-q", "--no-verify", "-m", "karte")
+  // Verweigert --schreiben die Karte (ein Satz rot), gibt es nichts vorzumerken.
+  // Ohne diese Weiche warf git add, und der Block endete in seiner Sammelprobe
+  // statt in der Probe, die den Austritt prueft (K1 MO-136, L143 bis L146).
+  if (existsSync(path.join(r, "tools/haken/lesemenge.json"))) {
+    git(r, "add", "--", "tools/haken/lesemenge.json")
+    git(r, "commit", "-q", "--no-verify", "-m", "karte")
+  }
   return { schreibRc: s.status, schreibAus: `${s.stdout}${s.stderr}` }
 }
 
@@ -499,7 +504,7 @@ try {
   const { BENEOS_PROGRAMMING: _bp, ...ohneOrdner } = env
   const erwartet = { ...ohneOrdner, ERWARTET_GIT_DIR: path.join(r, ".git"), ERWARTET_GIT_INDEX: path.join(r, ".git", "index"), ERWARTET_PROGRAMMIERORDNER: path.dirname(r) }
   const { schreibRc, schreibAus } = karteSchreiben(r, erwartet)
-  const karte = JSON.parse(lies(r, "tools/haken/lesemenge.json")).saetze
+  const karte = existsSync(path.join(r, "tools/haken/lesemenge.json")) ? JSON.parse(lies(r, "tools/haken/lesemenge.json")).saetze : {}
   t.gleich("Indexkopie: --schreiben endet mit 0 (e ist auch beim Messen gruen)", schreibRc === 0 ? 0 : `${schreibRc}: ${schreibAus.slice(-300)}`, 0)
   t.gleich("v traegt cfg.json und die Abwesenheitsprobe cfg.local.json (gemessen ohne die unverfolgte Datei)",
     JSON.stringify(karte["tools/v.test.mjs"]?.lesemenge), JSON.stringify(["cfg.json", "cfg.local.json"]))
