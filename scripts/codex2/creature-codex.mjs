@@ -560,8 +560,12 @@ function _collectAbilities(actor, data, resolveItem = null) {
   // DC of a Necklace of Fireballs copy as if it were its own.
   const norm = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const vergeben = new Map();
+  // Cards that are not copies, by item id: the target is chosen by the caster's id,
+  // because the first card of a name may be another item (a real Slow before the feat).
+  const karteVon = new Map();
   for (const k of out) {
     if (senderVon.has(k)) continue;
+    karteVon.set(k.id, k);
     const name = norm(k.name);
     if (name && !vergeben.has(name)) vergeben.set(name, k);
   }
@@ -572,14 +576,17 @@ function _collectAbilities(actor, data, resolveItem = null) {
     const bleibt = vergeben.get(name);
     if (bleibt) {
       const sender = senderVon.get(k);
-      if (sender && (bleibt.id === sender || senderVon.get(bleibt) === sender)) _chipsUebernehmen(bleibt, k);
+      const eigen = sender ? karteVon.get(sender) : null;
+      const ziel = (eigen && norm(eigen.name) === name) ? eigen
+                 : (sender && senderVon.get(bleibt) === sender) ? bleibt : null;
+      if (ziel) _chipsUebernehmen(ziel, k);
       return false;
     }
     vergeben.set(name, k);
     return true;
   });
   for (const v of verborgen) {
-    const karte = karten.find((k) => k.id === v.sender);
+    const karte = karteVon.get(v.sender);
     if (karte) _chipsUebernehmen(karte, v);
   }
   return karten;
