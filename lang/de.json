@@ -247,6 +247,8 @@
   "BENEOS.Cloud.Bmap.PoiInstall.NotFound": "Dieses Release ist noch nicht im Beneos-Cloud-Katalog verfügbar. Der Cloud-Browser wird geöffnet.",
   "BENEOS.Cloud.Bmap.Install.UntitledPage": "Unbenannte Seite {n}",
   "BENEOS.Cloud.Bmap.PoiInstall.NoAccess": "Für die Installation dieses Releases ist eine aktive Beneos-Battlemaps-Mitgliedschaft erforderlich.",
+  "BENEOS.Cloud.Bmap.PoiInstall.NoNetwork": "Dieses Ziel ist noch nicht installiert, und ohne Netzwerkverbindung kann es nicht geladen werden. Stelle die Verbindung wieder her und klicke den Pin erneut an.",
+  "BENEOS.InstallNoNetwork": "Beneos: \"{label}\" kann nicht installiert werden, es besteht keine Netzwerkverbindung. In deine Welt wurde nichts geschrieben.",
   "BENEOS.Cloud.Bmap.PoiInstall.InstallerMissing": "Der Beneos-Installer ist nicht bereit. Bitte versuche es gleich noch einmal.",
   "BENEOS.Cloud.Bmap.PoiInstall.WindowMissing": "Das Beneos-Cloud-Fenster ist nicht verfügbar.",
   "BENEOS.Cloud.Bmap.Release.UnlockCta": "Freischalten",

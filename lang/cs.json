@@ -247,6 +247,8 @@
   "BENEOS.Cloud.Bmap.PoiInstall.NotFound": "Tato verze zatím není dostupná v katalogu Beneos Cloud. Otevírám prohlížeč cloudu.",
   "BENEOS.Cloud.Bmap.Install.UntitledPage": "Nepojmenovaná stránka {n}",
   "BENEOS.Cloud.Bmap.PoiInstall.NoAccess": "K instalaci této verze je vyžadováno aktivní členství Beneos Battlemaps.",
+  "BENEOS.Cloud.Bmap.PoiInstall.NoNetwork": "Tento cíl ještě není nainstalovaný a bez síťového připojení ho nelze stáhnout. Připoj se znovu a klikni na špendlík ještě jednou.",
+  "BENEOS.InstallNoNetwork": "Beneos: \"{label}\" nelze nainstalovat, chybí síťové připojení. Do tvého světa nebylo nic zapsáno.",
   "BENEOS.Cloud.Bmap.PoiInstall.InstallerMissing": "Instalátor Beneos není připraven. Zkus to prosím za okamžik znovu.",
   "BENEOS.Cloud.Bmap.PoiInstall.WindowMissing": "Okno Beneos Cloud není dostupné.",
   "BENEOS.Cloud.Bmap.Release.UnlockCta": "Odemknout",

@@ -1,0 +1,169 @@
+/**
+ * DER CODEX ZEIGT JEDEN ZAUBER NUR EINMAL (MO-153, clou-T-927).
+ *
+ * dnd5e 5.x legt fuer jede Cast-Aktivitaet eine Kopie des Zaubers als Item an
+ * (flags.dnd5e.cachedFor). Das Foundry-Blatt zeigt eine solche Kopie nur, wenn
+ * die Aktivitaet sie ins Zauberbuch stellt (dnd5e 5.3.3, dnd5e.mjs:56279). Der
+ * Codex listete jede Kopie als eigene Karte. Gemessen im Token-Bestand am
+ * 14.12.2026: vier Formen doppelter Karten, D1 18 Faelle, D2 3, D3 12, D4 1.
+ *
+ * Regel (Betreiberentscheid Weg C), nur fuer Items mit cachedFor:
+ * - eine Kopie bekommt eine Karte nur bei linkedActivity.spell.spellbook true,
+ * - und nur, wenn noch keine sichtbare Karte gleichen Namens dasteht.
+ * Items ohne cachedFor (echte Zauber, Feats, Waffen) bleiben unberuehrt.
+ *
+ * DIESER SATZ FAEHRT DEN ECHTEN CODE: _collectAbilities und seine reinen Helfer
+ * werden aus creature-codex.mjs geschnitten (tools/lib/extract-method.mjs), weil
+ * das Modul Foundry-Module hereinzieht, die Node nicht laden kann. Die Kreaturen
+ * sind erfunden; system.linkedActivity ist so gesetzt, wie dnd5e den Getter
+ * liefert.
+ *
+ * Lauf:  node --test scripts/codex2/codex-zauber-doppelt.test.mjs
+ */
+
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { extractMethod } from "../../tools/lib/extract-method.mjs"
+
+const QUELLE = readFileSync(new URL("./creature-codex.mjs", import.meta.url), "utf8")
+const PFLICHT = ["_collectAbilities", "_mapActivationToFilter", "_categoriesToFilter",
+  "_legacyTypeToFilter", "_beneosAbilityFor", "_matchBeneosAbility"]
+// Helfer, die erst mit MO-153 entstehen. Fehlen sie (Stand vor dem Fix), laeuft
+// der Satz trotzdem, damit er dort rot an den Doppeln wird und nicht am Schnitt.
+const NEU = ["_istVerborgenerCache"]
+const schnitte = [
+  ...PFLICHT.map((n) => extractMethod(QUELLE, n, { minZeilen: 1, maxZeilen: 160 })),
+  ...NEU.flatMap((n) => { try { return [extractMethod(QUELLE, n, { minZeilen: 1, maxZeilen: 40 })] } catch { return [] } }),
+]
+const ATTRAPPEN = `
+  const _firstLine = (s) => String(s ?? "").split("\\n")[0];
+  const _entschaerfeMarken = (s) => s;
+  const _stripHtml = (s) => String(s ?? "");
+  const _filterLabel = (k) => k;
+  const tokenizeV13ToTacText = () => [];
+  const buildHeaderPills = () => [];
+  const buildDamageLine = () => "";
+`
+const collect = new Function(`${ATTRAPPEN}\n${schnitte.join("\n")}\nreturn _collectAbilities;`)()
+
+/** Eine erfundene Kreatur. `items`: { id, name, type, act, casts:[{id, spellbook}], cache:[quelleId, aktId] } */
+function kreatur(items) {
+  const roh = items.map((x) => {
+    const activities = {}
+    for (const c of x.casts ?? []) {
+      activities[c.id] = { _id: c.id, type: "cast", activation: { type: x.act ?? "action" }, spell: { spellbook: c.spellbook } }
+    }
+    return {
+      id: x.id, name: x.name, type: x.type, img: "",
+      system: { activation: { type: x.act ?? "action" }, description: { value: "" }, activities },
+      flags: x.cache ? { dnd5e: { cachedFor: `.Item.${x.cache[0]}.Activity.${x.cache[1]}` } } : {},
+      _cache: x.cache,
+    }
+  })
+  for (const it of roh) {
+    const akt = it._cache ? roh.find((q) => q.id === it._cache[0])?.system.activities[it._cache[1]] ?? null : null
+    it.system.linkedActivity = akt
+    delete it._cache
+  }
+  return { flags: {}, items: roh }
+}
+const karten = (a) => collect(a, {}, null)
+const anzahl = (a, name) => karten(a).filter((k) => k.name === name).length
+
+test("D1: Kopie mit spellbook=false neben sichtbarem Zwilling ergibt eine Karte", () => {
+  const a = kreatur([
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1", spellbook: true }] },
+    { id: "f2", name: "Holy Light", type: "feat", casts: [{ id: "a2", spellbook: false }] },
+    { id: "s1", name: "Guiding Bolt", type: "spell", cache: ["f1", "a1"] },
+    { id: "s2", name: "Guiding Bolt", type: "spell", cache: ["f2", "a2"] },
+  ])
+  assert.equal(anzahl(a, "Guiding Bolt"), 1)
+})
+
+test("D1: ausgeblendet wird die Kopie mit spellbook=false, nicht ihr sichtbarer Zwilling", () => {
+  // Die verborgene Kopie steht zuerst, damit die Namensregel allein sie nicht traefe.
+  const a = kreatur([
+    { id: "f2", name: "Holy Light", type: "feat", casts: [{ id: "a2", spellbook: false }] },
+    { id: "s2", name: "Guiding Bolt", type: "spell", cache: ["f2", "a2"] },
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1", spellbook: true }] },
+    { id: "s1", name: "Guiding Bolt", type: "spell", cache: ["f1", "a1"] },
+  ])
+  assert.deepEqual(karten(a).filter((k) => k.name === "Guiding Bolt").map((k) => k.id), ["s1"])
+})
+
+test("D2: zwei Kopien gleichen Namens, beide im Zauberbuch, ergeben eine Karte", () => {
+  const a = kreatur([
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1", spellbook: true }, { id: "a2", spellbook: true }] },
+    { id: "s1", name: "Fear", type: "spell", cache: ["f1", "a1"] },
+    { id: "s2", name: "Fear", type: "spell", cache: ["f1", "a2"] },
+  ])
+  assert.equal(anzahl(a, "Fear"), 1)
+})
+
+test("D3: Faehigkeit und ihre Zauberkopie gleichen Namens ergeben eine Karte, die der Faehigkeit", () => {
+  const a = kreatur([
+    { id: "s1", name: "Misty Step", type: "spell", act: "bonus", cache: ["f1", "a1"] },
+    { id: "f1", name: "Misty Step", type: "feat", act: "bonus", casts: [{ id: "a1", spellbook: true }] },
+  ])
+  assert.deepEqual(karten(a).filter((k) => k.name === "Misty Step").map((k) => k.id), ["f1"])
+})
+
+test("D4: echter Zauber und Kopie gleichen Namens ergeben eine Karte, die des echten Zaubers", () => {
+  const a = kreatur([
+    { id: "f1", name: "Protective Magic", type: "feat", act: "reaction", casts: [{ id: "a1", spellbook: true }] },
+    { id: "s1", name: "Shield", type: "spell", act: "reaction", cache: ["f1", "a1"] },
+    { id: "s2", name: "Shield", type: "spell", act: "reaction" },
+  ])
+  assert.deepEqual(karten(a).filter((k) => k.name === "Shield").map((k) => k.id), ["s2"])
+})
+
+test("D1: eine Kopie ohne Aktivitaet (linkedActivity null) bekommt keine Karte", () => {
+  const a = kreatur([{ id: "s1", name: "Bane", type: "spell", cache: ["fx", "ax"] }])
+  assert.deepEqual(karten(a), [])
+})
+
+test("D3: Namen, die sich nur in Gross- und Kleinschreibung unterscheiden, gelten als gleich", () => {
+  const a = kreatur([
+    { id: "f1", name: "Misty step", type: "feat", act: "bonus", casts: [{ id: "a1", spellbook: true }] },
+    { id: "s1", name: "Misty Step", type: "spell", act: "bonus", cache: ["f1", "a1"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1"])
+})
+
+test("Namen in anderer Schrift oder ohne Namen werden nicht zusammengelegt", () => {
+  const a = kreatur([
+    { id: "f1", name: "Колдовство", type: "feat", casts: [{ id: "a1", spellbook: true }, { id: "a2", spellbook: true }, { id: "a3", spellbook: true }, { id: "a4", spellbook: true }] },
+    { id: "s1", name: "Щит", type: "spell", cache: ["f1", "a1"] },
+    { id: "s2", name: "火球", type: "spell", cache: ["f1", "a2"] },
+    { id: "s3", name: "", type: "spell", cache: ["f1", "a3"] },
+    { id: "s4", name: "", type: "spell", cache: ["f1", "a4"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1", "s1", "s2", "s3", "s4"])
+})
+
+test("D2 in anderer Schrift: zwei Kopien gleichen Namens ergeben eine Karte", () => {
+  const a = kreatur([
+    { id: "f1", name: "Колдовство", type: "feat", casts: [{ id: "a1", spellbook: true }, { id: "a2", spellbook: true }] },
+    { id: "s1", name: "Страх", type: "spell", cache: ["f1", "a1"] },
+    { id: "s2", name: "Страх", type: "spell", cache: ["f1", "a2"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1", "s1"])
+})
+
+test("G1: echte Zauber ohne Cast-Aktivitaet bleiben je genau einmal", () => {
+  const a = kreatur([
+    { id: "s1", name: "Bless", type: "spell" },
+    { id: "s2", name: "Cure Wounds", type: "spell" },
+    { id: "s3", name: "Sacred Flame", type: "spell" },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.name), ["Bless", "Cure Wounds", "Sacred Flame"])
+})
+
+test("G2: Kopie unter einer Sammel-Faehigkeit ohne Zwilling bleibt sichtbar", () => {
+  const a = kreatur([
+    { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1", spellbook: true }] },
+    { id: "s1", name: "Lightning Bolt", type: "spell", cache: ["f1", "a1"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.name), ["Spellcasting", "Lightning Bolt"])
+})

@@ -502,7 +502,9 @@ export async function buildCreatureDetailCtx({ tokenKey, activeTab, activeTactic
  *  pre-1.4 migrated docs. */
 function _collectAbilities(actor, data, resolveItem = null) {
   const out = [];
+  const cacheKarten = new Set();
   for (const item of actor.items ?? []) {
+    if (_istVerborgenerCache(item)) continue;
     const sys = item.system ?? {};
     // dnd5e 5.x stores activation either on system.activation or on the
     // first entry of system.activities (Map or plain object — handle both).
@@ -521,7 +523,7 @@ function _collectAbilities(actor, data, resolveItem = null) {
                  || (beneosMatch?.mechanicalText && beneosMatch.mechanicalText.trim())
                  || (beneosMatch?.flavorText && beneosMatch.flavorText.trim())
                  || _firstLine(_entschaerfeMarken(_stripHtml(sys.description?.value ?? "")));
-    out.push({
+    const karte = {
       id: item.id,
       name: item.name,
       img: item.img,
@@ -534,9 +536,38 @@ function _collectAbilities(actor, data, resolveItem = null) {
       filterLabel: _filterLabel(filterKey),
       isLegendary: filterKey === "legendary",
       isPassive:   filterKey === "passive",
-    });
+    };
+    out.push(karte);
+    if (item.flags?.dnd5e?.cachedFor) cacheKarten.add(karte);
   }
-  return out;
+  // A spell copy made by a cast activity only gets a card when no visible card
+  // of the same name exists: the feat that casts it (Misty Step), a real spell
+  // (Shield) or an earlier copy (Fear cast by two activities). Cards that do
+  // not come from a copy are never dropped. Letters of every script count, so
+  // translated names stay apart; a copy without a usable name is never merged.
+  const norm = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const vergeben = new Set(out.filter((k) => !cacheKarten.has(k)).map((k) => norm(k.name)).filter(Boolean));
+  return out.filter((k) => {
+    if (!cacheKarten.has(k)) return true;
+    const name = norm(k.name);
+    if (!name) return true;
+    if (vergeben.has(name)) return false;
+    vergeben.add(name);
+    return true;
+  });
+}
+
+/** True for a dnd5e 5.x spell copy (flags.dnd5e.cachedFor) whose cast activity
+ *  keeps it out of the spellbook. The dnd5e sheet hides such a copy
+ *  (dnd5e 5.3.3, dnd5e.mjs:56279, linkedActivity.displayInSpellbook). Only
+ *  spell.spellbook is read here (operator decision, MO-153 Weg C).
+ *  displayInSpellbook also requires canUse (rider, attunement, identification,
+ *  level visibility; dnd5e.mjs:16743) and magicAvailable !== false, so the
+ *  codex can list a copy the sheet hides in those cases. A copy whose activity
+ *  no longer exists stays hidden, as on the sheet. */
+function _istVerborgenerCache(item) {
+  if (!item?.flags?.dnd5e?.cachedFor) return false;
+  return item.system?.linkedActivity?.spell?.spellbook !== true;
 }
 
 /** Map a Beneos schema `categories[]` array to a single filter bucket,

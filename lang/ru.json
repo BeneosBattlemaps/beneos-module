@@ -247,6 +247,8 @@
   "BENEOS.Cloud.Bmap.PoiInstall.NotFound": "Этот релиз ещё не доступен в каталоге Beneos Cloud. Открываю браузер облака.",
   "BENEOS.Cloud.Bmap.Install.UntitledPage": "Страница без названия {n}",
   "BENEOS.Cloud.Bmap.PoiInstall.NoAccess": "Требуется активное членство Beneos Battlemaps для установки этого релиза.",
+  "BENEOS.Cloud.Bmap.PoiInstall.NoNetwork": "Это место назначения ещё не установлено, а без сетевого подключения его нельзя загрузить. Подключитесь снова и нажмите на булавку ещё раз.",
+  "BENEOS.InstallNoNetwork": "Beneos: не удаётся установить «{label}», нет сетевого подключения. В ваш мир ничего не записано.",
   "BENEOS.Cloud.Bmap.PoiInstall.InstallerMissing": "Установщик Beneos не готов. Пожалуйста, повторите попытку через момент.",
   "BENEOS.Cloud.Bmap.PoiInstall.WindowMissing": "Окно Beneos Cloud недоступно.",
   "BENEOS.Cloud.Bmap.Release.UnlockCta": "Разблокировать",
