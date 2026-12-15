@@ -18,7 +18,9 @@
  * der SG-Chip bei Slow (SRD stone golem) und Sleep (SRD dust mephit). Die Chips
  * gehen nur an den Sender der Kopie (cachedFor) oder an eine Kopie desselben
  * Senders, nie an einen fremden Zauber gleichen Namens. Eine Kopie mit
- * spellbook=false bekommt keine Karte und gibt keine Chips ab (Vorgabe orch).
+ * spellbook=false bekommt keine Karte; ihre Chips gehen an ihren Sender, denn
+ * das dnd5e-Blatt zeigt ihren Rettungswurf an dessen Cast-Aktivitaet (Entscheid
+ * orch 15.12., Beispiel SRD Sonic Boom mit verborgener Shatter-Kopie).
  *
  * DIESER SATZ FAEHRT DEN ECHTEN CODE: _collectAbilities und seine reinen Helfer
  * werden aus creature-codex.mjs geschnitten (tools/lib/extract-method.mjs), weil
@@ -241,7 +243,27 @@ test("Weg 3: zwei Kopien gleichen Namens, die bleibende traegt die Chips beider"
   assert.deepEqual(chips(a, "s1"), ["DC 13 Wisdom Save"])
 })
 
-test("Weg 3: eine Kopie mit spellbook=false gibt keine Chips ab", () => {
+test("Weg 3: Sonic Boom bekommt den SG der verborgenen Shatter-Kopie", () => {
+  // Kalt-Review 15.12., Befund 1 (Entscheid orch): das dnd5e-Blatt zeigt den Rettungswurf
+  // einer verborgenen Kopie an der Cast-Aktivitaet ihres Senders. Die Kopie selbst bekommt
+  // weiter keine Karte (Weg C); ihre Chips gehen an den Sender, ohne Doppel.
+  const a = kreatur([
+    { id: "f1", name: "Sonic Boom", type: "feat", act: "legendary", casts: [{ id: "a1", spellbook: false }], pills: ["Daily"] },
+    { id: "s1", name: "Shatter", type: "spell", cache: ["f1", "a1"], pills: ["DC 18 Constitution Save", "Daily"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["f1"])
+  assert.deepEqual(chips(a, "f1"), ["Daily", "DC 18 Constitution Save"])
+})
+
+test("Weg 3: eine verborgene Kopie ohne Aktivitaet gibt nichts ab", () => {
+  const a = kreatur([
+    { id: "f1", name: "Sonic Boom", type: "feat", act: "legendary", casts: [{ id: "a1", spellbook: false }] },
+    { id: "s1", name: "Shatter", type: "spell", cache: ["f1", "ax"], pills: ["DC 18 Constitution Save"] },
+  ])
+  assert.deepEqual(chips(a, "f1"), [])
+})
+
+test("Weg 3: eine Kopie mit spellbook=false gibt keine Chips an einen fremden Zwilling ab", () => {
   const a = kreatur([
     { id: "f1", name: "Spellcasting", type: "feat", casts: [{ id: "a1", spellbook: true }] },
     { id: "f2", name: "Holy Light", type: "feat", casts: [{ id: "a2", spellbook: false }] },
