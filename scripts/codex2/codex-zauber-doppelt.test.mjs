@@ -243,6 +243,18 @@ test("Weg 3: zwei Kopien gleichen Namens, die bleibende traegt die Chips beider"
   assert.deepEqual(chips(a, "s1"), ["DC 13 Wisdom Save"])
 })
 
+test("Weg 3: steht ein echter Zauber gleichen Namens vor dem Sender, gehen die Chips trotzdem an den Sender", () => {
+  // Kalt-Review main 15.12.: die erste Karte des Namens ist nicht zwingend der Sender.
+  const a = kreatur([
+    { id: "s0", name: "Slow", type: "spell", pills: ["DC 15 Wisdom Save"] },
+    { id: "f1", name: "Slow", type: "feat", casts: [{ id: "a1", spellbook: true }], pills: ["Recharge 5-6"] },
+    { id: "s1", name: "Slow", type: "spell", cache: ["f1", "a1"], pills: ["DC 17 Wisdom Save"] },
+  ])
+  assert.deepEqual(karten(a).map((k) => k.id), ["s0", "f1"])
+  assert.deepEqual(chips(a, "s0"), ["DC 15 Wisdom Save"])
+  assert.deepEqual(chips(a, "f1"), ["Recharge 5-6", "DC 17 Wisdom Save"])
+})
+
 test("Weg 3: Sonic Boom bekommt den SG der verborgenen Shatter-Kopie", () => {
   // Kalt-Review 15.12., Befund 1 (Entscheid orch): das dnd5e-Blatt zeigt den Rettungswurf
   // einer verborgenen Kopie an der Cast-Aktivitaet ihres Senders. Die Kopie selbst bekommt
