@@ -456,6 +456,27 @@ function hostVomTor() {
 }
 
 /**
+ * Die Ebenen einer Szene, deren Bilder am Tor haengen koennen.
+ *
+ * Vorn steht die Ebene, die diese Datei schon immer las: `firstLevel`, oder
+ * bei der Array-Form der Attrappen `levels[0]`. Dahinter jede weitere Ebene
+ * einer Foundry-14-Collection (MO-163). Die Reihenfolge traegt `adressen[0]`,
+ * das `karteZuSzene` zerlegt: es bleibt der Hintergrund von `firstLevel`,
+ * nicht der Ebene, auf der die Szene oeffnet.
+ *
+ * Mit `ersteStufe` nur die vordere Ebene, also genau die Liste von heute.
+ * So fragen die Szenenwache, `karteZuSzene` und alles, was eine Karte offline
+ * mitnimmt (Index der geteilten Dateien, Kreaturen). Alle Ebenen sehen nur
+ * das Hinweisschild, der Ordnerhinweis vor dem Warmlauf und die Ordnersuche
+ * im Fehlt-Dialog, die alle nur anzeigen.
+ */
+function stufenVon(scene, { ersteStufe = false } = {}) {
+  const erste = scene?.firstLevel ?? (Array.isArray(scene?.levels) ? scene.levels[0] : null)
+  if (ersteStufe) return [erste]
+  return [erste, ...sceneLevels(scene).filter((l) => l && l !== erste)]
+}
+
+/**
  * Does this scene depend on the gate at all?
  *
  * A world holds installed scenes next to streamed ones, and a scene that lives
@@ -482,24 +503,6 @@ function hostVomTor() {
  * 13.351 und 14.360 mit je 25 Notizen. Das alte Feld `icon` traegt in beiden
  * Fassungen nichts und wird deshalb nicht gelesen.
  */
-/**
- * Die Ebenen einer Szene, deren Bilder am Tor haengen koennen.
- *
- * Vorn steht die Ebene, die diese Datei schon immer las: `firstLevel`, oder
- * bei der Array-Form der Attrappen `levels[0]`. Dahinter jede weitere Ebene
- * einer Foundry-14-Collection (MO-163). Die Reihenfolge traegt `adressen[0]`,
- * das `karteZuSzene` zerlegt: es bleibt der Hintergrund von `firstLevel`,
- * nicht der Ebene, auf der die Szene oeffnet.
- *
- * Mit `ersteStufe` nur die vordere Ebene, also genau die Liste von heute.
- * Die Szenenwache und `karteZuSzene` fragen so.
- */
-function stufenVon(scene, { ersteStufe = false } = {}) {
-  const erste = scene?.firstLevel ?? (Array.isArray(scene?.levels) ? scene.levels[0] : null)
-  if (ersteStufe) return [erste]
-  return [erste, ...sceneLevels(scene).filter((l) => l && l !== erste)]
-}
-
 export function streamAdressenVon(scene, { ersteStufe = false } = {}) {
   const host = (() => { try { return new URL(streamBase()).host } catch (_) { return "" } })()
   if (!host) return []

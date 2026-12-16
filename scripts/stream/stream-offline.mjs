@@ -420,7 +420,13 @@ function geteilterIndex() {
   if (indexCache) return indexCache
   const index = new Map()
   for (const szene of game.scenes ?? []) {
-    const adressen = streamAdressenVon(szene) || []
+    // NUR DIE ERSTE EBENE, wie die Szenenwache und `karteZuSzene` (MO-163,
+    // Kalt-Review). Ohne Netz scheitert eine Szene an ihrer ersten Ebene; was
+    // auf einer weiteren liegt, macht sie nicht nutzbar. Laese der Index
+    // alle Ebenen, bekaeme eine Karte die Symbole jeder Szene, in der sie nur
+    // auf Ebene 2 liegt, und eine Zusage von vor dem Update stuende beim
+    // Weltstart als unvollstaendig da.
+    const adressen = streamAdressenVon(szene, { ersteStufe: true }) || []
     const geteilt = adressen.filter(istGeteilteDatei)
     if (!geteilt.length) continue
     for (const u of adressen) {
@@ -583,7 +589,8 @@ function kreaturenDerKarte(urls) {
   if (!eigene.size) return []
   const raus = new Set()
   for (const szene of game.scenes ?? []) {
-    const zeigt = (streamAdressenVon(szene) || []).some(a => eigene.has(kennungVon(a)))
+    // Erste Ebene, aus demselben Grund wie in `geteilterIndex` (MO-163).
+    const zeigt = (streamAdressenVon(szene, { ersteStufe: true }) || []).some(a => eigene.has(kennungVon(a)))
     if (!zeigt) continue
     for (const u of kreaturAdressenVon(szene)) raus.add(u)
   }
@@ -666,7 +673,9 @@ async function kreaturenNachziehenJetzt(scene) {
   if (!streamEnabled()) return { geholt: 0, grund: "kein-streaming" }
   const adressen = kreaturAdressenVon(scene)
   if (!adressen.length) return { geholt: 0, grund: "keine-kreaturen" }
-  const szenenDateien = new Set((streamAdressenVon(scene) || []).map(a => kennungVon(a)).filter(Boolean))
+  // Erste Ebene, wie `kreaturenDerKarte`: eine Karte nur auf Ebene 2 bucht
+  // keine Kreatur dieser Szene (MO-163).
+  const szenenDateien = new Set((streamAdressenVon(scene, { ersteStufe: true }) || []).map(a => kennungVon(a)).filter(Boolean))
   const karten = alleKarten()
     .filter(e => (e.urls || []).some(u => szenenDateien.has(kennungVon(u))))
     .map(e => karteId(e.release, e.variant, e.karte))
@@ -1066,6 +1075,12 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
     // Bytes, zu denen es keine Karte gibt. Also alles zuruecknehmen wie beim
     // unvollstaendigen Holen: die Besitzvermerke dieser Karte im
     // Gemeinschaftsvorrat, ihre Dateien, und die Zusage beim Tor (MO-163).
+    //
+    // GRENZE: Ist auch der Gemeinschaftsvorrat nicht schreibbar, stehen die
+    // frisch geholten geteilten Dateien dort nie unter dieser Karte, und
+    // `geteiltAustragen` findet nichts freizugeben. Sie bleiben gehalten,
+    // bis `verwaisteLoesen` sie beim naechsten Weltstart raeumt (Kalt-Review
+    // 55b427a0).
     await geteiltAustragen([meineId])
     await offlineFreigeben(liste)
     await torFragen(kartenWeg(release, variant, karte) + "/release", "POST")
@@ -2131,7 +2146,7 @@ export function verfallsstand() {
  *
  * DIE GETEILTEN DATEIEN ZAEHLEN MIT, und ohne sie war diese Pruefung wertlos.
  * Bis zum 2026-09-01 sah sie nur `urls`, also die eigenen Dateien der Karte.
- * Die Szenenwache fragt daneben `alleImSpeicher(streamAdressenVon(szene))` und
+ * Die Szenenwache fragt daneben `alleImSpeicher(streamAdressenVon(szene, { ersteStufe: true }))` und
  * damit ueber ALLE Adressen der Szene. Gemessen im Pruefstand V14: die Pruefung
  * meldete zwei von zwei Dateien und damit "vollstaendig", die Wache fand drei
  * von fuenf fehlend und lehnte ab. Zwei Stellen, zwei Antworten, und der Kunde
