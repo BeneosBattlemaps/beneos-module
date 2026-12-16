@@ -2452,6 +2452,8 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "\"{name}\" não foi mantida: o teu navegador não tem mais espaço de armazenamento. Liberta espaço no disco e tenta novamente.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "\"{name}\" não foi mantida: a tua conta não tem direito a todos os ficheiros dela.",
   "BENEOS.Stream.Offline.KeepFailedNotSaved": "\"{name}\" não foi mantida: não foi possível guardar a lista de mapas offline deste mundo. Tenta de novo.",
+  "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "\"{name}\" não pôde ser removida do uso offline: não foi possível guardar a lista de mapas offline deste mundo. O mapa continua disponível offline.",
+  "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "{n} mapas não puderam ser removidos: não foi possível guardar a lista de mapas offline deste mundo. Continuam disponíveis offline.",
   "BENEOS.Stream.Offline.QuotaExceeded": "\"{name}\" precisa de {needs} MB, mas apenas {free} MB da tua quota offline estão livres. Remove primeiro outro mapa.",
   "BENEOS.Stream.Offline.QuotaFull": "O teu armazenamento offline está cheio. Remove um mapa antes de manter outro.",
   "BENEOS.Stream.Offline.FolderTitle": "Manter esta pasta offline?",

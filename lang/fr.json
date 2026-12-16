@@ -2452,6 +2452,8 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "« {name} » n'a pas été conservée : ton navigateur n'a plus d'espace de stockage. Libère de l'espace disque, puis réessaie.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "« {name} » n'a pas été conservée : ton compte n'a pas de droit sur tous ses fichiers.",
   "BENEOS.Stream.Offline.KeepFailedNotSaved": "« {name} » n'a pas été conservée : la liste des cartes hors ligne de ce monde n'a pas pu être enregistrée. Réessaie.",
+  "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "« {name} » n'a pas pu être retirée du hors ligne : la liste des cartes hors ligne de ce monde n'a pas pu être enregistrée. La carte reste disponible hors ligne.",
+  "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "{n} cartes n'ont pas pu être retirées : la liste des cartes hors ligne de ce monde n'a pas pu être enregistrée. Elles restent disponibles hors ligne.",
   "BENEOS.Stream.Offline.QuotaExceeded": "« {name} » nécessite {needs} Mo, mais seuls {free} Mo de ton quota hors ligne sont libres. Supprime d'abord une autre carte.",
   "BENEOS.Stream.Offline.QuotaFull": "Ton stockage hors ligne est plein. Supprime une carte avant d'en conserver une autre.",
   "BENEOS.Stream.Offline.FolderTitle": "Garder ce dossier hors ligne ?",

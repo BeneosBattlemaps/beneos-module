@@ -16,6 +16,9 @@ All notable changes to this module will be documented in this file.
 - Fixed: The Creature Codex no longer shows the same spell twice, and no longer lists spells that the casting ability keeps out of the spellbook.
 - Fixed: Keeping a map offline now reports an error when the world's list of offline maps could not be saved, instead of claiming the map is available offline.
 - Fixed: On scenes with several levels, the notice that a map is not part of your access now also appears when that map sits on a level other than the first.
+- Fixed: Maps are no longer dropped from offline storage when the world's list of offline maps cannot be saved.
+- Fixed: Removing a map from offline use now tells you when the change could not be saved, and the map stays available offline.
+- Fixed: Uninstalling a release or letting the offline store expire no longer loses track of offline maps when saving fails; the next world start tries again.
 
 ### 14.5.0-beta.13 # 2026-12-05
 

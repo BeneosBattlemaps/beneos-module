@@ -289,6 +289,13 @@ export class BeneosNativeUninstaller {
     // ohnehin abgleicht.
     try {
       const geloest = await releaseLoesen(this.releaseDir, this.variant)
+      if (geloest.grund === "nicht-gespeichert") {
+        // Nichts freigegeben, die Zusagen bleiben stehen. Der naechste
+        // Weltstart loest sie ueber `zusagenOhneSzene`, sobald eine Szene
+        // geladen ist (MO-164).
+        console.warn(`BeneosNativeUninstaller | ${this.label}: Offline-Zusagen nicht geloest, `
+          + "das Verzeichnis der Welt liess sich nicht speichern; der naechste Weltstart holt es nach")
+      }
       if (geloest.geloest > 0) {
         console.log(`BeneosNativeUninstaller | ${this.label}: ${geloest.geloest} Offline-Zusagen geloest, `
           + `${(geloest.bytes / 1048576).toFixed(1)} MB Kontingent frei, ${geloest.beimTor} beim Tor bestaetigt`)

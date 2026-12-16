@@ -2452,6 +2452,8 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "„{name}“ nebyla ponechána: prohlížeč již nemá žádné místo. Uvolni místo na disku a zkus to znovu.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "„{name}“ nebyla ponechána: tvůj účet nemá právo na všechny její soubory.",
   "BENEOS.Stream.Offline.KeepFailedNotSaved": "„{name}“ nebyla ponechána: seznam offline map tohoto světa se nepodařilo uložit. Zkus to znovu.",
+  "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "„{name}“ se nepodařilo odebrat z offline režimu: seznam offline map tohoto světa se nepodařilo uložit. Mapa zůstává dostupná offline.",
+  "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "Nepodařilo se odebrat map: {n}. Seznam offline map tohoto světa se nepodařilo uložit. Zůstávají dostupné offline.",
   "BENEOS.Stream.Offline.QuotaExceeded": "„{name}“ potřebuje {needs} MB, ale volných je jen {free} MB tvého offline limitu. Odstraň nejdřív jinou mapu.",
   "BENEOS.Stream.Offline.QuotaFull": "Offline úložiště je plné. Odstraň mapu, než si ponecháš další.",
   "BENEOS.Stream.Offline.FolderTitle": "Ponechat tuto složku offline?",
