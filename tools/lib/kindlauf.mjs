@@ -114,9 +114,11 @@ const BAUM_HALT_MS = 30000
  * `bash tools/wache.sh` unter einem Haken), laeuft als Waise weiter und haelt
  * das Kind-Temp offen (EBUSY in 13 von 50 getoeteten wachen-Sabotagen). Die
  * Elternkette einer Waise reisst nach dem Tod der Wurzel ab; darum erfasst
- * BAUM_PS den Baum, SOLANGE die Wurzel lebt, und beendet ihn in Runden, bis
- * keine Runde mehr ein Kind eines erfassten Prozesses findet. Die Wurzel selbst
- * kann waehrenddessen keine fremde PID sein: Node haelt ihren Handle offen.
+ * `baumSkript` den Baum, SOLANGE die Wurzel lebt, und beendet ihn in Runden,
+ * bis keine Runde mehr ein Kind eines erfassten Prozesses findet. Welcher
+ * Prozess dazugehoert, entscheidet die Identitaet aus PID und Startzeit, nicht
+ * die PID allein (MO-173, siehe dort). Der Augenblick des Beschlusses geht als
+ * `bisMs` mit; mit ihm prueft das Skript, dass die Wurzel unser Kind ist.
  * Liefert ein Versprechen, das nach dem Ende erfuellt ist.
  */
 export function toete(kind, { alterMs = 0 } = {}) {
@@ -131,7 +133,9 @@ export function toete(kind, { alterMs = 0 } = {}) {
     return Promise.resolve()
   }
   return new Promise((fertig) => {
-    const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", BAUM_PS(kind.pid)],
+    const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+      // bisMs jetzt: das Kind lebt (exitCode oben), Node haelt seinen Handle.
+      baumSkript(kind.pid, { elternPid: process.pid, bisMs: Date.now() })],
       // Ausserhalb des Repos und ohne GIT_DIR (im Haken gesetzt): die
       // Lesemenge-Spur werte sonst jeden Satz mit Toetung als unbestimmt
       // (Fremdprozess im Repo). PowerShell liest kein Repo.
@@ -143,7 +147,7 @@ export function toete(kind, { alterMs = 0 } = {}) {
       if (fertigGemeldet) return
       fertigGemeldet = true
       clearTimeout(halt)
-      // Rueckfall fuer den Fall, dass BAUM_PS die Wurzel nicht traf.
+      // Rueckfall fuer den Fall, dass das Skript die Wurzel nicht traf.
       kind.kill()
       fertig()
     }
@@ -152,29 +156,240 @@ export function toete(kind, { alterMs = 0 } = {}) {
   })
 }
 
-/**
- * Der Baum ab der lebenden Wurzel: nur Prozesse, die nach ihr entstanden, so
- * zieht eine wiederverwendete PID keinen Aelteren hinein. Endet die Wurzel vor
- * der ersten Abfrage, gibt es keine sichere Startzeit, und das Skript tut nichts.
- */
 /** Die eigene Umgebung ohne GIT_*-Variablen. */
 export const ohneGit = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)))
 
-const BAUM_PS = (wurzelPid) => [
-  `$baum = @{ ${wurzelPid} = $true }`,
-  `$wurzel = Get-CimInstance Win32_Process -Filter "ProcessId=${wurzelPid}"`,
-  "if (-not $wurzel) { exit }",
-  "$ab = $wurzel.CreationDate",
-  "for ($runde = 0; $runde -lt 8; $runde++) {",
-  "  $alle = @(Get-CimInstance Win32_Process)",
-  "  do { $mehr = $false; foreach ($p in $alle) {",
-  "    if ($baum[[int]$p.ParentProcessId] -and -not $baum[[int]$p.ProcessId] -and $p.CreationDate -ge $ab) {",
-  "      $baum[[int]$p.ProcessId] = $true; $mehr = $true } } } while ($mehr)",
-  "  $lebend = @($alle | Where-Object { $baum[[int]$_.ProcessId] -and $_.CreationDate -ge $ab })",
-  "  if ($lebend.Count -eq 0) { break }",
-  "  foreach ($p in $lebend) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }",
+/**
+ * DER BAUM NACH IDENTITAET, NICHT NACH PID (MO-173). Unter Windows wird eine
+ * PID nach dem Tod ihres Prozesses neu vergeben. Bis MO-173 merkte sich das
+ * Skript nur PIDs und beendete deshalb fremde Prozesse aus anderen Laeufen:
+ *   L1  eine Waise, deren tote Eltern-PID einer unserer Nachfahren erbte;
+ *   L2  den neuen Traeger der PID eines schon erfassten Prozesses, samt Kindern
+ *       (ab der zweiten Runde, je Runde 3 bis 5 s Prozessliste);
+ *   L3  einen Prozess, der zwischen Prozessliste und Stop-Process die PID
+ *       eines eben beendeten erbte;
+ *   L4  den neuen Traeger der Wurzel-PID: PowerShell fragt erst rund 1 s nach
+ *       dem Start, und endet die Wurzel vorher, gibt Node ihren Handle frei.
+ *
+ * Die Regel, je Prozess p mit Elternteil e:
+ *   - Identitaet ist PID mit Startzeit in Millisekunden (UTC). Erfasst wird
+ *     eine Identitaet, beendet nur ein Prozess mit genau dieser Identitaet.
+ *   - Aufgenommen wird p, wenn e als erfasster Prozess bekannt ist, p am oder
+ *     nach diesem e entstand (L1), p nicht nach dem Stopversuch an e entstand
+ *     (ein spaeter Entstandener kann nicht sein Kind sein, er haengt an einem
+ *     neuen Traeger, der schon wieder endete) und, falls gerade ein ANDERER
+ *     Prozess die PID von e traegt, p vor diesem entstand. Sonst ist p sein
+ *     Kind (L2). Eine echte Waise unseres inzwischen toten e bleibt so drin
+ *     (MO-132). GRENZE: scheitert der Kill an e und e lebt weiter, bleiben
+ *     dessen spaeter gestartete Kinder draussen; e ist unser eigenes Kind, ein
+ *     Kill daran scheitert nur, wenn e gerade von selbst endet.
+ *   - Die Wurzel gilt nur, wenn ihr Elternteil dieser Node-Prozess ist und sie
+ *     vor `bisMs` entstand, dem Augenblick, in dem `toete` beschloss (L4). Bis
+ *     dahin lebte die Wurzel sicher (Node haelt ihren Handle bis zum exit, und
+ *     `toete` laeuft nur vor dem exit); ein Erbe ihrer PID entsteht erst nach
+ *     ihrem Tod, also nach `bisMs`. GRENZE: ein Rueckstellen der Systemuhr
+ *     zwischen Beschluss und Abfrage verschiebt diese Schranke.
+ *   - Startzeiten kommen aus dem DMTF-Text von WMI mit dessen eigenem Versatz
+ *     zu UTC (`MsDmtf`), nie aus einer Umrechnung lokaler Zeit: die waere in der
+ *     doppelten Stunde der Zeitumstellung um 3600000 ms mehrdeutig.
+ *     GRENZE: Get-WmiObject gibt es nur in Windows PowerShell 5.1, darum startet
+ *     `toete` ausdruecklich `powershell` (Teil jedes Windows), nie `pwsh`; liefe
+ *     das Skript unter pwsh 7, bliebe die Liste leer und nur die Wurzel stuerbe.
+ *   - Vor dem Beenden holt `StoppeEcht` den Prozess frisch und haelt seinen
+ *     Handle offen (`$q.Handle`). Solange ein Handle offen ist, vergibt Windows
+ *     die PID nicht neu (.NET Framework der Windows PowerShell gibt einen ueber
+ *     `Handle` geoeffneten Handle erst mit dem Objekt frei). Die Startzeit
+ *     liest es danach aus derselben Quelle wie die Liste, also mit gleicher
+ *     Aufloesung und gleicher Umrechnung. Das schliesst L3.
+ *
+ * `probe` ist der Testeingang: eine Liste je Runde mit `{ P, E, Ms }` statt
+ * der Prozessliste, `probeUhr` die Uhrzeit des Stopversuchs je Runde (ohne
+ * Angabe unbegrenzt), und statt zu beenden eine Zeile `STOP pid@ms`. Die Regel
+ * selbst (`Waehle`) ist in beiden Formen derselbe Text; kindlauf.test haelt
+ * das fest.
+ */
+const BAUM_KERN = [
+  // DMTF: yyyyMMddHHmmss.ffffff gefolgt vom Versatz zu UTC in Minuten (+060).
+  "function MsDmtf($s) {",
+  "  if (-not $s -or $s.Length -lt 25) { return $null }",
+  // Ein unlesbarer Text (WMI setzt fuer Unbekanntes Sternchen) heisst: keine
+  // Startzeit, der Prozess faellt aus der Liste; ohne Identitaet kein Kill.
+  "  try {",
+  "    $t = [DateTime]::ParseExact($s.Substring(0, 21), 'yyyyMMddHHmmss.ffffff', [Globalization.CultureInfo]::InvariantCulture,",
+  "      [Globalization.DateTimeStyles]'AssumeUniversal,AdjustToUniversal')",
+  "    [int64]([DateTimeOffset]::new($t.AddMinutes(-[int]$s.Substring(21)), [TimeSpan]::Zero)).ToUnixTimeMilliseconds()",
+  "  } catch { $null }",
+  "}",
+  "function Liste($filter) {",
+  "  $roh = if ($filter) { Get-WmiObject Win32_Process -Filter $filter } else { Get-WmiObject Win32_Process }",
+  "  @($roh | Where-Object { $_.CreationDate } | ForEach-Object {",
+  "    [pscustomobject]@{ P = [int64]$_.ProcessId; E = [int64]$_.ParentProcessId; Ms = MsDmtf $_.CreationDate; Name = $_.Name; Cmd = $_.CommandLine } } | Where-Object { $null -ne $_.Ms })",
+  "}",
+  "function Merke($p) {",
+  "  $script:baum[\"$($p.P)|$($p.Ms)\"] = $true",
+  "  if (-not $script:mss.ContainsKey($p.P)) { $script:mss[$p.P] = New-Object System.Collections.ArrayList }",
+  "  [void]$script:mss[$p.P].Add($p.Ms)",
+  "}",
+  "function Waehle($alle) {",
+  "  $jetzt = @{}",
+  "  foreach ($p in $alle) { $jetzt[$p.P] = $p.Ms }",
+  "  do {",
+  "    $mehr = $false",
+  "    foreach ($p in $alle) {",
+  "      if ($script:baum.ContainsKey(\"$($p.P)|$($p.Ms)\")) { continue }",
+  "      if ($p.Ms -lt $script:ab) { continue }",
+  "      $l = $script:mss[$p.E]",
+  "      if ($null -eq $l) { continue }",
+  "      $kante = $false",
+  "      foreach ($e in $l) { $g = $script:tot[\"$($p.E)|$e\"]; if ($p.Ms -ge $e -and ($null -eq $g -or $p.Ms -le $g)) { $kante = $true } }",
+  "      if (-not $kante) { continue }",
+  "      if ($jetzt.ContainsKey($p.E) -and -not $l.Contains($jetzt[$p.E]) -and $p.Ms -ge $jetzt[$p.E]) { continue }",
+  "      Merke $p",
+  "      $mehr = $true",
+  "    }",
+  "  } while ($mehr)",
+  "  @($alle | Where-Object { $script:baum.ContainsKey(\"$($_.P)|$($_.Ms)\") })",
+  "}",
+  "function StoppeEcht($p) {",
+  "  $q = Get-Process -Id $p.P -ErrorAction SilentlyContinue",
+  "  if (-not $q) { return }",
+  "  try { $null = $q.Handle } catch { return }",
+  "  $n = @(Liste \"ProcessId=$($p.P)\")[0]",
+  "  if ($null -eq $n -or $n.Ms -ne $p.Ms) { return }",
+  "  try { $q.Kill(); $true } catch { }",
+  "}",
+  // Die Spur darf den Abbruch nie verhindern: darum schluckt sie jeden Fehler
+  // (Datei gesperrt, Pfad ein Ordner, Platte voll), und der Kill ist schon
+  // geschehen, wenn sie schreibt. Ein bewusster stiller Rueckfall.
+  // Parallele Laeufe teilen die Datei: Rotation und Anhaengen nur unter einem
+  // benannten Mutex, mit Wartegrenze, damit die Spur den Abbruch nie aufhaelt.
+  "function Spur($p) {",
+  "  $m = $null; $frei = $false",
+  "  try {",
+  "    $m = New-Object System.Threading.Mutex($false, 'Local\\beneos-kindlauf-spur')",
+  "    try { $frei = $m.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $frei = $true }",
+  "    if (-not $frei) { return }",
+  "    $f = $script:spurDatei",
+  "    if ((Test-Path -LiteralPath $f -PathType Leaf) -and (Get-Item -LiteralPath $f).Length -gt $script:spurGrenze) {",
+  "      Remove-Item -LiteralPath \"$f.1\" -Force -ErrorAction SilentlyContinue",
+  "      Move-Item -LiteralPath $f -Destination \"$f.1\" -Force",
+  "    }",
+  "    $cmd = ([string]$p.Cmd) -replace '\\s+', ' '",
+  "    if ($cmd.Length -gt 120) { $cmd = $cmd.Substring(0, 120) }",
+  "    $start = [DateTimeOffset]::FromUnixTimeMilliseconds($p.Ms).UtcDateTime.ToString('o')",
+  "    $zeile = @([DateTime]::UtcNow.ToString('o'), $wurzelPid, $elternPid, $p.P, $start, (([string]$p.Name) -replace '\\s+', ' '), $cmd) -join \"`t\"",
+  "    [IO.File]::AppendAllText($f, $zeile + \"`r`n\")",
+  "  } catch { } finally {",
+  "    if ($frei) { try { $m.ReleaseMutex() } catch { } }",
+  "    if ($m) { $m.Dispose() }",
+  "  }",
   "}",
 ].join("\n")
+
+/**
+ * DIE KILL-SPUR (MO-173, Auflage orch nach gitg). Jeder Prozess, den das
+ * Skript wirklich beendet, bekommt eine Zeile in einer festen Datei: Zeit,
+ * Wurzel-PID, Node-PID, beendete PID, deren Startzeit, Name und Kommandozeile
+ * (120 Zeichen), getrennt durch Tabulatoren. Nie nach stdout oder stderr, sonst
+ * aendern sich die Ausgaben der Saetze und die Vergleiche in Regression und
+ * lesemenge. Anlass: eine Regression brach ohne Spur ab, und regression.mjs
+ * zeigt bei gruenen Saetzen keine Kindausgabe; eine Toetung war unsichtbar.
+ *
+ * Der Ort folgt `BENEOS_KINDLAUF_SPUR`, sonst os.tmpdir(). `fahreKind` gibt den
+ * aufgeloesten Pfad an jedes Kind weiter: dessen os.tmpdir() ist sein eigenes,
+ * nach dem Lauf geraeumtes Temp (MO-132), die Spur ginge dort verloren.
+ * Tests lenken die Datei ueber die Variable um.
+ */
+export const KILL_SPUR_NAME = "beneos-kindlauf-kills.log"
+export const killSpurDatei = () => process.env.BENEOS_KINDLAUF_SPUR || join(tmpdir(), KILL_SPUR_NAME)
+/**
+ * Ab dieser Groesse wird die Spur vor dem Schreiben zu `.1` (eine alte `.1`
+ * faellt weg): jeder Bankdurchlauf toetet absichtlich, ohne Grenze wuechse die
+ * Datei unbegrenzt. 1 MB sind bei rund 300 Byte je Zeile gut 3000 Toetungen.
+ */
+export const KILL_SPUR_GRENZE = 1024 * 1024
+
+/** Eine ganze Zahl fuer das Skript, sonst ein Fehler: nichts Fremdes gelangt hinein. */
+const zahl = (wert, name) => {
+  if (!Number.isSafeInteger(wert)) throw new TypeError(`${name} muss eine ganze Zahl sein, ist ${wert}`)
+  return wert
+}
+/** Ein Text als PowerShell-Literal in einfachen Anfuehrungszeichen. */
+// PowerShell liest auch die typografischen Apostrophe U+2018 bis U+201B als
+// Ende des Literals; jeder wird verdoppelt wie der ASCII-Apostroph.
+const PS_APOSTROPH = new RegExp("['\\u2018\\u2019\\u201A\\u201B]", "g")
+const psText = (s) => `'${String(s).replace(PS_APOSTROPH, (c) => c + c)}'`
+
+/**
+ * Das PowerShell-Skript, das den Baum ab `wurzelPid` erfasst und beendet.
+ * `elternPid` ist der Prozess, der die Wurzel gestartet hat, `bisMs` der
+ * Augenblick des Beschlusses in `toete` (null: keine Zeitpruefung der Wurzel),
+ * `probe` und `probeUhr` der Testeingang. Im Testmodus schreibt die Spur nur
+ * in eine ausdruecklich genannte `spurDatei`, nie in die echte.
+ */
+export function baumSkript(wurzelPid, {
+  elternPid = process.pid, bisMs = null, probe = null, probeUhr = [],
+  spurDatei = probe ? null : killSpurDatei(), spurGrenze = KILL_SPUR_GRENZE,
+} = {}) {
+  const modus = probe
+    ? [
+      `$runden = ${psText(JSON.stringify(probe))} | ConvertFrom-Json`,
+      // Ohne @(): ConvertFrom-Json in 5.1 gibt ein Feld als EIN Objekt aus, @() schachtelte es.
+      `$uhren = ${psText(JSON.stringify(probeUhr))} | ConvertFrom-Json`,
+      "function Hole($r) { if ($r -ge $runden.Count) { return }",
+      "  @($runden[$r] | ForEach-Object { [pscustomobject]@{ P = [int64]$_.P; E = [int64]$_.E; Ms = [int64]$_.Ms; Name = $_.Name; Cmd = $_.Cmd } }) }",
+      "function Jetzt($r) { if ($r -lt $uhren.Count) { [int64]$uhren[$r] } else { [int64]::MaxValue } }",
+      "function Stoppe($p) { \"STOP $($p.P)@$($p.Ms)\"; if ($script:spurDatei) { Spur $p } }",
+    ]
+    : ["function Hole($r) { Liste $null }",
+      "function Jetzt($r) { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }",
+      "function Stoppe($p) { if (StoppeEcht $p) { Spur $p } }"]
+  return [
+    BAUM_KERN,
+    ...modus,
+    `$script:spurDatei = ${psText(spurDatei ?? "")}`,
+    `$script:spurGrenze = ${zahl(spurGrenze, "spurGrenze")}`,
+    `$wurzelPid = ${zahl(wurzelPid, "wurzelPid")}`,
+    `$elternPid = ${zahl(elternPid, "elternPid")}`,
+    `$bisMs = ${bisMs === null ? -1 : zahl(bisMs, "bisMs")}`,
+    "$script:baum = @{}",
+    "$script:mss = @{}",
+    "$script:tot = @{}",
+    "$alle = @(Hole 0)",
+    "$w = @($alle | Where-Object { $_.P -eq $wurzelPid })[0]",
+    "if ($null -eq $w -or $w.E -ne $elternPid -or ($bisMs -ge 0 -and $w.Ms -ge $bisMs)) { exit }",
+    "$script:ab = $w.Ms",
+    "Merke $w",
+    "for ($runde = 0; $runde -lt 8; $runde++) {",
+    "  if ($runde -gt 0) { $alle = @(Hole $runde); if ($alle.Count -eq 0) { break } }",
+    "  $lebend = @(Waehle $alle)",
+    "  if ($lebend.Count -eq 0) { break }",
+    // Nach dem Stopversuch ist die Identitaet tot oder fremd: kein Kind entsteht spaeter an ihr.
+    "  foreach ($p in $lebend) { Stoppe $p; $script:tot[\"$($p.P)|$($p.Ms)\"] = Jetzt $runde }",
+    "}",
+  ].join("\n")
+}
+
+/** Fuer kindlauf.test (MO-173): die Umrechnung eines DMTF-Texts, wie die Liste sie nutzt. */
+export const msDmtfSkript = (s) => [BAUM_KERN, `MsDmtf ${psText(s)}`].join("\n")
+
+/** Fuer kindlauf.test (MO-173, P7): ein Prozess als `pid eltern ms`, gelesen wie im Baum. */
+export const listeSkript = (pid) => [BAUM_KERN,
+  `Liste "ProcessId=${zahl(pid, "pid")}" | ForEach-Object { "$($_.P) $($_.E) $($_.Ms)" }`].join("\n")
+
+/**
+ * Fuer kindlauf.test (MO-173, P7 und Spur): beendet `pid` nur, wenn seine
+ * Startzeit `ms` ist, und schreibt dann die Spur wie der Baum.
+ */
+export const stoppSkript = (pid, ms, { spurDatei = killSpurDatei(), spurGrenze = KILL_SPUR_GRENZE } = {}) => [BAUM_KERN,
+  `$script:spurDatei = ${psText(String(spurDatei))}`,
+  `$script:spurGrenze = ${zahl(spurGrenze, "spurGrenze")}`,
+  `$wurzelPid = ${zahl(pid, "pid")}`,
+  `$elternPid = ${process.pid}`,
+  `$p = @(Liste "ProcessId=${zahl(pid, "pid")}")[0]`,
+  `if ($null -eq $p) { $p = [pscustomobject]@{ P = [int64]${pid}; E = [int64]0; Ms = [int64]0 } }`,
+  `$p.Ms = [int64]${zahl(ms, "ms")}`,
+  "if (StoppeEcht $p) { Spur $p }"].join("\n")
 
 /**
  * POSIX (MO-132): ein Kind in eigener Gruppe erreicht Strg+C, SIGTERM und
@@ -352,7 +567,7 @@ export function fahreKind(verzeichnis, datei, {
     sichereSignale()
     const kind = execFile(process.execPath, ["--no-warnings", datei, ...args],
       { cwd: verzeichnis, maxBuffer: puffer, detached: process.platform !== "win32",
-        env: { ...process.env, ...(env ?? {}), TEMP: eigen, TMP: eigen, TMPDIR: eigen } },
+        env: { ...process.env, BENEOS_KINDLAUF_SPUR: killSpurDatei(), ...(env ?? {}), TEMP: eigen, TMP: eigen, TMPDIR: eigen } },
       async (fehler, stdout, stderr) => {
         // Die Dauer endet mit dem Kind, nicht mit dem Aufraeumen danach.
         const ms = Date.now() - t0

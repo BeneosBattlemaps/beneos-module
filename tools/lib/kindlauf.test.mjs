@@ -30,6 +30,11 @@ p.gleich("tools/lib/kindlauf.mjs liefert einordnen", typeof baustein?.einordnen,
 
 const ordner = mkdtempSync(join(tmpdir(), "kindlauf-"))
 const skript = (name, text) => { writeFileSync(join(ordner, name), text); return name }
+// Die Kill-Spur dieses Laufs (MO-173) geht in den Wegwerf-Ordner, nie in die
+// echte Datei des Benutzers oder eines aeusseren Laeufers; zurueck im finally.
+const SPUR_VORHER = process.env.BENEOS_KINDLAUF_SPUR
+const SPUR_GESAMT = join(ordner, "spur-gesamt.log")
+process.env.BENEOS_KINDLAUF_SPUR = SPUR_GESAMT
 
 const SAUBER = skript("sauber.mjs", 'console.log("  ok   eins")\nconsole.log("  ok   zwei")\n')
 const ROT = skript("rot.mjs", 'console.log("  ok   eins")\nconsole.log("  ROT  zwei")\nprocess.exit(1)\n')
@@ -49,7 +54,7 @@ const TEMPKIND = (ende) => 'import { mkdtempSync, writeFileSync, existsSync } fr
   'import { tmpdir } from "node:os"\nimport { join } from "node:path"\n' +
   'const d = mkdtempSync(join(tmpdir(), "probe-"))\nwriteFileSync(join(d, "inhalt.txt"), "x")\n' +
   'writeFileSync(process.argv[2], JSON.stringify({ d, tmp: tmpdir(), TEMP: process.env.TEMP ?? null, TMP: process.env.TMP ?? null,\n' +
-  '  TMPDIR: process.env.TMPDIR ?? null, marke: existsSync(tmpdir() + ".besitzer") }))\n' + ende
+  '  TMPDIR: process.env.TMPDIR ?? null, SPUR: process.env.BENEOS_KINDLAUF_SPUR ?? null, marke: existsSync(tmpdir() + ".besitzer") }))\n' + ende
 const TEMPHAENGT = skript("temphaengt.mjs", TEMPKIND("setInterval(() => {}, 1000)\n"))
 const TEMPSAUBER = skript("tempsauber.mjs", TEMPKIND('console.log("  ok   eins")\n'))
 // Ein Halter wie im echten Fall (Kalt-Review MO-132): das Kind startet eine
@@ -164,6 +169,8 @@ try {
     bh ? dirname(bh.tmp) === tmpdir() && basename(bh.tmp).startsWith("kindlauf-temp-") : null, true)
   p.gleich("Temp: TEMP, TMP und TMPDIR zeigen auf dasselbe eigene Temp",
     bh ? bh.TEMP === bh.tmp && bh.TMP === bh.tmp && bh.TMPDIR === bh.tmp : null, true)
+  p.gleich("Spur: das Kind bekommt den Spurpfad des Laeufers, nicht einen unter seinem eigenen Temp (MO-173)",
+    bh?.SPUR, SPUR_GESAMT)
   p.gleich("Temp: das eigene Temp traegt waehrend des Laufs eine Besitzermarke", bh?.marke, true)
   p.gleich("Temp: nach dem Lauf sind Temp und Marke weg",
     bh ? !existsSync(bh.tmp) && !existsSync(`${bh.tmp}.besitzer`) : null, true)
@@ -185,9 +192,172 @@ try {
     p.gleich("Baum: das Kind startete seine Shell", Number.isInteger(be?.shell), true)
     p.gleich("Baum: das Kind wurde an der Frist getoetet", te?.getoetet, true)
     p.gleich("Baum: der Halter lebt nach der Frist nicht mehr", uebrig.length, 0)
+    p.gleich("Baum: die Kill-Spur des Laeufers nennt den beendeten Halter PING.EXE (MO-173)",
+      (existsSync(SPUR_GESAMT) ? readFileSync(SPUR_GESAMT, "utf8") : "").split(/\r?\n/)
+        .some((z) => /^PING\.EXE$/i.test(z.split("\t")[5] ?? "")), true)
     p.gleich("Baum: das Temp, in dem der Halter stand, ist samt Marke abgeraeumt",
       be ? existsSync(be.tmp) || existsSync(`${be.tmp}.besitzer`) : null, false)
     for (const h of uebrig) { try { process.kill(h) } catch { /* schon weg */ } }
+  }
+
+  // MO-173: Der Baum kannte nur PIDs. Unter Windows wird eine PID nach dem Tod
+  // ihres Prozesses neu vergeben, und das alte Skript beendete dann fremde Prozesse:
+  // eine Waise, deren tote Eltern-PID einer unserer Nachfahren erbte (L1),
+  // den neuen Traeger der PID eines erfassten Prozesses samt Kindern (L2), und
+  // den neuen Traeger der PID einer schon beendeten Wurzel (L4). Die Proben
+  // fahren die echte Regel aus dem Skript ueber dessen Testeingang (`probe`):
+  // eine Liste je Runde statt der Prozessliste, eine Zeile `STOP pid@ms` statt
+  // des Kills. Nur Windows, wie `baumSkript` selbst.
+  if (process.platform === "win32") {
+    p.abschnitt("Baum nach Identitaet, nicht nach PID (MO-173)")
+    const ps = (skript) => spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", skript],
+      { cwd: tmpdir(), env: baustein?.ohneGit?.() ?? process.env, encoding: "utf8", windowsHide: true })
+    const pr = (P, E, Ms) => ({ P, E, Ms })
+    // Die Wurzel R: PID 10, Elternteil 100 (steht fuer process.pid), entstanden bei 1000.
+    const R = pr(10, 100, 1000)
+    const waehle = (runden, { eltern = 100, bis = null, uhr = [] } = {}) => {
+      if (typeof baustein?.baumSkript !== "function") return "kein baumSkript"
+      const r = ps(baustein.baumSkript(10, { elternPid: eltern, bisMs: bis, probe: runden, probeUhr: uhr }))
+      if (r.status !== 0) return `rc ${r.status}: ${String(r.stderr).trim().split("\n")[0]}`
+      const stops = String(r.stdout).split(/\r?\n/).filter((z) => z.startsWith("STOP ")).map((z) => z.slice(5).trim())
+      return [...new Set(stops)].sort().join(" ")
+    }
+    p.gleich("P1 Waise mit neu vergebener Eltern-PID, aelter als ihr neuer Elternteil, bleibt draussen",
+      waehle([[R, pr(20, 10, 1010), pr(30, 20, 1005)]]), "10@1000 20@1010")
+    p.gleich("P2 neuer Traeger der PID eines erfassten Prozesses und sein Kind bleiben draussen",
+      waehle([[R, pr(20, 10, 1010)], [R, pr(20, 999, 1020), pr(21, 20, 1021)]]), "10@1000 20@1010")
+    p.gleich("P3 Gegenwert: Kind und Enkel der Wurzel sind drin",
+      waehle([[R, pr(20, 10, 1010), pr(21, 20, 1012)]]), "10@1000 20@1010 21@1012")
+    p.gleich("P4 Gegenwert: echte Waise eines erfassten, inzwischen toten Elternteils ist drin (MO-132)",
+      waehle([[R, pr(20, 10, 1010)], [R, pr(21, 20, 1012)]]), "10@1000 20@1010 21@1012")
+    p.gleich("P5 Gegenwert: echte Waise bleibt drin, auch wenn ein Fremder die Eltern-PID erbte; der Fremde nicht",
+      waehle([[R, pr(20, 10, 1010)], [R, pr(20, 999, 1030), pr(21, 20, 1012)]]), "10@1000 20@1010 21@1012")
+    p.gleich("P6 Gegenwert: ein Prozess, aelter als die Wurzel, bleibt draussen",
+      waehle([[R, pr(20, 10, 900)]]), "10@1000")
+    p.gleich("P8 Wurzel-PID mit fremdem Elternteil (Wurzel schon beendet, PID neu vergeben): kein Baum",
+      waehle([[pr(10, 555, 1000), pr(20, 10, 1010)]]), "")
+    p.gleich("P8 Gegenwert: Wurzel mit unserem Elternteil, vor dem Beschluss entstanden, wird erfasst",
+      waehle([[R, pr(20, 10, 1010)]], { bis: 5000 }), "10@1000 20@1010")
+    p.gleich("P8 Wurzel entstand nach dem Beschluss (Erbe der PID, auch ein Geschwister): kein Baum",
+      waehle([[pr(10, 100, 7000), pr(20, 10, 7010)]], { bis: 5000 }), "")
+    // P9: Nach dem Stopversuch an einer Identitaet entsteht kein Kind mehr an
+    // ihr. Ein Spaeterer haengt an einem fremden, schon wieder beendeten Erben
+    // ihrer PID (Kalt-Review MO-173).
+    p.gleich("P9 nach dem Stopversuch am Elternteil entstanden: bleibt draussen",
+      waehle([[R, pr(20, 10, 1010)], [pr(21, 20, 1250)]], { uhr: [1100] }), "10@1000 20@1010")
+    p.gleich("P9 Gegenwert: echte Waise, vor dem Stopversuch entstanden, ist drin",
+      waehle([[R, pr(20, 10, 1010)], [pr(21, 20, 1012)]], { uhr: [1100] }), "10@1000 20@1010 21@1012")
+    // Gesabotagt waere eine Probe, die eine eigene Regel prueft: das Skript im
+    // Betrieb und das mit Testeingang muessen dieselbe Funktion Waehle tragen.
+    const waehleText = (s) => (s.match(/function Waehle[\s\S]*?\n\}/) ?? [""])[0]
+    const echt = typeof baustein?.baumSkript === "function" ? baustein.baumSkript(10, { elternPid: 100 }) : ""
+    const probe = typeof baustein?.baumSkript === "function" ? baustein.baumSkript(10, { elternPid: 100, probe: [[]] }) : ""
+    p.gleich("Struktur: Betriebsskript und Probenskript tragen dieselbe Funktion Waehle, je genau einmal",
+      waehleText(echt) !== "" && waehleText(echt) === waehleText(probe)
+        && echt.split("function Waehle").length === 2 && probe.split("function Waehle").length === 2, true)
+    p.gleich("Struktur: das Betriebsskript liest die echte Prozessliste und beendet ueber die Frischpruefung",
+      echt.includes("Get-WmiObject Win32_Process") && echt.includes("function Stoppe($p) { if (StoppeEcht $p) { Spur $p } }")
+        && !echt.includes("STOP "), true)
+
+    // Startzeiten aus dem DMTF-Text mit seinem eigenen Versatz: dieselbe lokale
+    // Uhrzeit in der doppelten Stunde (25.10.2026, 02:30) ergibt je nach
+    // Versatz zwei verschiedene, richtige UTC-Zeiten (Kalt-Review MO-173).
+    const dmtf = (s) => (typeof baustein?.msDmtfSkript === "function" ? String(ps(baustein.msDmtfSkript(s)).stdout).trim() : "")
+    p.gleich("Zeit: 02:30:00.123456 Sommerzeit (+120) ist 00:30:00.123 UTC",
+      dmtf("20261025023000.123456+120"), String(Date.UTC(2026, 9, 25, 0, 30, 0, 123)))
+    p.gleich("Zeit: dieselbe Uhrzeit Normalzeit (+060) ist 01:30:00.123 UTC",
+      dmtf("20261025023000.123456+060"), String(Date.UTC(2026, 9, 25, 1, 30, 0, 123)))
+    p.gleich("Zeit: ein negativer Versatz (-300) zaehlt in die andere Richtung",
+      dmtf("20261025023000.999999-300"), String(Date.UTC(2026, 9, 25, 7, 30, 0, 999)))
+    p.gleich("Zeit: ein unlesbarer DMTF-Text (Sternchen) gibt keine Startzeit statt eines Fehlers",
+      dmtf("********************.******+***"), "")
+    const eigen = typeof baustein?.listeSkript === "function"
+      ? String(ps(baustein.listeSkript(process.pid)).stdout).trim().split(/\s+/) : []
+    const eigenStart = Date.now() - Math.round(performance.now())
+    p.gleich("Zeit: die Liste liest die Startzeit dieses Node-Prozesses auf 2 s genau",
+      Math.abs(Number(eigen[2]) - eigenStart) < 2000, true)
+
+    // Die Kill-Spur (Auflage orch nach gitg): jeder Stop eine Zeile in einer
+    // festen Datei, nie auf stdout, und ein Schreibfehler haelt den Stop nicht auf.
+    // Im Testmodus schreibt `Stoppe` die Spur wie im Betrieb, ohne zu beenden.
+    const spurOrdner = join(ordner, "spur")
+    mkdirSync(spurOrdner, { recursive: true })
+    const spurZeilen = (f) => (existsSync(f) ? readFileSync(f, "utf8").split(/\r?\n/).filter(Boolean) : [])
+    const spurLauf = (runden, spurDatei, spurGrenze) => (typeof baustein?.baumSkript === "function"
+      ? ps(baustein.baumSkript(10, { elternPid: 100, probe: runden, spurDatei, ...(spurGrenze ? { spurGrenze } : {}) }))
+      : { status: -1, stdout: "", stderr: "kein baumSkript" })
+    const eins = join(spurOrdner, "eins.log")
+    const r1 = spurLauf([[pr(10, 100, 1000)]], eins)
+    const z1 = spurZeilen(eins)
+    p.gleich("Spur: ein Stop gibt genau eine Zeile mit der beendeten PID und ihrer Startzeit",
+      z1.length === 1 && z1[0].split("\t")[3] === "10" && z1[0].split("\t")[4] === new Date(1000).toISOString().replace("Z", "0000Z"), true)
+    p.gleich("Spur: die Zeile traegt Wurzel- und Node-PID, die Ausgabe nur die STOP-Zeile",
+      z1[0]?.split("\t")[1] === "10" && z1[0]?.split("\t")[2] === "100"
+        && String(r1.stdout).trim() === "STOP 10@1000", true)
+    const voll = join(spurOrdner, "voll.log")
+    writeFileSync(voll, "alt-1234567890\n")
+    writeFileSync(`${voll}.1`, "noch aelter\n")
+    spurLauf([[pr(10, 100, 1000)]], voll, 8)
+    p.gleich("Spur: ueber der Grenze wird die Datei zu .1 (die alte .1 faellt weg), die neue traegt eine Zeile",
+      readFileSync(`${voll}.1`, "utf8") === "alt-1234567890\n" && spurZeilen(voll).length === 1, true)
+    const klein = join(spurOrdner, "klein.log")
+    writeFileSync(klein, "alt\n")
+    spurLauf([[pr(10, 100, 1000)]], klein, 1024)
+    p.gleich("Spur Gegenwert: unter der Grenze wird angehaengt, keine .1",
+      spurZeilen(klein).length === 2 && !existsSync(`${klein}.1`), true)
+    const rOrdner = spurLauf([[pr(10, 100, 1000), pr(20, 10, 1010)]], spurOrdner)
+    p.gleich("Spur: ist der Pfad ein Ordner, laeuft jeder Stop trotzdem und das Skript endet mit 0",
+      rOrdner.status === 0 && String(rOrdner.stdout).trim().split(/\r?\n/).join(" ") === "STOP 10@1000 STOP 20@1010", true)
+    const umgelenkt = baustein?.killSpurDatei?.()
+    delete process.env.BENEOS_KINDLAUF_SPUR
+    const standard = baustein?.killSpurDatei?.()
+    process.env.BENEOS_KINDLAUF_SPUR = SPUR_GESAMT
+    p.gleich("Spur: der Ort folgt BENEOS_KINDLAUF_SPUR, ohne sie os.tmpdir()",
+      umgelenkt === SPUR_GESAMT && standard === join(tmpdir(), "beneos-kindlauf-kills.log"), true)
+    const gesamtVor = spurZeilen(SPUR_GESAMT).length
+    waehle([[R, pr(20, 10, 1010)]])
+    p.gleich("Spur: der Testmodus ohne genannte Datei schreibt keine Zeile, auch nicht in die Datei aus der Umgebung",
+      spurZeilen(SPUR_GESAMT).length, gesamtVor)
+    const krumm = join(spurOrdner, "O’Neil'x.log")
+    const rk = spurLauf([[R]], krumm)
+    p.gleich("Spur: ein Pfad mit typografischem und ASCII-Apostroph bricht das Skript nicht",
+      rk.status === 0 && String(rk.stdout).trim() === "STOP 10@1000" && spurZeilen(krumm).length === 1, true)
+
+    // P7, L3: zwischen Prozessliste und Stop kann eine PID neu vergeben
+    // werden. Beendet wird nur, wenn der Prozess hinter der PID noch der ist,
+    // den die Liste sah. Geprueft an einem EIGENEN Wegwerfprozess mit pid-Datei.
+    const lebt = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+    const wegwerfen = (name) => {
+      const kind = execFile(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { windowsHide: true })
+      const pidDatei = join(ordner, `${name}.pid`)
+      writeFileSync(pidDatei, String(kind.pid))
+      const pid = Number(readFileSync(pidDatei, "utf8"))
+      const zeile = typeof baustein?.listeSkript === "function"
+        ? String(ps(baustein.listeSkript(pid)).stdout).trim().split(/\s+/) : []
+      return { pid, zeile, ms: Number(zeile[2]) }
+    }
+    const stopp = (pid, ms, spurDatei) => {
+      if (typeof baustein?.stoppSkript === "function" && Number.isInteger(ms)) ps(baustein.stoppSkript(pid, ms, { spurDatei }))
+    }
+    const totNach = (pid) => new Promise((fertig) => { let n = 0; const t = setInterval(() => { n += 1
+      if (!lebt(pid) || n > 40) { clearInterval(t); fertig(!lebt(pid)) } }, 50) })
+    const w1 = wegwerfen("mo173-wegwerf")
+    p.gleich("P7 die Prozessliste kennt den eigenen Wegwerfprozess mit Elternteil und Startzeit",
+      w1.zeile[0] === String(w1.pid) && w1.zeile[1] === String(process.pid) && Number.isInteger(w1.ms), true)
+    const killSpur = join(spurOrdner, "kill.log")
+    stopp(w1.pid, w1.ms + 1, killSpur)
+    p.gleich("P7 eine abweichende Startzeit (andere Identitaet hinter der PID): nicht beendet, keine Spur",
+      lebt(w1.pid) && spurZeilen(killSpur).length === 0, true)
+    stopp(w1.pid, w1.ms, killSpur)
+    p.gleich("P7 Gegenwert: dieselbe Startzeit aus der Liste (gleiche Aufloesung): beendet", await totNach(w1.pid), true)
+    const zk = spurZeilen(killSpur)
+    p.gleich("P7 Spur: nach dem Kill genau eine Zeile mit der beendeten PID und dem Namen node",
+      zk.length === 1 && zk[0].split("\t")[3] === String(w1.pid) && /^node/i.test(zk[0].split("\t")[5] ?? ""), true)
+    if (lebt(w1.pid)) { try { process.kill(w1.pid) } catch { /* schon weg */ } }
+    const w2 = wegwerfen("mo173-wegwerf-2")
+    stopp(w2.pid, w2.ms, spurOrdner)
+    p.gleich("P7 Spur nicht beschreibbar (Pfad ist ein Ordner): der Kill laeuft trotzdem", await totNach(w2.pid), true)
+    if (lebt(w2.pid)) { try { process.kill(w2.pid) } catch { /* schon weg */ } }
   }
 
   // Nachlese: ein Laeufer, der selbst getoetet wurde, laesst Kopien und
@@ -356,6 +526,7 @@ try {
   p.gleich("runner: no local limit table and no grenzeFuer left",
     /const GRENZE_SATZ\b|grenzeFuer/.test(quelle), false)
 } finally {
+  if (SPUR_VORHER === undefined) delete process.env.BENEOS_KINDLAUF_SPUR; else process.env.BENEOS_KINDLAUF_SPUR = SPUR_VORHER
   rmSync(ordner, { recursive: true, force: true })
 }
 
