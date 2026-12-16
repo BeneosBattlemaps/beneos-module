@@ -5,7 +5,7 @@ import { BeneosInfoBox } from "./beneos_info_box.js"
 import { BeneosAnalytics } from "./beneos_analytics.js"
 import { pactFelder, pactSchritt } from "./pact-wahl.mjs"
 import { anmeldenMitKennung, mitFaehig } from "./cloud-login-kennung.mjs"
-import { anfrageAbruf, anfrageStufe, ausgangNachPruefung, htmlSicher, pruefAbruf, pruefenMitRueckfrage } from "./cloud-login-code.mjs"
+import { anfrageAbruf, anfrageStufe, anmeldenMitKontoadresse, ausgangNachPruefung, htmlSicher, pruefAbruf, pruefenMitRueckfrage } from "./cloud-login-code.mjs"
 import { anmeldeAnfrage, foundryManagerAnfrage } from "./cloud-v2/anmelde-anfrage.mjs"
 import { normalizeEmbeddedItems } from "./cloud-v2/beneos-ability-icons.mjs"
 import { packNeedsV14Migration, migrateActorForV14 } from "./cloud-v2/beneos-v14-scene-migration.mjs"
@@ -1244,7 +1244,8 @@ export class BeneosCloudLogin extends FormApplication {
     // code, so the one retry with a fresh id still has a valid code.
     // tick-T-050: an unknown address answers new_account and keeps the code; after
     // "create" the same code goes again with confirmCreate=1.
-    const sende = async (kennung, mitBestaetigung) => {
+    // tick-T-151: built per address and code, so the account-email step reuses it.
+    const sendeFuer = (email, code) => async (kennung, mitBestaetigung) => {
       const verify = pruefAbruf(BeneosUtility.cloudBase(), email, code, kennung, mitBestaetigung)
       const resp = await fetch(verify.url, verify.init)
       game.beneos?.cloud?.markServerStatus?.(resp, null)
@@ -1254,6 +1255,7 @@ export class BeneosCloudLogin extends FormApplication {
       }
       return resp.json()
     }
+    const sende = sendeFuer(email, code)
     try {
       const { daten: data, kennung, wahl } = await pruefenMitRueckfrage(sende, userId, () => foundry.utils.randomID(32), () => this.confirmNewAccountDialog(email), confirmed)
       const ausgang = ausgangNachPruefung(data, wahl)
@@ -1263,6 +1265,10 @@ export class BeneosCloudLogin extends FormApplication {
         // Remember the verified address (this machine only) for next time.
         this.rememberLoginEmail(email)
         this.pollForAccess(kennung)
+      } else if (ausgang === "kontoadresse") {
+        // tick-T-151: not the account's own address. The server already sent a
+        // code to the account email; ask for that email and code, never request.
+        await this.anmeldenMitKontoCode(sendeFuer, kennung, data)
       } else {
         // MO-049: the server consumes the code before it creates the account and binds
         // this world, so a failure there must not read "invalid code". The machine field
@@ -1275,6 +1281,78 @@ export class BeneosCloudLogin extends FormApplication {
       console.error("BENEOS Cloud OTP verify error:", err)
       ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.LoginServerOffline"))
     }
+  }
+
+  /********************************************************************************** */
+  // tick-T-151: the server refused the address with patreon-email-mismatch and sent a
+  // code to the account's own email, which the answer does not name. The customer
+  // types that email and code here. No code is requested in this step: a request
+  // for the account email would replace the code the server just sent.
+  // `sendeFuer(email, code)` builds the verify call of connectWithCode.
+  async anmeldenMitKontoCode(sendeFuer, kennung, abgelehnt) {
+    const pruefe = (mail, kode, k) => pruefenMitRueckfrage(sendeFuer(mail, kode), k, () => foundry.utils.randomID(32), () => this.confirmNewAccountDialog(mail), false)
+    const r = await anmeldenMitKontoadresse(pruefe, () => this.kontoCodeDialog(), kennung)
+    if (r.status === "geschlossen") {
+      ui.notifications.warn(game.i18n.localize(otpFehlerSchluessel(abgelehnt)))
+      return
+    }
+    if (r.status === "erschoepft") {
+      ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.SignInFailed"))
+      return
+    }
+    const ausgang = ausgangNachPruefung(r.daten, r.wahl)
+    if (ausgang === "http" || ausgang === "still") return
+    if (ausgang === "zurueck") return this.loginRequest(null, r.email)
+    if (ausgang === "anmelden") {
+      this.rememberLoginEmail(r.email)
+      this.pollForAccess(r.kennung)
+      return
+    }
+    console.warn(`BENEOS Cloud | account code refused (${r.daten?.code || "no code"}): ${r.daten?.information || "no detail"}`)
+    ui.notifications.error(game.i18n.localize(otpFehlerSchluessel(r.daten)))
+  }
+
+  /********************************************************************************** */
+  // tick-T-151: asks for the account email and the code the server sent there.
+  // Returns { email, code } or null (closed). A second round shows the same hint
+  // with empty fields.
+  async kontoCodeDialog() {
+    const content = `<section class="bc-login-form">
+      <p class="bc-login-form__hint">${game.i18n.localize("BENEOS.Cloud.AccountCode.Hint")}</p>
+      <div class="bc-login-form__field">
+        <label for="bc-account-email" class="bc-login-form__label">${game.i18n.localize("BENEOS.Cloud.AccountCode.EmailLabel")}</label>
+        <input type="email" id="bc-account-email" name="accountEmail" autocomplete="email" class="bc-login-form__input" />
+      </div>
+      <div class="bc-login-form__field">
+        <label for="bc-account-code" class="bc-login-form__label">${game.i18n.localize("BENEOS.Cloud.AccountCode.CodeLabel")}</label>
+        <input type="text" id="bc-account-code" name="accountCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="bc-login-form__input" />
+      </div>
+    </section>`
+    let result = null
+    try {
+      result = await foundry.applications.api.DialogV2.wait({
+        window: { title: game.i18n.localize("BENEOS.Cloud.AccountCode.Title") },
+        classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        content,
+        rejectClose: false,
+        buttons: [{
+          action: "submit",
+          label: game.i18n.localize("BENEOS.Cloud.AccountCode.Submit"),
+          default: true,
+          callback: (event, button) => ({
+            email: button.form.elements.accountEmail?.value ?? "",
+            code: button.form.elements.accountCode?.value ?? "",
+          })
+        }, {
+          action: "cancel",
+          label: game.i18n.localize("BENEOS.Cloud.Login.Cancel"),
+          callback: () => null
+        }]
+      })
+    } catch (_e) {
+      result = null
+    }
+    return (result && typeof result === "object") ? result : null
   }
 
   /********************************************************************************** */

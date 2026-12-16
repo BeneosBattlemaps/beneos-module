@@ -27,14 +27,19 @@
 const CODE_INVALID = "BENEOS.Cloud.Notification.CodeInvalid"
 const NICHT_VERBUNDEN = "BENEOS.Cloud.Notification.CodeAcceptedNotConnected"
 const FEHLGESCHLAGEN = "BENEOS.Cloud.Notification.SignInFailed"
+const KONTOADRESSE = "BENEOS.Cloud.Notification.AccountEmailCodeSent"
 
 // INTENTIONAL-SPECIAL-CASE: die code-Werte setzt foundry-otp-verify.php im
 // beneos-cloud-server (clou-T-513). "code-invalid" fehlt hier mit Absicht,
 // es faellt auf den Rueckfall CodeInvalid.
+// "patreon-email-mismatch" (cloud-server tick-T-139/T-152, Modul tick-T-151):
+// connectWithCode oeffnet dafuer den Schritt Kontoadresse und Code; dieser
+// Hinweis gilt, wenn der Kunde den Schritt schliesst.
 const SCHLUESSEL = new Map([
   ["account-create-failed", NICHT_VERBUNDEN],
   ["bind-failed", NICHT_VERBUNDEN],
   ["missing-parameters", FEHLGESCHLAGEN],
+  ["patreon-email-mismatch", KONTOADRESSE],
 ])
 
 /**

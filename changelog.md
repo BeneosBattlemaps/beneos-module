@@ -14,6 +14,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: After you sign in to Beneos Cloud during a session, a world with streaming turned on now streams maps right away instead of after the next reload.
 - Fixed: Deleting a roll table in the asset repair window now shows a proper confirmation message instead of a raw text key.
 - Fixed: The Creature Codex no longer shows the same spell twice, and no longer lists spells that the casting ability keeps out of the spellbook.
+- Fixed: Signing in to Beneos Cloud with an email that is not confirmed for your account no longer reads "Invalid or expired code". You are told that a code went to your account email, and you can enter that email and the code right away.
 
 ### 14.5.0-beta.13 # 2026-12-05
 
