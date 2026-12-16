@@ -2458,6 +2458,8 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "「{name}」未保留：瀏覽器已沒有儲存空間。請先釋出硬碟空間，再試一次。",
   "BENEOS.Stream.Offline.KeepFailedDenied": "「{name}」未保留：你的帳號沒有這張地圖所有檔案的權限。",
   "BENEOS.Stream.Offline.KeepFailedNotSaved": "「{name}」未保留：無法儲存這個世界的離線地圖清單。請再試一次。",
+  "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "無法將「{name}」移出離線使用：無法儲存這個世界的離線地圖清單。這張地圖仍可離線使用。",
+  "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "有 {n} 張地圖無法移除：無法儲存這個世界的離線地圖清單。它們仍可離線使用。",
   "BENEOS.Stream.Offline.QuotaExceeded": "「{name}」需要 {needs} MB，但離線配額只剩 {free} MB。請先移除其他地圖。",
   "BENEOS.Stream.Offline.QuotaFull": "離線儲存空間已滿。請先移除一張地圖，再保留其他地圖。",
   "BENEOS.Stream.Offline.FolderTitle": "要將此資料夾保留為離線嗎？",

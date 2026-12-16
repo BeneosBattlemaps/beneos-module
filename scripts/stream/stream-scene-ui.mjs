@@ -370,8 +370,19 @@ async function ordnerFreigeben(szenen, { titelSchluessel, titelErsatz } = {}) {
   if (!bestaetigt) return
 
   const b = await szenenLoesen(szenen)
-  ui.notifications?.info(formatiere("BENEOS.Stream.Offline.ReleaseFolderDone", { n: b.geloest },
-    "{n} maps were removed and stream again."))
+  // Nur, wenn etwas geloest wurde. Scheitert das Speichern fuer alle Karten,
+  // stuende sonst "0 maps were removed" als Erfolg neben der Warnung.
+  if (b.geloest > 0) {
+    ui.notifications?.info(formatiere("BENEOS.Stream.Offline.ReleaseFolderDone", { n: b.geloest },
+      "{n} maps were removed and stream again."))
+  }
+  // Karten, die bleiben, weil das Verzeichnis der Welt nicht gespeichert
+  // werden konnte. Ohne diesen Satz stuende nur die kleinere Zahl da, und der
+  // Spielleiter haette keinen Grund dafuer (MO-164).
+  if (b.nichtGespeichert > 0) {
+    ui.notifications?.warn(formatiere("BENEOS.Stream.Offline.ReleaseFolderNotSaved", { n: b.nichtGespeichert },
+      "{n} maps could not be removed: the world's list of offline maps could not be saved. They stay available offline."))
+  }
 }
 
 /**

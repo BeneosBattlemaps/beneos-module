@@ -617,4 +617,210 @@ abschnitt("MO-163: der Ordnerdialog nennt den Grund")
     JSON.stringify([["BENEOS.Stream.Offline.KeepFailedNotSaved", "BENEOS.Stream.Offline.FolderPartial"], ["BENEOS.Stream.Offline.FolderPartial"]]))
 }
 
+abschnitt("MO-164: Speichern scheitert beim Loesen")
+{
+  // Kann die Welt ihr Offline-Verzeichnis nicht speichern, bleibt alles, wie
+  // es war: die Karte bleibt zugesagt, ihre Dateien gehalten, und das Tor
+  // wird nicht gefragt. Erst speichern, dann freigeben. Dasselbe gilt fuer
+  // das Loesen eines ganzen Release, fuer den Verfall und fuer den
+  // Gemeinschaftsvorrat. Die Gegenwerte ohne Wurf stehen in der Probe ihres
+  // roten Falls.
+  const { offlineGehalten } = await import("./stream-fetch.mjs")
+  const { releaseLoesen, vorratVerfallen } = await import("./stream-offline.mjs")
+  const R = "beneos_bm_0001"
+  const datei = (k) => `${BASIS}/a/${SCHLUESSEL}/${R}/4k/${k}.webp`
+  const GETEILT = `${BASIS}/a/${SCHLUESSEL}/${R}/4k/map_assets/nur-k1.webp`
+  const karte = (k, extra = {}) => ({ release: R, variant: "4k", karte: k, name: k, urls: [datei(k)], bytes: 10, geteilt: [], ...extra })
+  const torAlles = () => netz((adresse) => {
+    if (adresse.startsWith(`${BASIS}/offline/`)) return json(200, { ok: true })
+    if (adresse.startsWith(`${BASIS}/a/`)) return new Response("bild", { status: 200 })
+    return undefined
+  })
+  const freigaben = () => nimmAbrufe().filter((a) => a.adresse.startsWith(`${BASIS}/offline/`) && a.adresse.endsWith("/release")).length
+  const gehalten = (u) => offlineGehalten([u])
+  const altSet = game.settings.set
+  const sperre = (name) => {
+    game.settings.set = async function (modul, n, wert) {
+      if (n === name) throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  const frisch = async (...karten) => {
+    game.settings.set = altSet
+    ablage.clear()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+    torAlles()
+    for (const k of karten) await karteZusagen(k)
+    nimmAbrufe()
+  }
+  try {
+    // (a), (b): eine Karte loesen.
+    await frisch(karte("k1"))
+    const gut = await versuche(() => karteLoesen(R, "4k", "k1"))
+    const gutFrei = freigaben()
+    const gutGehalten = await gehalten(datei("k1"))
+    await frisch(karte("k1"))
+    sperre("beneos-stream-offline-held")
+    const r = await versuche(() => karteLoesen(R, "4k", "k1"))
+    const rFrei = freigaben()
+    game.settings.set = altSet
+    gleich("(a) Loesen, Speichern scheitert: kein ok, grund nicht-gespeichert (ohne Wurf: ok)",
+      JSON.stringify([r?.ok, r?.grund, gut?.ok]), JSON.stringify([false, "nicht-gespeichert", true]))
+    gleich("(b) Loesen, Speichern scheitert: die Datei bleibt gehalten, das Tor wird nicht gefragt (ohne Wurf: frei, eine Freigabe)",
+      JSON.stringify([await gehalten(datei("k1")), rFrei, gutGehalten, gutFrei]), JSON.stringify([true, 0, false, 1]))
+
+    // (d): ein ganzes Release mit zwei Karten loesen.
+    await frisch(karte("k1"), karte("k2"))
+    const gutR = await versuche(() => releaseLoesen(R, "4k"))
+    await frisch(karte("k1"), karte("k2"))
+    sperre("beneos-stream-offline-held")
+    const rR = await versuche(() => releaseLoesen(R, "4k"))
+    const rRFrei = freigaben()
+    game.settings.set = altSet
+    gleich("(d) Release loesen, Speichern scheitert: kein ok, beide Karten gehalten, kein Torruf (ohne Wurf: zwei geloest)",
+      JSON.stringify([rR?.ok, rR?.grund, await gehalten(datei("k1")), await gehalten(datei("k2")), rRFrei, gutR?.geloest]),
+      JSON.stringify([false, "nicht-gespeichert", true, true, 0, 2]))
+
+    // (e): der Verfall mit einer gemieteten (k1) und einer gekauften Karte (k2).
+    const gekauft = async () => {
+      const held = structuredClone(game.settings.get("beneos-module", "beneos-stream-offline-held") || {})
+      held[`${R}|4k|k2`].permanent = true
+      await game.settings.set("beneos-module", "beneos-stream-offline-held", held)
+    }
+    await frisch(karte("k1"), karte("k2"))
+    await gekauft()
+    const gutV = await versuche(() => vorratVerfallen())
+    await frisch(karte("k1"), karte("k2"))
+    await gekauft()
+    sperre("beneos-stream-offline-held")
+    const v = await versuche(() => vorratVerfallen())
+    game.settings.set = altSet
+    gleich("(e) Verfall, Speichern scheitert: nichts gefallen, grund nicht-gespeichert, die gemietete Karte gehalten (ohne Wurf: eine gefallen, eine behalten)",
+      JSON.stringify([v?.gefallen, v?.grund, await gehalten(datei("k1")), gutV?.gefallen, gutV?.behalten]),
+      JSON.stringify([0, "nicht-gespeichert", true, 1, 1]))
+
+    // (e2): alle Karten gekauft, es faellt nichts, das Speichern scheitert.
+    const allesGekauft = async () => {
+      const held = structuredClone(game.settings.get("beneos-module", "beneos-stream-offline-held") || {})
+      for (const id of Object.keys(held)) held[id].permanent = true
+      await game.settings.set("beneos-module", "beneos-stream-offline-held", held)
+    }
+    await frisch(karte("k1"), karte("k2"))
+    await allesGekauft()
+    sperre("beneos-stream-offline-held")
+    const vg = await versuche(() => vorratVerfallen())
+    game.settings.set = altSet
+    gleich("(e2) Verfall, alles gekauft, Speichern scheitert: kein grund nicht-gespeichert, beide behalten",
+      JSON.stringify([vg?.gefallen, vg?.grund ?? null, vg?.behalten]),
+      JSON.stringify([0, null, 2]))
+
+    // (f): der Gemeinschaftsvorrat laesst sich nicht speichern, das Verzeichnis schon.
+    const mitSymbol = () => karte("k1", { geteilt: [{ url: GETEILT, bytes: 5 }] })
+    await frisch(mitSymbol())
+    await versuche(() => karteLoesen(R, "4k", "k1"))
+    const gutSymbol = await gehalten(GETEILT)
+    await frisch(mitSymbol())
+    const vorher = await gehalten(GETEILT)
+    sperre("beneos-stream-offline-shared")
+    await versuche(() => karteLoesen(R, "4k", "k1"))
+    game.settings.set = altSet
+    gleich("(f) Gemeinschaftsvorrat nicht speicherbar: die geteilte Datei bleibt gehalten (vorher gehalten, ohne Wurf frei)",
+      JSON.stringify([await gehalten(GETEILT), vorher, gutSymbol]), JSON.stringify([true, true, false]))
+  } finally {
+    game.settings.set = altSet
+    ablage.clear()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  }
+}
+
+abschnitt("MO-164: Ordnerdialog, Offline-Fenster und Zaehler nennen das gescheiterte Speichern")
+{
+  // Die drei Aufrufer von `karteLoesen` woertlich geschnitten, wie (k) oben:
+  // der Block nach `szenenLoesen` im Ordnerdialog, `_onRelease` des
+  // Offline-Fensters und `szenenLoesen` selbst. Ihre freien Namen sind
+  // Attrappen; `formatiere` und `game.i18n.format` geben den Schluessel
+  // zurueck. Der Gegenwert ohne gescheitertes Speichern steht je in der
+  // Probe des roten Falls.
+  const { readFileSync } = await import("node:fs")
+  const lies = (datei) => readFileSync(new URL(`./${datei}`, import.meta.url), "utf8")
+  const melder = () => {
+    const raus = []
+    return { raus, ui: { notifications: { warn: (m) => raus.push(m), info: (m) => raus.push(m), error: (m) => raus.push(m) }, scenes: null, nav: null } }
+  }
+
+  // (i) Ordnerdialog.
+  const U = lies("stream-scene-ui.mjs")
+  const KOPF_I = "  const b = await szenenLoesen(szenen)\n"
+  const startI = U.indexOf(KOPF_I) + KOPF_I.length
+  const blockI = U.indexOf(KOPF_I) >= 0 ? U.slice(startI, U.indexOf("\n}\n", startI)) : ""
+  const fahreOrdner = (b) => {
+    const { raus, ui } = melder()
+    new Function("ui", "formatiere", "b", blockI)(ui, (k) => k, b)
+    return raus
+  }
+  gleich("(i) Ordner loesen, eine Karte nicht gespeichert: ReleaseFolderNotSaved nach ReleaseFolderDone (alle geloest: nur ReleaseFolderDone)",
+    JSON.stringify([fahreOrdner({ gesamt: 2, geloest: 1, nichtGespeichert: 1 }), fahreOrdner({ gesamt: 2, geloest: 2, nichtGespeichert: 0 })]),
+    JSON.stringify([["BENEOS.Stream.Offline.ReleaseFolderDone", "BENEOS.Stream.Offline.ReleaseFolderNotSaved"], ["BENEOS.Stream.Offline.ReleaseFolderDone"]]))
+  gleich("(i2) Ordner loesen, alle nicht gespeichert: nur ReleaseFolderNotSaved, keine Erfolgsmeldung mit 0",
+    JSON.stringify(fahreOrdner({ gesamt: 2, geloest: 0, nichtGespeichert: 2 })),
+    JSON.stringify(["BENEOS.Stream.Offline.ReleaseFolderNotSaved"]))
+
+  // (n) Deinstallierer: der try-Block um releaseLoesen woertlich geschnitten,
+  // `this` als Attrappe mit fail statt der privaten Methode.
+  const DI = readFileSync(new URL("../cloud-v2/beneos-native-uninstaller.mjs", import.meta.url), "utf8")
+  const KOPF_N = "    try {\n      const geloest = await releaseLoesen(this.releaseDir, this.variant)\n"
+  const startN = DI.indexOf(KOPF_N)
+  const endeN = startN >= 0 ? DI.indexOf("catch (err) { this.#fail(\"releaseLoesen\", err) }", startN) : -1
+  const blockN = endeN >= 0 ? DI.slice(startN, DI.indexOf("\n", endeN)) : ""
+  const fahreDeinstall = async (ergebnis) => {
+    const fehler = []
+    const self = { label: "R", releaseDir: "r", variant: "4k", fail: (schritt) => fehler.push(schritt) }
+    const koerper = blockN.replaceAll("this.#fail(", "self.fail(").replaceAll("this.", "self.")
+    await new Function("releaseLoesen", "self", "console", `return (async () => {\n${koerper}\n})()`)(
+      async () => ergebnis, self, { log() {}, warn() {} })
+    return fehler
+  }
+  gleich("(n) Deinstallieren, Speichern scheitert: releaseLoesen steht in den Fehlern (geloest: keine Fehler)",
+    JSON.stringify([blockN.length > 0, await fahreDeinstall({ ok: false, grund: "nicht-gespeichert", geloest: 0, bytes: 0, beimTor: 0 }),
+      await fahreDeinstall({ ok: true, geloest: 1, bytes: 1048576, beimTor: 1 })]),
+    JSON.stringify([true, ["releaseLoesen"], []]))
+
+  // (j) Offline-Fenster.
+  const W = lies("stream-offline-window.mjs")
+  const KOPF_J = "  static async _onRelease(event, target) {"
+  const startJ = W.indexOf(KOPF_J)
+  const blockJ = startJ >= 0 ? W.slice(startJ, W.indexOf("\n  }\n", startJ) + 4).replace(KOPF_J, "async function _onRelease(event, target) {") : ""
+  const fahreFenster = async (ergebnis) => {
+    const { raus, ui } = melder()
+    const gezogen = []
+    const fn = new Function("karteLoesen", "ziehKarteNach", "ui", "alleKarten", "game", `${blockJ}\nreturn _onRelease`)(
+      async () => ergebnis, async (k) => { gezogen.push(k.karte) }, ui,
+      () => [{ release: "r", variant: "4K", karte: "k1", name: "Keller" }],
+      { i18n: { format: (k, d) => `${k}:${d?.name}`, localize: (k) => k } })
+    await fn.call({ render: () => "render" }, {}, { dataset: { release: "r", variant: "4k", karte: "k1" } })
+    return { raus, gezogen }
+  }
+  gleich("(j) Offline-Fenster, Speichern scheitert: ReleaseFailedNotSaved mit dem Kartennamen, nichts nachgezogen (geloest: nachgezogen, keine Warnung)",
+    JSON.stringify([await fahreFenster({ ok: false, grund: "nicht-gespeichert" }), await fahreFenster({ ok: true })]),
+    JSON.stringify([{ raus: ["BENEOS.Stream.Offline.ReleaseFailedNotSaved:Keller"], gezogen: [] }, { raus: [], gezogen: ["k1"] }]))
+
+  // (m) Der Zaehler in `szenenLoesen`.
+  const Q = lies("stream-offline.mjs")
+  const KOPF_M = "export async function szenenLoesen(szenen) {"
+  const startM = Q.indexOf(KOPF_M)
+  const blockM = startM >= 0 ? Q.slice(startM, Q.indexOf("\n}\n", startM) + 2).replace(/^export /, "") : ""
+  const fahreSzenen = async (antworten) => {
+    const gezogen = []
+    const fn = new Function("szenenVorschau", "karteLoesen", "ziehKarteNach", "ui", `${blockM}\nreturn szenenLoesen`)(
+      async () => ({ karten: [{ release: "r", variant: "4k", karte: "k1", zugesagt: true }, { release: "r", variant: "4k", karte: "k2", zugesagt: true }] }),
+      async (r, v, k) => antworten[k], async (k) => { gezogen.push(k.karte) }, { scenes: null, nav: null })
+    return { r: await fn([]), gezogen }
+  }
+  gleich("(m) szenenLoesen zaehlt nichtGespeichert und zieht nur die geloeste nach (beide geloest: null, beide nachgezogen)",
+    JSON.stringify([await fahreSzenen({ k1: { ok: true }, k2: { ok: false, grund: "nicht-gespeichert" } }), await fahreSzenen({ k1: { ok: true }, k2: { ok: true } })]),
+    JSON.stringify([{ r: { gesamt: 2, geloest: 1, nichtGespeichert: 1 }, gezogen: ["k1"] }, { r: { gesamt: 2, geloest: 2, nichtGespeichert: 0 }, gezogen: ["k1", "k2"] }]))
+}
+
 ende()

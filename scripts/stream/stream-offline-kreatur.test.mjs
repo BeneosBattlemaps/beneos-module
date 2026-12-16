@@ -477,4 +477,83 @@ abschnitt("MO-163: was eine Karte offline mitnimmt, kommt aus der ersten Ebene i
   }
 }
 
+abschnitt("MO-164: Speichern scheitert beim Loesen einer Szene und beim Verfall")
+{
+  // (g) `schalteKarte` auf eine zugesagte Karte: scheitert das Speichern,
+  // meldet sie ReleaseFailedNotSaved und nicht Released. (h) `beimWeltstart`
+  // mit abgelaufener Frist: scheitert das Speichern, faellt nichts, der Bericht
+  // traegt `verfallGescheitert`, die Pruefung laeuft, und das Protokoll sagt
+  // nicht "nichts verfallen". `game.scenes` bekommt ein `get` wie in MO-163 (e);
+  // `offline-last-seen` liegt weiter zurueck als VERFALL_TAGE, und `berechtigt`
+  // ist false, sonst setzte `berechtigungGesehen` die Frist frisch. Die
+  // Gegenwerte ohne Wurf stehen in der Probe ihres roten Falls.
+  const { meldungen } = await import("../../tools/lib/foundry-attrappe.mjs")
+  const szenen = game.scenes
+  szenen.get = (id) => szenen.find((s) => s.id === id)
+  const altSet = game.settings.set
+  const sperre = () => {
+    game.settings.set = async function (modul, n, wert) {
+      if (n === "beneos-stream-offline-held") throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  const zuruecksetzen = async () => {
+    game.settings.set = altSet
+    ablage.clear()
+    indexVergessen?.()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  }
+  const loeseMeldung = (liste) => liste.map((m) => m.text).filter((t) => t.startsWith("BENEOS.Stream.Offline.Released") || t.startsWith("BENEOS.Stream.Offline.ReleaseFailed"))
+  const protokoll = async (fn) => {
+    const zeilen = []
+    const altLog = console.log, altWarn = console.warn
+    console.log = (...a) => zeilen.push(a.map(String).join(" "))
+    console.warn = (...a) => zeilen.push(a.map(String).join(" "))
+    try { return { wert: await fn(), zeilen } } finally { console.log = altLog; console.warn = altWarn }
+  }
+  try {
+    // (g)
+    await zuruecksetzen()
+    await versuche(() => o.schalteKarte("s5"))
+    meldungen.length = 0
+    const gut = await versuche(() => o.schalteKarte("s5"))
+    const gutMeldung = loeseMeldung(meldungen)
+    await zuruecksetzen()
+    await versuche(() => o.schalteKarte("s5"))
+    meldungen.length = 0
+    sperre()
+    const r = await versuche(() => o.schalteKarte("s5"))
+    game.settings.set = altSet
+    gleich("(g) Loesen ueber den Rechtsklick, Speichern scheitert: ReleaseFailedNotSaved statt Released (ohne Wurf: Released)",
+      JSON.stringify([r?.ok, loeseMeldung(meldungen), gut?.ok, gutMeldung]),
+      JSON.stringify([false, ["BENEOS.Stream.Offline.ReleaseFailedNotSaved"], true, ["BENEOS.Stream.Offline.Released"]]))
+
+    // (h)
+    const ALT = Date.now() - (o.VERFALL_TAGE + 2) * 24 * 60 * 60 * 1000
+    const vorbereiten = async () => {
+      await zuruecksetzen()
+      await versuche(() => o.schalteKarte("s5"))
+      await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", ALT)
+      await game.settings.set("beneos-module", "beneos-stream-offline-warnungen", 0)
+    }
+    await vorbereiten()
+    const gutW = await protokoll(() => versuche(() => o.beimWeltstart({ berechtigt: false })))
+    await vorbereiten()
+    sperre()
+    const w = await protokoll(() => versuche(() => o.beimWeltstart({ berechtigt: false })))
+    game.settings.set = altSet
+    const neueZeile = w.zeilen.some((z) => z.includes("Offline-Vorrat sollte verfallen, das Verzeichnis liess sich nicht speichern"))
+    const alteZeile = w.zeilen.some((z) => z.includes("nichts verfallen"))
+    gleich("(h) Weltstart nach Fristablauf, Speichern scheitert: verfallGescheitert, kein verfallen, Pruefung gelaufen, neue Logzeile statt \"nichts verfallen\" (ohne Wurf: eine Karte verfallen)",
+      JSON.stringify([w.wert?.verfallGescheitert, w.wert?.verfallen, Boolean(w.wert?.stand), neueZeile, alteZeile, gutW.wert?.verfallen]),
+      JSON.stringify([true, undefined, true, true, false, 1]))
+  } finally {
+    game.settings.set = altSet
+    delete szenen.get
+    await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", 0)
+    await zuruecksetzen()
+  }
+}
+
 ende()
