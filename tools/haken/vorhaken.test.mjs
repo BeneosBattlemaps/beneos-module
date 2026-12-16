@@ -167,6 +167,14 @@ function baum() {
   const env = { ...process.env, GIT_DIR, GIT_WORK_TREE: wt, GIT_INDEX_FILE: join(wegwerf("vorhaken-ix-"), "index"), BENEOS_HAKEN_ZEIT: "aus" }
   const git = (args, input) => execFileSync("git", args, { env, cwd: wt, encoding: "utf8", input })
   git(["read-tree", "HEAD"])
+  // Seit MO-136 faehrt der Kern jeden Satz aus einer Kopie des Index. Ein Stub
+  // nur auf der Platte liefe dort nicht; es liefe der echte Satz aus HEAD.
+  // Nur Pfade, die HEAD kennt: eine Datei nur auf der Platte (etwa mitten in
+  // einem Merge) fehlt in der Kopie ohnehin, und ein --add machte sie zu einem
+  // neuen Satz ohne Eintrag in der Lesemenge.
+  const stubBlob = git(["hash-object", "-w", "--stdin"], STUB).trim()
+  const inHead = new Set(git(["ls-files", "-z"]).split("\0"))
+  for (const p of stubs) if (inHead.has(p)) git(["update-index", "--cacheinfo", `100644,${stubBlob},${p}`])
   return { wt, env, git, stubs }
 }
 
@@ -230,10 +238,28 @@ async function fahreHaken(b) {
   return { doppelnamen: urteil(r.aus, WAECHTER.doppelnamen), v15: urteil(r.aus, WAECHTER.v15), aus: r.aus, rc: r.rc }
 }
 
-async function haken({ index, platte, skip = false }) {
+/**
+ * Traegt PROBE in der vorgemerkten Karte bei jedem gemessenen Satz ein, der
+ * scripts/ auflistet. Seit MO-136 misst der Haken auch die Benches unter
+ * fahre_weich wirksam nach; wer jede Datei unter scripts/ liest (doppelnamen,
+ * v15-globale, kompendium-riegel), liest die neue Probe, und das ist Wachstum,
+ * bis `lesemenge.mjs --schreiben --nur` nachgezogen ist. Der Test zieht hier
+ * nach, wie ein Entwickler es vor dem Commit taete.
+ */
+function karteMitProbe(b) {
+  const DATEI = "tools/haken/lesemenge.json"
+  const k = JSON.parse(b.git(["show", `:${DATEI}`]))
+  for (const e of Object.values(k.saetze ?? {})) {
+    if (!e.unbestimmt && e.lesemenge?.includes("scripts/")) e.lesemenge = [...new Set([...e.lesemenge, PROBE])].sort()
+  }
+  merke(b, DATEI, `${JSON.stringify(k, null, 1)}\n`)
+}
+
+async function haken({ index, platte, skip = false, nachgezogen = true }) {
   const b = baum()
   merkeBenches(b)
   merke(b, PROBE, { fehler: FEHLER, sauber: SAUBER, kaputt: KAPUTT }[index])
+  if (nachgezogen) karteMitProbe(b)
   // skip-worktree: committet wird der Indexinhalt, checkout-index ueberspringt
   // ihn aber ohne --ignore-skip-worktree-bits (Kalt-Review zu stre-T-157).
   if (skip) b.git(["update-index", "--skip-worktree", "--", PROBE])
@@ -366,6 +392,9 @@ const [rFahre, rWerte] = await Promise.all([
   hakenSatz("scripts/creature-installer/anker.test.mjs", roterSatz(["  ROT  frueh-fahre"])),
   hakenSatz("tools/haken/vorhaken.test.mjs", roterSatz(["  FAIL frueh-werte", "FAIL bench-form", ...VIELE])),
 ])
+// Gegenprobe zu karteMitProbe (MO-136): ohne den Eintrag ist die neue Probe
+// Wachstum, und der Haken nennt den Befehl zum Nachziehen.
+const fOhne = await haken({ index: "sauber", platte: "sauber", nachgezogen: false })
 const struktur = baum()
 const menge = (r) => r.aus.split("\n").map((z) => z.trim()).filter(Boolean)
 
@@ -410,6 +439,10 @@ p.gleich("der echte Haken fragt waehle vor anker und cloud-login-kennung",
     .filter((s) => !HAKENTEXT.includes(`if waehle "${s}"; then`)).join(", "), "")
 p.gleich("im Lauf der Kopie waehlt der Kern nach Lesemenge und misst nach",
   f2.aus.includes("pre-commit: Lesemenge nachgemessen ueber") && !f2.aus.includes("Lesemenge nicht auswertbar"), true)
+p.gleich("Gegenprobe: neue Datei unter scripts/ ohne nachgezogene Karte: Haken endet rot", fOhne.rc, 1)
+p.gleich("Gegenprobe: die Nachmessung nennt die Benches und den Befehl zum Nachziehen",
+  /Lesemenge gewachsen, nachziehen mit: node tools\/haken\/lesemenge\.mjs --schreiben --nur .*tools\/doppelnamen-bench\/bench\.mjs/.test(fOhne.aus)
+    && fOhne.aus.includes(`liest mehr als eingetragen: ${PROBE}`), true)
 p.gleich("im Lauf der Kopie faehrt modul die Doppelnamenwache", f2.doppelnamen, "ok")
 p.gleich("der echte Haken faehrt jeden Pflichtsatz per Namen",
   PFLICHT.filter((s) => !GERUFEN.includes(s)).join(", "), "")

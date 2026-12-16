@@ -272,10 +272,10 @@ fi
 # Pruefung; das gibt es auf stream-beta nicht, und der Kern gehoert nicht zu
 # dieser Domaene. Die Sammlung der Streamsaetze oben liest nur `scripts/`.
 #
-# GEGEN DEN INDEX, nicht gegen den Arbeitsbaum: `fahre_weich` legt die
-# vorgemerkte Fassung von `tools` und `lang` in eine Kopie und faehrt die
-# Pruefung dort. Eine halb vorgemerkte Sprachdatei wird also so geprueft, wie
-# sie committet wird.
+# GEGEN DEN INDEX, nicht gegen den Arbeitsbaum: seit MO-136 faehrt der Kern
+# jeden Satz in einer Kopie des ganzen Index, `fahre_weich` also auch. Eine
+# halb vorgemerkte Sprachdatei wird so geprueft, wie sie committet wird. Das
+# `lang` hinter dem Namen ist nur noch Doku (pre-commit, vor fahre_weich).
 #
 # DIE ROT-ZEILEN ZUERST. Das Ende der Ausgabe ist das TAP von node:test ohne
 # einen Dateinamen. Die Pruefung schreibt vorher je Abweichung eine Zeile

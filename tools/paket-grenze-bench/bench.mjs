@@ -33,17 +33,41 @@
  * weites Muster auffaellt, bevor es dem Kunden die Anleitung wegnimmt.
  *
  * Laeuft ohne Netz, ohne Foundry, ohne Abhaengigkeiten. Gemessen 0,4 Sekunden,
- * fast alles Node-Start. Er braucht ein Git-Repositorium und schweigt
- * freundlich, wo keines ist.
+ * fast alles Node-Start. Er braucht ein Git-Repositorium; ohne eines endet er
+ * mit 2, nicht gemessen.
+ *
+ * WELCHES REPOSITORIUM (MO-136). Zuerst das eigene: ist WURZEL selbst die
+ * Wurzel eines Repos (Arbeitsbaum, die Kopie mit eigenem `git init` in
+ * tools/bench-sabotagen.mjs), gilt es mit der Umgebung des Aufrufers. Sonst
+ * laeuft der Stand in einer Indexkopie ohne `.git` (Haken, Sabotagebank,
+ * `lesemenge.mjs --schreiben`): VORHAKEN_GIT_DIR nennt das Repositorium,
+ * VORHAKEN_GIT_INDEX den Index des Commits. Bis MO-136 schwieg der Stand ohne
+ * Repo mit Austritt 0 und waere in der Indexkopie des Hakens stumm gruen
+ * gewesen.
  */
 
 import { execFileSync } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const HIER = dirname(fileURLToPath(import.meta.url))
 const WURZEL = resolve(HIER, "..", "..")
+
+const echt = (p) => {
+  try { const r = realpathSync(p); return process.platform === "win32" ? r.toLowerCase() : r } catch { return null }
+}
+const EIGENES = (() => {
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: WURZEL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+  } catch { return null }
+})()
+let UMGEBUNG = process.env
+if (!(EIGENES && echt(EIGENES) === echt(WURZEL)) && process.env.VORHAKEN_GIT_DIR) {
+  UMGEBUNG = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")))
+  UMGEBUNG.GIT_DIR = process.env.VORHAKEN_GIT_DIR
+  if (process.env.VORHAKEN_GIT_INDEX) UMGEBUNG.GIT_INDEX_FILE = process.env.VORHAKEN_GIT_INDEX
+}
 
 let gruen = 0
 let rot = 0
@@ -61,6 +85,7 @@ function wahr(name, bedingung, zusatz) {
 function git(...args) {
   return execFileSync("git", args, {
     cwd: WURZEL,
+    env: UMGEBUNG,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   })
@@ -80,9 +105,9 @@ try {
   }
   BAUM = git("write-tree").trim()
 } catch (e) {
-  console.log("paket-grenze-bench: kein Git-Baum lesbar, der Stand schweigt.")
+  console.log("paket-grenze-bench: kein Git-Baum lesbar, NICHT GEMESSEN (weder eigenes Repo noch VORHAKEN_GIT_DIR).")
   console.log(`  Grund: ${String(e.message || e).split("\n")[0]}`)
-  process.exit(0)
+  process.exit(2)
 }
 
 /* Die Dateiliste des Archivs, einmal geholt.
@@ -94,6 +119,7 @@ try {
 function archivPfade(baum) {
   const roh = execFileSync("git", ["archive", "--format=tar", baum], {
     cwd: WURZEL,
+    env: UMGEBUNG,
     maxBuffer: 512 * 1024 * 1024,
   })
   const pfade = []

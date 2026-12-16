@@ -30,6 +30,12 @@
  *     liest dessen Pfade, nicht unsere; sie fehlen in der Lesemenge. Unser
  *     git-dir, unser common-dir und ein Arbeitsbaum in der Wurzel zaehlen
  *     weiter. Ohne bekannte Orte bleibt jedes GIT_DIR streng im Repo.
+ *   Indexkopie (MO-136). Der Haken faehrt jeden Satz und --schreiben misst
+ *     ihn in einer vollen Kopie des Index. Eine unverfolgte Vorzugsdatei
+ *     (cfg.local.json) verdeckt eine vorgemerkte kaputte cfg.json nicht mehr.
+ *     Ein Satz sieht dort kein .git und kein GIT_*, dafuer VORHAKEN_GIT_DIR,
+ *     VORHAKEN_GIT_INDEX und BENEOS_PROGRAMMING. paket-grenze-bench endet
+ *     ohne Repo mit 2 statt still mit 0.
  *   Neuer Satz. Ohne Eintrag laeuft er und der Haken ist rot.
  *   Sperrklinken. Ein zusaetzlicher unbestimmter Satz und ein zusaetzlicher
  *     Satz mit Sabotagelaeufer machen den Haken rot und nennen den Satz;
@@ -87,7 +93,8 @@ const wegwerf = (name) => { const o = mkdtempSync(path.join(tmpdir(), `lm-test-$
 
 // ------------------------------------------------------------ Wegwerf-Repo --
 //   tools/x.test.mjs   liest daten/a.txt (benannter Import) und lokal.txt (unverfolgt, wenn da)
-//   tools/u.test.mjs   startet `git status` im Repo: unbestimmt, alter Ausloeser daten/u.txt
+//   tools/u.test.mjs   startet `git status` mit GIT_DIR=VORHAKEN_GIT_DIR (die Indexkopie
+//                      traegt kein .git, MO-136): unbestimmt, alter Ausloeser daten/u.txt
 //   tools/z.test.mjs   Austritt 2: unbestimmt
 const X_SATZ = `import { existsSync, readFileSync } from "node:fs"
 readFileSync("daten/a.txt", "utf8")
@@ -114,10 +121,10 @@ function bauRepo() {
   const r = wegwerf("repo")
   git(r, "init", "-q", "-b", "stream-beta")
   // kindlauf.mjs traegt die Zeitgrenze von --schreiben (stre-T-798).
-  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs"]) schreib(r, p, ausIndex(p))
+  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs", "tools/lib/programmierordner.mjs"]) schreib(r, p, ausIndex(p))
   schreib(r, "tools/haken/wachen/probe.sh", WAECHTER + WACHE)
   schreib(r, "tools/x.test.mjs", X_SATZ)
-  schreib(r, "tools/u.test.mjs", `import { execFileSync } from "node:child_process"\nexecFileSync("git", ["status", "--porcelain"])\n`)
+  schreib(r, "tools/u.test.mjs", `import { execFileSync } from "node:child_process"\nexecFileSync("git", ["status", "--porcelain"], { env: { ...process.env, GIT_DIR: process.env.VORHAKEN_GIT_DIR } })\n`)
   schreib(r, "tools/z.test.mjs", `console.log("ohne Foundry nicht messbar")\nprocess.exit(2)\n`)
   schreib(r, "daten/a.txt", "a\n")
   schreib(r, "daten/c.txt", "c\n")
@@ -125,22 +132,29 @@ function bauRepo() {
   schreib(r, "fremd/b.txt", "b\n")
   git(r, "add", "--", "tools", "daten", "fremd")
   git(r, "commit", "-q", "--no-verify", "-m", "basis")
-  // Unverfolgt, aber von x gelesen: steht in der Lesemenge (Kalt-Review MO-086).
+  // Unverfolgt, x fragt per existsSync danach: steht in der Lesemenge
+  // (Kalt-Review MO-086). Seit MO-136 misst --schreiben in einer Kopie des
+  // Index, dort fehlt sie; die Abwesenheitsprobe zaehlt trotzdem.
   schreib(r, "lokal.txt", "lokal\n")
   return { r, ...karteSchreiben(r) }
 }
 /** Misst die Karte im Wegwerf-Repo und committet sie. */
-function karteSchreiben(r) {
+function karteSchreiben(r, basis = env) {
   // Unter einer aeusseren Spur, wie im Haken: lesemenge.mjs setzt fuer jeden
   // gemessenen Satz eine eigene Spurdatei, und die aeussere darf sie nicht
   // ueberschreiben (sonst bliebe jede Lesemenge leer).
   const s = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben"], {
     cwd: r, encoding: "utf8",
-    env: { ...env, NODE_OPTIONS: `--import="${pathToFileURL(path.join(r, "tools/haken/lesespur.mjs")).href}"`, LESESPUR_AUS: path.join(r, "..", `${path.basename(r)}-aussen.jsonl`) },
+    env: { ...basis, NODE_OPTIONS: `--import="${pathToFileURL(path.join(r, "tools/haken/lesespur.mjs")).href}"`, LESESPUR_AUS: path.join(r, "..", `${path.basename(r)}-aussen.jsonl`) },
   })
   rmSync(path.join(r, "..", `${path.basename(r)}-aussen.jsonl`), { force: true })
-  git(r, "add", "--", "tools/haken/lesemenge.json")
-  git(r, "commit", "-q", "--no-verify", "-m", "karte")
+  // Verweigert --schreiben die Karte (ein Satz rot), gibt es nichts vorzumerken.
+  // Ohne diese Weiche warf git add, und der Block endete in seiner Sammelprobe
+  // statt in der Probe, die den Austritt prueft (K1 MO-136, L143 bis L146).
+  if (existsSync(path.join(r, "tools/haken/lesemenge.json"))) {
+    git(r, "add", "--", "tools/haken/lesemenge.json")
+    git(r, "commit", "-q", "--no-verify", "-m", "karte")
+  }
   return { schreibRc: s.status, schreibAus: `${s.stdout}${s.stderr}` }
 }
 
@@ -298,7 +312,7 @@ t.abschnitt("Status: Auflistung und Inhalt durch den echten Kern (MO-087)")
 try {
   const r = wegwerf("status")
   git(r, "init", "-q", "-b", "stream-beta")
-  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs"]) schreib(r, p, ausIndex(p))
+  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs", "tools/lib/programmierordner.mjs"]) schreib(r, p, ausIndex(p))
   const WACHE_STATUS = `${WAECHTER}${["l", "k", "w", "o", "t"].map((n) => `if waehle "tools/${n}.test.mjs"; then
   fahre "tools/${n}.test.mjs" "satz-${n}"
 fi
@@ -392,7 +406,7 @@ rmSync(ziel, { recursive: true, force: true })
   t.gleich("nach --nur: A walk/neu.txt mit Karte, der Haken ist gruen", nachgezogen.rc === 0 ? 0 : nachgezogen.aus.slice(-400), 0)
 
   const fremd = nur("tools/gibt-es-nicht.test.mjs")
-  t.gleich("--nur mit unbekanntem Satz: Austritt 64 mit Meldung", fremd.rc === 64 && fremd.aus.includes("kein Satz: tools/gibt-es-nicht.test.mjs"), true)
+  t.gleich("--nur mit unbekanntem Satz: Austritt 64 mit Meldung", fremd.rc === 64 && fremd.aus.includes("kein Satz im Index: tools/gibt-es-nicht.test.mjs"), true)
   const leer = nur()
   t.gleich("--nur ohne Satz: Austritt 64", leer.rc, 64)
   rmSync(path.join(r, "tools/haken/lesemenge.json"))
@@ -400,29 +414,15 @@ rmSync(ziel, { recursive: true, force: true })
   t.gleich("--nur ohne Karte: Austritt 1 mit Meldung", ohneKarte.status === 1 && `${ohneKarte.stderr}`.includes("--nur braucht eine lesbare"), true)
   git(r, "reset", "-q", "--hard", "HEAD")
 
-  // Nachpruefung B5: gemessen wird die Platte, der Commit traegt den Index.
-  const karteHead = lies(r, "tools/haken/lesemenge.json")
+  // MO-136: gemessen wird die Kopie des Index. Die Wache "Platte weicht vom
+  // Index ab" aus MO-087 (Nachpruefung B5) ist mit ihren vier Proben
+  // entfallen: Kopie gleich Index. An ihrer Stelle haelt dieser Wert fest, dass
+  // die Platte nicht zaehlt: walk/a.txt nur auf der Platte geloescht, w misst
+  // sie trotzdem, denn der Index traegt sie.
   rmSync(path.join(r, "walk/a.txt"))
-  const abw = nur("tools/w.test.mjs")
-  t.gleich("--nur bei unvorgemerktem Loeschen unter walk/: Austritt 1 mit Meldung",
-    abw.rc === 1 && abw.aus.includes("Platte weicht vom Index ab: walk/a.txt") && abw.karte === karteHead ? 0 : abw.aus.slice(-300), 0)
-  git(r, "reset", "-q", "--hard", "HEAD")
-  schreib(r, "liste/a.txt", "a-unvorgemerkt\n")
-  const mOk = nur("tools/l.test.mjs")
-  t.gleich("Gegenwert: unvorgemerkte M an liste/a.txt bei --nur tools/l.test.mjs: Austritt 0", mOk.rc === 0 ? 0 : mOk.aus.slice(-300), 0)
-  git(r, "reset", "-q", "--hard", "HEAD")
-  // Nachpruefung 2, Befund 2: auch ohne --nur, und die Satzdatei selbst zaehlt.
-  const satzNurPlatte = () => schreib(r, "tools/w.test.mjs", `// nur auf der Platte\n${lies(r, "tools/w.test.mjs")}`)
-  satzNurPlatte()
-  const vollAbw = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
-  const vollAus = `${vollAbw.stdout ?? ""}${vollAbw.stderr ?? ""}`
-  t.gleich("volles --schreiben bei Satzdatei nur auf der Platte geaendert: Austritt 1, Karte unveraendert",
-    vollAbw.status === 1 && vollAus.includes("Platte weicht vom Index ab: tools/w.test.mjs") && lies(r, "tools/haken/lesemenge.json") === karteHead ? 0 : vollAus.slice(-300), 0)
-  git(r, "reset", "-q", "--hard", "HEAD")
-  satzNurPlatte()
-  const satzAbw = nur("tools/w.test.mjs")
-  t.gleich("--nur bei Satzdatei nur auf der Platte geaendert: Austritt 1 mit Meldung",
-    satzAbw.rc === 1 && satzAbw.aus.includes("Platte weicht vom Index ab: tools/w.test.mjs") && satzAbw.karte === karteHead ? 0 : satzAbw.aus.slice(-300), 0)
+  const nurPlatte = nur("tools/w.test.mjs")
+  t.gleich("--nur bei walk/a.txt nur auf der Platte geloescht: Austritt 0, w traegt weiter walk/a.txt (gemessen am Index)",
+    nurPlatte.rc === 0 && JSON.parse(nurPlatte.karte).saetze["tools/w.test.mjs"]?.lesemenge?.includes("walk/a.txt") ? 0 : nurPlatte.aus.slice(-300), 0)
   git(r, "reset", "-q", "--hard", "HEAD")
   const pn = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--pruefen", "--nur", "tools/w.test.mjs"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
   t.gleich("--pruefen --nur: Austritt 64", pn.status, 64)
@@ -432,6 +432,8 @@ rmSync(ziel, { recursive: true, force: true })
   // Satz fehlte; --nur misst ihn allein und traegt ihn ein.
   schreib(r, "tools/n.test.mjs", `import { readFileSync } from "node:fs"\nreadFileSync("daten/eigen.txt", "utf8")\n`)
   schreib(r, "tools/haken/wachen/probe.sh", `${WACHE_STATUS}if waehle "tools/n.test.mjs"; then\n  fahre "tools/n.test.mjs" "satz-n"\nfi\n`)
+  // Gemessen wird der Index (MO-136): der neue Satz und seine Wache sind vorgemerkt.
+  git(r, "add", "--", "tools/n.test.mjs", "tools/haken/wachen/probe.sh")
   const nn = nur("tools/n.test.mjs")
   t.gleich("--nur fuer den neuen Satz n: Austritt 0", nn.rc === 0 ? 0 : nn.aus.slice(-300), 0)
   t.gleich("--nur fuer den neuen Satz n: Eintrag daten/eigen.txt", JSON.stringify(JSON.parse(nn.karte).saetze["tools/n.test.mjs"]?.lesemenge), JSON.stringify(["daten/eigen.txt"]))
@@ -451,6 +453,107 @@ rmSync(ziel, { recursive: true, force: true })
   t.gleich("Status: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
 }
 
+// --------------------------------------------- Indexkopie (MO-136) --
+// Bis MO-136 fuhr der Haken `fahre` und `spur_node` im Arbeitsbaum, und
+// --schreiben mass dort. Ein Satz, der cfg.local.json bevorzugt, wenn sie da
+// ist, sah die unverfolgte Datei: Lesemenge nur cfg.local.json, eine
+// vorgemerkte kaputte cfg.json waehlte ihn nicht, und gefahren war er gruen.
+//   tools/v.test.mjs   liest cfg.local.json, wenn da, sonst cfg.json
+//   tools/e.test.mjs   prueft die Umgebung, die satz_node einem Satz gibt
+const V_SATZ = `import { existsSync, readFileSync } from "node:fs"
+const datei = existsSync("cfg.local.json") ? "cfg.local.json" : "cfg.json"
+JSON.parse(readFileSync(datei, "utf8"))
+console.log("  ok   " + datei + " ist gueltig")
+`
+// Die Werte werden verglichen, nicht nur ihr Dasein (Kalt-Review MO-136): die
+// Erwartung kommt ueber ERWARTET_*, die kein GIT_-Praefix tragen und deshalb
+// beim Satz ankommen. Fehlt sie, ist der Satz rot.
+const E_SATZ = `import { existsSync, realpathSync } from "node:fs"
+const fremd = Object.keys(process.env).filter((k) => k.startsWith("GIT_"))
+const gleich = (ist, soll) => {
+  try { return Boolean(ist && soll) && realpathSync.native(ist) === realpathSync.native(soll) } catch { return false }
+}
+const pruef = (name, soll) => gleich(process.env[name], process.env[soll]) ? "" : name + " ist " + (process.env[name] || "leer") + ", erwartet " + (process.env[soll] || "keine Erwartung")
+const befund = [
+  existsSync(".git") ? "cwd traegt .git" : "",
+  existsSync("cfg.local.json") ? "unverfolgte cfg.local.json liegt im cwd" : "",
+  pruef("VORHAKEN_GIT_DIR", "ERWARTET_GIT_DIR"),
+  pruef("VORHAKEN_GIT_INDEX", "ERWARTET_GIT_INDEX"),
+  pruef("BENEOS_PROGRAMMING", "ERWARTET_PROGRAMMIERORDNER"),
+  fremd.length ? "GIT_* geerbt: " + fremd.join(",") : "",
+].filter(Boolean)
+console.log(befund.length ? "  ROT  Umgebung: " + befund.join("; ") : "  ok   Umgebung")
+process.exit(befund.length ? 1 : 0)
+`
+t.abschnitt("Indexkopie: unverfolgte Vorzugsdatei und Umgebung (MO-136)")
+try {
+  const r = wegwerf("idx")
+  git(r, "init", "-q", "-b", "stream-beta")
+  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs", "tools/lib/programmierordner.mjs"]) schreib(r, p, ausIndex(p))
+  schreib(r, "tools/haken/wachen/probe.sh", `${WAECHTER}${["v", "e"].map((n) => `if waehle "tools/${n}.test.mjs"; then\n  fahre "tools/${n}.test.mjs" "satz-${n}"\nfi\n`).join("")}`)
+  schreib(r, "tools/v.test.mjs", V_SATZ)
+  schreib(r, "tools/e.test.mjs", E_SATZ)
+  schreib(r, "cfg.json", `{"a": 1}\n`)
+  git(r, "add", "--", "tools", "cfg.json")
+  git(r, "commit", "-q", "--no-verify", "-m", "basis")
+  schreib(r, "cfg.local.json", `{"lokal": true}\n`)
+  // Ohne BENEOS_PROGRAMMING: --schreiben muss den Programmierordner selbst
+  // herleiten (satzUmgebung), sonst ist e schon beim Messen rot.
+  // Erwartet ist der Elternordner des Wegwerf-Repos (zweimal dirname auf das
+  // common-dir r/.git), dazu dessen git-dir und Index.
+  const { BENEOS_PROGRAMMING: _bp, ...ohneOrdner } = env
+  const erwartet = { ...ohneOrdner, ERWARTET_GIT_DIR: path.join(r, ".git"), ERWARTET_GIT_INDEX: path.join(r, ".git", "index"), ERWARTET_PROGRAMMIERORDNER: path.dirname(r) }
+  const { schreibRc, schreibAus } = karteSchreiben(r, erwartet)
+  const karte = existsSync(path.join(r, "tools/haken/lesemenge.json")) ? JSON.parse(lies(r, "tools/haken/lesemenge.json")).saetze : {}
+  t.gleich("Indexkopie: --schreiben endet mit 0 (e ist auch beim Messen gruen)", schreibRc === 0 ? 0 : `${schreibRc}: ${schreibAus.slice(-300)}`, 0)
+  t.gleich("v traegt cfg.json und die Abwesenheitsprobe cfg.local.json (gemessen ohne die unverfolgte Datei)",
+    JSON.stringify(karte["tools/v.test.mjs"]?.lesemenge), JSON.stringify(["cfg.json", "cfg.local.json"]))
+
+  const kaputt = (() => { schreib(r, "cfg.json", "{kaputt\n"); git(r, "add", "--", "cfg.json"); return haken(r) })()
+  t.gleich("kaputte cfg.json vorgemerkt, gueltige cfg.local.json unverfolgt: v laeuft und der Haken ist rot",
+    kaputt.rc === 1 && kaputt.aus.includes("pre-commit: ROT  satz-v") ? 0 : kaputt.aus.slice(-400), 0)
+  const heil = (() => { schreib(r, "cfg.json", `{"a": 2}\n`); git(r, "add", "--", "cfg.json"); return haken(r) })()
+  t.gleich("Gegenwert: gueltige cfg.json vorgemerkt: v laeuft und der Haken ist gruen",
+    heil.rc === 0 && heil.aus.includes("pre-commit: ok  satz-v") ? 0 : heil.aus.slice(-400), 0)
+
+  // Die Umgebung: ein GIT_* des Hakens darf nicht ankommen, BENEOS_PROGRAMMING
+  // setzt der Haken selbst, wenn es fehlt.
+  schreib(r, "tools/e.test.mjs", `// vorgemerkt, damit e laeuft\n${E_SATZ}`)
+  git(r, "add", "--", "tools/e.test.mjs")
+  const u = spawnSync("sh", ["tools/haken/pre-commit"], { cwd: r, env: { ...erwartet, GIT_PROBE_MO136: "1" }, encoding: "utf8", timeout: 300000 })
+  git(r, "reset", "-q", "--hard", "HEAD")
+  const uAus = `${u.stdout ?? ""}${u.stderr ?? ""}`
+  t.gleich("satz_node: e laeuft in der Kopie ohne .git, ohne cfg.local.json, ohne GIT_*, mit VORHAKEN_GIT_DIR, VORHAKEN_GIT_INDEX und BENEOS_PROGRAMMING",
+    u.status === 0 && uAus.includes("pre-commit: ok  satz-e") ? 0 : uAus.slice(-500), 0)
+} catch (e) {
+  t.gleich("Indexkopie: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// paket-grenze-bench schwieg ohne Repo mit Austritt 0; in der Indexkopie des
+// Hakens waere sie stumm gruen gewesen (MO-136).
+t.abschnitt("paket-grenze-bench: ohne Repo nicht gemessen (MO-136)")
+try {
+  const ohneVorhaken = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("VORHAKEN_")))
+  const BENCH = "tools/paket-grenze-bench/bench.mjs"
+  const o = wegwerf("paket")
+  schreib(o, BENCH, ausIndex(BENCH))
+  const a = spawnSync(process.execPath, [BENCH], { cwd: o, env: ohneVorhaken, encoding: "utf8" })
+  const aAus = `${a.stdout ?? ""}${a.stderr ?? ""}`
+  t.gleich("ohne Repo und ohne VORHAKEN_GIT_DIR: Austritt 2 mit NICHT GEMESSEN", a.status === 2 && aAus.includes("NICHT GEMESSEN") ? 0 : `${a.status}: ${aAus.slice(-200)}`, 0)
+  const repo = wegwerf("paket-repo")
+  git(repo, "init", "-q")
+  // Die Bench liest .gitattributes aus dem vorgemerkten Baum; ohne sie bricht sie ab.
+  schreib(repo, "module.json", "{}\n")
+  schreib(repo, ".gitattributes", "*.test.mjs export-ignore\n")
+  git(repo, "add", "--", "module.json", ".gitattributes")
+  const b = spawnSync(process.execPath, [BENCH], { cwd: o, env: { ...ohneVorhaken, VORHAKEN_GIT_DIR: path.join(repo, ".git") }, encoding: "utf8" })
+  const bAus = `${b.stdout ?? ""}${b.stderr ?? ""}`
+  t.gleich("Gegenwert: mit VORHAKEN_GIT_DIR auf ein Repo misst sie bis zur Summenzeile",
+    !bAus.includes("kein Git-Baum lesbar") && /paket-grenze-bench: \d+ gruen, \d+ rot/.test(bAus) ? 0 : `${b.status}: ${bAus.slice(-200)}`, 0)
+} catch (e) {
+  t.gleich("paket-grenze-bench: Wegwerf-Ordner laufen ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
 // Nachpruefung B1: tools/regression.mjs urteilt mit derselben Deckung.
 {
   const aufrufe = [...ausIndex("tools/regression.mjs").matchAll(/\babgleich\(([^()]+)\)/g)].map((m) => m[1].split(",").length)
@@ -466,7 +569,7 @@ t.abschnitt("Zeitgrenze von --schreiben")
 try {
   const r = wegwerf("zeit")
   git(r, "init", "-q", "-b", "stream-beta")
-  for (const p of ["tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs"]) schreib(r, p, ausIndex(p))
+  for (const p of ["tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs", "tools/lib/programmierordner.mjs"]) schreib(r, p, ausIndex(p))
   schreib(r, "tools/haken/wachen/probe.sh", `if waehle "tools/langsam.test.mjs"; then\n  fahre "tools/langsam.test.mjs" "satz-langsam"\nfi\n`)
   schreib(r, "tools/langsam.test.mjs", `await new Promise((ok) => setTimeout(ok, 6000))\n`)
   git(r, "add", "--", "tools")
@@ -749,7 +852,7 @@ try {
   t.gleich("(j) gitfile .git des verlinkten Baums als GIT_DIR zaehlt",
     menge(baum, show(fremd, { gitDir: path.join(baum, ".git") }), orteBaum), X)
   // Im verlinkten Baum liegen git-dir und common-dir ausserhalb der Wurzel: nur hier
-  // traegt der Vergleich "unter einem Ort", nicht schon innen(wurzel) (K2-Befund S2179).
+  // traegt der Vergleich "unter einem Ort", nicht schon innen(wurzel) (K2-Befund zur Sabotage L132).
   t.gleich("(i) verlinkter Baum: GIT_INDEX_FILE im git-dir des Baums, ausserhalb der Wurzel: zaehlt",
     menge(baum, show(fremd, { gitDir: path.join(fremd, ".git"), gitIndexFile: path.join(baumGit, "index") }), orteBaum), X)
   t.gleich("(i) verlinkter Baum: GIT_OBJECT_DIRECTORY im common-dir, ausserhalb der Wurzel: zaehlt",
