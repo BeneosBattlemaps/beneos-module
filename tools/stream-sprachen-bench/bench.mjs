@@ -36,7 +36,7 @@
 
 import { readFileSync, readdirSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
+import { dirname, join, relative } from "node:path"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WURZEL = join(HERE, "..", "..")
@@ -849,11 +849,14 @@ const PLATZHALTER_FORMEN = [
 ]
 
 /*
- * Die Mindestzahlen sind GEMESSEN am 08.11.2026 und stehen als Schranke nach
- * unten. Ohne sie waere der Satz auch gruen, wenn das Muster nichts mehr
- * findet, und das ist von einer sauberen Datei nicht zu unterscheiden.
+ * JEDE FORM HAT EIN GROBES GEGENMUSTER, und es ist die Referenz fuer ihre
+ * Schranke nach unten (MO-156). Ohne Schranke waere der Satz auch gruen, wenn
+ * das Muster nichts mehr findet, und das ist von einer sauberen Datei nicht
+ * zu unterscheiden. Das grobe Muster nimmt jedes Zeichen ausser Klammer,
+ * Prozent und Leerraum zwischen die Zeichen, das feine nur einen Namen;
+ * jeder Wert, den das feine trifft, trifft also auch das grobe.
  */
-const PLATZHALTER_MIND = { geschweift: 198, prozent: 6 }
+const PLATZHALTER_GROB = { geschweift: /\{[^{}\s]+\}/, prozent: /%[^%\s]+%/ }
 
 /*
  * UND DIE SCHRANKE BRAUCHT IHRE EIGENE PROBE, denn eine Zahl, die im Rumpf
@@ -866,14 +869,49 @@ const PLATZHALTER_MIND = { geschweift: 198, prozent: 6 }
  * DENSELBEN. Wer ihn aufweicht, macht damit die Gegenprobe rot, und die
  * entsteht an einer anderen Stelle als der Satz.
  *
- * GEPRUEFT WIRD EIN ABSTAND UND KEINE GLEICHHEIT. Eine Schranke, die der
- * gefundenen Zahl gleichen muesste, waere bei jedem neuen Textbaustein rot,
- * also eine Dauer-Rotmeldung. Gefordert ist die Haelfte: eine Schranke unter
- * der Haelfte des Bestands sagt nichts mehr, eine darueber faengt jeden
- * Einbruch, der mehr als die Haelfte wegnimmt.
+ * DIE SCHRANKE IST KEINE GEMERKTE ZAHL MEHR, SONDERN EINE REGEL (MO-156,
+ * 15.12.2026). Bis dahin standen die Mindestzahlen als Messung vom 08. und
+ * 09.11.2026 im Code, und die Probe "streng genug" verlangte mind >=
+ * floor(ist/2). Waechst der Bestand auf mehr als das Doppelte, wird sie rot,
+ * ohne dass etwas kaputt ist: am 14.12.2026 stand javascript bei 478 gegen
+ * 239, und zwei neue Aufrufe haetten den Merge angehalten. Jede gemerkte Zahl
+ * laeuft frueher oder spaeter an diese Kante.
+ *
+ * Jetzt bekommt jede Zahl im selben Lauf eine REFERENZ aus einem zweiten,
+ * unabhaengigen Zaehlweg: eigene Dateiliste, eigenes grobes Muster. Die
+ * Referenz waechst mit dem Bestand, und niemand zieht beim Merge etwas nach.
+ * Gefordert sind zwei Seiten:
+ *   - ist <= Referenz: der Zaehlweg ist so gebaut, dass er jede Stelle des
+ *     Sammlers auch findet (Begruendung je Zahl am Satz). Mehr als die
+ *     Referenz heisst, der Sammler zaehlt etwas, das es nicht gibt.
+ *   - ist >= ceil(Quote * Referenz). Die Quote folgt der gemessenen Quote
+ *     ihrer Zahl, mit Abstand: am 15.12.2026 lagen dateien, javascript,
+ *     handlebars, geschweift und prozent bei 0,96 bis 1,00, dafuer gilt
+ *     QUOTE_ENG 0,85; ein Sammler, der ein Viertel seiner Stellen verliert,
+ *     wird rot. Nur die geprueften Schluessel liegen bei 0,86 (190 von 220),
+ *     weil ein Teil der Sollschluessel keinen erkannten Aufrufer hat; fuer sie
+ *     gilt QUOTE_WEIT 0,6, und eine Halbierung faellt trotzdem. Eine einzige
+ *     Quote fuer alle haette jede Zahl auf die schwaechste gesenkt und Verluste
+ *     bis 40 % durchgelassen (Kalt-Review MO-156, handlebars 549 von 786 gruen).
+ *
+ * DIE BEWUSSTE GRENZE: eine Aenderung, die Sammler UND Referenz zugleich
+ * halbiert, faengt die Regel nicht, denn dann stimmt die Quote wieder. Beide
+ * Wege lesen eigene Dateilisten mit eigenem Code und eigenen Mustern; sie
+ * zugleich und gleich stark zu verderben ist ein gezielter Doppelfehler, und
+ * dagegen schuetzt die Durchsicht des Diffs. Geteilt sind nur die Eingaben
+ * QUELLORDNER und QUELLENDUNGEN (Sammler und Gegenzaehlung) und en.json:
+ * ein Ordner, der aus QUELLORDNER faellt, senkt beide Seiten gleich und
+ * bleibt gruen. Die Referenz der geprueften Schluessel ist deshalb das grobe
+ * Gegenmuster ueber en.json und nicht die Sollmenge aus `sollNamen`, die im
+ * selben Code entsteht wie die geprueften. Dieselbe Grenze benennt die
+ * Klammer um den Paarzaehler weiter unten.
  */
-function mindTraegt(mind, gefunden) {
-  return mind > 0 && gefunden > 0 && mind >= Math.floor(gefunden / 2)
+const QUOTE_ENG = 0.85
+const QUOTE_WEIT = 0.6
+
+function schrankeTraegt(ist, referenz, quote = QUOTE_ENG) {
+  return referenz > 0 && ist <= referenz
+    && ist >= Math.ceil(quote * referenz)
 }
 
 function platzhalterVon(text, muster) {
@@ -920,9 +958,9 @@ ok(`die Formenliste nennt genau ${2} Platzhalterformen`,
 ok("und zwar die geschweifte und die Prozentform",
   PLATZHALTER_FORMEN.map(([n]) => n).sort().join(",") === "geschweift,prozent",
   PLATZHALTER_FORMEN.map(([n]) => n).join(","))
-ok("jede Form hat ihre eigene Mindestzahl",
-  PLATZHALTER_FORMEN.every(([n]) => typeof PLATZHALTER_MIND[n] === "number"),
-  Object.keys(PLATZHALTER_MIND).join(","))
+ok("jede Form hat ihr eigenes grobes Gegenmuster",
+  PLATZHALTER_FORMEN.every(([n]) => PLATZHALTER_GROB[n] instanceof RegExp),
+  Object.keys(PLATZHALTER_GROB).join(","))
 
 let paareGesamt = 0
 for (const [formName, muster] of PLATZHALTER_FORMEN) {
@@ -934,18 +972,17 @@ for (const [formName, muster] of PLATZHALTER_FORMEN) {
     r.schlecht.length === 0,
     r.schlecht.slice(0, 5).join(" | "))
 
-  // Die Schranke nach unten. Ein Muster, das nichts mehr findet, ist von
-  // einer sauberen Datei nicht zu unterscheiden.
-  ok(`die Form "${formName}" findet noch mindestens `
-    + `${PLATZHALTER_MIND[formName]} Schluessel`,
-    r.soll.size >= PLATZHALTER_MIND[formName],
-    `gefunden: ${r.soll.size}`)
-
-  // Und die Schranke selbst ist nicht entwertet. Begruendung bei `mindTraegt`.
-  ok(`die Schranke der Form "${formName}" ist streng genug `
-    + `(${PLATZHALTER_MIND[formName]} gegen ${r.soll.size} gefundene)`,
-    mindTraegt(PLATZHALTER_MIND[formName], r.soll.size),
-    `eine Schranke unter der Haelfte des Bestands sagt nichts`)
+  // Die Schranke nach unten, als Regel gegen die Referenz des groben
+  // Gegenmusters. Begruendung und Grenze bei `schrankeTraegt`. Gemessen am
+  // 15.12.2026: geschweift 220 von 220, prozent 6 von 6 (Quote 1,00, weil
+  // heute kein Wert eine Klammer ohne Namensform traegt).
+  const ref5 = Object.values(en).filter((v) => typeof v === "string"
+    && PLATZHALTER_GROB[formName].test(v)).length
+  ok(`die Form "${formName}" findet ${r.soll.size} Schluessel, `
+    + `das grobe Gegenmuster ${ref5}`,
+    schrankeTraegt(r.soll.size, ref5),
+    `gefordert: hoechstens ${ref5} und mindestens `
+    + `${Math.ceil(QUOTE_ENG * ref5)}`)
 
   /*
    * DER PAARZAEHLER BRAUCHT EINE OBERGRENZE UND NICHT NUR EINE UNTERGRENZE,
@@ -1079,14 +1116,23 @@ ok(`die Schleife hat alle ${SPRACHEN_OHNE_EN} Uebersetzungen erreicht `
  * DIE VIERTE GEGENPROBE PRUEFT DIE RECHNUNG DER SCHRANKE, nicht ihre Zahl.
  * Sie steht hier und nicht in der Schleife, weil sie keine Sprachdatei
  * braucht; und sie benutzt DENSELBEN Helfer, den die Schleife benutzt. Wer ihn
- * aufweicht, macht genau diese drei Zeilen rot.
+ * aufweicht oder eine der beiden Quoten senkt, macht genau diese vier Zeilen
+ * rot. Die Zahlen 478 und 500 sind die Messung javascript vom 16.12.2026, 239
+ * ihre Haelfte; 190 von 220 die geprueften Schluessel, 110 der Einbruch, den
+ * der Kalt-Review mit einer gekuerzten Sollmenge erzeugt hat.
  */
-ok("die Schrankenrechnung weist eine entwertete Schranke ab",
-  !mindTraegt(0, 198) && !mindTraegt(5, 198) && !mindTraegt(98, 198))
-ok("und laesst eine strenge durch",
-  mindTraegt(198, 198) && mindTraegt(99, 198) && mindTraegt(198, 250))
-ok("und sie weist eine leere Grundmenge ab",
-  !mindTraegt(198, 0) && !mindTraegt(0, 0))
+ok("die Schrankenrechnung weist einen halbierten Bestand ab",
+  !schrankeTraegt(239, 500) && !schrankeTraegt(84, 100)
+  && !schrankeTraegt(0, 100) && !schrankeTraegt(59, 100, QUOTE_WEIT)
+  && !schrankeTraegt(110, 220, QUOTE_WEIT))
+ok("und laesst einen heilen durch",
+  schrankeTraegt(478, 500) && schrankeTraegt(100, 100)
+  && schrankeTraegt(85, 100) && schrankeTraegt(60, 100, QUOTE_WEIT)
+  && schrankeTraegt(190, 220, QUOTE_WEIT))
+ok("und sie weist mehr als die Referenz ab",
+  !schrankeTraegt(101, 100) && !schrankeTraegt(998, 500))
+ok("und sie weist eine leere Referenz ab",
+  !schrankeTraegt(0, 0) && !schrankeTraegt(5, 0))
 
 /* ----------- 6. Jeder Platzhalter wird von seinem Aufrufer gefuellt */
 
@@ -1209,6 +1255,63 @@ function aufrufeSammeln(texte) {
   return { gefuellt, offen, jeForm }
 }
 
+/*
+ * DIE GEGENZAEHLUNG, die Referenz fuer die Schranken dieses Abschnitts
+ * (MO-156). Sie teilt mit dem Sammler nur die Ordner und die Dateiendungen und
+ * sonst keinen Code: eigene Dateiliste ueber `readdirSync` mit `recursive`
+ * statt des handgeschriebenen Abstiegs, eigenes Lesen, eigene grobe Muster.
+ * Ein Fehler im Sammler trifft sie darum nicht mit.
+ *
+ * WARUM DER SAMMLER NIE UEBER DER REFERENZ LIEGT, je Zahl ein Satz:
+ *   - dateien: beide Wege laufen ueber dieselbe Platte mit denselben
+ *     Ausschluessen, die Referenz ist dieselbe Menge auf anderem Weg; gemessen
+ *     386 von 386 (Quote 1,00).
+ *   - javascript: das grobe Muster `("K", {` verlangt weder einen Aufrufnamen
+ *     vor der Klammer noch ein lesbares Objektliteral, findet also jede Stelle
+ *     des Sammlers und dazu solche, die er verwirft; gemessen 478 von 500
+ *     (Quote 0,96).
+ *   - handlebars: das grobe Muster `{{localize ` verlangt keinen Schluessel in
+ *     Anfuehrungszeichen und kein Ende `}}`; gemessen 752 von 786 (0,96).
+ *   Die Gegenzaehlung liest auch Kommentare und diese Datei selbst (sie liegt
+ *   unter tools/): jeder Kommentar mit einem der beiden groben Muster hebt die
+ *   Referenz um eins. Die Zahlen oben sind am 16.12.2026 mit diesem Kommentar
+ *   gemessen; sie wandern mit, die Regel nicht.
+ *
+ * KEIN GIT, und das ist eine Entscheidung und kein Versehen. Eine Dateiliste
+ * ueber `git ls-files` waere unabhaengiger, aber ein Fremdprozess macht den
+ * Satz in der Lesemenge unbestimmt (`tools/haken/lesemenge.mjs`, deren Zahl
+ * nur sinken darf), und `git ls-files` ohne `--others` kennt keine neue,
+ * noch nicht vorgemerkte Datei: dann laege der Sammler UEBER der Referenz,
+ * die Richtung waere fuer `dateien` umgekehrt, und ein neuer Test vor dem
+ * ersten `git add` machte die Bench rot.
+ */
+const GROB_JS = /\(\s*["'`][A-Za-z0-9_.]+["'`]\s*,\s*\{/g
+const GROB_HBS = /\{\{[#~]?\s*localize\s/g
+
+function gegenzaehlung(ordner) {
+  const ref = { dateien: 0, javascript: 0, handlebars: 0 }
+  for (const o of ordner) {
+    let eintraege
+    try {
+      eintraege = readdirSync(join(WURZEL, o),
+        { withFileTypes: true, recursive: true })
+    } catch { continue }
+    for (const e of eintraege) {
+      if (!e.isFile() || !QUELLENDUNGEN.some((x) => e.name.endsWith(x))) continue
+      // parentPath gibt es erst ab Node 20.12/18.20, davor heisst es path
+      // (gleicher Rueckfall wie tools/haken/lesemenge.mjs).
+      const voll = join(e.parentPath ?? e.path, e.name)
+      const teile = relative(WURZEL, voll).split(/[\\/]/)
+      if (teile.includes("node_modules") || teile.includes(".git")) continue
+      const text = readFileSync(voll, "utf8")
+      ref.dateien++
+      ref.javascript += (text.match(GROB_JS) || []).length
+      ref.handlebars += (text.match(GROB_HBS) || []).length
+    }
+  }
+  return ref
+}
+
 function sollNamen(quelle) {
   const soll = new Map()
   for (const [k, v] of Object.entries(quelle)) {
@@ -1244,14 +1347,12 @@ const soll6 = sollNamen(en)
 const r6 = ungefuellte(soll6, aufrufe, aufrufOffen)
 
 /*
- * Die Mindestzahlen sind GEMESSEN am 09.11.2026 und stehen als Schranke nach
- * unten, mit derselben Begruendung und demselben Helfer wie in Abschnitt 5:
- * ein Sammler, der nichts mehr findet, ist von einem sauberen Bestand nicht
- * zu unterscheiden, und eine Schranke im Rumpf ihres eigenen Satzes prueft
- * niemand.
+ * Die Schranken nach unten sind seit MO-156 eine Regel gegen die
+ * Gegenzaehlung und keine Messung vom 09.11.2026 mehr. Begruendung, Quote
+ * und Grenze bei `schrankeTraegt` in Abschnitt 5, die Richtung je Zahl bei
+ * `gegenzaehlung`.
  */
-const AUFRUF_MIND = { dateien: 223, javascript: 239, handlebars: 720,
-  geprueft: 166 }
+const referenz6 = gegenzaehlung(QUELLORDNER)
 
 ok(`die Formenliste nennt genau ${AUFRUFFORMEN.length} Aufrufformen`,
   AUFRUFFORMEN.length === 2, `gefunden: ${AUFRUFFORMEN.length}`)
@@ -1268,26 +1369,34 @@ ok(`kein Platzhalter bleibt unbefuellt `
   r6.schlecht.length === 0,
   r6.schlecht.slice(0, 5).join(" | "))
 
-ok(`der Sammler hat mindestens ${AUFRUF_MIND.dateien} Quelldateien gelesen`,
-  quellDateien.length >= AUFRUF_MIND.dateien, `${quellDateien.length}`)
-ok(`und die Schranke darauf ist streng genug`,
-  mindTraegt(AUFRUF_MIND.dateien, quellDateien.length),
-  `${AUFRUF_MIND.dateien} gegen ${quellDateien.length}`)
+ok(`der Sammler hat ${quellDateien.length} Quelldateien gelesen, `
+  + `die Gegenzaehlung ${referenz6.dateien}`,
+  schrankeTraegt(quellDateien.length, referenz6.dateien),
+  `gefordert: hoechstens ${referenz6.dateien} und mindestens `
+  + `${Math.ceil(QUOTE_ENG * referenz6.dateien)}`)
 
 for (const f of AUFRUFFORMEN) {
-  ok(`die Form "${f}" findet noch mindestens ${AUFRUF_MIND[f]} Aufrufstellen`,
-    jeForm[f] >= AUFRUF_MIND[f], `${jeForm[f]}`)
-  ok(`und die Schranke der Form "${f}" ist streng genug`,
-    mindTraegt(AUFRUF_MIND[f], jeForm[f]),
-    `${AUFRUF_MIND[f]} gegen ${jeForm[f]}`)
+  ok(`die Form "${f}" findet ${jeForm[f]} Aufrufstellen, `
+    + `die Gegenzaehlung ${referenz6[f]}`,
+    schrankeTraegt(jeForm[f], referenz6[f]),
+    `gefordert: hoechstens ${referenz6[f]} und mindestens `
+    + `${Math.ceil(QUOTE_ENG * referenz6[f])}`)
 }
 
-ok(`es werden noch mindestens ${AUFRUF_MIND.geprueft} Schluessel wirklich `
-  + "geprueft",
-  r6.geprueft >= AUFRUF_MIND.geprueft, `${r6.geprueft}`)
-ok("und die Schranke auf die geprueften Schluessel ist streng genug",
-  mindTraegt(AUFRUF_MIND.geprueft, r6.geprueft),
-  `${AUFRUF_MIND.geprueft} gegen ${r6.geprueft}`)
+// Die Referenz fuer die geprueften Schluessel ist NICHT die Sollmenge aus
+// `sollNamen`, denn die entsteht im selben Code wie die geprueften: ein
+// Fehler dort senkt beide gleich, und die Quote bleibt (Kalt-Review MO-156,
+// 110 von 133 gruen). Referenz ist das grobe geschweift-Gegenmuster ueber
+// en.json: geprueft ist Teilmenge der Sollmenge, die Sollmenge Teilmenge der
+// Grobtreffer, die obere Seite haelt also. Gemessen 190 von 220 (0,86), die
+// Quote ist darum QUOTE_WEIT.
+const referenzGeprueft = Object.values(en).filter((v) => typeof v === "string"
+  && PLATZHALTER_GROB.geschweift.test(v)).length
+ok(`es werden ${r6.geprueft} von ${soll6.size} Sollschluesseln wirklich `
+  + `geprueft, das grobe Gegenmuster ${referenzGeprueft}`,
+  schrankeTraegt(r6.geprueft, referenzGeprueft, QUOTE_WEIT),
+  `gefordert: hoechstens ${referenzGeprueft} und mindestens `
+  + `${Math.ceil(QUOTE_WEIT * referenzGeprueft)}`)
 
 /*
  * DIE DECKUNG WIRD GENANNT UND NICHT VERSCHWIEGEN. Von 198 Schluesseln mit
