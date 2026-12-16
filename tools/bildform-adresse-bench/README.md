@@ -49,6 +49,7 @@ einer kaputten Suche nicht zu unterscheiden.
 | E | `_beneosBildDatei()`, elf Fälle | **gefahren** |
 | F | die Draufsicht überspringt nicht | Quelltext |
 | G | die Gesamtmenge der Schreibstellen | Quelltext |
+| I | Fehlliste, Vorholen der Kreatur, Asset-Frist, Abbruch nach drei Fehlschlägen, keine Reparatur nach einem Abbruch | **gefahren** und Quelltext |
 
 Beide Helfer werden aus der Datei **geschnitten** und mit nachgebautem `fetch`
 und `File` wirklich gefahren. Ein `import` wäre falsch: die Datei ruft beim

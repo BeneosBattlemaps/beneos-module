@@ -385,7 +385,7 @@ fi
 if waehle "tools/bildform-adresse-bench/bench.mjs" scripts/beneos_cloud.js tools/bildform-adresse-bench
 then
   meld "pre-commit: Bildweg des Installers vorgemerkt, der Stand laeuft mit"
-  fahre "tools/bildform-adresse-bench/bench.mjs" "bildform-adresse-bench, 32 Saetze"
+  fahre "tools/bildform-adresse-bench/bench.mjs" "bildform-adresse-bench, 49 Saetze"
 fi
 
 # DER KOMPENDIUM-RIEGEL (stre-T-233). Pruefung beim Start und Installation
