@@ -15,6 +15,8 @@ All notable changes to this module will be documented in this file.
 - Fixed: Deleting a roll table in the asset repair window now shows a proper confirmation message instead of a raw text key.
 - Fixed: The Creature Codex no longer shows the same spell twice, and no longer lists spells that the casting ability keeps out of the spellbook.
 - Fixed: Signing in to Beneos Cloud with an email that is not confirmed for your account no longer reads "Invalid or expired code". You are told that a code went to your account email, and you can enter that email and the code right away.
+- Fixed: Keeping a map offline now reports an error when the world's list of offline maps could not be saved, instead of claiming the map is available offline.
+- Fixed: On scenes with several levels, the notice that a map is not part of your access now also appears when that map sits on a level other than the first.
 
 ### 14.5.0-beta.13 # 2026-12-05
 

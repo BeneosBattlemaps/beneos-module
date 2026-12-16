@@ -2457,6 +2457,7 @@
   "BENEOS.Stream.Offline.KeepFailed": "\"{name}\" não pôde ser baixada por completo e não foi mantida.",
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "\"{name}\" não foi mantida: seu navegador não tem mais espaço de armazenamento. Libere espaço no disco e tente novamente.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "\"{name}\" não foi mantida: sua conta não tem direito a todos os arquivos dela.",
+  "BENEOS.Stream.Offline.KeepFailedNotSaved": "\"{name}\" não foi mantida: não foi possível salvar a lista de mapas offline deste mundo. Tente de novo.",
   "BENEOS.Stream.Offline.QuotaExceeded": "\"{name}\" precisa de {needs} MB, mas apenas {free} MB da sua cota off-line estão livres. Remova outro mapa primeiro.",
   "BENEOS.Stream.Offline.QuotaFull": "Seu armazenamento off-line está cheio. Remova um mapa antes de manter outro.",
   "BENEOS.Stream.Offline.FolderTitle": "Manter esta pasta off-line?",
