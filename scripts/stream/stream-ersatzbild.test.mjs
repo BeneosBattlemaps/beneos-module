@@ -257,6 +257,31 @@ for (const [name, form] of [
 }
 
 // ===========================================================================
+abschnitt("Eine Verdeckungsebene bekommt den durchsichtigen Bildpunkt, kein Journalbild (stre-T-961)")
+
+// Eine Overlay- oder Dachkachel liegt auf elevation 10 oder 20 und ist oft so
+// gross wie die Szene. Das Journalbild darauf laege gestreckt ueber Karte und
+// Figuren. Die Namen sind echte Formen aus dem Bestand (stre-T-961).
+for (const name of ["map_assets/0001/01-02-ol.webp", "map_assets/0000_single_maps/003-00_ol.png",
+  "map_assets/0042/42-01-roof.webp", "X-ROOF.JPG?v=2"]) {
+  const r = await hole(name, "abgewiesen")
+  // Kein Abruf unter ui/: sonst kaeme der Bildpunkt nur ueber den Rueckfall
+  // einer fehlenden Ersatzdatei, mit Warnung und einem 404 je Sitzung.
+  gleich(`${name}: der durchsichtige Bildpunkt mit HTTP 200 und Ursache denied, ohne Abruf einer Ersatzdatei`,
+    `${r.status}|${r.typ}|${r.bytes?.length}|${r.ersatz}|${r.modul.length}`, "200|image/gif|42|denied|0")
+}
+// Gegenproben: ol und roof nur als eigenes Glied hinter - oder _.
+for (const [name, form] of [
+  ["teich-pool.webp", "journal"],
+  ["haus-roofs.webp", "journal"],
+  ["ebene-1.webp", "journal"],
+  ["ol.webp", "journal"],
+]) {
+  const r = await hole(name, "abgewiesen")
+  gleich(`${name} bleibt bei der Form ${form}`, gleicheBytes(r.bytes, datei("denied", form)), true)
+}
+
+// ===========================================================================
 abschnitt("Gegenproben: wo kein Ersatz hingehoert, kommt keiner")
 
 const normal = await hole(FORMEN.token, "gut")
@@ -412,6 +437,14 @@ gleich("offline: es sind die Bytes von beneos_stream_offline_card.webp",
   gleicheBytes(offlineBild.bytes, datei("offline", "card")), true)
 gleich("offline: das Tor wird fuer das Bild nicht gefragt", offlineBild.amTor.length, 0)
 gleich("offline: das Ersatzbild wird zum Verwerfen gemerkt (stre-T-222)", gemerkt("d_front.webp"), true)
+// stre-T-961: der Weg aus dem Auftrag, eine Overlay-Kachel bei bekanntem Offline.
+const offlineOverlay = await hole("map_assets/0001/01-02-ol.webp", "gut")
+gleich("T-961 offline -ol.webp: durchsichtiger Bildpunkt, Ursache offline, ohne Frage ans Tor, gemerkt",
+  `${offlineOverlay.typ}|${offlineOverlay.bytes?.length}|${offlineOverlay.ersatz}|${offlineOverlay.amTor.length}|${gemerkt("map_assets/0001/01-02-ol.webp")}`,
+  "image/gif|42|offline|0|true")
+const offlineDach = await hole("map_assets/0042/42-01-roof.webp", "gut")
+gleich("T-961 offline -roof.webp: durchsichtiger Bildpunkt, Ursache offline",
+  `${offlineDach.typ}|${offlineDach.bytes?.length}|${offlineDach.ersatz}`, "image/gif|42|offline")
 const offlineOberflaeche = await hole("g_front.webp", "gut", { beneosOberflaeche: true })
 gleich("offline: ein Oberflaechenbild bekommt Ersatz, gemerkt wird es nicht (stre-T-222)",
   `${offlineOberflaeche.ersatz}|${gemerkt("g_front.webp")}`, "offline|false")

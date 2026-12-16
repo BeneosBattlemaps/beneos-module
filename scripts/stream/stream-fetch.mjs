@@ -1158,9 +1158,23 @@ const ERSATZ_PFAD = `modules/${MODULE_ID}/ui/beneos_stream_`
  *
  * Unbekanntes bekommt das Breitbild. Das deckt die Karten ab, und eine Karte
  * ist der haeufigste Fall, der hier ankommt.
+ *
+ * VERDECKUNGSEBENEN BEKOMMEN KEIN BILD, sondern "durchsichtig" (stre-T-961).
+ * Eine Overlay- oder Dachkachel (`-ol`, `-roof`) liegt auf elevation 10 oder
+ * 20 ueber den Figuren und ist oft so gross wie die Szene. Foundry streckt die
+ * Textur auf die Kachel (tile.mjs `_refreshMesh`, `mesh.resize`), das
+ * Journalbild laege also gestreckt ueber Karte und Figuren. Die Karte selbst
+ * zeigt das Video, die Verdeckungsebene fehlt ohne sie nur als Verdeckung.
+ * Gezaehlt in den 4K-Release-Zips am 16.12.2026: 495 Kacheln `-ol.webp`,
+ * 40 verdeckende Kacheln `-roof.webp`, 1 Kachel `_ol.webm`; die geht als Video
+ * ohnehin an den Bildpunkt und nicht hierher.
+ * Aussen vor bleiben, weil kein Name sie traegt: Bedienelemente mit Verdeckung
+ * (`ui` 716, `text` 709, `compas` 657, `play` 58) und nummerierte Ebenen
+ * (`-1` bis `-14`, meist Verdeckungsmodus 4).
  */
 function ersatzForm(url) {
   const pfad = String(url).split("?")[0].toLowerCase()
+  if (/[-_](ol|roof)\.(webp|png|jpe?g)$/.test(pfad)) return "durchsichtig"
   if (/-journal\.(webp|png|jpe?g)$/.test(pfad)) return "journal"
   if (/[-_](front|back|card)\.(webp|png|jpe?g)$/.test(pfad)) return "card"
   if (/[-_](token|top|avatar|icon)\.(webp|png|jpe?g)$/.test(pfad)) return "token"
@@ -1280,8 +1294,14 @@ async function ersatzAntwort(url, ursache, init = undefined) {
   if (istSvg(url) && !fuerOberflaeche(init)) {
     return new Response(ERSATZ_SVG, { status: 200, headers: { ...kopf, "Content-Type": "image/svg+xml" } })
   }
+  const form = ersatzForm(url)
+  // stre-T-961: eine Verdeckungsebene bekommt den durchsichtigen Bildpunkt,
+  // mit den Kopfzeilen der Ursache, damit `toStore` ihn ebenso abweist.
+  if (form === "durchsichtig") {
+    return new Response(PIXEL, { status: 200, headers: { ...kopf, "Content-Type": "image/gif" } })
+  }
   try {
-    const bytes = await ersatzBytes(ursache, ersatzForm(url))
+    const bytes = await ersatzBytes(ursache, form)
     return new Response(bytes, { status: 200, headers: kopf })
   } catch (err) {
     // Faellt das Ersatzbild selbst aus, bleibt es beim Bildpunkt. Eine Ausnahme
