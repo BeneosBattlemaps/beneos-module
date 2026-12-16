@@ -142,6 +142,9 @@ const PFLICHT = [
   "tools/haken/vorpush.test.mjs", "tools/pruefe-beta-zip.test.mjs",
   "tools/haken/commit-msg.test.mjs", "tools/haken/wachen.test.mjs",
   "tools/tree-rebuild.test.mjs", "tools/regression-planen.test.mjs",
+  // MO-117: der Satz der Auswahl nach Lesemenge. Fiel seine Fahrzeile in
+  // wachen/stre.sh weg, merkte das bisher nur die Gesamtzahl der Saetze.
+  "tools/haken/lesemenge.test.mjs",
 ]
 
 function stubListe(wt) {
