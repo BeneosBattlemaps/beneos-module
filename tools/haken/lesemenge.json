@@ -3720,16 +3720,23 @@
   },
   "tools/haken/lesemenge.test.mjs": {
    "lesemenge": [
+    "tools/bench-sabotagen.mjs",
+    "tools/bench-sabotagen.test.mjs",
     "tools/haken/commit-msg",
     "tools/haken/lesemenge.mjs",
     "tools/haken/lesespur.mjs",
     "tools/haken/pre-commit",
+    "tools/haken/wachen.test.mjs",
     "tools/haken/wachen/stre.sh",
+    "tools/lib/bankkopf.mjs",
+    "tools/lib/ersetze.mjs",
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
+    "tools/lib/kindlauf.test.mjs",
     "tools/lib/programmierordner.mjs",
     "tools/paket-grenze-bench/bench.mjs",
-    "tools/regression.mjs"
+    "tools/regression.mjs",
+    "tools/stream-sabotagen.mjs"
    ]
   },
   "tools/haken/sabotage-anker.test.mjs": {
