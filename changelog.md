@@ -14,6 +14,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: After you sign in to Beneos Cloud during a session, a world with streaming turned on now streams maps right away instead of after the next reload.
 - Fixed: Deleting a roll table in the asset repair window now shows a proper confirmation message instead of a raw text key.
 - Fixed: The Creature Codex no longer shows the same spell twice, and no longer lists spells that the casting ability keeps out of the spellbook.
+- Fixed: Installing from Beneos Cloud no longer hangs when the server stops answering, and it now tells you when images of an asset could not be downloaded.
 
 ### 14.5.0-beta.13 # 2026-12-05
 
