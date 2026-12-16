@@ -535,4 +535,86 @@ abschnitt("Kontingent: kleinerer Wert aus 7 GB und 0,7 x Browserspeicher (stre-T
   }
 }
 
+abschnitt("MO-163: Speichern scheitert")
+{
+  // MO-107 #1. Kann die Welt ihr Offline-Verzeichnis nicht speichern, ist die
+  // Karte nicht zugesagt: kein ok, die Zusage geht ans Tor zurueck, die
+  // Kartendateien werden freigegeben, und eine neue geteilte Datei der Karte
+  // fuehrt sie nicht mehr als Besitzerin. Die Gegenwerte stehen in den Proben
+  // ihres Falls (eigene Probennamen meldete die Bank als unbewacht).
+  const { offlineGehalten } = await import("./stream-fetch.mjs")
+  const DATEI = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/k1.webp`
+  const NEU = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/neu.webp`
+  const FREMD = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/fremd.webp`
+  const MEINE = "beneos_bm_0001|4k|k1"
+  const ANDERE = "beneos_bm_0001|4k|k9"
+  const leeren = async (geteilt = {}) => {
+    ablage.clear()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", geteilt)
+  }
+  const fremdVorher = () => ({ "beneos_bm_0001|4k|map_assets/fremd.webp": { bytes: 5, karten: [ANDERE] } })
+  const mitGeteilt = () => auftrag({ geteilt: [{ url: NEU, bytes: 5 }, { url: FREMD, bytes: 5 }] })
+  const altSet = game.settings.set
+  const sperre = (name) => {
+    game.settings.set = async function (modul, n, wert) {
+      if (n === name) throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  try {
+    // Erfolgsfall mit derselben Karte, als Gegenwert fuer (a), (c) und (a2).
+    torSagtZu()
+    await leeren(fremdVorher())
+    const gut = await versuche(() => karteZusagen(mitGeteilt()))
+    const gutEintraege = eintraege()
+    const gutGehalten = await offlineGehalten([DATEI])
+    const gutGeteilt = game.settings.get("beneos-module", "beneos-stream-offline-shared") || {}
+
+    await leeren(fremdVorher())
+    sperre("beneos-stream-offline-held")
+    nimmAbrufe()
+    const r = await versuche(() => karteZusagen(mitGeteilt()))
+    const tor = torAbrufe().map((a) => `${String(a.optionen?.method || "GET").toUpperCase()} ${a.adresse === ZUSAGE ? "/" : a.adresse === `${ZUSAGE}/release` ? "/release" : a.adresse}`)
+    game.settings.set = altSet
+    const nachGeteilt = game.settings.get("beneos-module", "beneos-stream-offline-shared") || {}
+
+    gleich("(a) Speichern scheitert: kein ok, grund nicht-gespeichert (ohne Wurf: ok und ein Eintrag)",
+      JSON.stringify([r?.ok, r?.grund, gut?.ok, gutEintraege]), JSON.stringify([false, "nicht-gespeichert", true, 1]))
+    gleich("(b) Speichern scheitert: die Zusage geht ans Tor zurueck", JSON.stringify(tor), JSON.stringify(["POST /", "POST /release"]))
+    gleich("(c) Speichern scheitert: die Kartendatei ist nicht mehr gehalten (ohne Wurf: gehalten)",
+      JSON.stringify([await offlineGehalten([DATEI]), gutGehalten]), JSON.stringify([false, true]))
+    const fuehrtMich = Object.values(nachGeteilt).some((e) => (e?.karten || []).includes(MEINE))
+    gleich("(a2) Speichern scheitert: keine geteilte Datei fuehrt die Karte, die fremde behaelt ihre Besitzerin (ohne Wurf: beide fuehren sie)",
+      JSON.stringify([fuehrtMich, nachGeteilt["beneos_bm_0001|4k|map_assets/fremd.webp"]?.karten,
+        gutGeteilt["beneos_bm_0001|4k|map_assets/neu.webp"]?.karten, gutGeteilt["beneos_bm_0001|4k|map_assets/fremd.webp"]?.karten]),
+      JSON.stringify([false, [ANDERE], [MEINE], [ANDERE, MEINE]]))
+  } finally {
+    game.settings.set = altSet
+    await leeren()
+  }
+}
+
+abschnitt("MO-163: der Ordnerdialog nennt den Grund")
+{
+  // Plan-Review B7, (k). Der Block `if (bericht.abbruch)` aus
+  // stream-scene-ui.mjs woertlich geschnitten; den ganzen Ordnerdialog faehrt
+  // dieser Satz nicht (DialogV2, Vorschau). `formatiere` gibt den Schluessel
+  // zurueck. Der Gegenwert mit anderem Grund steht in derselben Probe.
+  const { readFileSync } = await import("node:fs")
+  const U = readFileSync(new URL("./stream-scene-ui.mjs", import.meta.url), "utf8")
+  const von = U.indexOf("  if (bericht.abbruch) {")
+  const bis = U.indexOf('\n  ui.notifications?.info(formatiere("BENEOS.Stream.Offline.FolderDone"', von)
+  const block = von >= 0 && bis > von ? U.slice(von, bis) : ""
+  const fahreOrdner = (abbruch) => {
+    const raus = []
+    const ui = { notifications: { warn: (m) => raus.push(m), info: (m) => raus.push(m), error: (m) => raus.push(m) } }
+    new Function("ui", "formatiere", "menge", "bericht", block)(ui, (k) => k, (b) => `${b} B`, { abbruch, geholt: 2, gesamt: 5, bytes: 10 })
+    return raus
+  }
+  gleich("(k) Ordner bricht ab, weil das Speichern scheiterte: KeepFailedNotSaved vor FolderPartial (anderer Grund: nur FolderPartial)",
+    JSON.stringify([fahreOrdner({ name: "Keller", ok: false, grund: "nicht-gespeichert" }), fahreOrdner({ name: "Keller", ok: false, grund: "unvollstaendig" })]),
+    JSON.stringify([["BENEOS.Stream.Offline.KeepFailedNotSaved", "BENEOS.Stream.Offline.FolderPartial"], ["BENEOS.Stream.Offline.FolderPartial"]]))
+}
+
 ende()

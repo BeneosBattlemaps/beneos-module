@@ -266,8 +266,12 @@ async function schreib(alle) {
     const { urls, ...rest } = e
     sauber[id] = { ...rest, dateien }
   }
-  try { await game.settings.set(MODULE_ID, SETTING.offlineHeld, sauber) }
-  catch (e) { console.warn("Beneos Stream | Offline-Verzeichnis nicht schreibbar", e) }
+  // Die Rueckgabe sagt, ob das Verzeichnis jetzt in der Welt steht. Wer eine
+  // Zusage meldet, muss sie lesen: ohne Eintrag ist die Karte beim naechsten
+  // Laden der Welt nicht mehr gehalten, auch wenn ihre Dateien noch liegen
+  // (MO-163).
+  try { await game.settings.set(MODULE_ID, SETTING.offlineHeld, sauber); return true }
+  catch (e) { console.warn("Beneos Stream | Offline-Verzeichnis nicht schreibbar", e); return false }
 }
 
 /** Die Kennung einer Karte, eindeutig ueber alle Releases und Varianten. */
@@ -1054,7 +1058,19 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
     permanent: zusage.inhalt?.permanent === true,
     seit: Date.now(),
   }
-  await schreib(alle)
+  if (!(await schreib(alle))) {
+    // DAS VERZEICHNIS STEHT NICHT IN DER WELT, ALSO IST NICHTS ZUGESAGT.
+    //
+    // Ohne den Eintrag kennt die naechste Sitzung die Karte nicht mehr: sie
+    // zeigt sie nicht als gehalten, gibt sie nie frei, und das Tor zaehlt
+    // Bytes, zu denen es keine Karte gibt. Also alles zuruecknehmen wie beim
+    // unvollstaendigen Holen: die Besitzvermerke dieser Karte im
+    // Gemeinschaftsvorrat, ihre Dateien, und die Zusage beim Tor (MO-163).
+    await geteiltAustragen([meineId])
+    await offlineFreigeben(liste)
+    await torFragen(kartenWeg(release, variant, karte) + "/release", "POST")
+    return { ok: false, grund: "nicht-gespeichert", ergebnis }
+  }
   return { ok: true, ergebnis, geteiltGeholt, geteiltFehlt }
 }
 
@@ -1248,7 +1264,9 @@ async function manifestVon(release, variant) {
  * Manifeste tragen das Feld erst nach ihrer Neuerzeugung.
  */
 export async function karteZuSzene(scene) {
-  const adressen = streamAdressenVon(scene)
+  // Nur die erste Ebene, wie vor MO-163: Platz, Release und geteilte Dateien
+  // einer Karte kommen aus der Liste von heute (Plan-Review B8).
+  const adressen = streamAdressenVon(scene, { ersteStufe: true })
   if (!adressen.length) return null
   const erste = zerlegeAdresse(adressen[0])
   if (!erste) return null
@@ -1953,6 +1971,12 @@ export async function schalteKarte(sceneId) {
     } else if (ergebnis.ursache === "abgewiesen") {
       ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedDenied", { name: k.name })
         || `"${k.name}" was not kept: your account is not entitled to all of its files.`)
+    } else if (ergebnis.grund === "nicht-gespeichert") {
+      // Geholt war alles, nur das Verzeichnis der Welt nahm den Eintrag nicht
+      // an. Ein erneuter Versuch kann gelingen; "nicht vollstaendig geholt"
+      // waere der falsche Grund (MO-163).
+      ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedNotSaved", { name: k.name })
+        || `"${k.name}" was not kept: this world's list of offline maps could not be saved. Try again.`)
     } else {
       ui.notifications?.error(game.i18n.format("BENEOS.Stream.Offline.KeepFailed", { name: k.name })
         || `"${k.name}" could not be fetched completely and was not kept.`)
