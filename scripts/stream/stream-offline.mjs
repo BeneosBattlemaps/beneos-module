@@ -3019,7 +3019,10 @@ export async function vorratVerfallen() {
   // nichts: die Karten bleiben gehalten, und der naechste Weltstart versucht
   // den Verfall erneut. Sonst laege der Vorrat frei, das Verzeichnis hielte
   // ihn weiter, und jeder Start meldete denselben Verfall noch einmal.
-  if (!(await schreib(bleibt))) {
+  // Faellt nichts, weil alle Karten gekauft sind, gibt es nichts zu speichern:
+  // ein gescheitertes Schreiben des unveraenderten Verzeichnisses ist dann
+  // kein gescheiterter Verfall und meldet keinen.
+  if (fallen.length && !(await schreib(bleibt))) {
     return { gefallen: 0, behalten: liste.length, geteilt: { freigegeben: 0, bytes: 0 }, grund: "nicht-gespeichert" }
   }
   for (const e of fallen) {

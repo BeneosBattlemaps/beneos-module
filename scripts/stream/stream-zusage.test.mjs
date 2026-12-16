@@ -655,7 +655,7 @@ abschnitt("MO-164: Speichern scheitert beim Loesen")
     nimmAbrufe()
   }
   try {
-    // (a), (b), (c): eine Karte loesen.
+    // (a), (b): eine Karte loesen.
     await frisch(karte("k1"))
     const gut = await versuche(() => karteLoesen(R, "4k", "k1"))
     const gutFrei = freigaben()
@@ -699,6 +699,21 @@ abschnitt("MO-164: Speichern scheitert beim Loesen")
     gleich("(e) Verfall, Speichern scheitert: nichts gefallen, grund nicht-gespeichert, die gemietete Karte gehalten (ohne Wurf: eine gefallen, eine behalten)",
       JSON.stringify([v?.gefallen, v?.grund, await gehalten(datei("k1")), gutV?.gefallen, gutV?.behalten]),
       JSON.stringify([0, "nicht-gespeichert", true, 1, 1]))
+
+    // (e2): alle Karten gekauft, es faellt nichts, das Speichern scheitert.
+    const allesGekauft = async () => {
+      const held = structuredClone(game.settings.get("beneos-module", "beneos-stream-offline-held") || {})
+      for (const id of Object.keys(held)) held[id].permanent = true
+      await game.settings.set("beneos-module", "beneos-stream-offline-held", held)
+    }
+    await frisch(karte("k1"), karte("k2"))
+    await allesGekauft()
+    sperre("beneos-stream-offline-held")
+    const vg = await versuche(() => vorratVerfallen())
+    game.settings.set = altSet
+    gleich("(e2) Verfall, alles gekauft, Speichern scheitert: kein grund nicht-gespeichert, beide behalten",
+      JSON.stringify([vg?.gefallen, vg?.grund ?? null, vg?.behalten]),
+      JSON.stringify([0, null, 2]))
 
     // (f): der Gemeinschaftsvorrat laesst sich nicht speichern, das Verzeichnis schon.
     const mitSymbol = () => karte("k1", { geteilt: [{ url: GETEILT, bytes: 5 }] })
@@ -748,6 +763,29 @@ abschnitt("MO-164: Ordnerdialog, Offline-Fenster und Zaehler nennen das gescheit
   gleich("(i) Ordner loesen, eine Karte nicht gespeichert: ReleaseFolderNotSaved nach ReleaseFolderDone (alle geloest: nur ReleaseFolderDone)",
     JSON.stringify([fahreOrdner({ gesamt: 2, geloest: 1, nichtGespeichert: 1 }), fahreOrdner({ gesamt: 2, geloest: 2, nichtGespeichert: 0 })]),
     JSON.stringify([["BENEOS.Stream.Offline.ReleaseFolderDone", "BENEOS.Stream.Offline.ReleaseFolderNotSaved"], ["BENEOS.Stream.Offline.ReleaseFolderDone"]]))
+  gleich("(i2) Ordner loesen, alle nicht gespeichert: nur ReleaseFolderNotSaved, keine Erfolgsmeldung mit 0",
+    JSON.stringify(fahreOrdner({ gesamt: 2, geloest: 0, nichtGespeichert: 2 })),
+    JSON.stringify(["BENEOS.Stream.Offline.ReleaseFolderNotSaved"]))
+
+  // (n) Deinstallierer: der try-Block um releaseLoesen woertlich geschnitten,
+  // `this` als Attrappe mit fail statt der privaten Methode.
+  const DI = readFileSync(new URL("../cloud-v2/beneos-native-uninstaller.mjs", import.meta.url), "utf8")
+  const KOPF_N = "    try {\n      const geloest = await releaseLoesen(this.releaseDir, this.variant)\n"
+  const startN = DI.indexOf(KOPF_N)
+  const endeN = startN >= 0 ? DI.indexOf("catch (err) { this.#fail(\"releaseLoesen\", err) }", startN) : -1
+  const blockN = endeN >= 0 ? DI.slice(startN, DI.indexOf("\n", endeN)) : ""
+  const fahreDeinstall = async (ergebnis) => {
+    const fehler = []
+    const self = { label: "R", releaseDir: "r", variant: "4k", fail: (schritt) => fehler.push(schritt) }
+    const koerper = blockN.replaceAll("this.#fail(", "self.fail(").replaceAll("this.", "self.")
+    await new Function("releaseLoesen", "self", "console", `return (async () => {\n${koerper}\n})()`)(
+      async () => ergebnis, self, { log() {}, warn() {} })
+    return fehler
+  }
+  gleich("(n) Deinstallieren, Speichern scheitert: releaseLoesen steht in den Fehlern (geloest: keine Fehler)",
+    JSON.stringify([blockN.length > 0, await fahreDeinstall({ ok: false, grund: "nicht-gespeichert", geloest: 0, bytes: 0, beimTor: 0 }),
+      await fahreDeinstall({ ok: true, geloest: 1, bytes: 1048576, beimTor: 1 })]),
+    JSON.stringify([true, ["releaseLoesen"], []]))
 
   // (j) Offline-Fenster.
   const W = lies("stream-offline-window.mjs")

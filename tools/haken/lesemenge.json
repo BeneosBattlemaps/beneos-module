@@ -3298,6 +3298,7 @@
     "scripts/cloud-v2/anmeldung-verloren.mjs",
     "scripts/cloud-v2/beneos-ability-icons.mjs",
     "scripts/cloud-v2/beneos-install-state.mjs",
+    "scripts/cloud-v2/beneos-native-uninstaller.mjs",
     "scripts/cloud-v2/beneos-release-aliases.mjs",
     "scripts/cloud-v2/beneos-v14-scene-migration.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
