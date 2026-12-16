@@ -36,6 +36,13 @@
  *     Ein Satz sieht dort kein .git und kein GIT_*, dafuer VORHAKEN_GIT_DIR,
  *     VORHAKEN_GIT_INDEX und BENEOS_PROGRAMMING. paket-grenze-bench endet
  *     ohne Repo mit 2 statt still mit 0.
+ *   Tabelle AUSLOESER (MO-166). Ein Satz mit `nachts` laeuft nie im Commit,
+ *     auch nicht, wenn er selbst vorgemerkt ist; beruehrt der Commit seinen
+ *     Hinweis oder seine Lesemenge, nennt ihn der Haken fuer die
+ *     PRUEFAUSWAHL, eine fremde Datei nicht. Fehlt er in der Indexkopie,
+ *     laeuft er doch und der Haken ist rot. `pfade` ersetzt die Lesemenge,
+ *     auch bei einem unbestimmten Satz; `x/**` greift bei einer geaenderten
+ *     Datei, `x/` nicht. Ein Eintrag ohne beides aendert nichts.
  *   Neuer Satz. Ohne Eintrag laeuft er und der Haken ist rot.
  *   Sperrklinken. Ein zusaetzlicher unbestimmter Satz und ein zusaetzlicher
  *     Satz mit Sabotagelaeufer machen den Haken rot und nennen den Satz;
@@ -117,11 +124,12 @@ const WAECHTER = (() => {
   const e = s.indexOf("\nfi\n", a)
   return a >= 0 && e > a ? `${s.slice(a, e)}\nfi\n` : ""
 })()
-function bauRepo() {
+function bauRepo(lm = (text) => text) {
   const r = wegwerf("repo")
   git(r, "init", "-q", "-b", "stream-beta")
-  // kindlauf.mjs traegt die Zeitgrenze von --schreiben (stre-T-798).
-  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs", "tools/lib/programmierordner.mjs"]) schreib(r, p, ausIndex(p))
+  // kindlauf.mjs traegt die Zeitgrenze von --schreiben (stre-T-798). `lm`
+  // formt lesemenge.mjs um (MO-166: eine Probezeile in der Tabelle AUSLOESER).
+  for (const p of ["tools/haken/pre-commit", "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs", "tools/lib/programmierordner.mjs"]) schreib(r, p, p === "tools/haken/lesemenge.mjs" ? lm(ausIndex(p)) : ausIndex(p))
   schreib(r, "tools/haken/wachen/probe.sh", WAECHTER + WACHE)
   schreib(r, "tools/x.test.mjs", X_SATZ)
   schreib(r, "tools/u.test.mjs", `import { execFileSync } from "node:child_process"\nexecFileSync("git", ["status", "--porcelain"], { env: { ...process.env, GIT_DIR: process.env.VORHAKEN_GIT_DIR } })\n`)
@@ -159,8 +167,8 @@ function karteSchreiben(r, basis = env) {
 }
 
 /** Faehrt den Kern im Repo und setzt danach Index und Platte auf HEAD zurueck. */
-function haken(r) {
-  const h = spawnSync("sh", ["tools/haken/pre-commit"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
+function haken(r, zusatz = {}) {
+  const h = spawnSync("sh", ["tools/haken/pre-commit"], { cwd: r, env: { ...env, ...zusatz }, encoding: "utf8", timeout: 300000 })
   git(r, "reset", "-q", "--hard", "HEAD")
   return { rc: h.status, aus: `${h.stdout ?? ""}${h.stderr ?? ""}` }
 }
@@ -189,6 +197,18 @@ try {
   t.gleich("Datei der Lesemenge vorgemerkt: x laeuft", h1.aus.includes("pre-commit: ok  satz-x"), true)
   t.gleich("Datei der Lesemenge vorgemerkt: x wird nachgemessen", h1.aus.includes("Lesemenge nachgemessen ueber 1 Satz"), true)
   t.gleich("Datei der Lesemenge vorgemerkt: u laeuft nicht (alter Ausloeser nicht beruehrt)", h1.aus.includes("satz-u"), false)
+  // Eine aufrufende Shell mit MSYS_NO_PATHCONV=1 machte den mktemp-Pfad des
+  // Hakens fuer node zu C:\tmp\... und den Haken rot (MO-166, Flackermessung).
+  schreib(r, "daten/a.txt", "a3\n")
+  git(r, "add", "--", "daten/a.txt")
+  const h1m = haken(r, { MSYS_NO_PATHCONV: "1" })
+  t.gleich("mit MSYS_NO_PATHCONV=1: Datei der Lesemenge vorgemerkt: der Haken ist gruen und x laeuft (MO-166)",
+    h1m.rc === 0 && h1m.aus.includes("pre-commit: ok  satz-x") ? 0 : `${h1m.rc}: ${h1m.aus.slice(-300)}`, 0)
+  schreib(r, "daten/a.txt", "a4\n")
+  git(r, "add", "--", "daten/a.txt")
+  const h1e = haken(r, { MSYS2_ARG_CONV_EXCL: "*" })
+  t.gleich("mit MSYS2_ARG_CONV_EXCL=*: Datei der Lesemenge vorgemerkt: der Haken ist gruen und x laeuft (MO-166)",
+    h1e.rc === 0 && h1e.aus.includes("pre-commit: ok  satz-x") ? 0 : `${h1e.rc}: ${h1e.aus.slice(-300)}`, 0)
 
   schreib(r, "fremd/b.txt", "b2\n")
   git(r, "add", "--", "fremd/b.txt")
@@ -297,6 +317,101 @@ if (existsSync("lokal.txt")) readFileSync("lokal.txt", "utf8")
   t.gleich("Kern ohne waehle: die Meldung nennt ihn", h13.aus.includes("Kern ohne waehle"), true)
 } catch (e) {
   t.gleich("Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// ------------------------------------------- Tabelle AUSLOESER (MO-166) --
+// Seit MO-166 waehlt die Tabelle AUSLOESER in lesemenge.mjs einige Saetze
+// anders: `nachts` laeuft nie im Commit und nennt sich im Hinweis, wenn der
+// Commit seinen Gegenstand beruehrt; `pfade` ersetzt die Lesemenge. Die
+// Auswahl bekommt hier eine eigene Tabelle, zwei Werte je Regel. Der echte
+// Kern faehrt eine Probezeile, die in die Tabelle eingesetzt ist.
+t.abschnitt("Tabelle AUSLOESER: nachts, pfade, hinweis (MO-166)")
+try {
+  const X = "tools/x.test.mjs", U = "tools/u.test.mjs"
+  const { r } = bauRepo()
+  schreib(r, "daten/p.txt", "p\n")
+  schreib(r, "daten/h.txt", "h\n")
+  git(r, "add", "--", "daten/p.txt", "daten/h.txt")
+  git(r, "commit", "-q", "--no-verify", "-m", "pfade und hinweis")
+  const { auswahl } = await import(pathToFileURL(path.join(r, "tools/haken/lesemenge.mjs")).href)
+  // Die Auswahl laeuft im Prozess: Git-Variablen eines aeusseren Hakens zeigten
+  // sonst ins echte Repo. Danach Index und Platte zurueck auf HEAD.
+  const mit = (tabelle, ...pfade) => {
+    const gemerkt = Object.entries(process.env).filter(([k]) => /^GIT_/.test(k))
+    for (const [k] of gemerkt) delete process.env[k]
+    try {
+      for (const p of pfade) { schreib(r, p, `${lies(r, p)}x\n`); git(r, "add", "--", p) }
+      return auswahl(r, tabelle)
+    } finally {
+      git(r, "reset", "-q", "--hard", "HEAD")
+      for (const [k, v] of gemerkt) process.env[k] = v
+    }
+  }
+  const hat = (zeilen, art, satz) => zeilen.some((z) => { const f = z.split("\t"); return f[0] === art && f[1] === satz })
+  const nennt = (zeilen, satz) => zeilen.some((z) => z.startsWith("hinweis\t") && z.includes(satz))
+
+  const N = { [X]: { nachts: true, hinweis: ["daten/h.txt"], grund: "Probe" } }
+  const n1 = mit(N, "daten/a.txt")
+  t.gleich("nachts: Datei der Lesemenge vorgemerkt: x laeuft nicht (MO-166)", hat(n1, "lauf", X), false)
+  t.gleich("nachts: Datei der Lesemenge vorgemerkt: die Auswahl nennt x im Hinweis (MO-166)", nennt(n1, X), true)
+  t.gleich("nachts: Pfad unter hinweis vorgemerkt: die Auswahl nennt x im Hinweis (MO-166)", nennt(mit(N, "daten/h.txt"), X), true)
+  t.gleich("nachts: nur fremde Datei vorgemerkt: kein Hinweis (MO-166)", nennt(mit(N, "fremd/b.txt"), X), false)
+  t.gleich("nachts: der Satz selbst vorgemerkt: x laeuft nicht im Commit (MO-166)", hat(mit(N, X), "lauf", X), false)
+  t.gleich("nachts: der Satz selbst vorgemerkt: die Auswahl nennt x im Hinweis (MO-166)", nennt(mit(N, X), X), true)
+  t.gleich("Gegenwert: ohne Tabelleneintrag waehlt die Lesemenge x (MO-166)", hat(mit({}, "daten/a.txt"), "lauf", X), true)
+
+  const P = { [X]: { pfade: ["daten/p.txt"], grund: "Probe" } }
+  t.gleich("pfade: Pfad der Liste vorgemerkt: x laeuft (MO-166)", hat(mit(P, "daten/p.txt"), "lauf", X), true)
+  t.gleich("pfade: nur ein Pfad der Lesemenge vorgemerkt: x laeuft nicht (MO-166)", hat(mit(P, "daten/a.txt"), "lauf", X), false)
+  const UP = { [U]: { pfade: ["daten/p.txt"], grund: "Probe" } }
+  const u1 = mit(UP, "daten/p.txt")
+  t.gleich("pfade: ein unbestimmter Satz mit pfade gilt als gemessen und laeuft an seinem Pfad (MO-166)", hat(u1, "gemessen", U) && hat(u1, "lauf", U), true)
+  const u2 = mit(UP, "daten/u.txt")
+  t.gleich("pfade: der alte Ausloeser des unbestimmten u waehlt nicht mehr (MO-166)", hat(u2, "gemessen", U) && !hat(u2, "lauf", U), true)
+  t.gleich("pfade: x/** greift auch bei einer geaenderten Datei (MO-166)", hat(mit({ [X]: { pfade: ["daten/**"] } }, "daten/c.txt"), "lauf", X), true)
+  t.gleich("pfade: eine Auflistung x/ greift bei einer geaenderten Datei nicht (MO-166)", hat(mit({ [X]: { pfade: ["daten/"] } }, "daten/c.txt"), "lauf", X), false)
+  t.gleich("Eintrag ohne nachts und pfade aendert nichts: x laeuft nach Lesemenge (MO-166)", hat(mit({ [X]: { grund: "ohne Regel" } }, "daten/a.txt"), "lauf", X), true)
+
+  // Der echte Kern mit einer Probezeile in der Tabelle: x laeuft nur nachts.
+  const ZEILE = `  "${X}": { nachts: true, hinweis: ["daten/h.txt"], grund: "Probe" },\n`
+  const k = bauRepo((text) => text.replace("export const AUSLOESER = {\n", () => `export const AUSLOESER = {\n${ZEILE}`)).r
+  t.struktur("die Probezeile steht in der Tabelle des Kerns (MO-166)", lies(k, "tools/haken/lesemenge.mjs").includes(ZEILE), true)
+  schreib(k, "daten/a.txt", "a2\n")
+  git(k, "add", "--", "daten/a.txt")
+  const k1 = haken(k)
+  t.gleich("Kern: nachts-Satz mit Lesemenge vorgemerkt: der Haken ist gruen (MO-166)", k1.rc === 0 ? 0 : k1.aus.slice(-300), 0)
+  t.gleich("Kern: nachts-Satz mit Lesemenge vorgemerkt: x laeuft nicht (MO-166)", k1.aus.includes("satz-x"), false)
+  t.gleich("Kern: nachts-Satz mit Lesemenge vorgemerkt: der Haken nennt x fuer die PRUEFAUSWAHL (MO-166)", k1.aus.includes(`pre-commit: ${X} laeuft nur nachts`) && k1.aus.includes("PRUEFAUSWAHL"), true)
+  schreib(k, "fremd/b.txt", "b2\n")
+  git(k, "add", "--", "fremd/b.txt")
+  t.gleich("Kern: nur fremde Datei vorgemerkt: kein Hinweis (MO-166)", haken(k).aus.includes("laeuft nur nachts"), false)
+  // Aus dem Index entfernt, auf der Platte noch da: der Kern prueft die Indexkopie.
+  git(k, "rm", "-q", "--cached", "--", X)
+  const k3 = haken(k)
+  t.gleich("Kern: nachts-Satz aus dem Index entfernt: der Haken ist rot und nennt ihn (MO-166)", k3.rc === 1 && k3.aus.includes("satz-x fehlt im Index, HEAD kennt sie aber"), true)
+} catch (e) {
+  t.gleich("Tabelle AUSLOESER laeuft ohne Ausnahme (MO-166)", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// pfade ersetzt die gemessene Lesemenge. Darum deckt pfade alles, was der Satz
+// und die Module in pfade importieren, auch den Laeufer, den der Satz startet
+// (Kalt-Review MO-166: kindlauf.test startet stream-sabotagen.mjs, das
+// programmierordner.mjs importiert). Gelesen wird die echte Tabelle von der Platte.
+{
+  const { AUSLOESER, gedeckt, fuerStatus } = await import(pathToFileURL(path.join(WURZEL, "tools/haken/lesemenge.mjs")).href)
+  const huelle = (starts) => {
+    const gesehen = new Set(), offen = [...starts]
+    while (offen.length > 0) {
+      const f = offen.pop()
+      if (gesehen.has(f)) continue
+      gesehen.add(f)
+      for (const m of lies(WURZEL, f).matchAll(/^import\s[^"']*["'](\.{1,2}\/[^"']+)["']/gm)) offen.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])))
+    }
+    return [...gesehen]
+  }
+  const ungedeckt = Object.entries(AUSLOESER).filter(([, e]) => Array.isArray(e.pfade)).flatMap(([satz, e]) =>
+    huelle([satz, ...e.pfade.filter((p) => p.endsWith(".mjs"))]).filter((f) => !gedeckt(fuerStatus(e.pfade, "M"), f)).map((f) => `${satz}: ${f}`))
+  t.struktur("jede Datei der Importhuelle eines pfade-Satzes und seiner pfade-Module steht in seinen pfade (MO-166)", ungedeckt.join(", "), "")
 }
 
 // ------------------------------------------------- Status (MO-087) --

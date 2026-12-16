@@ -66,6 +66,12 @@
 
 set -u
 
+# MSYS_NO_PATHCONV=1 oder MSYS2_ARG_CONV_EXCL='*' aus der aufrufenden Shell
+# schalten die Pfadumsetzung von Git-sh ab: der mktemp-Pfad /tmp/... kommt bei
+# node falsch an, und der Haken wird faelschlich rot (MO-166, Flackermessung
+# 16.12.2026; die zweite Variable aus dem Kalt-Review).
+unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
+
 WURZEL=$(git rev-parse --show-toplevel) || exit 1
 cd "$WURZEL" || exit 1
 
@@ -322,13 +328,15 @@ werte_aus() {
 #
 # EINE LESEMENGE KANN NUR WACHSEN, WENN SICH EINE DATEI DARIN AENDERT. Dann
 # laeuft der Satz, und er laeuft unter der Spur `lesespur.mjs`. Liest er mehr
-# als eingetragen, ist das rot (Nachmessung vor dem Ausgang). Merge-Commits
-# und `--no-verify` laufen an diesem Haken vorbei; das faengt erst die
-# Regression mit `lesemenge.mjs --pruefen`.
+# als eingetragen, ist das rot (Nachmessung vor dem Ausgang). Merge-Commits,
+# `--no-verify` und die Saetze der Tabelle AUSLOESER in lesemenge.mjs
+# (`nachts` nie, `pfade` nur an ihren Pfaden, MO-166) laufen daran vorbei;
+# das faengt erst die Regression mit `lesemenge.mjs --pruefen`.
 #
 # UNBESTIMMT ist ein Satz, dessen Lesemenge die Spur nicht vollstaendig sieht
 # (ein Fremdprozess im Repo, oder Austritt 2 beim Messen). Er behaelt den
-# Ausloeser, den die Wachendatei hinter seinem Namen nennt; das ist die
+# Ausloeser, den die Wachendatei hinter seinem Namen nennt, ausser die Tabelle
+# AUSLOESER in lesemenge.mjs gibt ihm nachts oder pfade (MO-166); das ist die
 # Ausnahme mit Grund, die G11 erlaubt. Ohne Pfade laeuft er auf jeden Commit.
 # Die Zahl der unbestimmten Saetze und die der Saetze mit Sabotagelaeufer
 # duerfen nur sinken (Sperrklinke in `lesemenge.mjs --auswahl`).
@@ -352,6 +360,12 @@ if git cat-file -e ":tools/haken/lesemenge.mjs" 2>/dev/null; then
     LM_ORT=$(sed -n "s/^ort$TAB//p" "$TMP/auswahl")
     LM_SPUR=$(sed -n "s/^spur$TAB//p" "$TMP/auswahl")
     if grep -qx 'unbekannt' "$TMP/auswahl"; then LM_AN=0; else LM_AN=1; fi
+    # Ein Satz, der nur nachts laeuft, nennt sich, wenn der Commit seinen
+    # Gegenstand beruehrt: er gehoert dann in die PRUEFAUSWAHL des Pakets (MO-166).
+    sed -n "s/^hinweis$TAB//p" "$TMP/auswahl" > "$TMP/lm-hinweis"
+    while IFS= read -r lm_zeile; do
+      [ -n "$lm_zeile" ] && meld "pre-commit: $lm_zeile"
+    done < "$TMP/lm-hinweis"
     grep "^ROT$TAB" "$TMP/auswahl" > "$TMP/lm-rot"
     while IFS= read -r lm_zeile; do
       [ -n "$lm_zeile" ] || continue
@@ -377,6 +391,8 @@ lm_hat() {
 }
 
 # waehle <satz> [<alter Ausloeser> ...]: Austritt 0, wenn der Satz laeuft.
+#   nachts      laeuft nie im Commit, nur in der Regression (MO-166, Tabelle
+#               AUSLOESER in lesemenge.mjs); vor dem alten Ausloeser
 #   gemessen    laeuft genau dann, wenn die Auswahl ihn nennt
 #   neu         (ohne Eintrag) laeuft, und die Auswahl hat ihn schon rot gemeldet
 #   fehlt im Index: laeuft, damit `fahre` meldet, dass HEAD ihn kennt
@@ -385,6 +401,9 @@ waehle() {
   w_satz=$1
   shift
   if [ "$LM_AN" -eq 1 ]; then
+    # Ein nachts-Satz, der in der Indexkopie fehlt, laeuft doch, damit
+    # spur_node sein Fehlen rot meldet (auch nach git rm --cached).
+    if lm_hat nachts "$w_satz"; then [ -f "$IDX/$w_satz" ] && return 1; return 0; fi
     lm_hat lauf "$w_satz" && return 0
     lm_hat gemessen "$w_satz" && return 1
     lm_hat unbestimmt "$w_satz" || return 0

@@ -25,9 +25,11 @@
  * DIE INVARIANTE, auf der die Auswahl ruht: Eine Lesemenge kann nur wachsen,
  * wenn sich eine Datei ihrer bisherigen Lesemenge aendert (der Satz selbst
  * gehoert dazu). Dann laeuft der Satz im Haken, laeuft unter der Spur, und
- * die Nachmessung sieht das Wachstum. Drei Wege fuehren daran vorbei, und
+ * die Nachmessung sieht das Wachstum. Vier Wege fuehren daran vorbei, und
  * die Regression faengt sie mit --pruefen: ein Merge-Commit (kein
- * pre-commit), `--no-verify`, und Lesestellen ausserhalb des Repos.
+ * pre-commit), `--no-verify`, Lesestellen ausserhalb des Repos, und die
+ * Tabelle AUSLOESER (MO-166): ein `nachts`-Satz laeuft im Commit nie, ein
+ * `pfade`-Satz nicht bei einer Datei seiner Lesemenge ausserhalb seiner pfade.
  *
  * DREI FORMEN (MO-087): eine Datei `a/b.mjs` beruehrt bei jedem Status, auch
  * mit Pfaden darunter. Eine Auflistung `a/` (readdir, Namen aus `git
@@ -42,7 +44,8 @@
  * sehen kann: ein Fremdprozess im Repo (etwa `git diff`, `npx`, `sh`), oder
  * Austritt 2 beim Messen (nicht messbar, etwa ohne Foundry oder ohne
  * Nachbarklon; ein Vertragssatz las ohne Nachbarklon 2 statt 12 Pfade). Ein
- * unbestimmter Satz behaelt seinen alten Ausloeser im Haken; das ist die
+ * unbestimmter Satz behaelt seinen alten Ausloeser im Haken (ausser die Tabelle
+ * AUSLOESER gibt ihm nachts oder pfade, MO-166); das ist die
  * Ausnahme mit Grund, die G11 erlaubt. Ihre Zahl darf nur sinken.
  *
  * GEMESSEN WIRD IN EINER VOLLEN KOPIE DES INDEX (MO-136), genau dort, wo der
@@ -491,6 +494,64 @@ export function eintrag(wurzel, satz, lauf, verfolgt, orte = gitOrte(wurzel)) {
 
 // ---------------------------------------------------------------- Auswahl
 
+/**
+ * DER GEGENSTAND STATT DER LESEMENGE, FUER FUENF SAETZE (MO-166, G11).
+ *
+ * Gemessen am 15.12.2026 lag der Haken im Median bei 252 s (n=61), Budget 60 s.
+ * Vier Selbstpruefungen des Hakens trugen 80 % davon, und keine wegen ihres
+ * Gegenstands: vorhaken.test ist unbestimmt und fiel auf den alten Ausloeser
+ * `tools/haken` zurueck, 17 seiner 28 Starts kamen allein von dieser Karte.
+ * kindlauf.test und bench-sabotagen.test kopieren als Sabotagelaeufer ganze
+ * Baeume und tragen deshalb `scripts/**`, `lang/**` und `tools/**`, also jeden
+ * Commit. wachen.test lief zu 15 von 38 Malen wegen der Sabotageliste.
+ * Analyse: .code-guardian-evidence/2026-12-16--mo166-haken-analyse.
+ *
+ *   nachts  Der Satz laeuft nie im Commit, nur in der Regression (nachts, am
+ *           Ende eines Ziels). Er kostet allein mehr als das Budget. Beruehrt
+ *           der Commit einen Pfad unter `hinweis`, nennt die Auswahl den Satz
+ *           fuer die PRUEFAUSWAHL des Pakets.
+ *   pfade   Der Satz laeuft, wenn der Commit einen dieser Pfade beruehrt
+ *           (Datei, oder Ordnerinhalt `x/**` bei jedem Status), statt nach
+ *           seiner Lesemenge. Die
+ *           kopierten Baeume sind Eingabe, nicht Pruefgegenstand.
+ *
+ * Was hier ausfaellt, faengt die Regression: sie faehrt jeden Satz und misst
+ * mit `--pruefen` jede Lesemenge neu. Die Luecke reicht bis zum naechsten
+ * Regressionslauf: nachts nur fuer origin/stream-beta (regression-planen.ps1),
+ * auf einem Arbeitszweig erst mit `node tools/regression.mjs` am Ende des
+ * Ziels oder nach dem Merge.
+ * Ein Satz vorgemerkt laeuft weiter, ausser bei `nachts`.
+ */
+const SABOTAGE_BIBLIOTHEK = ["tools/lib/kindlauf.mjs", "tools/lib/ersetze.mjs", "tools/lib/bankkopf.mjs", "tools/bench-sabotagen.mjs"]
+export const AUSLOESER = {
+  "tools/haken/vorhaken.test.mjs": {
+    nachts: true,
+    // Ohne Lesemenge (unbestimmt): dieselben Pfade wie der alte Ausloeser in
+    // wachen/stre.sh, als Inhalt. tools/haken/** deckt auch lesemenge.json,
+    // aus der vorhaken.test Proben baut.
+    hinweis: ["tools/haken/**", "tools/doppelnamen-bench/**", "tools/v15-globale-bench/**", "tools/lib/foundry-attrappe.mjs", "tools/foundry-orte.mjs", ...SABOTAGE_BIBLIOTHEK],
+    grund: "faehrt den ganzen Haken in Wegwerfkopien, 145 bis 235 s je Lauf",
+  },
+  "tools/haken/lesemenge.test.mjs": {
+    nachts: true,
+    hinweis: ["tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/haken/lesemenge.test.mjs"],
+    grund: "faehrt die Auswahl in Wegwerfrepos, 77 s je Lauf",
+  },
+  "tools/lib/kindlauf.test.mjs": {
+    // Mit der Importhuelle des Laeufers, den er startet (Probe in lesemenge.test).
+    pfade: [...SABOTAGE_BIBLIOTHEK, "tools/stream-sabotagen.mjs", "tools/lib/foundry-attrappe.mjs", "tools/lib/kindlauf.test.mjs", "tools/lib/programmierordner.mjs"],
+    grund: "prueft den Sabotagelaeufer und seine Aufrufstellen, nicht die Baeume, die er kopiert",
+  },
+  "tools/bench-sabotagen.test.mjs": {
+    pfade: [...SABOTAGE_BIBLIOTHEK, "tools/regression.mjs", "tools/haken/lesemenge.mjs", "tools/lib/foundry-attrappe.mjs", "tools/bench-sabotagen.test.mjs"],
+    grund: "prueft den Bench-Laeufer, nicht die Baeume, die er kopiert",
+  },
+  "tools/haken/wachen.test.mjs": {
+    pfade: ["tools/haken/pre-commit", "tools/haken/wachen/**", "tools/haken/lesemenge.mjs", "tools/regression.mjs", "tools/lib/bankkopf.mjs", "tools/lib/ersetze.mjs", "tools/lib/foundry-attrappe.mjs", "tools/haken/wachen.test.mjs"],
+    grund: "Regelwaechter ueber Kern und Wachendateien; ohne scripts/ und Sabotageliste (G11)",
+  },
+}
+
 function karteLesen(text) {
   if (text == null) return null
   try { return JSON.parse(text) } catch { return undefined }
@@ -503,9 +564,13 @@ const zahl = (karte, feld) => Object.values(karte?.saetze ?? {}).filter((e) => e
  *   gemessen<TAB><satz>             Satz mit gemessener Lesemenge
  *   unbestimmt<TAB><satz>           Satz mit altem Ausloeser
  *   lauf<TAB><satz><TAB><grund>     dieser Satz laeuft
+ *   nachts<TAB><satz>               Satz laeuft nie im Commit (AUSLOESER, MO-166)
+ *   hinweis<TAB><text>              nachts-Satz, dessen Gegenstand der Commit beruehrt
  *   ROT<TAB><text>                  Befund
+ * `ausloeser` ist die Tabelle AUSLOESER; lesemenge.test gibt eine eigene, um
+ * nachts, pfade und hinweis mit zwei Werten zu pruefen.
  */
-export function auswahl(wurzel) {
+export function auswahl(wurzel, ausloeser = AUSLOESER) {
   const aus = []
   const indexKarte = karteLesen(gitOder(wurzel, null, "show", `:${DATEI}`))
   const headText = gitOder(wurzel, null, "show", `HEAD:${DATEI}`)
@@ -532,12 +597,27 @@ export function auswahl(wurzel) {
       aus.push(`ROT\t${satz} fehlt in ${DATEI}: node tools/haken/lesemenge.mjs --schreiben --nur ${satz}`)
       continue
     }
-    if (e.unbestimmt) { aus.push(`unbestimmt\t${satz}`); continue }
+    const eigen = ausloeser[satz]
+    if (eigen?.nachts) {
+      aus.push(`nachts\t${satz}`)
+      // Der Hinweis deckt auch die gemessene Lesemenge: er ist nur Text, zu breit kostet nichts.
+      // Die Lesemenge enthaelt den Satz selbst nie: ist er vorgemerkt, zaehlt das auch.
+      const p = beruehrt([...(eigen.hinweis ?? []), ...(e.lesemenge ?? [])], vorgemerkt)
+        ?? (vorgemerkt.some((v) => v.pfad === satz) ? satz : null)
+      if (p) aus.push(`hinweis\t${satz} laeuft nur nachts (${eigen.grund}); der Commit beruehrt ${p}, fuer dieses Paket in die PRUEFAUSWAHL: node ${satz}`)
+      continue
+    }
+    // Nur eine Pfadliste ersetzt die Lesemenge; ein Eintrag ohne nachts und ohne
+    // pfade aendert nichts, sonst liefe der Satz still nie. Ein unbestimmter Satz
+    // mit pfade gilt als gemessen und laeuft unter der Spur; die Nachmessung
+    // ueberspringt unbestimmte Eintraege (--nachmessen), die Spur kostet nur Zeit.
+    const eng = Array.isArray(eigen?.pfade) ? eigen.pfade : null
+    if (e.unbestimmt && !eng) { aus.push(`unbestimmt\t${satz}`); continue }
     aus.push(`gemessen\t${satz}`)
     let grund = null
     if (vorgemerkt.some((v) => v.pfad === satz)) grund = "Satz vorgemerkt"
     else {
-      const p = beruehrt(e.lesemenge ?? [], vorgemerkt)
+      const p = beruehrt(eng ?? e.lesemenge ?? [], vorgemerkt)
       if (p) grund = `liest ${p}`
       else if (JSON.stringify(e) !== JSON.stringify(alt[satz] ?? null)) grund = "Eintrag geaendert"
     }

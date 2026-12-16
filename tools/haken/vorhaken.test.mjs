@@ -45,6 +45,7 @@ import { execFile, execFileSync } from "node:child_process"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
 import { ROT_PRAEFIXE } from "../lib/kindlauf.mjs"
 import { BENCHES } from "../bench-sabotagen.mjs"
+import { AUSLOESER as TABELLE, fuerStatus, gedeckt } from "./lesemenge.mjs"
 
 const HIER = dirname(fileURLToPath(import.meta.url))
 const WURZEL = resolve(HIER, "../..")
@@ -374,8 +375,9 @@ const [eFalsch, eZwei] = await Promise.all([
 
 // MO-125: Bei einem roten Satz zeigte der Haken nur das Ende der Ausgabe, eine
 // fruehe rote Probe verschwand darin. Ein Satz ueber fahre (anker.test) und
-// einer ueber werte_aus (vorhaken.test per spur_node) geben zuerst rote
-// Zeilen aus, danach 40 ok-Zeilen, und enden mit 1.
+// einer ueber werte_aus (wachen.test per spur_node) geben zuerst rote
+// Zeilen aus, danach 40 ok-Zeilen, und enden mit 1. Bis MO-166 stand hier
+// vorhaken.test; der laeuft seit der Tabelle AUSLOESER im Commit nie.
 async function hakenSatz(satz, inhalt) {
   const b = baum()
   merkeBenches(b)
@@ -390,7 +392,7 @@ process.exit(1)
 const VIELE = Array.from({ length: 22 }, (_, i) => `  ROT  viele ${String(i + 1).padStart(2, "0")}`)
 const [rFahre, rWerte] = await Promise.all([
   hakenSatz("scripts/creature-installer/anker.test.mjs", roterSatz(["  ROT  frueh-fahre"])),
-  hakenSatz("tools/haken/vorhaken.test.mjs", roterSatz(["  FAIL frueh-werte", "FAIL bench-form", ...VIELE])),
+  hakenSatz("tools/haken/wachen.test.mjs", roterSatz(["  FAIL frueh-werte", "FAIL bench-form", ...VIELE])),
 ])
 // Gegenprobe zu karteMitProbe (MO-136): ohne den Eintrag ist die neue Probe
 // Wachstum, und der Haken nennt den Befehl zum Nachziehen.
@@ -525,7 +527,7 @@ p.gleich("Doppelname neben Parserfehler nennt die nicht gelesene Datei", /nicht 
 
 p.abschnitt("MO-125 rote Proben vor dem Ende der Ausgabe")
 p.gleich("Vorbedingung: der Haken faehrt anker.test ueber fahre und endet rot", rFahre.rc !== 0 && rFahre.aus.includes("pre-commit: ROT  anker.test.mjs, 22 Saetze"), true)
-p.gleich("Vorbedingung: der Haken faehrt vorhaken.test ueber werte_aus und endet rot", rWerte.rc !== 0 && rWerte.aus.includes("pre-commit: ROT  vorhaken.test.mjs"), true)
+p.gleich("Vorbedingung: der Haken faehrt wachen.test ueber werte_aus und endet rot", rWerte.rc !== 0 && rWerte.aus.includes("pre-commit: ROT  wachen.test.mjs"), true)
 p.gleich("fahre: die fruehe rote Probe vor 40 ok-Zeilen wird genannt", rFahre.aus.includes("pre-commit:   rot:   ROT  frueh-fahre"), true)
 p.gleich("Gegenwert: fahre: keine ok-Zeile wird als rot genannt", rFahre.aus.includes("rot:   ok   "), false)
 p.gleich("werte_aus: FAIL mit Einzug (Bench-Form) wird genannt", rWerte.aus.includes("pre-commit:   rot:   FAIL frueh-werte"), true)
@@ -552,6 +554,14 @@ function importHuelle(start) {
 const AUSLOESER = (HAKENTEXT.match(/^if waehle "tools\/haken\/vorhaken\.test\.mjs"((?: \S+)+)$/m)?.[1] ?? "").trim().split(" ").filter(Boolean)
 const UNGEDECKT = importHuelle("tools/haken/vorhaken.test.mjs").filter((f) => !AUSLOESER.some((a) => f === a || f.startsWith(`${a}/`)))
 p.struktur("jede Datei der Importhuelle von vorhaken.test steht in seinem Ausloeser", AUSLOESER.length > 0 ? UNGEDECKT.join(", ") : "keine Ausloeserzeile", "")
+// Seit MO-166 laeuft vorhaken.test im Commit nie; die Tabelle AUSLOESER in
+// lesemenge.mjs nennt ihn nur, wenn der Commit einen Pfad unter `hinweis`
+// beruehrt. Die Zeile oben gilt dann nur noch ohne Lesemenge. Jede Datei der
+// Importhuelle muss deshalb auch im Hinweis gedeckt sein, mit der Deckungsregel
+// der Auswahl fuer eine geaenderte Datei (Kalt-Review MO-166, B4).
+const HINWEIS = TABELLE["tools/haken/vorhaken.test.mjs"]?.hinweis ?? []
+const OHNE_HINWEIS = importHuelle("tools/haken/vorhaken.test.mjs").filter((f) => !gedeckt(fuerStatus(HINWEIS, "M"), f))
+p.struktur("jede Datei der Importhuelle von vorhaken.test steht in seinem Hinweis in AUSLOESER (MO-166)", HINWEIS.length > 0 ? OHNE_HINWEIS.join(", ") : "kein Hinweis in AUSLOESER", "")
 // Gegen Drift: das Muster des Hakens ist genau die Menge der Rotformen von
 // tools/lib/kindlauf.mjs und der rot-Listen in tools/bench-sabotagen.mjs.
 const ROT_SHELL = (HAKENTEXT.match(/^ROT_MUSTER='\^\((.*)\)'$/m)?.[1] ?? "").split("|").filter(Boolean).sort()
