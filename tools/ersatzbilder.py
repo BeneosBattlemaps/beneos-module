@@ -26,6 +26,11 @@ Inhaltstyp fest auf `image/webp`:
     ursache: offline | denied          (zwei Ursachen, zwei Bilder)
     form:    token | card | journal    (aus `ersatzForm()`, nach der Rolle)
 
+`ersatzForm()` kennt eine vierte Form, "durchsichtig", fuer Verdeckungsebenen
+(`-ol`, `-roof`, stre-T-961). Fuer sie gibt es KEINE Datei: auf der Leinwand
+antwortet `ersatzAntwort()` mit dem GIF-Bildpunkt, in einer Oberflaeche mit
+dem Journalbild. Dieser Erzeuger schreibt fuer sie also nichts.
+
 ZWEI URSACHEN, ZWEI BILDER, und das ist keine Verdopplung ohne Grund: ein
 einziges Bild fuer beides macht jeden Supportfall unaufloesbar. "offline"
 heisst warten, "kein Zugang" heisst klaeren.

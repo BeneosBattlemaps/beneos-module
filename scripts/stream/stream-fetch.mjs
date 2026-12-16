@@ -1171,6 +1171,11 @@ const ERSATZ_PFAD = `modules/${MODULE_ID}/ui/beneos_stream_`
  * Aussen vor bleiben, weil kein Name sie traegt: Bedienelemente mit Verdeckung
  * (`ui` 716, `text` 709, `compas` 657, `play` 58) und nummerierte Ebenen
  * (`-1` bis `-14`, meist Verdeckungsmodus 4).
+ * Die Regel gilt auch fuer Kacheln ohne Verdeckung (gezaehlt 470 Nennungen
+ * gegen 69 verdeckende): sie bleiben Ueberlagerungen, und ohne sie zeigt die
+ * Karte nur keine Baumkronen oder Daecher. `occlusion.mode` sieht der Abruf
+ * nicht. Eine Oberflaeche bekommt statt "durchsichtig" das Journalbild, siehe
+ * `ersatzAntwort` (31 Journalnennungen).
  */
 function ersatzForm(url) {
   const pfad = String(url).split("?")[0].toLowerCase()
@@ -1295,13 +1300,15 @@ async function ersatzAntwort(url, ursache, init = undefined) {
     return new Response(ERSATZ_SVG, { status: 200, headers: { ...kopf, "Content-Type": "image/svg+xml" } })
   }
   const form = ersatzForm(url)
-  // stre-T-961: eine Verdeckungsebene bekommt den durchsichtigen Bildpunkt,
-  // mit den Kopfzeilen der Ursache, damit `toStore` ihn ebenso abweist.
-  if (form === "durchsichtig") {
+  // stre-T-961: eine Verdeckungsebene bekommt auf der Leinwand den
+  // durchsichtigen Bildpunkt, mit den Kopfzeilen der Ursache, damit `toStore`
+  // ihn ebenso abweist. Eine Oberflaeche (Journal, Blatt) zeigt dasselbe Bild
+  // als <img> und bekommt das Journalbild, ein leeres Feld waere dort falsch.
+  if (form === "durchsichtig" && !fuerOberflaeche(init)) {
     return new Response(PIXEL, { status: 200, headers: { ...kopf, "Content-Type": "image/gif" } })
   }
   try {
-    const bytes = await ersatzBytes(ursache, form)
+    const bytes = await ersatzBytes(ursache, form === "durchsichtig" ? "journal" : form)
     return new Response(bytes, { status: 200, headers: kopf })
   } catch (err) {
     // Faellt das Ersatzbild selbst aus, bleibt es beim Bildpunkt. Eine Ausnahme

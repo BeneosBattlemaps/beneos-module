@@ -267,9 +267,18 @@ for (const name of ["map_assets/0001/01-02-ol.webp", "map_assets/0000_single_map
   const r = await hole(name, "abgewiesen")
   // Kein Abruf unter ui/: sonst kaeme der Bildpunkt nur ueber den Rueckfall
   // einer fehlenden Ersatzdatei, mit Warnung und einem 404 je Sitzung.
+  // Die Kopfzeilen der Ursache gehoeren dazu: an ihnen weist `toStore` den
+  // Bildpunkt ab, sonst laege er im Vorrat und bliebe nach der Freigabe.
   gleich(`${name}: der durchsichtige Bildpunkt mit HTTP 200 und Ursache denied, ohne Abruf einer Ersatzdatei`,
-    `${r.status}|${r.typ}|${r.bytes?.length}|${r.ersatz}|${r.modul.length}`, "200|image/gif|42|denied|0")
+    `${r.status}|${r.typ}|${r.bytes?.length}|${r.ersatz}|${r.modul.length}|${r.denied}|${r.offline}`,
+    "200|image/gif|42|denied|0|1|null")
 }
+// Zweiwertprobe: dieselbe Adresse aus einer Oberflaeche (Journal, Blatt) zeigt
+// ein <img>, dort waere ein leeres Feld falsch. Sie bekommt das Journalbild.
+const olOberflaeche = await hole("map_assets/0001/01-02-ol.webp", "abgewiesen", { beneosOberflaeche: true })
+gleich("-ol.webp aus einer Oberflaeche: das Journalbild denied statt des Bildpunkts",
+  `${olOberflaeche.typ}|${olOberflaeche.ersatz}|${gleicheBytes(olOberflaeche.bytes, datei("denied", "journal"))}`,
+  "image/webp|denied|true")
 // Gegenproben: ol und roof nur als eigenes Glied hinter - oder _.
 for (const [name, form] of [
   ["teich-pool.webp", "journal"],
@@ -440,11 +449,16 @@ gleich("offline: das Ersatzbild wird zum Verwerfen gemerkt (stre-T-222)", gemerk
 // stre-T-961: der Weg aus dem Auftrag, eine Overlay-Kachel bei bekanntem Offline.
 const offlineOverlay = await hole("map_assets/0001/01-02-ol.webp", "gut")
 gleich("T-961 offline -ol.webp: durchsichtiger Bildpunkt, Ursache offline, ohne Frage ans Tor, gemerkt",
-  `${offlineOverlay.typ}|${offlineOverlay.bytes?.length}|${offlineOverlay.ersatz}|${offlineOverlay.amTor.length}|${gemerkt("map_assets/0001/01-02-ol.webp")}`,
-  "image/gif|42|offline|0|true")
+  `${offlineOverlay.typ}|${offlineOverlay.bytes?.length}|${offlineOverlay.ersatz}|${offlineOverlay.amTor.length}|${gemerkt("map_assets/0001/01-02-ol.webp")}|${offlineOverlay.offline}|${offlineOverlay.denied}`,
+  "image/gif|42|offline|0|true|1|null")
 const offlineDach = await hole("map_assets/0042/42-01-roof.webp", "gut")
 gleich("T-961 offline -roof.webp: durchsichtiger Bildpunkt, Ursache offline",
-  `${offlineDach.typ}|${offlineDach.bytes?.length}|${offlineDach.ersatz}`, "image/gif|42|offline")
+  `${offlineDach.typ}|${offlineDach.bytes?.length}|${offlineDach.ersatz}|${offlineDach.offline}|${offlineDach.denied}`,
+  "image/gif|42|offline|1|null")
+const offlineOlOberflaeche = await hole("map_assets/0001/01-03-ol.webp", "gut", { beneosOberflaeche: true })
+gleich("T-961 offline -ol.webp aus einer Oberflaeche: das Journalbild offline",
+  `${offlineOlOberflaeche.typ}|${offlineOlOberflaeche.ersatz}|${gleicheBytes(offlineOlOberflaeche.bytes, datei("offline", "journal"))}`,
+  "image/webp|offline|true")
 const offlineOberflaeche = await hole("g_front.webp", "gut", { beneosOberflaeche: true })
 gleich("offline: ein Oberflaechenbild bekommt Ersatz, gemerkt wird es nicht (stre-T-222)",
   `${offlineOberflaeche.ersatz}|${gemerkt("g_front.webp")}`, "offline|false")
