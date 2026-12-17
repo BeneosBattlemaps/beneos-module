@@ -362,4 +362,77 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
     await gehaltenImSpeicher(`${URSPRUNG}/a/beneos_bm_0128/4k/k10.webp`), true)
 }
 
+/*
+ * N1, DER NACHTRAG RG-122 AUF M1 (stre-T-056). M1 brachte das Speichern vor
+ * dem Freigeben (MO-164), T-056 B2 den Schluessel aus der gespeicherten
+ * Pruefsumme. Seit B2 traegt `frei` Paare [Adresse, Pruefsumme]. Die naive
+ * Aufloesung der Merge-Stelle (die Seite von M1) rechnet mit einer Adressliste
+ * und gibt dann stumm nichts frei: kein Wurf, keine Warnung, die Datei bleibt
+ * gehalten und zaehlt weiter gegen das Kontingent. Gefahren wird der echte Weg
+ * ueber `karteLoesen`, mit dem Speicher der Attrappe.
+ */
+abschnitt("geteiltAustragen nach M1: Schluessel aus der Pruefsumme, Speichern zuerst")
+{
+  const { karteLoesen } = await import("./stream-offline.mjs")
+  const store = await caches.open("x")
+  const gehaltenImSpeicher = async (schluessel) => Boolean((await store.match(schluessel))?.headers.get("x-beneos-keep"))
+  const lege = (schluessel) => store.put(schluessel, new Response("bild", {
+    status: 200, headers: { "x-beneos-keep": "1", "content-type": "image/webp", "content-length": "4" } }))
+  const zusage = (rel, karte) => ({ release: rel, variant: "4k", karte, name: "Probe", urls: [], bytes: 4 })
+  netz((adresse) => {
+    if (adresse.startsWith(`${BASIS}/offline/`)) return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    return undefined
+  })
+  const loese = async (rel, karte) => {
+    try { return await karteLoesen(rel, "4k", karte) } catch (e) { return { wurf: String(e?.message || e) } }
+  }
+
+  // (a) Eintrag unter der Adresse, eine Karte traegt ihn: das Loesen gibt die
+  // geteilte Datei frei, und das Verzeichnis ist gespeichert.
+  await caches.delete()
+  const G_A = geteilterSchluessel(SHA_A, "glocke.webp")
+  await lege(G_A)
+  einstellungen["beneos-stream-offline-held"] = { "beneos_bm_0130|4k|k1": zusage("beneos_bm_0130", "k1") }
+  einstellungen["beneos-stream-offline-shared"] = {
+    [`${BASIS}/a/${SCHLUESSEL}/beneos_bm_0130/4k/map_assets/glocke.webp`]: { bytes: 4, karten: ["beneos_bm_0130|4k|k1"], sha: SHA_A },
+  }
+  let r = await loese("beneos_bm_0130", "k1")
+  gleich("N1 (a) letzte Karte geloest: die geteilte Datei ist nicht mehr gehalten", await gehaltenImSpeicher(G_A), false)
+  gleich("N1 (a) letzte Karte geloest: gespeichert, ein Eintrag frei, Verzeichnis leer",
+    JSON.stringify([r?.ok, r?.geteilt?.gespeichert, r?.geteilt?.freigegeben, Object.keys(einstellungen["beneos-stream-offline-shared"] || {}).length]),
+    "[true,true,1,0]")
+
+  // (b) Gegenwert: zwei Releases mit denselben Bytes, eine Karte wird geloest,
+  // die andere braucht die Datei weiter.
+  await caches.delete()
+  const G_B = geteilterSchluessel(SHA_B, "fackel.webp")
+  await lege(G_B)
+  einstellungen["beneos-stream-offline-held"] = {
+    "beneos_bm_0131|4k|k1": zusage("beneos_bm_0131", "k1"),
+    "beneos_bm_0132|4k|k2": zusage("beneos_bm_0132", "k2"),
+  }
+  einstellungen["beneos-stream-offline-shared"] = {
+    "beneos_bm_0131|4k|map_assets/fackel.webp": { bytes: 4, karten: ["beneos_bm_0131|4k|k1"], sha: SHA_B },
+    "beneos_bm_0132|4k|map_assets/fackel.webp": { bytes: 4, karten: ["beneos_bm_0132|4k|k2"], sha: SHA_B },
+  }
+  r = await loese("beneos_bm_0131", "k1")
+  gleich("N1 (b) Gegenwert: dieselbe Pruefsumme in einem anderen Release haelt die Datei",
+    JSON.stringify([r?.ok, await gehaltenImSpeicher(G_B)]), "[true,true]")
+
+  // (c) Eintrag als Kennung, ohne Manifest in der Sitzung, nur mit Pruefsumme.
+  await caches.delete()
+  const G_C = geteilterSchluessel(SHA_C, "kessel.webp")
+  await lege(G_C)
+  einstellungen["beneos-stream-offline-held"] = { "beneos_bm_0133|4k|k1": zusage("beneos_bm_0133", "k1") }
+  einstellungen["beneos-stream-offline-shared"] = {
+    "beneos_bm_0133|4k|map_assets/kessel.webp": { bytes: 4, karten: ["beneos_bm_0133|4k|k1"], sha: SHA_C },
+  }
+  r = await loese("beneos_bm_0133", "k1")
+  gleich("N1 (c) ohne Manifest, nur Pruefsumme: die geteilte Datei ist nicht mehr gehalten",
+    JSON.stringify([r?.geteilt?.gespeichert, await gehaltenImSpeicher(G_C)]), "[true,false]")
+  einstellungen["beneos-stream-offline-held"] = {}
+  einstellungen["beneos-stream-offline-shared"] = {}
+  await caches.delete()
+}
+
 ende()
