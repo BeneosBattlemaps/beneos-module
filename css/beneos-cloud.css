@@ -929,6 +929,9 @@
 .beneos-cloud-login-dialog .bc-login-form__address .bc-login-form__resend {
   align-self: center;
   flex: none;
+  /* MO-190: the button arrives here with the full row width from outside this file
+     (measured 328 px in a 328 px row), which left the address 0 px. Its own text width only. */
+  width: auto;
 }
 
 /* Dialog button row: compact buttons, right-aligned, gold accent on the primary one */
