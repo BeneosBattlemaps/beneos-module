@@ -29,11 +29,12 @@
  * er den Abend kostet.
  */
 
-import { MODULE_ID, SETTING, streamEnabled, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
+import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
-         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL } from "./stream-fetch.mjs"
+         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL,
+         geteilterEintragsSchluessel, doppelteKartenkopien } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
@@ -831,6 +832,10 @@ const kartenWeg = (release, variant, karte) =>
  */
 export async function karteZusagen({ release, variant, karte, name, urls, bytes, geteilt, onProgress }) {
   if (!streamEnabled()) return { ok: false, grund: "kein-streaming" }
+  // In einer Download-Welt liest der Abruf nicht aus dem Speicher, die Karte
+  // waere offline trotzdem leer. Gefragt wird VOR dem Tor, denn die Zusage
+  // bucht dort Kontingent (stre-T-056 Teil D).
+  if (offlineVorratAus()) return { ok: false, grund: "download-welt" }
   const liste = [...new Set((urls || []).filter(Boolean))]
   if (!liste.length) return { ok: false, grund: "keine-dateien" }
   // Ohne Speicher wird nichts gehalten, also auch nichts zugesagt. Gefragt
@@ -1117,7 +1122,7 @@ async function geteiltAustragen(kartenIds) {
     if (!e || typeof e !== "object") { delete vorrat[url]; continue }
     const rest = (e.karten || []).filter(id => !weg.has(id))
     if (rest.length) { e.karten = rest; continue }
-    frei.push(url)
+    frei.push([url, e.sha])
     bytes += Number(e.bytes) || 0
     delete vorrat[url]
   }
@@ -1126,8 +1131,15 @@ async function geteiltAustragen(kartenIds) {
   // denselben Bytes unter EINEM geteilten Schluessel; das Loesen der einen
   // gaebe sonst die Datei der anderen frei. Bei AUS hat jeder Eintrag seinen
   // eigenen Kartenschluessel, und es bleibt, wie es war.
-  const bleibt = new Set(Object.keys(vorrat).map(u => vorratsSchluessel(u)))
-  const loesen = frei.filter(u => !bleibt.has(vorratsSchluessel(u)))
+  //
+  // Der Schluessel kommt aus der gespeicherten Pruefsumme des Eintrags, nicht
+  // aus dem Sitzungsverzeichnis (Kalt-Review stre-T-056, B2): ist nur das
+  // Manifest der einen Karte geladen, sahen die beiden Eintraege sonst
+  // verschieden aus. Geloest wird ueber denselben Schluessel, damit auch die
+  // letzte Karte ohne geladenes Manifest ihre geteilte Datei freigibt.
+  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))
+  const loesen = [...new Set(frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha)))]
+    .filter(s => !bleibt.has(s))
   if (!(await schreibGeteilt(vorrat))) return { freigegeben: 0, bytes: 0, gespeichert: false }
   if (loesen.length) {
     try { await offlineFreigeben(loesen) }
@@ -1971,6 +1983,12 @@ export async function schalteKarte(sceneId) {
       ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.ReleaseFailedNotSaved", { name: k.name })
         || `"${k.name}" could not be removed from offline use: the world's list of offline maps could not be saved. The map stays available offline.`)
     }
+  } else if (offlineVorratAus()) {
+    // Vor "Fetching": eine Meldung, dass geholt wird, und danach eine, dass es
+    // nicht geht, waere die schlechteste Reihenfolge (stre-T-056 Teil D). Der
+    // Menueeintrag bleibt sichtbar, der Entscheid lautet "mit Hinweis".
+    ui.notifications?.warn(localize("BENEOS.Stream.Offline.DownloadWorld", DOWNLOAD_WELT_TEXT))
+    return { ok: false, grund: "download-welt" }
   } else {
     ui.notifications?.info(game.i18n.format("BENEOS.Stream.Offline.Fetching1", { name: k.name })
       || `Fetching "${k.name}" for offline use...`)
@@ -2352,7 +2370,7 @@ function zusagenStreng() {
  */
 export async function verwaisteLoesen() {
   const leer = { geprueft: 0, verwaist: 0, bytes: 0, geloest: 0 }
-  let gedeckt
+  let gedeckt, vorrat
   try {
     gedeckt = new Set()
     for (const e of Object.values(zusagenStreng())) {
@@ -2360,7 +2378,8 @@ export async function verwaisteLoesen() {
       for (const u of (e.urls || [])) gedeckt.add(adresseNormal(u))
     }
     // Mit der Pruefsumme des Eintrags, falls er eine traegt (stre-T-174).
-    for (const d of deckungDesVorrats(liesGeteilt())) gedeckt.add(d)
+    vorrat = liesGeteilt()
+    for (const d of deckungDesVorrats(vorrat)) gedeckt.add(d)
   } catch (fehler) {
     // Im Zweifel nichts anfassen. Ein uebersehener Block kostet Platz, ein
     // faelschlich geloester Vorrat kostet den Kunden seine Offline-Karten.
@@ -2372,7 +2391,13 @@ export async function verwaisteLoesen() {
   const gehalten = await gehalteneAdressen()
   if (!gehalten.length) return leer
 
-  const verwaist = ohneDeckung(gehalten, gedeckt)
+  // Dazu die Kartenkopie einer Datei, deren geteilte Kopie schon gehalten ist
+  // (Kalt-Review stre-T-056, B1): die Deckung haelt sonst beide Ablagen.
+  const verwaist = [...ohneDeckung(gehalten, gedeckt)]
+  const schon = new Set(verwaist.map(v => v.schluessel || v.url))
+  for (const g of doppelteKartenkopien(gehalten, vorrat)) {
+    if (!schon.has(g.schluessel || g.url)) { verwaist.push(g); schon.add(g.schluessel || g.url) }
+  }
   if (!verwaist.length) return { ...leer, geprueft: gehalten.length }
 
   const bytes = verwaist.reduce((s, v) => s + (Number(v.bytes) || 0), 0)
@@ -2750,6 +2775,17 @@ export async function beimWeltstart({ berechtigt }) {
 
   if (berechtigt) await berechtigungGesehen()
 
+  // In einer Download-Welt bleibt der Bestand stehen (Betreiberentscheid
+  // 17.12.2026, stre-T-056 Teil D): kein Verfall, keine Pruefung, also auch
+  // kein Dialog "Fetch now", der nichts holen koennte. Die Abgleiche oben
+  // laufen trotzdem, sie raeumen nur auf. Die Uhr laeuft mit, damit eine Welt,
+  // die zurueck auf Stream schaltet, nicht sofort verfaellt.
+  if (offlineVorratAus()) {
+    console.log(`Beneos Stream | Offline-Vorrat: Download-Betrieb, ${alleKarten().length} Zusage(n) `
+      + `stehen gelassen, keine Pruefung`)
+    return { uebersprungen: "download-welt", waisen, verwaist, luecken, verwaisteZusagen }
+  }
+
   const frist = verfallsstand()
   let verfallGescheitert = false
   if (frist.abgelaufen) {
@@ -2806,6 +2842,15 @@ function localize(key, fallback) {
   try { const t = game.i18n.localize(key); return (t && t !== key) ? t : fallback }
   catch (_) { return fallback }
 }
+
+/**
+ * Der Hinweis zur gesperrten Zusage in einer Download-Welt, als Ersatztext zu
+ * `BENEOS.Stream.Offline.DownloadWorld` (stre-T-056 Teil D, Langform nach
+ * Betreiberentscheid 17.12.2026). Einmal hier, damit Szene, Ordner und
+ * Release-Kachel denselben Satz zeigen.
+ */
+export const DOWNLOAD_WELT_TEXT = "This world installs scenes as files, so maps cannot be kept offline here. "
+  + "Reinstall streamed scenes in this world to have them on your computer."
 
 /**
  * Fehlende Karten melden, und zwar mit Namen.

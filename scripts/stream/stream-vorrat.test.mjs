@@ -62,6 +62,11 @@ function gehaltenAus(url, bytes = 1) {
   return { url: f.adresseAusSchluessel(schluessel), schluessel, bytes }
 }
 
+// Seit stre-T-056 ist der Schalter AN ausgeliefert. Die AUS-Lage (Legacy und
+// Rueckbau) wird deshalb ausdruecklich mit `an: false` gemessen. Die
+// Vorratsschluessel in Teil 1 liegen nicht unter map_assets und sind in
+// beiden Lagen gleich.
+const AUS = { an: false }
 console.log("\nTeil 1: Legacy, Schalter AUS")
 gleich("Vorratsschluessel der Karte zeichengleich", f.vorratsSchluessel(KARTE),
   "https://beneos-stream.invalid/a/beneos_bm_0113/4k/scenes/karte.webp")
@@ -82,7 +87,7 @@ const faelle = [
 ]
 for (const [name, gedeckt] of faelle) {
   gleich(`ohneDeckung wie der alte Abgleich: ${name}`,
-    f.ohneDeckung(G, gedeckt).map(g => g.url), alterAbgleich(G, gedeckt).map(g => g.url))
+    f.ohneDeckung(G, gedeckt, AUS).map(g => g.url), alterAbgleich(G, gedeckt).map(g => g.url))
 }
 const eingaben = [KARTE, DATEI, TON, KARTE, "https://fremd.example/a/x/y/z.webp", 7, null]
 gleich("eigeneEingaben wie der alte Filter", f.eigeneEingaben(eingaben), alterFilter(eingaben))
@@ -175,10 +180,10 @@ gleich("Weltstart Gegenwert: eine Kartendatei gleichen Namens deckt sie nicht",
 
 console.log("\nTeil 2c: Schalter AUS, Sonderformen des Speichers")
 gleich("roher Speicherschluessel (Umzug gescheitert): gedeckt wie vorher",
-  f.ohneDeckung([{ url: KARTE, schluessel: KARTE, bytes: 1 }], [KARTE]).length, 0)
+  f.ohneDeckung([{ url: KARTE, schluessel: KARTE, bytes: 1 }], [KARTE], AUS).length, 0)
 gleich("gewollte Abweichung: Deckung unter frueherem Streamschluessel haelt die Datei",
   f.ohneDeckung([gehaltenAus(KARTE)],
-    [`${GATE_DEFAULT_BASE}/a/pk_alt/beneos_bm_0113/4k/scenes/karte.webp`]).length, 0)
+    [`${GATE_DEFAULT_BASE}/a/pk_alt/beneos_bm_0113/4k/scenes/karte.webp`], AUS).length, 0)
 
 /*
  * Teil 2d, DER ZWILLING `geteilteLuecken` fragt umgekehrt: ist ein Eintrag des
@@ -187,7 +192,7 @@ gleich("gewollte Abweichung: Deckung unter frueherem Streamschluessel haelt die 
  */
 console.log("\nTeil 2d: geteilteLuecken im selben Raum")
 const pruefung = (g, o) => (typeof f.gehaltenePruefung === "function" ? f.gehaltenePruefung(g, o) : () => null)
-gleich("AUS: eine gehaltene Karte gilt als gehalten", pruefung([gehaltenAus(KARTE)])(KARTE), true)
+gleich("AUS: eine gehaltene Karte gilt als gehalten", pruefung([gehaltenAus(KARTE)], AUS)(KARTE), true)
 gleich("AN, Pruefsumme bekannt: die /a/-Adresse gilt als gehalten", pruefung(gehaltenA, AN)(KARTE_A), true)
 // Nur der Name passt, die Pruefsumme ist unbekannt: "unklar". `geteilteLuecken`
 // laesst den Vermerk dann stehen, weder setzen noch loeschen; ein echter
@@ -196,31 +201,18 @@ gleich("AN, Weltstart: der Eintrag in Kartenform ist unklar", pruefung(gehaltenC
 
 console.log("\nTeil 2e: die Namensregel gilt nur bei AN")
 gleich("AUS: ein geteilter Schluessel ist durch die Kartenform nicht gedeckt",
-  f.ohneDeckung(gehaltenC, [KOMPASS]).length, 1)
+  f.ohneDeckung(gehaltenC, [KOMPASS], AUS).length, 1)
 gleich("AUS: ein geteilter Schluessel gilt fuer die Kartenform nicht als gehalten",
-  pruefung(gehaltenC)(KOMPASS), false)
+  pruefung(gehaltenC, AUS)(KOMPASS), false)
 gleich("Gegenwert: ohne gehaltene Datei fehlt der Eintrag", pruefung([], AN)(KOMPASS), false)
 
 /*
- * Teil 3, STRUKTUR. Die uebrigen Anschluesse laufen seit stre-T-208 am
- * Verhalten: adresseVon in stream-pruefsumme Teil 3 und stream-zusage,
- * verwaisteLoesen und geteilteLuecken in stream-pruefsumme Teil 3b. Die Probe
- * unten bleibt am Quelltext, der Grund steht in der Marke.
+ * Die Anschluesse laufen am Verhalten: adresseVon in stream-pruefsumme Teil 3
+ * und stream-zusage, verwaisteLoesen und geteilteLuecken in stream-pruefsumme
+ * Teil 3b. Seit der Schalter an ist (stre-T-056), misst Teil 3b dort auch, dass
+ * geteilteLuecken einen unklaren Eintrag unberuehrt laesst; die fruehere
+ * Strukturprobe dafuer ist entfallen.
  */
-console.log("\nTeil 3: Struktur der Anschluesse")
-const { readFileSync } = await import("node:fs")
-const hier = new URL(".", import.meta.url)
-const quelle = name => readFileSync(new URL(name, hier), "utf8").replace(/\r\n/g, "\n")
-const koerper = (text, kopf) => {
-  const a = text.indexOf(kopf)
-  if (a < 0) return ""
-  const e = text.indexOf("\n}\n", a)
-  return text.slice(a, e < 0 ? undefined : e)
-}
-const offlineQ = quelle("stream-offline.mjs")
-// M6: S, "unklar" entsteht nur bei GETEILTER_VORRAT_AN, der Schalter ist modulprivat und aus, geteilteLuecken erreicht den Zweig im Pruefstand also nie.
-gleich("[Struktur] geteilteLuecken laesst einen unklaren Eintrag unberuehrt",
-  /if \(stand === "unklar"\) continue/.test(koerper(offlineQ, "export async function geteilteLuecken(")), true)
 
 console.log(`\n${gruen} gruen, ${rot} rot`)
 console.log("\nNicht geprueft: der Browser-Speicher selbst (gehalteneAdressen, vMatch, vPut).")

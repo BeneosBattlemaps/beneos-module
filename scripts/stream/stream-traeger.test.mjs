@@ -15,6 +15,7 @@
  *
  *   node scripts/stream/stream-traeger.test.mjs
  */
+import { createHash } from "node:crypto"
 import { pruefstand, installiereFoundry, netz, nimmAbrufe } from "../../tools/lib/foundry-attrappe.mjs"
 
 const { gleich, abschnitt, ende } = pruefstand("stream-traeger, Rueckfall auf den naechsten Traeger")
@@ -65,7 +66,9 @@ const { assetUrl, GETEILT_RAUM } = einstellungen
 const geteilteAdresse = (...a) =>
   typeof einstellungen.geteilteAdresse === "function" ? einstellungen.geteilteAdresse(...a) : "FEHLT"
 
-const SHA = "a".repeat(64)
+// Die echte Pruefsumme des Rumpfs "bild": unter dem geteilten Schluessel legt
+// `toStore` nur passende Bytes ab (Nachtrag stre-T-056).
+const SHA = createHash("sha256").update("bild").digest("hex")
 const SHA_EINS = "b".repeat(64)
 const NAME = "foundry_bm_ui.webp"
 const KARTE_A = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0113/4k/map_assets/${NAME}`

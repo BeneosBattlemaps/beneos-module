@@ -20,6 +20,7 @@
  *
  *   node scripts/stream/stream-vorrat-stand.test.mjs
  */
+import { createHash } from "node:crypto"
 import { pruefstand, installiereFoundry, netz, nimmAbrufe } from "../../tools/lib/foundry-attrappe.mjs"
 
 const { gleich, abschnitt, ende } = pruefstand("stream-vorrat-stand, Pruefsumme im Vorrat und v am Netzabruf")
@@ -70,7 +71,13 @@ const online = await import("./stream-online.mjs")
 
 const A = `${BASIS}/a/${SCHLUESSEL}`
 const KARTE = `${A}/beneos_bm_0119/4k/scenes/ruinen.webm`
-const ALT_OHNE = `${A}/beneos_bm_0119/4k/map_assets/fackel.webp`
+// Ausserhalb von map_assets: Teil 4 misst die Regel von MO-103 und nicht den
+// geteilten Vorrat, der seit stre-T-056 fuer map_assets an ist.
+const ALT_OHNE = `${A}/beneos_bm_0119/4k/scenes/fackel.webp`
+// Teil 4b: eine geteilte Datei, die ein Kunde aus der Zeit vor dem Schalter
+// unter dem Kartenschluessel haelt.
+const UEBERGANG = `${A}/beneos_bm_0119/4k/map_assets/leuchter.webp`
+const UEBERGANG_KARTENSCHLUESSEL = "https://beneos-stream.invalid/a/beneos_bm_0119/4k/map_assets/leuchter.webp"
 const UNBEKANNT = `${A}/beneos_bm_0119/4k/map_assets/kiste.webp`
 const GEHALTEN = `${A}/beneos_bm_0119/4k/scenes/ruinen_nacht.webm`
 const NETZFEHLER = `${A}/beneos_bm_0119/4k/scenes/ruinen_tag.webp`
@@ -99,6 +106,10 @@ netz((adresse) => {
   const roh = ohneAbfrage(adresse)
   if (brichtAb.has(roh)) return { wirf: "Failed to fetch" }
   if (roh === NETZFEHLER) return new Response("tag-neu", { status: 200, headers: { "content-type": "image/webp" } })
+  // Die geteilte Datei ueber die /s/-Route oder die Kartenadresse.
+  if (roh === UEBERGANG || (roh.startsWith(`${BASIS}/s/`) && roh.endsWith("/leuchter.webp"))) {
+    return new Response("leuchter-neu", { status: 200, headers: { "content-type": "application/octet-stream" } })
+  }
   if (tor.has(roh)) return new Response(tor.get(roh), { status: 200, headers: { "content-type": "application/octet-stream" } })
   return undefined
 })
@@ -121,6 +132,9 @@ function legeAb(url, rumpf, { sha = "", halten = false } = {}) {
 f.merkePruefsummen([
   [KARTE, SHA_ALT], [ALT_OHNE, "8".repeat(64)], [GEHALTEN, SHA_NACHT], [NETZFEHLER, SHA_TAG],
   [GLEICH_EINS, SHA_REGEN], [GLEICH_ZWEI, SHA_REGEN], [OFFLINE, SHA_OFFLINE],
+  // Die geteilte Datei mit der echten Pruefsumme ihres Rumpfs: unter dem
+  // geteilten Schluessel legt `toStore` nur passende Bytes ab (Nachtrag stre-T-056).
+  [UEBERGANG, createHash("sha256").update("leuchter-neu").digest("hex")],
 ])
 
 abschnitt("Teil 1: der erste Abruf traegt v und legt die Pruefsumme ab")
@@ -165,6 +179,24 @@ abschnitt("Teil 4: ein Alteintrag ohne Pruefsumme wird einmal neu geholt")
   nimmAbrufe()
   gleich("beim zweiten Mal aus dem Vorrat", await lies(ALT_OHNE), "fackel-neu")
   gleich("beim zweiten Mal kein Netzabruf", amTor().length, 0)
+}
+
+abschnitt("Teil 4b: Schalter AN, Altbestand unter dem Kartenschluessel (stre-T-056)")
+{
+  // Wie ein Modulstand vor dem Schalter ihn abgelegt hat: Kartenschluessel,
+  // gehalten, ohne Pruefsumme.
+  ablage.set(UEBERGANG_KARTENSCHLUESSEL, new Response("leuchter-alt", { status: 200, headers: {
+    "x-beneos-stored": String(Date.now()), "x-beneos-keep": "1", "content-type": "application/octet-stream" } }))
+  gleich("mit Pruefsumme bildet die Datei den geteilten Schluessel",
+    f.vorratsSchluessel(UEBERGANG).startsWith("https://beneos-stream.invalid/a/shared/"), true)
+  nimmAbrufe()
+  gleich("Uebergang: die Datei wird einmal neu geholt", await lies(UEBERGANG), "leuchter-neu")
+  gleich("Uebergang: genau ein Netzabruf", amTor().length, 1)
+  gleich("Uebergang: der neue Eintrag liegt unter dem geteilten Schluessel",
+    ablage.has(f.vorratsSchluessel(UEBERGANG)), true)
+  nimmAbrufe()
+  gleich("Uebergang: beim zweiten Mal aus dem Vorrat", await lies(UEBERGANG), "leuchter-neu")
+  gleich("Uebergang: beim zweiten Mal kein Netzabruf", amTor().length, 0)
 }
 
 abschnitt("Teil 5: ohne bekannte Pruefsumme bleibt alles wie vorher (Gegenwert zu Teil 4)")

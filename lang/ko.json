@@ -2458,6 +2458,7 @@
   "BENEOS.Stream.Offline.KeepFailed": "'{name}'을(를) 완전히 받지 못해 보관하지 않았습니다.",
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "'{name}'을(를) 보관하지 못했습니다. 보라우저에 저장 공간이 남지 않았습니다. 디스킬 공간을 확보한 다음 다시 시도하세요.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "'{name}'을(를) 보관하지 못했습니다. 이 지도의 모든 파일에 대한 권한이 계정에 없습니다.",
+  "BENEOS.Stream.Offline.DownloadWorld": "이 월드는 장면을 파일로 설치하므로 여기서는 지도를 오프라인으로 보관할 수 없습니다. 이 월드에서 스트리밍된 장면을 다시 설치하면 컴퓨터에 저장됩니다.",
   "BENEOS.Stream.Offline.KeepFailedNotSaved": "'{name}'을(를) 보관하지 못했습니다. 이 월드의 오프라인 지도 목록을 저장할 수 없었습니다. 다시 시도하세요.",
   "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "'{name}'을(를) 오프라인 보관에서 해제하지 못했습니다. 이 월드의 오프라인 지도 목록을 저장할 수 없었습니다. 지도는 계속 오프라인으로 사용할 수 있습니다.",
   "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "지도 {n}개를 해제하지 못했습니다. 이 월드의 오프라인 지도 목록을 저장할 수 없었습니다. 계속 오프라인으로 사용할 수 있습니다.",

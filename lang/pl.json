@@ -2458,6 +2458,7 @@
   "BENEOS.Stream.Offline.KeepFailed": "„{name}” nie została pobrana w całości i nie została zachowana.",
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "„{name}” nie została zachowana: przeglądarka nie ma więcej miejsca. Zwolnij miejsce na dysku i spróbuj ponownie.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "„{name}” nie została zachowana: twoje konto nie ma prawa do wszystkich jej plików.",
+  "BENEOS.Stream.Offline.DownloadWorld": "Ten świat instaluje sceny jako pliki, więc mapy nie mogą być tu przechowywane offline. Zainstaluj ponownie streamowane sceny w tym świecie, aby mieć je na swoim komputerze.",
   "BENEOS.Stream.Offline.KeepFailedNotSaved": "„{name}” nie została zachowana: nie udało się zapisać listy map offline tego świata. Spróbuj ponownie.",
   "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "Nie udało się usunąć „{name}” z trybu offline: nie udało się zapisać listy map offline tego świata. Mapa pozostaje dostępna offline.",
   "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "Nie udało się usunąć map: {n}. Nie udało się zapisać listy map offline tego świata. Pozostają dostępne offline.",
