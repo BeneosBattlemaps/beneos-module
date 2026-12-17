@@ -3377,19 +3377,19 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: gespeichert, ein Eintrag frei, Verzeichnis leer"], ersetze: [[OFFLINE, "  return { freigegeben: frei.length, bytes, gespeichert: true }\n", "  return { freigegeben: 0, bytes, gespeichert: true }\n"]] }, // N1r stre-T-056 RG-122: die Rueckgabe zaehlt die freien Eintraege nicht
   // stre-T-1081: offline-shared haengt nicht am zufaelligen Browser (S1 bis S8).
   // S1 die neue Bedingung entfaellt: ein Browser ohne Vorrat setzt wie vorher.
-  { satz: "pruefsumme", ziel: ["V1 zweiter Browser ohne Vorrat: offline-shared bleibt unveraendert","V1 zweiter Browser ohne Vorrat: kein Schreibzugriff auf offline-shared","V1 zweiter Browser ohne Vorrat: nichts fehlend, drei fremd","V4 A, B, A: der Vorratsstand der Welt bleibt gleich"], ersetze: [[OFFLINE, "    if (!gesehen[k]) {\n", "    if (false) {\n"]] },
+  { satz: "pruefsumme", ziel: ["V1 zweiter Browser ohne Vorrat: offline-shared bleibt unveraendert","V1 zweiter Browser ohne Vorrat: kein Schreibzugriff auf offline-shared","V1 zweiter Browser ohne Vorrat: nichts fehlend, drei fremd","V4 A, B, A: der Vorratsstand der Welt bleibt gleich"], ersetze: [[OFFLINE, "    if (!gesehenHier(gesehen, k)) {\n", "    if (false) {\n"]] },
   // S2 der Vermerk des Browsers wird nie gelesen.
   { satz: "pruefsumme", ziel: ["V2 verloren: genau die zwei gehaltenen tragen fehlt","geteilteLuecken Gegenwert: die nicht gehaltene Datei wird als fehlend vermerkt"], ersetze: [[OFFLINE, "  const gesehen = liesGesehen()\n", "  const gesehen = {}\n"]] },
   // S3 das Streichen beim Setzen entfaellt.
   { satz: "pruefsumme", ziel: ["V2 verloren: beide stehen danach nicht mehr im Vermerk des Browsers"], ersetze: [[OFFLINE, "    streichen.push(k)\n", "\n"]] },
   // S4 das Aufnehmen beim Halten entfaellt.
-  { satz: "pruefsumme", ziel: ["V3 Halter: die Datei steht danach im Vermerk des Browsers","V8 zwei Welten: der Schluessel der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "      aufnehmen.push(k)\n", "\n"]] },
+  { satz: "pruefsumme", ziel: ["V3 Halter: die Datei steht danach im Vermerk des Browsers","V8 zwei Welten: der Vermerk der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "      aufnehmen.push(k)\n", "\n"]] },
   // S4b der Halter loescht den Vermerk nicht mehr.
   { satz: "pruefsumme", ziel: ["V3 Halter: der Fehlvermerk faellt","geteilteLuecken: die gehaltene Datei verliert ihren Fehlvermerk"], ersetze: [[OFFLINE, "      if (e.fehlt) { delete e.fehlt; geaendert++ }\n      aufnehmen.push(k)\n", "      aufnehmen.push(k)\n"]] },
   // S5 die Holstelle merkt nichts.
   { satz: "pruefsumme", ziel: ["V6 Holen: die geholte geteilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "    await merkeGehalten([...nunGehalten, ...schonGehalten].map(g => g.url))\n", "\n"]] },
   // S6 ueberschreiben statt zusammenfuehren.
-  { satz: "pruefsumme", ziel: ["V8 zwei Welten: der Schluessel der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = liesGesehen()\n", "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = {}\n"]] },
+  { satz: "pruefsumme", ziel: ["V8 zwei Welten: der Vermerk der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = liesGesehen()\n", "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = {}\n"]] },
   // S7 die Vorschau ohne den Zusatz `fehlt` (Ruecknahme des Nebenbefunds), je Stelle.
   { satz: "offline-kreatur", ziel: ["V5 Szene: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url && !schonGeteilt[g.url])"]] },
   { satz: "offline-kreatur", ziel: ["V5 Ordner: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, "(schonGeteilt[g.url] && !schonGeteilt[g.url].fehlt)", "schonGeteilt[g.url]"]] },
@@ -3397,6 +3397,16 @@ const SABOTAGEN = [
   { satz: "offline-kreatur", ziel: ["V5 Gegenwert: ohne Vermerk kostet der Eintrag nichts"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url)"]] },
   // S8 das Sicherheitsnetz vor dem Speicherausfall entfaellt.
   { satz: "pruefsumme", ziel: ["V7 Speicherausfall: uebersprungen, kein Schreibzugriff, beide Werte unveraendert"], ersetze: [[OFFLINE, "  if (speicherAusfallStand()) return { ...leer, uebersprungen: \"speicher-aus\" }\n", "\n"]] },
+  // Kalt-Review stre-T-1081. S9 das Austragen streicht den Vermerk nicht.
+  { satz: "pruefsumme", ziel: ["V9 Loesen: der Vermerk dieser Welt faellt, der der anderen Welt bleibt","V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  await schreibGesehen([], frei.map(([url]) => gesehenKennung(url)))\n", "\n"]] },
+  // S9w der Vermerk gilt wieder fuer alle Welten.
+  { satz: "pruefsumme", ziel: ["V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  return !!w && typeof w === \"object\" && w[gesehenWelt()] === 1\n", "  return !!w && typeof w === \"object\" && Object.keys(w).length > 0\n"]] },
+  // S10 das Heilen merkt nichts.
+  { satz: "pruefsumme", ziel: ["V10 Heilen: die geheilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "  await merkeGehalten(gehaltenGesehen)\n", "\n"]] },
+  // S11 das Zusagen merkt nur, was es selbst geholt hat.
+  { satz: "pruefsumme", ziel: ["V11 Zusagen: die schon liegende geteilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "[...nunGehalten, ...schonGehalten].map(g => g.url)", "[...nunGehalten].map(g => g.url)"]] },
+  // S12 das Nachziehen merkt nichts.
+  { satz: "offline-kreatur", ziel: ["V12 Nachziehen: der nachgezogene Dachs steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "  await merkeGehalten(liegt)\n", "\n"]] },
   // ---------------------------------------------------------------- traeger-ersatz (stre-T-173, Kalt-Review cab0a2e)
   // Der Rueckfall am echten Abrufersatz: eine nicht endgueltige Abweisung meldet
   // nichts an den Kunden, eine endgueltige wie vorher, und der Abfrageteil
@@ -4354,6 +4364,8 @@ const EIGENPROBEN = {
   pruefsumme: {
     "Holen, Vorbedingung: die Zusage gelingt":
       "Vorbedingung des Abschnitts (Kalt-Review stre-T-056, B1): ohne gelungene Zusage sagen die Holen-Proben nichts. Den Fix bewachen eigene Sabotagen an diesen Proben.",
+    "V11 Zusagen, Vorbedingung: die Zusage gelingt, die geteilte Datei lag schon":
+      "Vorbedingung von V11 (Kalt-Review stre-T-1081, B3): sie stellt fest, dass die Zusage den Zweig der schon liegenden Datei nimmt, sonst sagte V11 nichts ueber ihn. Bewacht ist V11 ueber S11.",
   },
   // stre-T-047, dritte Runde: die Gitverhaltensproben messen git ohne Haken.
   betreffkennung: Object.fromEntries([

@@ -52,7 +52,7 @@ export const SETTING = {
   // brauchen. Sie liegen einmal und zaehlen einmal. Siehe stream-offline.mjs.
   offlineGeteilt: "beneos-stream-offline-shared",
   // Was DIESER Browser vom Gemeinschaftsvorrat zuletzt nachweislich gehalten
-  // hat, je Browser und nicht je Welt (stre-T-1081). Siehe `geteilteLuecken`.
+  // hat, je Browser und darin je Welt (stre-T-1081). Siehe `geteilteLuecken`.
   offlineGesehen: "beneos-stream-offline-seen",
   // Der Riegel des Adressnachzugs, je WELT und nicht je Browser. Siehe
   // `nachzugRiegelNehmen()` weiter unten.

@@ -345,14 +345,28 @@ async function schreibGeteilt(alle) {
  * client-Einstellung, welche Dateien er zuletzt nachweislich gehalten hat.
  *
  * Nicht nur im Speicher: der Verlust passiert zwischen zwei Sitzungen (Chrome
- * raeumt, der Kunde leert den Speicher), eine Modulvariable waere danach leer.
- * Nicht je Welt: der localStorage liegt je Ursprung wie der Cache Storage, und
- * eine Kennung bezeichnet dieselbe Ablage fuer jede Welt dieses Servers.
+ * raeumt Cache-Eintraege, der Speicherdruck trifft den Vorrat), eine
+ * Modulvariable waere danach leer.
+ *
+ * GRENZE: der Vermerk liegt im localStorage desselben Ursprungs. Leert der
+ * Kunde die Websitedaten oder raeumt der Browser den ganzen Ursprung, ist der
+ * Vermerk mit dem Speicher weg; dann vermerkt dieser Browser keinen Verlust,
+ * und die Dateien zaehlen weiter im Kontingent, bis sie geheilt oder geloest
+ * werden (Kalt-Review stre-T-1081, B1).
+ *
+ * JE WELT (Kalt-Review stre-T-1081, B2). Form `{ <kennung>: { <weltId>: 1 } }`.
+ * Der localStorage gilt fuer alle Welten dieses Servers, offline-shared nur fuer
+ * eine. Loest eine Welt ihre letzte Karte mit einer Datei, streicht sie nur
+ * ihren eigenen Vermerk: eine andere Welt, die die Datei weiter fuehrt, hat sie
+ * mit dem Freigeben tatsaechlich verloren und soll das vermerken. Ein gemeinsamer
+ * Vermerk liesse dagegen diesen Browser in der ersten Welt einen Eintrag als
+ * fehlend vermerken, den spaeter ein anderer Browser neu angelegt hat.
  *
  * Der Schluessel ist die Kennung, unter der offline-shared den Eintrag
  * speichert. Sie traegt keinen Streamschluessel.
  */
 const gesehenKennung = url => kennungVon(url) || url
+const gesehenWelt = () => String(game.world?.id || "")
 
 function liesGesehen() {
   try {
@@ -361,17 +375,38 @@ function liesGesehen() {
   } catch (_) { return {} }   // nicht lesbar: nichts gilt als gehalten, also wird nichts gesetzt
 }
 
+/** Hat dieser Browser die Datei in DIESER Welt gehalten? */
+function gesehenHier(alle, k) {
+  const w = alle[k]
+  return !!w && typeof w === "object" && w[gesehenWelt()] === 1
+}
+
 /**
  * Den Vermerk dieses Browsers fortschreiben: aufnehmen, was nachweislich liegt,
- * streichen, was als verloren vermerkt wurde. ZUSAMMENFUEHREN, nicht
- * ueberschreiben: Kennungen, die nur eine andere Welt kennt, bleiben stehen.
+ * streichen, was als verloren vermerkt oder in dieser Welt ausgetragen wurde.
+ * ZUSAMMENFUEHREN, nicht ueberschreiben: Kennungen und Welten, die nur eine
+ * andere Welt kennt, bleiben stehen.
  * Scheitert das Schreiben, versucht es der naechste Lauf wieder.
  */
 async function schreibGesehen(aufnehmen = [], streichen = []) {
   const alle = liesGesehen()
+  const welt = gesehenWelt()
   let geaendert = false
-  for (const k of aufnehmen) if (k && alle[k] !== 1) { alle[k] = 1; geaendert = true }
-  for (const k of streichen) if (k in alle) { delete alle[k]; geaendert = true }
+  for (const k of aufnehmen) {
+    if (!k || gesehenHier(alle, k)) continue
+    const w = alle[k] && typeof alle[k] === "object" ? alle[k] : {}
+    alle[k] = { ...w, [welt]: 1 }
+    geaendert = true
+  }
+  for (const k of streichen) {
+    const w = alle[k]
+    if (!w || typeof w !== "object" || !(welt in w)) continue
+    const rest = { ...w }
+    delete rest[welt]
+    if (Object.keys(rest).length) alle[k] = rest
+    else delete alle[k]
+    geaendert = true
+  }
   if (!geaendert) return
   try { await game.settings.set(MODULE_ID, SETTING.offlineGesehen, alle) }
   catch (e) { console.warn("Beneos Stream | Offline-Vermerk dieses Browsers nicht schreibbar", e) }
@@ -1198,6 +1233,12 @@ async function geteiltAustragen(kartenIds) {
     try { await offlineFreigeben(loesen) }
     catch (err) { console.warn("Beneos Stream | geteilte Dateien nicht freigegeben", err) }
   }
+  // Ausgetragen heisst in dieser Welt nicht mehr gehalten (Kalt-Review
+  // stre-T-1081, B2). Sonst vermerkte dieser Browser einen Eintrag, den spaeter
+  // ein anderer Browser neu anlegt, beim naechsten Start als fehlend. Erst nach
+  // dem gelungenen Speichern oben: scheitert es, bleibt der Eintrag und mit ihm
+  // der Vermerk.
+  await schreibGesehen([], frei.map(([url]) => gesehenKennung(url)))
   return { freigegeben: frei.length, bytes, gespeichert: true }
 }
 
@@ -2550,8 +2591,10 @@ export async function geteilteWaisen() {
  *
  * Seit stre-T-1081 setzt nur ein Browser den Vermerk, der die Datei gehalten
  * hat (`liesGesehen`). `fremd` zaehlt die Dateien, die dieser Browser nie
- * gehalten hat und deshalb unangetastet laesst. Grenze: ein Browser, der die
- * Datei haelt, die Welt aber nicht mehr startet, loescht keinen Vermerk.
+ * gehalten hat und deshalb unangetastet laesst. Grenzen: ein Browser, der die
+ * Datei haelt, die Welt aber nicht mehr startet, loescht keinen Vermerk; und
+ * leert der Kunde die Websitedaten, ist der Vermerk mit dem Speicher weg, kein
+ * Verlust wird vermerkt, die Dateien zaehlen bis zum Heilen weiter im Kontingent.
  *
  * @returns {Promise<{geprueft:number, fehlend:number, bytes:number, fremd?:number}>}
  */
@@ -2606,7 +2649,7 @@ export async function geteilteLuecken() {
       aufnehmen.push(k)
       continue
     }
-    if (!gesehen[k]) {
+    if (!gesehenHier(gesehen, k)) {
       // Dieser Browser hat die Datei nie gehalten und sagt ueber sie nichts.
       // Ein Vermerk, den ein anderer Browser gesetzt hat, bleibt stehen und
       // zaehlt weiter als fehlend.

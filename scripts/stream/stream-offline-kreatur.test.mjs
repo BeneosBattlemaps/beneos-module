@@ -315,11 +315,18 @@ abschnitt("Nachziehen nimmt einen Fehlvermerk zurueck")
   const v = geteilt()
   if (v[kennung("dachs", "token")]) v[kennung("dachs", "token")].fehlt = true
   await game.settings.set("beneos-module", "beneos-stream-offline-shared", v)
+  // stre-T-1081 (Kalt-Review B3): der Vermerk dieses Browsers ist vorher leer.
+  // Name und Wert als Variablen: stream-sprachen-bench zaehlt Wortliteral plus
+  // Objekt sonst als Aufrufstelle einer Uebersetzung.
+  const SEEN = "beneos-stream-offline-seen", leer = {}
+  await game.settings.set("beneos-module", SEEN, leer)
   for (const s of [...ablage.keys()]) if (s.includes("dachs-1-token")) ablage.delete(s)
   gleich("Vorbedingung: der Dachs liegt nicht mehr", await istGehalten("dachs"), false)
   await versuche(() => kreaturenNachziehen(S1))
   gleich("der Dachs liegt wieder", await istGehalten("dachs"), true)
   gleich("der Fehlvermerk ist weg", geteilt()[kennung("dachs", "token")]?.fehlt, undefined)
+  gleich("V12 Nachziehen: der nachgezogene Dachs steht im Vermerk dieses Browsers",
+    JSON.stringify(Object.values((game.settings.get("beneos-module", SEEN) || {})[kennung("dachs", "token")] || {})), "[1]")
 }
 
 /**
