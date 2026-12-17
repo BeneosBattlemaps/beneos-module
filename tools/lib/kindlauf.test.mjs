@@ -14,10 +14,10 @@
  * Lauf:  node tools/lib/kindlauf.test.mjs
  */
 
-import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync, mkdirSync } from "node:fs"
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, dirname, basename } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { execFile, spawnSync } from "node:child_process"
 import { pruefstand } from "./foundry-attrappe.mjs"
 
@@ -525,6 +525,115 @@ try {
   p.gleich("runner: three sabotage run messages name laufGrenze", laufMeldungen, 3)
   p.gleich("runner: no local limit table and no grenzeFuer left",
     /const GRENZE_SATZ\b|grenzeFuer/.test(quelle), false)
+
+  // MO-196: Parallelitaet und Heapgrenze als Schalter. Die Grenze haengt am
+  // NODE_OPTIONS des Kindes an, nie ueberschrieben: so erben sie die Enkel, und
+  // die Lesespur des Hakens (--import=lesespur.mjs) bleibt stehen (orch E1).
+  p.abschnitt("Parallelitaet und Heapgrenze (MO-196)")
+  const parallel = baustein?.parallelZahl ?? (() => { throw new Error("fehlt") })
+  const heap = baustein?.heapgrenze ?? (() => { throw new Error("fehlt") })
+  const meldung = (f, roh) => { try { f(roh); return "" } catch (e) { return e instanceof RangeError ? e.message : "kein RangeError" } }
+  const wert = (f, roh) => { try { return f(roh) } catch { return "wirft" } }
+  p.gleich("P1 parallelZahl: null, 1, 2, 32 geben 4, 1, 2, 32",
+    [null, "1", "2", "32"].map((r) => wert(parallel, r)).join(","), "4,1,2,32")
+  p.gleich("P2 parallelZahl: 0, 33, 1.5, abc und leer werfen mit --parallel needs",
+    ["0", "33", "1.5", "abc", ""].map((r) => meldung(parallel, r).startsWith("--parallel needs")).join(","), "true,true,true,true,true")
+  p.gleich("P3 heapgrenze: null, 64, 1536 geben null, 64, 1536",
+    [null, "64", "1536"].map((r) => String(wert(heap, r))).join(","), "null,64,1536")
+  p.gleich("P4 heapgrenze: 63, 1.5, abc und leer werfen mit --heapgrenze needs",
+    ["63", "1.5", "abc", ""].map((r) => meldung(heap, r).startsWith("--heapgrenze needs")).join(","), "true,true,true,true")
+
+  // Kind und Enkel melden ihre Heapgrenze, ob die Spur-Attrappe geladen ist und
+  // ihr NODE_OPTIONS. Die Attrappe steht fuer tools/haken/lesespur.mjs.
+  const SPUR = join(ordner, "spur-attrappe.mjs")
+  writeFileSync(SPUR, "globalThis.__spur = true\n")
+  const SPUR_OPT = `--import="${pathToFileURL(SPUR).href}"`
+  const ICH = 'import v8 from "node:v8"\nconst ich = () => ({ heap: Math.round(v8.getHeapStatistics().heap_size_limit / 1048576), ' +
+    'spur: globalThis.__spur === true, opts: process.env.NODE_OPTIONS ?? null })\n'
+  skript("zeige-enkel.mjs", ICH + "console.log(JSON.stringify(ich()))\n")
+  const ZEIGE = skript("zeige.mjs", ICH + 'import { execFileSync } from "node:child_process"\nimport { fileURLToPath } from "node:url"\n' +
+    'const enkel = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL("./zeige-enkel.mjs", import.meta.url))], { encoding: "utf8" }))\n' +
+    "console.log(JSON.stringify({ kind: ich(), enkel }))\n")
+  const zeige = async (optionen) => {
+    if (!baustein) return null
+    const r = await baustein.fahreKind(ordner, ZEIGE, optionen)
+    try { return JSON.parse(r.ausgabe.join("")) } catch { return { fehler: r.stderr.join(" | ") } }
+  }
+  const begrenzt = (b) => b && b.heap >= 100 && b.heap < 256
+  const spurVorGrenze = (b, mb) => typeof b?.opts === "string" && b.opts.includes(SPUR_OPT)
+    && b.opts.indexOf(SPUR_OPT) < b.opts.indexOf(`--max-old-space-size=${mb}`)
+  const z5 = await zeige({ heapMb: 128, env: { NODE_OPTIONS: SPUR_OPT } })
+  p.gleich("P5 heapMb 128 mit Spur in env: Kind und Enkel begrenzt", begrenzt(z5?.kind) && begrenzt(z5?.enkel), true)
+  p.gleich("P5 heapMb 128 mit Spur in env: Kind und Enkel laden die Spur", z5?.kind?.spur === true && z5?.enkel?.spur === true, true)
+  p.gleich("P5 heapMb 128 mit Spur in env: die Spur steht vor der Grenze", spurVorGrenze(z5?.kind, 128) && spurVorGrenze(z5?.enkel, 128), true)
+  const KNOTEN_VORHER = process.env.NODE_OPTIONS
+  process.env.NODE_OPTIONS = SPUR_OPT
+  let z6
+  try { z6 = await zeige({ heapMb: 128 }) } finally {
+    if (KNOTEN_VORHER === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = KNOTEN_VORHER
+  }
+  p.gleich("P6 heapMb 128 mit Spur im eigenen NODE_OPTIONS (wie im Haken): Kind und Enkel begrenzt", begrenzt(z6?.kind) && begrenzt(z6?.enkel), true)
+  p.gleich("P6 heapMb 128 mit Spur im eigenen NODE_OPTIONS: Kind und Enkel laden die Spur", z6?.kind?.spur === true && z6?.enkel?.spur === true, true)
+  p.gleich("P6 heapMb 128 mit Spur im eigenen NODE_OPTIONS: die Spur steht vor der Grenze", spurVorGrenze(z6?.kind, 128) && spurVorGrenze(z6?.enkel, 128), true)
+  // Haltetest: ohne heapMb bleibt NODE_OPTIONS genau, wie es kam, auch mit dem
+  // fuehrenden Leerzeichen, das der Haken bei leerem NODE_OPTIONS setzt. Geprueft
+  // an kindUmgebung, nicht im Kind: laeuft dieser Satz im Haken, wickelt die
+  // Lesespur jedes execFile und ergaenzt NODE_OPTIONS (lesespur.mjs mitSpur).
+  const HAKEN_FORM = ` ${SPUR_OPT}`
+  const umg = baustein?.kindUmgebung ?? (() => ({ fehlt: true }))
+  const u7a = umg({ PATH: "x" }, { NODE_OPTIONS: HAKEN_FORM }, null)
+  p.gleich("P7a ohne heapMb: kindUmgebung reicht NODE_OPTIONS genau durch", u7a.NODE_OPTIONS === HAKEN_FORM, true)
+  const u7b = umg({ PATH: "x" }, null, null)
+  p.gleich("P7b ohne heapMb und ohne NODE_OPTIONS: kindUmgebung setzt die Variable nicht", u7b.fehlt !== true && !("NODE_OPTIONS" in u7b), true)
+  p.gleich("P7c heapMb 128 ohne NODE_OPTIONS: kindUmgebung setzt genau die Grenze",
+    umg({ PATH: "x" }, null, 128).NODE_OPTIONS, "--max-old-space-size=128")
+  const z7a = await zeige({ env: { NODE_OPTIONS: HAKEN_FORM } })
+  const ohneGrenze = (b) => typeof b?.heap === "number" && b.heap > 1000 && !String(b.opts ?? "").includes("--max-old-space-size")
+  p.gleich("P7a ohne heapMb: Kind und Enkel unbegrenzt, keine --max-old-space-size", ohneGrenze(z7a?.kind) && ohneGrenze(z7a?.enkel), true)
+  const z8 = await zeige({ heapMb: 128, env: { NODE_OPTIONS: "--max-old-space-size=4096" } })
+  p.gleich("P8 aussen 4096, heapMb 128: Kind und Enkel liegen bei 128", begrenzt(z8?.kind) && begrenzt(z8?.enkel), true)
+  // Ein Kind, das an der Grenze stirbt, ist ein Absturz, und die Heapzeile
+  // ueberlebt die Kappung auf zwoelf Zeilen.
+  const FRISST = skript("frisst.mjs", 'const a = []\nfor (let i = 0; i < 80; i++) a.push(new Array(1e6).fill(i + 0.5))\nconsole.log("  ok   satt " + a.length)\n')
+  const f9 = baustein ? await baustein.fahreKind(ordner, FRISST, { heapMb: 128 }) : null
+  p.gleich("P9 heapMb 128 und 640 MB: rc ungleich 0, nicht getoetet, Absturz",
+    f9 !== null && f9.rc !== 0 && f9.getoetet === false && art(f9) === "absturz", true)
+  p.gleich("P9 heapMb 128 und 640 MB: die gekappte Fehlerausgabe nennt heap out of memory",
+    (f9?.stderr ?? []).some((z) => z.includes("heap out of memory")), true)
+  const f9g = baustein ? await baustein.fahreKind(ordner, FRISST, {}) : null
+  p.gleich("P9 Gegenwert ohne heapMb: rc 0", f9g?.rc, 0)
+  const kappe = baustein?.kappe ?? (() => [])
+  const dreissig = Array.from({ length: 30 }, (_, i) => `zeile ${i + 1}`)
+  const mitHeap = dreissig.map((z, i) => (i === 14 ? "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory" : z))
+  p.gleich("P9b kappe behaelt die Heapzeile zwischen Kopf und Ende",
+    JSON.stringify(kappe(mitHeap)), JSON.stringify([...mitHeap.slice(0, 2), mitHeap[14], ...mitHeap.slice(20)]))
+  p.gleich("P9b kappe ohne Heapzeile: zwoelf Zeilen wie bisher",
+    JSON.stringify(kappe(dreissig)), JSON.stringify([...dreissig.slice(0, 2), ...dreissig.slice(20)]))
+
+  // Der Laeufer: Kopfzeile, Schalter, Aufruffehler vor jeder Kopie.
+  p.gleich("P10 ohne Schalter: Kopfzeile Parallel 4, Heapgrenze keine", l1.out.includes("Parallel 4, Heapgrenze keine"), true)
+  const s11 = await laeufer("--satz", "heilung", "--parallel", "2", "--heapgrenze", "1536", "--zeitgrenze", "1")
+  p.gleich("P11 --parallel 2 --heapgrenze 1536: Kopfzeile", s11.out.includes("Parallel 2, Heapgrenze 1536 MB"), true)
+  p.gleich("P11 --parallel 2 --heapgrenze 1536: der Lauf erreicht die Sabotagen, rc 2",
+    s11.rc === 2 && /NICHT PRUEFBAR S\d+ heilung: Zeitgrenze 1 ms/.test(s11.out), true)
+  const laeuferTemp = (...args) => {
+    const temp = mkdtempSync(join(ordner, "temp-"))
+    return new Promise((fertig) => execFile(process.execPath, ["--no-warnings", "tools/stream-sabotagen.mjs", ...args],
+      { cwd: WURZEL, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } },
+      (e, out) => fertig({ rc: e ? e.code : 0, out: String(out), kopien: readdirSync(temp).filter((n) => n.startsWith("stream-sabotage-")).length })))
+  }
+  // Der Schalter ohne Wert steht am Ende, sonst laese er den naechsten Schalter als Wert.
+  const SATZ = ["--satz", "heilung", "--zeitgrenze", "1"]
+  for (const [name, args] of [["--parallel 0", [...SATZ, "--parallel", "0"]], ["--parallel 33", [...SATZ, "--parallel", "33"]],
+    ["--parallel ohne Wert", [...SATZ, "--parallel"]], ["--heapgrenze abc", [...SATZ, "--heapgrenze", "abc"]],
+    ["--heapgrenze ohne Wert", [...SATZ, "--heapgrenze"]], ["--alle-saetze --parallel 2", ["--alle-saetze", "--zeitgrenze", "1", "--parallel", "2"]]]) {
+    const r = await laeuferTemp(...args)
+    p.gleich(`P12 ${name}: rc 64 mit Meldung, keine Sabotage gelaufen, keine Kopie angelegt`,
+      r.rc === 64 && /--parallel|--heapgrenze/.test(r.out) && !r.out.includes("NICHT PRUEFBAR S") && r.kopien === 0, true)
+  }
+  const s13 = await laeufer("--alle-saetze", "--heapgrenze", "1536", "--zeitgrenze", "1")
+  p.gleich("P13 --alle-saetze --heapgrenze 1536: Kopfzeile nacheinander, rc 2",
+    s13.rc === 2 && s13.out.includes("Parallel 1 (nacheinander), Heapgrenze 1536 MB"), true)
 } finally {
   if (SPUR_VORHER === undefined) delete process.env.BENEOS_KINDLAUF_SPUR; else process.env.BENEOS_KINDLAUF_SPUR = SPUR_VORHER
   rmSync(ordner, { recursive: true, force: true })
