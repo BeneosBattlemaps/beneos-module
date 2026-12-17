@@ -446,6 +446,46 @@ abschnitt("Download-Welt: Ordner und Release-Kachel zeigen den Hinweis, keinen D
   }
 }
 
+/*
+ * V5 (stre-T-1081, Nebenbefund): ein geteilter Eintrag mit Fehlvermerk liegt
+ * nicht im Speicher und kostet beim Zusagen wieder Kontingent (wie `braucht` in
+ * `karteZusagen`). Die Vorschau zaehlte ihn bis stre-T-1081 als vorhanden,
+ * waehrend `frei` ihn ueber `vorratsstand` herausrechnete: die Kosten waren um
+ * seine Bytes zu klein. Zwei Werte: ohne Vermerk kostet er nichts.
+ */
+abschnitt("Vorschau: ein geteilter Eintrag mit Fehlvermerk kostet seine Bytes (stre-T-1081)")
+{
+  // Eigene Kennung, nicht beneos_bm_0006: MO-163 (m) belegt sie weiter unten
+  // mit einem anderen Manifest, und das hier geladene bliebe gemerkt.
+  const R6 = "beneos_bm_0016"
+  const KOMPASS = kartenDatei(R6, "map_assets/kompass.webp")
+  const KENNUNG_K = `${R6}|4k|map_assets/kompass.webp`
+  MANIFESTE[R6] = { entries: [{ key: "k6-bm.webm", bytes: 600 }, { key: "map_assets/kompass.webp", bytes: 70 }],
+    places: [{ id: "k6", name: "K6", files: ["k6-bm.webm"] }] }
+  const S6 = szene("s16", kartenDatei(R6, "k6-bm.webm"), [])
+  S6.tiles = [{ texture: { src: KOMPASS } }]
+  game.scenes.push(S6)
+  const SHARED = "beneos-stream-offline-shared"
+  const vorherGeteilt = game.settings.get("beneos-module", SHARED)
+  try {
+    indexVergessen()
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt, [KENNUNG_K]: { bytes: 70, karten: ["x|y|z"], fehlt: true } })
+    const vf = await versuche(() => o.szenenVorschau([S6]))
+    const zf = await versuche(() => o.szenenzustand(S6))
+    gleich("V5 Ordner: der vermerkte Eintrag kostet seine Bytes", vf?.bytes, 670)
+    gleich("V5 Szene: der vermerkte Eintrag kostet seine Bytes", zf?.geteiltBytes, 70)
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt, [KENNUNG_K]: { bytes: 70, karten: ["x|y|z"] } })
+    const vg = await versuche(() => o.szenenVorschau([S6]))
+    const zg = await versuche(() => o.szenenzustand(S6))
+    gleich("V5 Gegenwert: ohne Vermerk kostet der Eintrag nichts",
+      JSON.stringify([vg?.bytes, zg?.geteiltBytes]), JSON.stringify([600, 0]))
+  } finally {
+    await game.settings.set("beneos-module", SHARED, vorherGeteilt)
+    game.scenes.splice(game.scenes.indexOf(S6), 1)
+    indexVergessen()
+  }
+}
+
 abschnitt("Wer nachzieht: der setzende Spielleiter, beim Spieler der aktive")
 {
   const { sollNachziehen } = o

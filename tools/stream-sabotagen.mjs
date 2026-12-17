@@ -3375,6 +3375,28 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: die geteilte Datei ist nicht mehr gehalten","N1 (c) ohne Manifest, nur Pruefsumme: die geteilte Datei ist nicht mehr gehalten"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))\n  const loesen = [...new Set(frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha)))]\n    .filter(s => !bleibt.has(s))\n", "  const bleibt = new Set(Object.keys(vorrat).map(u => vorratsSchluessel(u)))\n  const loesen = frei.filter(u => !bleibt.has(vorratsSchluessel(u)))\n"]] }, // N1s stre-T-056 RG-122: die naive Aufloesung der Merge-Stelle (Seite von M1)
   { satz: "pruefsumme", ziel: ["N1 (b) Gegenwert: dieselbe Pruefsumme in einem anderen Release haelt die Datei"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))\n", "  const bleibt = new Set()\n"]] }, // N1b stre-T-056 RG-122: verbleibende Eintraege zaehlen nicht
   { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: gespeichert, ein Eintrag frei, Verzeichnis leer"], ersetze: [[OFFLINE, "  return { freigegeben: frei.length, bytes, gespeichert: true }\n", "  return { freigegeben: 0, bytes, gespeichert: true }\n"]] }, // N1r stre-T-056 RG-122: die Rueckgabe zaehlt die freien Eintraege nicht
+  // stre-T-1081: offline-shared haengt nicht am zufaelligen Browser (S1 bis S8).
+  // S1 die neue Bedingung entfaellt: ein Browser ohne Vorrat setzt wie vorher.
+  { satz: "pruefsumme", ziel: ["V1 zweiter Browser ohne Vorrat: offline-shared bleibt unveraendert","V1 zweiter Browser ohne Vorrat: kein Schreibzugriff auf offline-shared","V1 zweiter Browser ohne Vorrat: nichts fehlend, drei fremd","V4 A, B, A: der Vorratsstand der Welt bleibt gleich"], ersetze: [[OFFLINE, "    if (!gesehen[k]) {\n", "    if (false) {\n"]] },
+  // S2 der Vermerk des Browsers wird nie gelesen.
+  { satz: "pruefsumme", ziel: ["V2 verloren: genau die zwei gehaltenen tragen fehlt","geteilteLuecken Gegenwert: die nicht gehaltene Datei wird als fehlend vermerkt"], ersetze: [[OFFLINE, "  const gesehen = liesGesehen()\n", "  const gesehen = {}\n"]] },
+  // S3 das Streichen beim Setzen entfaellt.
+  { satz: "pruefsumme", ziel: ["V2 verloren: beide stehen danach nicht mehr im Vermerk des Browsers"], ersetze: [[OFFLINE, "    streichen.push(k)\n", "\n"]] },
+  // S4 das Aufnehmen beim Halten entfaellt.
+  { satz: "pruefsumme", ziel: ["V3 Halter: die Datei steht danach im Vermerk des Browsers","V8 zwei Welten: der Schluessel der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "      aufnehmen.push(k)\n", "\n"]] },
+  // S4b der Halter loescht den Vermerk nicht mehr.
+  { satz: "pruefsumme", ziel: ["V3 Halter: der Fehlvermerk faellt","geteilteLuecken: die gehaltene Datei verliert ihren Fehlvermerk"], ersetze: [[OFFLINE, "      if (e.fehlt) { delete e.fehlt; geaendert++ }\n      aufnehmen.push(k)\n", "      aufnehmen.push(k)\n"]] },
+  // S5 die Holstelle merkt nichts.
+  { satz: "pruefsumme", ziel: ["V6 Holen: die geholte geteilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "    await merkeGehalten([...nunGehalten, ...schonGehalten].map(g => g.url))\n", "\n"]] },
+  // S6 ueberschreiben statt zusammenfuehren.
+  { satz: "pruefsumme", ziel: ["V8 zwei Welten: der Schluessel der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = liesGesehen()\n", "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = {}\n"]] },
+  // S7 die Vorschau ohne den Zusatz `fehlt` (Ruecknahme des Nebenbefunds), je Stelle.
+  { satz: "offline-kreatur", ziel: ["V5 Szene: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url && !schonGeteilt[g.url])"]] },
+  { satz: "offline-kreatur", ziel: ["V5 Ordner: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, "(schonGeteilt[g.url] && !schonGeteilt[g.url].fehlt)", "schonGeteilt[g.url]"]] },
+  // S7g Gegenwert: die Vorschau zaehlt jeden geteilten Eintrag, auch einen liegenden.
+  { satz: "offline-kreatur", ziel: ["V5 Gegenwert: ohne Vermerk kostet der Eintrag nichts"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url)"]] },
+  // S8 das Sicherheitsnetz vor dem Speicherausfall entfaellt.
+  { satz: "pruefsumme", ziel: ["V7 Speicherausfall: uebersprungen, kein Schreibzugriff, beide Werte unveraendert"], ersetze: [[OFFLINE, "  if (speicherAusfallStand()) return { ...leer, uebersprungen: \"speicher-aus\" }\n", "\n"]] },
   // ---------------------------------------------------------------- traeger-ersatz (stre-T-173, Kalt-Review cab0a2e)
   // Der Rueckfall am echten Abrufersatz: eine nicht endgueltige Abweisung meldet
   // nichts an den Kunden, eine endgueltige wie vorher, und der Abfrageteil
@@ -3455,7 +3477,7 @@ const SABOTAGEN = [
   { satz: "offline-kreatur", ziel: ["die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht steht mit Besitzer im Vorrat","der Wolf hat zwei Besitzer","nach der ersten Freigabe liegt der Wolf noch"], ersetze: [[OFFLINE, "      if (!e) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n", "      if (!e || g.url.includes(\"beneos_ct_\")) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n"]] },
   { satz: "offline-kreatur", ziel: ["der nachgezogene Dachs steht nach der Zusage im Vorrat"], ersetze: [[OFFLINE, "    const nunGehalten = []\n", "    const frueh = liesGeteilt()\n    const nunGehalten = []\n"], [OFFLINE, "    const vorrat = liesGeteilt()\n    for (const g of nunGehalten) {\n", "    const vorrat = frueh\n    for (const g of nunGehalten) {\n"]] },
   { satz: "offline-kreatur", ziel: ["zusammen zwei Dateien gemeldet","der Marder wurde einmal abgerufen"], ersetze: [[OFFLINE, "  const lauf = nachziehKette.then(() => kreaturenNachziehenJetzt(scene))\n", "  const lauf = kreaturenNachziehenJetzt(scene)\n"]] },
-  { satz: "offline-kreatur", ziel: ["ein oertlicher Token schreibt nichts"], ersetze: [[OFFLINE, "  if (geaendert) await schreibGeteilt(vorrat)\n  return { geholt }\n", "  await schreibGeteilt(vorrat)\n  return { geholt }\n"]] },
+  { satz: "offline-kreatur", ziel: ["ein oertlicher Token schreibt nichts"], ersetze: [[OFFLINE, "  if (geaendert) await schreibGeteilt(vorrat)\n  // Nach dem Schreiben: zwischen", "  await schreibGeteilt(vorrat)\n  // Nach dem Schreiben: zwischen"]] },
   { satz: "offline-kreatur", ziel: ["der Fehlvermerk ist weg"], ersetze: [[OFFLINE, "    if (e.fehlt) { delete e.fehlt; geaendert = true }\n", "\n"]] },
   { satz: "offline-kreatur", ziel: ["eigener Token: ja"], ersetze: [[OFFLINE, "  if (userId === game.user.id) return true\n", "\n"]] },
   { satz: "offline-kreatur", ziel: ["Token eines anderen Spielleiters: nein"], ersetze: [[OFFLINE, "  if (game.users?.get?.(userId)?.isGM) return false\n", "\n"]] },

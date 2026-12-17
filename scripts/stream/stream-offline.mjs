@@ -336,6 +336,53 @@ async function schreibGeteilt(alle) {
 }
 
 /*
+ * WAS DIESER BROWSER VOM GEMEINSCHAFTSVORRAT GEHALTEN HAT (stre-T-1081).
+ *
+ * offline-shared ist eine Einstellung der Welt, der Speicher liegt je Browser.
+ * Ein Browser, der eine Datei nie gehalten hat, sagt ueber sie nichts aus; einer,
+ * der sie gehalten hat und jetzt nicht mehr, meldet genau den Verlust, fuer den
+ * der Vermerk `fehlt` gebaut ist. Deshalb fuehrt jeder Browser in einer
+ * client-Einstellung, welche Dateien er zuletzt nachweislich gehalten hat.
+ *
+ * Nicht nur im Speicher: der Verlust passiert zwischen zwei Sitzungen (Chrome
+ * raeumt, der Kunde leert den Speicher), eine Modulvariable waere danach leer.
+ * Nicht je Welt: der localStorage liegt je Ursprung wie der Cache Storage, und
+ * eine Kennung bezeichnet dieselbe Ablage fuer jede Welt dieses Servers.
+ *
+ * Der Schluessel ist die Kennung, unter der offline-shared den Eintrag
+ * speichert. Sie traegt keinen Streamschluessel.
+ */
+const gesehenKennung = url => kennungVon(url) || url
+
+function liesGesehen() {
+  try {
+    const roh = game.settings.get(MODULE_ID, SETTING.offlineGesehen)
+    return roh && typeof roh === "object" ? { ...roh } : {}
+  } catch (_) { return {} }   // nicht lesbar: nichts gilt als gehalten, also wird nichts gesetzt
+}
+
+/**
+ * Den Vermerk dieses Browsers fortschreiben: aufnehmen, was nachweislich liegt,
+ * streichen, was als verloren vermerkt wurde. ZUSAMMENFUEHREN, nicht
+ * ueberschreiben: Kennungen, die nur eine andere Welt kennt, bleiben stehen.
+ * Scheitert das Schreiben, versucht es der naechste Lauf wieder.
+ */
+async function schreibGesehen(aufnehmen = [], streichen = []) {
+  const alle = liesGesehen()
+  let geaendert = false
+  for (const k of aufnehmen) if (k && alle[k] !== 1) { alle[k] = 1; geaendert = true }
+  for (const k of streichen) if (k in alle) { delete alle[k]; geaendert = true }
+  if (!geaendert) return
+  try { await game.settings.set(MODULE_ID, SETTING.offlineGesehen, alle) }
+  catch (e) { console.warn("Beneos Stream | Offline-Vermerk dieses Browsers nicht schreibbar", e) }
+}
+
+/** Diese Adressen liegen nachweislich in diesem Browser. */
+async function merkeGehalten(urls) {
+  await schreibGesehen((urls || []).filter(Boolean).map(gesehenKennung))
+}
+
+/*
  * `istGeteilteDatei` stand bis zum 2026-11-08 hier und liegt jetzt in
  * `stream-settings.mjs`, bei den uebrigen Adressregeln. Der Grund ist ein
  * Importzyklus: `vorratsSchluessel` in `stream-fetch.mjs` braucht sie, und
@@ -706,6 +753,10 @@ async function kreaturenNachziehenJetzt(scene) {
     if (zuHolen.includes(u)) geholt++
   }
   if (geaendert) await schreibGeteilt(vorrat)
+  // Nach dem Schreiben: zwischen `liesGeteilt` und `schreibGeteilt` darf kein
+  // `await` stehen. Ohne diese Zeile wuerde eine Datei, die vor dem naechsten
+  // Weltstart geraeumt wird, nie als fehlend vermerkt (stre-T-1081).
+  await merkeGehalten(liegt)
   return { geholt }
 }
 
@@ -1052,6 +1103,8 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
       e.karten = [...new Set([...(e.karten || []), meineId])]
     }
     await schreibGeteilt(vorrat)
+    // Was jetzt nachweislich liegt, merkt sich dieser Browser (stre-T-1081).
+    await merkeGehalten([...nunGehalten, ...schonGehalten].map(g => g.url))
   }
 
   const alle = lies()
@@ -1457,8 +1510,11 @@ export async function szenenzustand(scene) {
   // Dieselbe Rechnung wie in `szenenVorschau`: was diese Karte wirklich kostet,
   // sind ihre eigenen Bytes plus die geteilten Dateien, die noch nicht liegen.
   const schonGeteilt = liesGeteilt()
+  // Ein Eintrag mit Fehlvermerk liegt nicht und kostet beim Zusagen wieder
+  // (`braucht` in `karteZusagen`); `frei` oben rechnet ihn ueber
+  // `vorratsstand` schon heraus (stre-T-1081, Nebenbefund).
   const geteiltBytes = (karte.geteilt || [])
-    .filter(g => g?.url && !schonGeteilt[g.url])
+    .filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))
     .reduce((s, g) => s + (Number(g.bytes) || 0), 0)
   const kostet = (Number(karte.bytes) || 0) + geteiltBytes
   // Die Kreaturen, die mit dieser Karte offline gingen (stre-T-844). Dieselbe
@@ -1575,7 +1631,8 @@ export async function szenenVorschau(szenen) {
   const neueGeteilte = new Map()
   for (const k of offen) {
     for (const g of k.geteilt || []) {
-      if (!g?.url || schonGeteilt[g.url] || neueGeteilte.has(g.url)) continue
+      // Ein Fehlvermerk zaehlt als nicht liegend, wie in `szenenzustand` (stre-T-1081).
+      if (!g?.url || (schonGeteilt[g.url] && !schonGeteilt[g.url].fehlt) || neueGeteilte.has(g.url)) continue
       neueGeteilte.set(g.url, Number(g.bytes) || 0)
     }
   }
@@ -2491,7 +2548,12 @@ export async function geteilteWaisen() {
  * nimmt die Datei aus der Kontingentrechnung und laesst die Zugehoerigkeit
  * stehen; das Holen loescht ihn, indem es den Eintrag neu schreibt.
  *
- * @returns {Promise<{geprueft:number, fehlend:number, bytes:number}>}
+ * Seit stre-T-1081 setzt nur ein Browser den Vermerk, der die Datei gehalten
+ * hat (`liesGesehen`). `fremd` zaehlt die Dateien, die dieser Browser nie
+ * gehalten hat und deshalb unangetastet laesst. Grenze: ein Browser, der die
+ * Datei haelt, die Welt aber nicht mehr startet, loescht keinen Vermerk.
+ *
+ * @returns {Promise<{geprueft:number, fehlend:number, bytes:number, fremd?:number}>}
  */
 export async function geteilteLuecken() {
   const leer = { geprueft: 0, fehlend: 0, bytes: 0 }
@@ -2520,19 +2582,38 @@ export async function geteilteLuecken() {
   // `verwaisteLoesen` (`gehaltenePruefung` neben `ohneDeckung`).
   const istGehalten = gehaltenePruefung(await gehalteneAdressen())
 
-  let fehlend = 0, bytes = 0, geaendert = 0
+  // NUR WER DIE DATEI GEHALTEN HAT, VERMERKT IHREN VERLUST (stre-T-1081). Bis
+  // dahin vermerkte ein zweiter Browser ohne Vorrat jede geteilte Datei als
+  // fehlend, der erste nahm es beim naechsten Start zurueck, und der
+  // Kontingentstand der Welt kippte mit jedem Wechsel. Setzen darf nur ein
+  // Browser, der die Datei verloren hat, und er streicht sie dabei aus seinem
+  // Vermerk; loeschen darf jeder, der sie haelt.
+  const gesehen = liesGesehen()
+  const aufnehmen = [], streichen = []
+
+  let fehlend = 0, bytes = 0, geaendert = 0, fremd = 0
   for (const [url, e] of eintraege) {
     const stand = istGehalten(deckungDesVorrats({ [url]: e })[0])
     // Nur der Name passt, die Pruefsumme ist unbekannt: den Vermerk weder
     // setzen noch loeschen, bis ein Lauf mit Manifest es sicher weiss.
     if (stand === "unklar") continue
+    const k = gesehenKennung(url)
     if (stand) {
       // Ein Vermerk, der sich erledigt hat. Er muss auch dann verschwinden,
       // wenn in diesem Lauf sonst nichts fehlt, sonst bliebe die Datei
       // dauerhaft aus der Kontingentrechnung heraus.
       if (e.fehlt) { delete e.fehlt; geaendert++ }
+      aufnehmen.push(k)
       continue
     }
+    if (!gesehen[k]) {
+      // Dieser Browser hat die Datei nie gehalten und sagt ueber sie nichts.
+      // Ein Vermerk, den ein anderer Browser gesetzt hat, bleibt stehen und
+      // zaehlt weiter als fehlend.
+      if (e.fehlt) { fehlend++; bytes += Number(e.bytes) || 0 } else fremd++
+      continue
+    }
+    streichen.push(k)
     if (!e.fehlt) { e.fehlt = true; geaendert++ }
     fehlend++
     bytes += Number(e.bytes) || 0
@@ -2545,7 +2626,8 @@ export async function geteilteLuecken() {
     console.log(`Beneos Stream | Gemeinschaftsvorrat: ${fehlend} von ${eintraege.length} `
       + `Datei(en) nicht mehr im Speicher, ${Math.round(bytes / 1048576)} MB, als fehlend vermerkt`)
   }
-  return { geprueft: eintraege.length, fehlend, bytes }
+  await schreibGesehen(aufnehmen, streichen)
+  return { geprueft: eintraege.length, fehlend, bytes, fremd }
 }
 
 /**
@@ -2575,6 +2657,7 @@ export async function vorratHeilen(fehlend, onProgress) {
   const vorrat = liesGeteilt()
   const index = geteilterIndex()
   let geaendert = 0
+  const gehaltenGesehen = []
   for (const e of fehlend || []) {
     const id = karteId(e.release, e.variant, e.karte)
     const r = await offlineHalten(e.urls || [], onProgress)
@@ -2629,6 +2712,7 @@ export async function vorratHeilen(fehlend, onProgress) {
         if (liegt) summe.geteiltGeholt++
       }
       if (!liegt) { geteiltFehlt++; continue }
+      gehaltenGesehen.push(url)
       // Eintragen, was noch nicht im Verzeichnis steht. Ohne diese Zeile fiele
       // eine frisch gefundene Datei beim naechsten Weltstart als verwaist auf
       // und verloere ihren Dauerstempel, obwohl eine Karte sie braucht.
@@ -2660,6 +2744,8 @@ export async function vorratHeilen(fehlend, onProgress) {
     if (liegt && !r.fehlgeschlagen && !geteiltFehlt) summe.karten++
   }
   if (geaendert) await schreibGeteilt(vorrat)
+  // Geheilt heisst gehalten: auch diesen Stand merkt sich der Browser (stre-T-1081).
+  await merkeGehalten(gehaltenGesehen)
   return summe
 }
 
