@@ -3399,6 +3399,8 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["V7 Speicherausfall: uebersprungen, kein Schreibzugriff, beide Werte unveraendert"], ersetze: [[OFFLINE, "  if (speicherAusfallStand()) return { ...leer, uebersprungen: \"speicher-aus\" }\n", "\n"]] },
   // Kalt-Review stre-T-1081. S9 das Austragen streicht den Vermerk nicht.
   { satz: "pruefsumme", ziel: ["V9 Loesen: der Vermerk dieser Welt faellt, der der anderen Welt bleibt","V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  await schreibGesehen([], frei.map(([url]) => gesehenKennung(url)))\n", "\n"]] },
+  // S13 (Schritt 2 auf M1): die Weiche faellt, ein gescheitertes Speichern streicht den Vermerk trotzdem.
+  { satz: "pruefsumme", ziel: ["V13 Speichern scheitert: der Vermerk dieses Browsers bleibt, kein Wurf"], ersetze: [[OFFLINE, "  await schreibGesehen(aufnehmen, gespeichert ? streichen : [])\n", "  await schreibGesehen(aufnehmen, streichen)\n"]] },
   // S9w der Vermerk gilt wieder fuer alle Welten.
   { satz: "pruefsumme", ziel: ["V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  return !!w && typeof w === \"object\" && w[gesehenWelt()] === 1\n", "  return !!w && typeof w === \"object\" && Object.keys(w).length > 0\n"]] },
   // S10 das Heilen merkt nichts.

@@ -641,6 +641,27 @@ abschnitt("Teil 3c: offline-shared haengt nicht am zufaelligen Browser (stre-T-1
       JSON.stringify([r?.ok, r?.geteiltGeholt]), JSON.stringify([true, 0]))
     gleich("V11 Zusagen: die schon liegende geteilte Datei steht im Vermerk dieses Browsers",
       (einstellungen[SEEN] || {})[K11]?.[WELT], 1)
+
+    // V13 SPEICHERN SCHEITERT (Schritt 2 auf M1): seit M1 meldet schreibGeteilt
+    // false, statt zu werfen. Steht `fehlt` dann nicht in der Welt, darf der
+    // Vermerk dieses Browsers nicht fallen, sonst gaelte die Datei beim naechsten
+    // Start als fremd und der Verlust wuerde nie vermerkt. Gegenwert ist V2:
+    // gelingt das Speichern, faellt der Vermerk.
+    await caches.delete()
+    const K13 = kennung("beneos_bm_0143", "a.webp")
+    einstellungen["beneos-stream-offline-held"] = {}
+    einstellungen[SHARED] = { [K13]: { bytes: 4, karten: ["x|y|z"] } }
+    einstellungen[SEEN] = { [K13]: { [WELT]: 1 } }
+    const zaehlend = game.settings.set
+    game.settings.set = async (modul, name, wert) => {
+      if (name === SHARED) throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return zaehlend(modul, name, wert)
+    }
+    const warnAlt13 = console.warn
+    console.warn = () => {}
+    try { r = await lauf() } finally { game.settings.set = zaehlend; console.warn = warnAlt13 }
+    gleich("V13 Speichern scheitert: der Vermerk dieses Browsers bleibt, kein Wurf",
+      JSON.stringify([(einstellungen[SEEN] || {})[K13]?.[WELT] ?? null, r?.wurf ?? null]), "[1,null]")
   } finally {
     game.settings.set = setzeAlt
   }

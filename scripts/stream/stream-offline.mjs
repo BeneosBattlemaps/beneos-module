@@ -2661,15 +2661,19 @@ export async function geteilteLuecken() {
     fehlend++
     bytes += Number(e.bytes) || 0
   }
-  if (geaendert) {
-    await schreibGeteilt(vorrat)
+  // DER VERMERK FAELLT NUR, WENN `fehlt` IN DER WELT STEHT. Seit M1 meldet
+  // schreibGeteilt ein Scheitern mit false, statt zu werfen. Striche dieser
+  // Browser seinen Vermerk trotzdem, gaelte die Datei beim naechsten Start als
+  // fremd, und der Verlust wuerde nie vermerkt.
+  const gespeichert = geaendert ? await schreibGeteilt(vorrat) : true
+  if (geaendert && gespeichert) {
     // Nur bei einer Aenderung. Ein Kunde, der die Meldung wegklickt und nicht
     // heilt, bekaeme diese Zeile sonst bei jedem Weltstart, und eine Zeile, die
     // immer dasteht, liest nach der dritten Woche niemand mehr.
     console.log(`Beneos Stream | Gemeinschaftsvorrat: ${fehlend} von ${eintraege.length} `
       + `Datei(en) nicht mehr im Speicher, ${Math.round(bytes / 1048576)} MB, als fehlend vermerkt`)
   }
-  await schreibGesehen(aufnehmen, streichen)
+  await schreibGesehen(aufnehmen, gespeichert ? streichen : [])
   return { geprueft: eintraege.length, fehlend, bytes, fremd }
 }
 
