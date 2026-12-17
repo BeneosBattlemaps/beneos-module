@@ -208,6 +208,13 @@ for (const [betreff, soll] of [
   ["fix(RG-): x", false],
   ["1fix(stre-T-047): x", false],
   ["fix(stream stre-T-165): x", false],
+  // Die Kennung des Tabs modu (stre-T-1079, MO-191), allein und in der
+  // Uebergangsform mit modu-T. Gegenwert: zu kurz und klein geschrieben.
+  ["fix(MO-191): x", true],
+  ["fix(modu-T-191, MO-191): x", true],
+  ["feat(stre-T-1079, MO-191): x", true],
+  ["fix(MO-19): x", false],
+  ["fix(mo-191): x", false],
 ]) p.gleich(`${soll ? "geht durch" : "sperrt"}: ${betreff}`, pruefeBetreff(betreff).ok, soll)
 p.gleich("Kommentarzeilen zaehlen nicht als Betreff", pruefeBetreff("# fix(stre-T-047): x\nfix: x\n").ok, false)
 p.gleich("eine Kommentarzeile vor dem Betreff stoert nicht", pruefeBetreff("# Hinweis\n\nfix(stre-T-047): x\n").ok, true)
@@ -233,6 +240,10 @@ p.abschnitt("Echte Commits, die durchgehen")
 {
   const w = depot()
   p.gleich("Commit mit Kennung geht durch", durch(commit(w, "fix(stre-T-047): x")), true)
+}
+{
+  const w = depot()
+  p.gleich("echter Commit mit MO-Kennung allein geht durch", durch(commit(w, "fix(MO-191): x")), true)
 }
 {
   const w = depot()

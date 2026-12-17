@@ -3397,11 +3397,16 @@ const SABOTAGEN = [
   { satz: "betreffkennung", ziel: ["sperrt: fix(stre-T-47): x", "echter Commit sperrt: fix(stre-T-47): x"], ersetze: [[KMSG, "-T-\\d{3,}|", "-T-\\d+|"]] },
   { satz: "betreffkennung", ziel: ["sperrt: fix(stre-T-122-review): x"], ersetze: [[KMSG, "(?:-[A-Z]+)*-\\d+)$/", "(?:-[A-Z]+)*-\\d+)/"]] },
   { satz: "betreffkennung", ziel: ["sperrt: chore(version): x", "sperrt: fix(T-056): x", "sperrt: fix(stre-T-47): x", "echter Commit sperrt: chore(version): 14.5.0-beta.13"], ersetze: [[KMSG, "KENNUNG.test(t))) return { ok: false", "KENNUNG.test(t))) return { ok: true"]] },
-  { satz: "betreffkennung", ziel: ["geht durch: feat(stre-T-001, stre-T-002): x"], ersetze: [[KMSG, "m[2].split(\",\")", "m[2].split(\";\")"]] },
+  { satz: "betreffkennung", ziel: ["geht durch: feat(stre-T-001, stre-T-002): x", "geht durch: fix(modu-T-191, MO-191): x", "geht durch: feat(stre-T-1079, MO-191): x"], ersetze: [[KMSG, "m[2].split(\",\")", "m[2].split(\";\")"]] },
   { satz: "betreffkennung", ziel: ["geht durch: feat(stream, stre-T-165): x"], ersetze: [[KMSG, "teile.some((t) =>", "teile.every((t) =>"]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(OP-PRJ-126): x"], ersetze: [[KMSG, "|OP-[A-Z]{2,4}-\\d+", ""]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(RG-2): x"], ersetze: [[KMSG, "|RG-\\d+", ""]] },
   { satz: "betreffkennung", ziel: ["geht durch: docs(TC-PRJ-STR-264): x"], ersetze: [[KMSG, "|TC-[A-Z]+(?:-[A-Z]+)*-\\d+", ""]] },
+  // stre-T-1079 (MO-191): die MO-Kennung. Ohne sie geht "MO-191" allein nicht
+  // mehr durch; die Uebergangsform bleibt dabei ueber modu-T gruen.
+  { satz: "betreffkennung", ziel: ["geht durch: fix(MO-191): x", "echter Commit mit MO-Kennung allein geht durch"], ersetze: [[KMSG, "|MO-\\d{3,}", ""]] },
+  { satz: "betreffkennung", ziel: ["sperrt: fix(MO-19): x"], ersetze: [[KMSG, "|MO-\\d{3,}", "|MO-\\d+"]] },
+  { satz: "betreffkennung", ziel: ["sperrt: fix(mo-191): x"], ersetze: [[KMSG, "|MO-\\d{3,}", "|[Mm][Oo]-\\d{3,}"]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(cla-T-005): x"], ersetze: [[KMSG, "/^(?:[a-z]{2,5}-T-", "/^(?:stre-T-"]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(stre-T-047): x", "geht durch: merge(stre-T-028): x", "geht durch: chore(stre-T-047): 14.5.0-beta.13", "Commit mit Kennung geht durch"], ersetze: [[KMSG, "/^(?:[a-z]{2,5}-T-", "/^(?:[a-z]{2,3}-T-"]] },
   { satz: "betreffkennung", ziel: ["eine Kommentarzeile vor dem Betreff stoert nicht", "mit Editor geht eine Rautenzeile vor gueltigem Betreff durch"], ersetze: [[KMSG, "    if (mitEditor && zeile.startsWith(\"#\")) continue\n", "\n"]] },
