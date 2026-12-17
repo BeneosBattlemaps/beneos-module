@@ -22,6 +22,7 @@
 import { readFileSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
+import { createHash } from "node:crypto"
 
 import { pruefstand, installiereFoundry, netz, nimmAbrufe, meldungen } from "../../tools/lib/foundry-attrappe.mjs"
 
@@ -85,7 +86,10 @@ const einstellungen = await import("./stream-settings.mjs")
 const f = await import("./stream-fetch.mjs")
 const { assetUrl, GETEILT_RAUM } = einstellungen
 
-const SHA = "c".repeat(64)
+// Echte Pruefsummen der Ruempfe, die das Netz unten liefert: unter dem geteilten
+// Schluessel legt `toStore` nur passende Bytes ab (Nachtrag stre-T-056).
+const shaVon = (rumpf) => createHash("sha256").update(rumpf).digest("hex")
+const SHA = shaVon("bild")
 const SHA_EINS = "d".repeat(64)
 const SHA_ZWEI = "e".repeat(64)
 const NAME = "foundry_bm_ui.webp"
@@ -105,7 +109,7 @@ const KARTE_F = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0092/hd/map_assets/stern.web
 const S_E = assetUrl(GETEILT_RAUM, SHA_DREI, "stern.webp", { release: "beneos_bm_0091", variant: "4k" })
 const S_F = assetUrl(GETEILT_RAUM, SHA_DREI, "stern.webp", { release: "beneos_bm_0092", variant: "hd" })
 // Gegenwert in Teil 4: eine zweite Datei, deren erster Traeger annimmt.
-const SHA_VIER = "9".repeat(64)
+const SHA_VIER = shaVon("mond")
 const KARTE_G = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0093/4k/map_assets/mond.webp`
 const KARTE_H = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0094/hd/map_assets/mond.webp`
 const S_G = assetUrl(GETEILT_RAUM, SHA_VIER, "mond.webp", { release: "beneos_bm_0093", variant: "4k" })
@@ -130,7 +134,7 @@ netz((adresse) => {
     return new Response("p", { status: 200, headers: { "x-beneos-denied": "1", "content-type": "image/webp" } })
   }
   if (adresse === S_B || adresse === S_G) {
-    return new Response("bild", { status: 200, headers: { "content-type": "image/webp", "content-length": "4" } })
+    return new Response(adresse === S_B ? "bild" : "mond", { status: 200, headers: { "content-type": "image/webp", "content-length": "4" } })
   }
   return undefined
 })

@@ -502,6 +502,10 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["verwaisteLoesen Gegenprobe: eine Kartenkopie ohne geteilte Kopie bleibt gehalten"], ersetze: [[FETCH, "    if (!geteilt || !nachSchluessel.has(adresseNormal(geteilt))) continue\n", "    if (!geteilt) continue\n"]] },
   { satz: "pruefsumme", ziel: ["Holen, Schalter AN: die alte Kartenkopie ist geloest"], ersetze: [[FETCH, "if (keep) await kartenkopieLoesen(store, url)", "if (false) await kartenkopieLoesen(store, url)"]] },
   { satz: "pruefsumme", ziel: ["Holen Gegenwert: die Szenendatei bleibt nach dem Ablegen gehalten"], ersetze: [[FETCH, "    if (!geteilt || geteilt === karte) return false\n", "\n"]] },
+  // Nachtrag stre-T-056, Befund b: unter dem geteilten Schluessel nur Bytes mit passender sha256.
+  { satz: "pruefsumme", ziel: ["falsche Pruefsumme: die Bytes landen nicht unter dem geteilten Schluessel","falsche Pruefsumme: genau ein Warnhinweis, ohne Pfad"], ersetze: [[FETCH, "      if (soll !== null && (await sha256Hex(daten)) !== soll) {\n", "      if (false) {\n"]] },
+  { satz: "pruefsumme", ziel: ["falsche Pruefsumme: genau ein Warnhinweis, ohne Pfad"], ersetze: [[FETCH, "        console.warn(\"Beneos Stream | shared copy not stored, checksum mismatch\")\n", "\n"]] },
+  { satz: "pruefsumme", ziel: ["falsche Pruefsumme Gegenwert: die Szenendatei liegt trotzdem unter ihrem Kartenschluessel"], ersetze: [[FETCH, "      if (soll !== null && (await sha256Hex(daten)) !== soll) {\n", "      if ((await sha256Hex(daten)) !== soll) {\n"]] },
   // Kalt-Review stre-T-056, B2: der Abgleich laeuft ueber die gespeicherte Eintrags-sha.
   { satz: "zusage", ziel: ["Loesen von A laesst die gemeinsame Datei fuer B gehalten","B bleibt offline gehalten"], ersetze: [[OFFLINE, ".map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha))", ".map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },
   { satz: "zusage", ziel: ["Gegenwert: nach dem Loesen auch von B ist die Datei nicht mehr gehalten"], ersetze: [[OFFLINE, "frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha))", "frei.map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },

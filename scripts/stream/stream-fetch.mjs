@@ -942,6 +942,32 @@ export function adresseAusSchluessel(schluessel) {
   } catch (_) { return s }
 }
 
+/*
+ * Die Pruefsumme, die ein geteilter Vorratsschluessel verspricht, in
+ * Kleinbuchstaben. `null` fuer jeden anderen Schluessel, auch den
+ * Kartenschluessel: dort verspricht der Name keinen Inhalt.
+ *
+ * Fuer `toStore` (Nachtrag stre-T-056, Befund b): unter einem geteilten
+ * Schluessel lesen alle Karten dieselben Bytes, falsche Bytes dort waeren ein
+ * Fehler fuer jede Karte statt fuer eine. Dasselbe Zerlegen wie in
+ * `adresseAusSchluessel`.
+ */
+function geteilteSollSumme(schluessel) {
+  const s = String(schluessel || "")
+  if (!s.startsWith(VORRAT_URSPRUNG)) return null
+  try {
+    const teile = new URL(s).pathname.replace(/^\/+/, "").split("/")
+    if (teile[0] !== "a" || teile.length !== 4 || decodeURIComponent(teile[1]) !== GETEILT_RAUM) return null
+    return decodeURIComponent(teile[2]).toLowerCase()
+  } catch (_) { return null }
+}
+
+/** Die sha256 eines Rumpfs als Hexzeichenkette. */
+async function sha256Hex(blob) {
+  const roh = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())
+  return [...new Uint8Array(roh)].map((b) => b.toString(16).padStart(2, "0")).join("")
+}
+
 /**
  * Die drei Zugriffe auf den Vorrat, jeder mit der Umrechnung davor.
  *
@@ -2078,6 +2104,16 @@ async function alleImSpeicherBei(urls, an) {
       const gestempelt = await stamped(response.clone(), keep)
       daten = await gestempelt.blob()
       bytes = daten.size
+      // Unter einem geteilten Schluessel nur Bytes, deren sha256 der Schluessel
+      // nennt (Nachtrag stre-T-056, Befund b). Sonst lesen alle Karten, die die
+      // Datei teilen, den falschen Inhalt. Der Aufrufer bekommt seine Antwort
+      // trotzdem, online bricht nichts; nur abgelegt wird nicht. Der Hinweis
+      // nennt keinen Pfad.
+      const soll = geteilteSollSumme(vorratsSchluessel(url))
+      if (soll !== null && (await sha256Hex(daten)) !== soll) {
+        console.warn("Beneos Stream | shared copy not stored, checksum mismatch")
+        return grund("pruefsumme")
+      }
       const kopf = new Headers(gestempelt.headers)
       if (vomNetz) {
         const sha = shaZuAdresse.get(ohneAbfrage(url))

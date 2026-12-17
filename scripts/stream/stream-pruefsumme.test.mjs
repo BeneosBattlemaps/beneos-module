@@ -16,6 +16,7 @@
  *
  *   node scripts/stream/stream-pruefsumme.test.mjs
  */
+import { createHash } from "node:crypto"
 import { pruefstand, installiereFoundry, netz } from "../../tools/lib/foundry-attrappe.mjs"
 
 const { gleich, abschnitt, ende } = pruefstand("stream-pruefsumme, Pruefsumme im Gemeinschaftsvorrat")
@@ -134,7 +135,10 @@ abschnitt("Teil 3: der Gemeinschaftsvorrat schreibt die Pruefsumme mit")
   const MAP_A = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0113/4k/map_assets/kompass.webp`
   const MAP_U = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0113/4k/map_assets/unbekannt.webp`
   const MAP_C = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0113/4k/map_assets/alt.webp`
-  f.merkePruefsummen([[MAP_A, SHA_A]])
+  // Die echte Pruefsumme des Rumpfs "bild": unter dem geteilten Schluessel legt
+  // `toStore` nur passende Bytes ab (Nachtrag stre-T-056).
+  const SHA_BILD = createHash("sha256").update("bild").digest("hex")
+  f.merkePruefsummen([[MAP_A, SHA_BILD]])
   // Ein Alteintrag mit Pruefsumme, die diese Sitzung nicht kennt, und einer mit kaputter.
   einstellungen["beneos-stream-offline-shared"] = {
     "beneos_bm_0113|4k|map_assets/alt.webp": { bytes: 3, karten: ["x|y|z"], sha: SHA_C },
@@ -155,7 +159,7 @@ abschnitt("Teil 3: der Gemeinschaftsvorrat schreibt die Pruefsumme mit")
   } catch (e) { r = { wurf: String(e?.message || e) } }
   gleich("Vorbedingung: die Zusage gelingt", r?.ok, true)
   const vorrat = einstellungen["beneos-stream-offline-shared"] || {}
-  gleich("bekannte Pruefsumme wird mitgeschrieben", vorrat["beneos_bm_0113|4k|map_assets/kompass.webp"]?.sha, SHA_A)
+  gleich("bekannte Pruefsumme wird mitgeschrieben", vorrat["beneos_bm_0113|4k|map_assets/kompass.webp"]?.sha, SHA_BILD)
   gleich("eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt", vorrat["beneos_bm_0113|4k|map_assets/alt.webp"]?.sha, SHA_C)
   gleich("eine kaputte Pruefsumme wird nicht geschrieben", "sha" in (vorrat["beneos_bm_0113|4k|map_assets/unbekannt.webp"] || {}), false)
   gleich("der Schluessel des Eintrags bleibt die Kennung", Object.keys(vorrat).sort().join(" "),
@@ -291,13 +295,17 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
   const HOLEN_KARTE = kartenSchluessel("beneos_bm_0127", "eimer.webp")
   const ZUSAGE_H = `${BASIS}/offline/${SCHLUESSEL}/beneos_bm_0127/4k/k9`
   await lege(HOLEN_KARTE)
-  f.merkePruefsummen([[HOLEN, SHA_C]])
-  einstellungen["beneos-stream-offline-held"] = {}
-  einstellungen["beneos-stream-offline-shared"] = {}
   // Der Rumpf als Variable: stream-sprachen-bench zaehlt einen Aufruf mit
   // Wortliteral und Objekt dahinter sonst als Aufrufstelle einer Uebersetzung
   // (Fehltreffer, stre-T-056).
   const EIMER_RUMPF = "eimer"
+  // Die echte Pruefsumme des Rumpfs: seit dem Nachtrag zu stre-T-056 legt
+  // `toStore` unter dem geteilten Schluessel nur Bytes ab, deren sha256 zum
+  // Schluessel passt.
+  const SHA_EIMER = createHash("sha256").update(EIMER_RUMPF).digest("hex")
+  f.merkePruefsummen([[HOLEN, SHA_EIMER]])
+  einstellungen["beneos-stream-offline-held"] = {}
+  einstellungen["beneos-stream-offline-shared"] = {}
   netz((adresse) => {
     if (adresse === ZUSAGE_H || adresse === `${ZUSAGE_H}/release`) return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
     if (adresse.startsWith(`${BASIS}/a/`) || adresse.startsWith(`${BASIS}/s/`)) return new Response(EIMER_RUMPF, { status: 200, headers: { "content-type": "image/webp" } })
@@ -312,12 +320,46 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
   } catch (e) { r = { wurf: String(e?.message || e) } }
   gleich("Holen, Vorbedingung: die Zusage gelingt", r?.ok, true)
   gleich("Holen, Schalter AN: die geteilte Kopie ist gehalten",
-    await gehaltenImSpeicher(geteilterSchluessel(SHA_C, "eimer.webp")), true)
+    await gehaltenImSpeicher(geteilterSchluessel(SHA_EIMER, "eimer.webp")), true)
   gleich("Holen, Schalter AN: die alte Kartenkopie ist geloest", await gehaltenImSpeicher(HOLEN_KARTE), false)
   // Gegenwert: eine Datei ohne geteilten Schluessel (die Szenendatei der Karte)
   // liegt unter ihrem Kartenschluessel und darf sich beim Ablegen nicht selbst loesen.
   gleich("Holen Gegenwert: die Szenendatei bleibt nach dem Ablegen gehalten",
     await gehaltenImSpeicher(`${URSPRUNG}/a/beneos_bm_0127/4k/k9.webp`), true)
+
+  /*
+   * Befund (b) aus dem Pruefstand stre-T-056: Bytes, deren sha256 nicht zum
+   * geteilten Schluessel passt, duerfen dort nicht landen. Sonst bekaeme jede
+   * Karte, die diese Datei teilt, den falschen Inhalt. Dieselbe Zusage wie
+   * oben, nur mit einer Pruefsumme, die der Rumpf nicht hat.
+   */
+  await caches.delete()
+  const FALSCH = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0128/4k/map_assets/eimer.webp`
+  const ZUSAGE_F = `${BASIS}/offline/${SCHLUESSEL}/beneos_bm_0128/4k/k10`
+  f.merkePruefsummen([[FALSCH, SHA_C]])
+  einstellungen["beneos-stream-offline-held"] = {}
+  einstellungen["beneos-stream-offline-shared"] = {}
+  netz((adresse) => {
+    if (adresse === ZUSAGE_F || adresse === `${ZUSAGE_F}/release`) return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    if (adresse.startsWith(`${BASIS}/a/`) || adresse.startsWith(`${BASIS}/s/`)) return new Response(EIMER_RUMPF, { status: 200, headers: { "content-type": "image/webp" } })
+    return undefined
+  })
+  const warnungen = []
+  const warnAlt = console.warn
+  console.warn = (...teile) => { warnungen.push(teile.join(" ")) }
+  try {
+    r = await karteZusagen({
+      release: "beneos_bm_0128", variant: "4k", karte: "k10", name: "Probe",
+      urls: [`${BASIS}/a/${SCHLUESSEL}/beneos_bm_0128/4k/k10.webp`], bytes: 10,
+      geteilt: [{ url: FALSCH, bytes: 4 }],
+    })
+  } catch (e) { r = { wurf: String(e?.message || e) } } finally { console.warn = warnAlt }
+  gleich("falsche Pruefsumme: die Bytes landen nicht unter dem geteilten Schluessel",
+    await gehaltenImSpeicher(geteilterSchluessel(SHA_C, "eimer.webp")), false)
+  gleich("falsche Pruefsumme: genau ein Warnhinweis, ohne Pfad",
+    JSON.stringify(warnungen.map((w) => /checksum/i.test(w) && !w.includes("eimer") && !w.includes(BASIS))), "[true]")
+  gleich("falsche Pruefsumme Gegenwert: die Szenendatei liegt trotzdem unter ihrem Kartenschluessel",
+    await gehaltenImSpeicher(`${URSPRUNG}/a/beneos_bm_0128/4k/k10.webp`), true)
 }
 
 ende()

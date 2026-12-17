@@ -20,6 +20,7 @@
  *
  *   node scripts/stream/stream-vorrat-stand.test.mjs
  */
+import { createHash } from "node:crypto"
 import { pruefstand, installiereFoundry, netz, nimmAbrufe } from "../../tools/lib/foundry-attrappe.mjs"
 
 const { gleich, abschnitt, ende } = pruefstand("stream-vorrat-stand, Pruefsumme im Vorrat und v am Netzabruf")
@@ -131,7 +132,9 @@ function legeAb(url, rumpf, { sha = "", halten = false } = {}) {
 f.merkePruefsummen([
   [KARTE, SHA_ALT], [ALT_OHNE, "8".repeat(64)], [GEHALTEN, SHA_NACHT], [NETZFEHLER, SHA_TAG],
   [GLEICH_EINS, SHA_REGEN], [GLEICH_ZWEI, SHA_REGEN], [OFFLINE, SHA_OFFLINE],
-  [UEBERGANG, "9".repeat(64)],
+  // Die geteilte Datei mit der echten Pruefsumme ihres Rumpfs: unter dem
+  // geteilten Schluessel legt `toStore` nur passende Bytes ab (Nachtrag stre-T-056).
+  [UEBERGANG, createHash("sha256").update("leuchter-neu").digest("hex")],
 ])
 
 abschnitt("Teil 1: der erste Abruf traegt v und legt die Pruefsumme ab")
