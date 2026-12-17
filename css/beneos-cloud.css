@@ -780,6 +780,9 @@
   font-size: 12px;
   line-height: 1.4;
   color: var(--bc-text-muted);
+  /* MO-190: the unknown-address question shows the address inside this text; a long one
+     must wrap instead of being cut off by the window. */
+  overflow-wrap: break-word;
 }
 /* Wave B-9-fix-64: sign-up text link. Low-prominence so it doesn't
    compete with the Sign-in button — small font, muted text colour,
@@ -932,9 +935,6 @@
 .beneos-cloud-login-dialog .form-footer,
 .beneos-cloud-login-dialog .dialog-buttons {
   display: flex !important;
-  /* MO-190: wrap instead of overflowing; with flex-end an overflowing row pushes the first
-     (default) button out of the window on the left. */
-  flex-wrap: wrap !important;
   gap: var(--bc-space-2) !important;
   justify-content: flex-end !important;
   padding-top: var(--bc-space-3) !important;
