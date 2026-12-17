@@ -2862,6 +2862,15 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["Teilcommit im verlinkten Baum: der Satz liest den Index des Commits"], ersetze: [[WACHEN_TEST, "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\" })", "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\", env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== \"GIT_INDEX_FILE\")) })"]] }, // W53 (MO-130)
   { satz: "wachen", ziel: ["Gegenprobe ohne Git-Variablen: der verlinkte Baum liest den Index", "Haupt-Klon mit relativem GIT_INDEX_FILE: der Satz liest den Index"], ersetze: [[WACHEN_TEST, "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\" })", "const g = (...a) => execFileSync(\"git\", [\"-C\", HIER, ...a], { encoding: \"utf8\" })"]] }, // W54 (MO-130)
   { satz: "wachen", ziel: ["GIT_DIR und GIT_WORK_TREE auf einen Baum ohne .git: der Satz liest den Index"], ersetze: [[WACHEN_TEST, "  if (process.env.GIT_WORK_TREE) top = resolve(process.env.GIT_WORK_TREE)\n  else try {", "  try {"]] }, // W55 (MO-130)
+  // W56: die Satzzahl der Sprachwache steht wieder fest im Block, wie bis
+  // stre-T-1078. Der Gegenwert bleibt dabei gruen, er ist kein Ziel.
+  { satz: "wachen", ziel: ["die Satzzahl kommt aus der Bilanz der Bank", "ein Satz mehr in der Bank aendert die Ausgabe", "gescheiterte Saetze zaehlen mit, und die rote Bank bleibt rot"], ersetze: [[WACHE_STRE, "stream-sprachen-bench, $((sprach_ok + sprach_rot)) Saetze", "stream-sprachen-bench, 59 Saetze"]] }, // W56 (stre-T-1078)
+  // W57: der Block heisst anders, die Probe findet ihn nicht mehr. W58: die
+  // Ausgabe traegt die Prozessnummer und aendert sich bei gleicher Bank. W59:
+  // ohne Bilanzzeile schweigt der Block.
+  { satz: "wachen", ziel: ["stre.sh traegt den Block der Sprachwache"], ersetze: [[WACHE_STRE, "if waehle \"tools/stream-sprachen-bench/bench.mjs\" lang templates scripts tools\n", "if  waehle \"tools/stream-sprachen-bench/bench.mjs\" lang templates scripts tools\n"]] }, // W57 (stre-T-1078)
+  { satz: "wachen", ziel: ["Gegenwert: bei unveraenderter Bank bleibt die Ausgabe gleich"], ersetze: [[WACHE_STRE, "stream-sprachen-bench, $((sprach_ok + sprach_rot)) Saetze", "stream-sprachen-bench, $((sprach_ok + sprach_rot)) Saetze $$"]] }, // W58 (stre-T-1078)
+  { satz: "wachen", ziel: ["ohne Bilanzzeile nennt die Ausgabe keine Zahl"], ersetze: [[WACHE_STRE, "    meld \"pre-commit:      stream-sprachen-bench, Satzzahl nicht lesbar\"\n", "    :\n"]] }, // W59 (stre-T-1078)
   // ------------------------------------------------------------- lesemenge
   // MO-086 (G11): Auswahl nach Lesemenge, Nachmessung, Sperrklinken, Spur, G10.
   { satz: "lesemenge", ziel: ["nur fremde Datei vorgemerkt: x laeuft nicht", "alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht"], ersetze: [[HAKEN, "    lm_hat gemessen \"$w_satz\" && return 1", "    lm_hat gemessen \"$w_satz\" && return 0"]] }, // L1
