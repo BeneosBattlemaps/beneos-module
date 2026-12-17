@@ -2179,8 +2179,11 @@ export class BeneosNativeBattlemapInstaller {
         // update would wipe it), so installZiel relocates it under the packaged
         // namespace and we remember the original->packaged mapping so
         // #importDocuments rewrites the document references to match. Shared
-        // paths across releases map to the same target, so re-installs dedupe
-        // (existing files are skipped).
+        // paths across releases map to the same target. A single file is NOT
+        // skipped when it already exists: #downloadAssets sends it through
+        // #transferOne, which uploads it again without checking the target, so
+        // the release installed last wins. Only a whole release that is up to
+        // date and complete skips its download (_skipSource).
         if (gepackt) {
           this._packagedRemap.set(stripLeadSlash(rawRel), target)
           this._result.totals.packagedAssets = (this._result.totals.packagedAssets || 0) + 1

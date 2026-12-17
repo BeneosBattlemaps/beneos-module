@@ -1778,6 +1778,7 @@
   },
   "scripts/stream/stream-bilder.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-bilder.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
@@ -1947,6 +1948,7 @@
   },
   "scripts/stream/stream-ersatzbild.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -2038,6 +2040,7 @@
   },
   "scripts/stream/stream-fremdflaggen.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -2055,6 +2058,7 @@
   },
   "scripts/stream/stream-fremdleser.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-export.mjs",
@@ -2426,6 +2430,7 @@
   },
   "scripts/stream/stream-klangwache.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-hinweis.mjs",
     "scripts/stream/stream-online.mjs",
@@ -2495,6 +2500,7 @@
   },
   "scripts/stream/stream-leinwand.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/stream/stream-leinwand.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-settings.mjs",
@@ -2503,6 +2509,7 @@
   },
   "scripts/stream/stream-maske.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
@@ -2511,6 +2518,7 @@
   },
   "scripts/stream/stream-offline-geteilt.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -2857,6 +2865,7 @@
   },
   "scripts/stream/stream-report.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",
@@ -2886,6 +2895,7 @@
     "lang/ru.json",
     "lang/zh-TW.json",
     "module.json",
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/beneos-install-state.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/cloud-v2/cloud-window-v2.mjs",
@@ -2984,6 +2994,7 @@
   },
   "scripts/stream/stream-sperre.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-zeichen.mjs"
@@ -2991,6 +3002,7 @@
   },
   "scripts/stream/stream-traeger-ersatz.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -3006,6 +3018,7 @@
   },
   "scripts/stream/stream-traeger.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -3080,6 +3093,7 @@
     "lang/ru.json",
     "lang/zh-TW.json",
     "module.json",
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/kompendium-riegel.mjs",
     "scripts/kompendium-wartehinweis.mjs",
@@ -3103,6 +3117,7 @@
   },
   "scripts/stream/stream-umstellung-plan.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/beneos-install-state.mjs",
     "scripts/cloud-v2/beneos-native-uninstaller.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
@@ -3123,6 +3138,7 @@
   },
   "scripts/stream/stream-umstellung.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -3167,6 +3183,7 @@
   },
   "scripts/stream/stream-vertrag-manifest.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -3184,6 +3201,7 @@
   },
   "scripts/stream/stream-vorrat-stand.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -3197,6 +3215,7 @@
   },
   "scripts/stream/stream-vorrat.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
@@ -3399,6 +3418,7 @@
   },
   "scripts/stream/stream-zeichen.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
     "scripts/stream/stream-bilder.mjs",
     "scripts/stream/stream-canvas.mjs",
@@ -3440,6 +3460,7 @@
     "scripts/cloud-v2/anmeldung-verloren.mjs",
     "scripts/cloud-v2/beneos-ability-icons.mjs",
     "scripts/cloud-v2/beneos-install-state.mjs",
+    "scripts/cloud-v2/beneos-native-uninstaller.mjs",
     "scripts/cloud-v2/beneos-release-aliases.mjs",
     "scripts/cloud-v2/beneos-v14-scene-migration.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
@@ -3469,6 +3490,7 @@
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-posen.mjs",
     "scripts/stream/stream-report.mjs",
+    "scripts/stream/stream-scene-ui.mjs",
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
@@ -3626,6 +3648,8 @@
     "scripts/cloud-v2/",
     "scripts/cloud-v2/anmelde-anfrage.mjs",
     "scripts/cloud-v2/anmelde-anfrage.test.mjs",
+    "scripts/cloud-v2/anmelde-warten.mjs",
+    "scripts/cloud-v2/anmeldung-entschieden.test.mjs",
     "scripts/cloud-v2/anmeldung-verloren.mjs",
     "scripts/cloud-v2/anmeldung-verloren.test.mjs",
     "scripts/cloud-v2/beneos-ability-icons.mjs",
@@ -3662,7 +3686,10 @@
     "scripts/cloud-v2/home/changelog-parser.mjs",
     "scripts/cloud-v2/home/home-controller.mjs",
     "scripts/cloud-v2/home/patchlog-window.mjs",
+    "scripts/cloud-v2/home/spell-plate.mjs",
+    "scripts/cloud-v2/home/spell-plate.test.mjs",
     "scripts/cloud-v2/home/update-check.mjs",
+    "scripts/cloud-v2/home/whats-new-fenster.test.mjs",
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-ausgang.test.mjs",
     "scripts/cloud-v2/install-badge.mjs",
@@ -3757,6 +3784,7 @@
     "scripts/loot/origins-registry.mjs",
     "scripts/loot/sense-compass-data.mjs",
     "scripts/loot/set-bonus-calculator.mjs",
+    "scripts/loot/sigil-plate-tokens.mjs",
     "scripts/pact-wahl.mjs",
     "scripts/pact-wahl.test.mjs",
     "scripts/reparatur-loeschtext.test.mjs",
@@ -3883,15 +3911,23 @@
   },
   "tools/haken/lesemenge.test.mjs": {
    "lesemenge": [
+    "tools/bench-sabotagen.mjs",
+    "tools/bench-sabotagen.test.mjs",
     "tools/haken/commit-msg",
     "tools/haken/lesemenge.mjs",
     "tools/haken/lesespur.mjs",
     "tools/haken/pre-commit",
+    "tools/haken/wachen.test.mjs",
     "tools/haken/wachen/stre.sh",
+    "tools/lib/bankkopf.mjs",
+    "tools/lib/ersetze.mjs",
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
+    "tools/lib/kindlauf.test.mjs",
     "tools/lib/programmierordner.mjs",
-    "tools/regression.mjs"
+    "tools/paket-grenze-bench/bench.mjs",
+    "tools/regression.mjs",
+    "tools/stream-sabotagen.mjs"
    ]
   },
   "tools/haken/sabotage-anker.test.mjs": {
@@ -4096,6 +4132,7 @@
     "scripts/cloud-login-kennung.mjs",
     "scripts/cloud-v2/",
     "scripts/cloud-v2/anmelde-anfrage.mjs",
+    "scripts/cloud-v2/anmelde-warten.mjs",
     "scripts/cloud-v2/anmeldung-verloren.mjs",
     "scripts/cloud-v2/beneos-ability-icons.mjs",
     "scripts/cloud-v2/beneos-fx-editor.mjs",
@@ -4127,6 +4164,7 @@
     "scripts/cloud-v2/home/changelog-parser.mjs",
     "scripts/cloud-v2/home/home-controller.mjs",
     "scripts/cloud-v2/home/patchlog-window.mjs",
+    "scripts/cloud-v2/home/spell-plate.mjs",
     "scripts/cloud-v2/home/update-check.mjs",
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-badge.mjs",
@@ -4196,6 +4234,7 @@
     "scripts/loot/origins-registry.mjs",
     "scripts/loot/sense-compass-data.mjs",
     "scripts/loot/set-bonus-calculator.mjs",
+    "scripts/loot/sigil-plate-tokens.mjs",
     "scripts/pact-wahl.mjs",
     "scripts/shim.js",
     "scripts/stream/",
@@ -4876,6 +4915,8 @@
     "scripts/cloud-v2/",
     "scripts/cloud-v2/anmelde-anfrage.mjs",
     "scripts/cloud-v2/anmelde-anfrage.test.mjs",
+    "scripts/cloud-v2/anmelde-warten.mjs",
+    "scripts/cloud-v2/anmeldung-entschieden.test.mjs",
     "scripts/cloud-v2/anmeldung-verloren.mjs",
     "scripts/cloud-v2/anmeldung-verloren.test.mjs",
     "scripts/cloud-v2/beneos-ability-icons.mjs",
@@ -4912,7 +4953,10 @@
     "scripts/cloud-v2/home/changelog-parser.mjs",
     "scripts/cloud-v2/home/home-controller.mjs",
     "scripts/cloud-v2/home/patchlog-window.mjs",
+    "scripts/cloud-v2/home/spell-plate.mjs",
+    "scripts/cloud-v2/home/spell-plate.test.mjs",
     "scripts/cloud-v2/home/update-check.mjs",
+    "scripts/cloud-v2/home/whats-new-fenster.test.mjs",
     "scripts/cloud-v2/home/whats-new-window.mjs",
     "scripts/cloud-v2/install-ausgang.test.mjs",
     "scripts/cloud-v2/install-badge.mjs",
@@ -5008,6 +5052,7 @@
     "scripts/loot/origins-registry.mjs",
     "scripts/loot/sense-compass-data.mjs",
     "scripts/loot/set-bonus-calculator.mjs",
+    "scripts/loot/sigil-plate-tokens.mjs",
     "scripts/pact-wahl.mjs",
     "scripts/pact-wahl.test.mjs",
     "scripts/reparatur-loeschtext.test.mjs",

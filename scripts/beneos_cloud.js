@@ -5,7 +5,7 @@ import { BeneosInfoBox } from "./beneos_info_box.js"
 import { BeneosAnalytics } from "./beneos_analytics.js"
 import { pactFelder, pactSchritt } from "./pact-wahl.mjs"
 import { anmeldenMitKennung, mitFaehig } from "./cloud-login-kennung.mjs"
-import { anfrageAbruf, anfrageStufe, ausgangNachPruefung, htmlSicher, pruefAbruf, pruefenMitRueckfrage } from "./cloud-login-code.mjs"
+import { anfrageAbruf, anfrageStufe, anmeldenMitKontoadresse, ausgangNachPruefung, htmlSicher, pruefAbruf, pruefenMitRueckfrage } from "./cloud-login-code.mjs"
 import { anmeldeAnfrage, foundryManagerAnfrage } from "./cloud-v2/anmelde-anfrage.mjs"
 import { warteAufAnmeldung } from "./cloud-v2/anmelde-warten.mjs"
 import { normalizeEmbeddedItems } from "./cloud-v2/beneos-ability-icons.mjs"
@@ -173,9 +173,62 @@ function _beneosBildDa(eintrag) {
  *
  * Gibt diese Funktion `null`, ist die Datei nicht schreibbar. Jeder Rufer
  * muss das behandeln; vorher war es ein `continue` auf `image64`.
+ *
+ * FRIST UND PAUSE (MO-115, wie MO-106 auf main). Jeder Abruf hat 60 s; eine
+ * Antwort, die nie kommt, haelt sonst die ganze Installationskette an, und
+ * der zweite Versuch wird nie erreicht. Nach 429 oder 503 wartet der zweite
+ * Versuch 1 s, statt den ueberlasteten Server sofort erneut zu treffen.
+ *
+ * `fehlend` (optional, ein Array) bekommt `wofuer`, wenn der Eintrag eine
+ * Datei traegt und sie nicht ankam. Der Rufer meldet die Liste und speichert
+ * dann keine Signatur, damit der naechste Lauf das Asset neu holt. Ein
+ * Eintrag ohne Datei ist eine Katalogluecke und kommt NICHT hinein; die
+ * meldet die Nachpruefung nach der Installation.
+ *
+ * `asset` (optional, ein AbortSignal) ist die Frist des ganzen Assets
+ * (MO-122, siehe `_beneosKreaturVorholen`). Laeuft sie ab, endet auch ein
+ * Abruf, der gerade wartet, und ein zweiter Versuch beginnt nicht mehr.
  */
-async function _beneosBildDatei(eintrag, wofuer) {
+async function _beneosBildDatei(eintrag, wofuer, fehlend, asset) {
   if (!_beneosBildDa(eintrag)) return null
+  const datei = await _beneosBildHolen(eintrag, wofuer, asset)
+  if (!datei && Array.isArray(fehlend)) fehlend.push(wofuer)
+  return datei
+}
+
+/*
+ * Das Signal EINES Abrufs: es endet nach `fristMs` oder wenn die Frist des
+ * Assets ablaeuft, je nachdem, was zuerst kommt.
+ *
+ * BEWUSST EIN EIGENER AbortController und nicht `AbortSignal.any`. Die
+ * Foundry-App fuer v13 bringt Chromium 132 mit (gemessen am 15.12.2026 in der
+ * installierten Programmdatei), aber ein Spielleiter installiert auch im
+ * Browser, und `AbortSignal.any` gibt es erst ab Chromium 116, Firefox 124
+ * und Safari 17.4. Fehlte es, schluege jeder Abruf fehl.
+ *
+ * `ende()` raeumt Uhr und Zuhoerer ab. Ohne das saesse an der Frist einer
+ * Kreatur mit 20 Varianten fuer jeden Abruf ein Zuhoerer, bis sie endet.
+ */
+function _beneosAbrufSignal(fristMs, asset) {
+  const steuer = new AbortController()
+  const uhr = setTimeout(() => steuer.abort(new Error(`no response within ${fristMs} ms`)), fristMs)
+  const weiter = () => steuer.abort(asset.reason)
+  if (asset?.aborted) weiter()
+  else asset?.addEventListener?.("abort", weiter, { once: true })
+  return {
+    signal: steuer.signal,
+    ende() {
+      clearTimeout(uhr)
+      asset?.removeEventListener?.("abort", weiter)
+    },
+  }
+}
+
+// Der eigentliche Abruf hinter `_beneosBildDatei()`; nur von dort gerufen,
+// nachdem `_beneosBildDa()` den Eintrag fuer vorhanden erklaert hat.
+async function _beneosBildHolen(eintrag, wofuer, asset) {
+  const FRIST_MS = 60000
+  const PAUSE_MS = 1000
 
   const alsDatei = (blob) => {
     if (!blob || blob.size === 0) return null
@@ -184,8 +237,11 @@ async function _beneosBildDatei(eintrag, wofuer) {
 
   if (typeof eintrag.url === "string" && eintrag.url !== "") {
     for (let versuch = 1; versuch <= 2; versuch++) {
+      // Ist die Frist des Assets vorbei, faengt kein Versuch mehr an.
+      if (asset?.aborted) return null
+      const abruf = _beneosAbrufSignal(FRIST_MS, asset)
       try {
-        const antwort = await fetch(eintrag.url)
+        const antwort = await fetch(eintrag.url, { signal: abruf.signal })
         if (!antwort.ok) {
           // KEIN Wiederholversuch bei 403. Das Zeichen ist abgelaufen oder
           // der Anspruch ist weg, und ein zweiter Ruf gibt dieselbe Antwort.
@@ -198,6 +254,9 @@ async function _beneosBildDatei(eintrag, wofuer) {
             console.warn(`[Beneos Cloud] ${wofuer}: Adresse antwortet `
               + `${antwort.status} nach zwei Versuchen`)
             return null
+          }
+          if (antwort.status === 429 || antwort.status === 503) {
+            await new Promise((weiter) => setTimeout(weiter, PAUSE_MS))
           }
           continue
         }
@@ -217,6 +276,8 @@ async function _beneosBildDatei(eintrag, wofuer) {
             + `Versuchen`, err)
           return null
         }
+      } finally {
+        abruf.ende()
       }
     }
     return null
@@ -229,6 +290,92 @@ async function _beneosBildDatei(eintrag, wofuer) {
     console.warn(`[Beneos Cloud] ${wofuer}: base64 nicht lesbar`, err)
     return null
   }
+}
+
+// Meldet die Dateien eines Assets, die `_beneosBildDatei()` nicht holen
+// konnte (MO-115, wie MO-106). Eine Meldung je Asset, nicht je Datei; die
+// Namen stehen in der Konsole.
+function _beneosFehlendMelden(name, fehlend) {
+  if (!fehlend.length) return
+  console.warn(`[Beneos Cloud] ${name}: ${fehlend.length} Datei(en) nicht geladen`, fehlend)
+  ui.notifications?.warn?.(
+    game.i18n.format("BENEOS.Cloud.Notification.DownloadFailed", { name, count: fehlend.length })
+  )
+}
+
+/*
+ * DIE KREATURBILDER KOMMEN VOR DER VARIANTENSCHLEIFE (MO-115, wie MO-106 auf
+ * main). Die Adressen gelten 600 s, und in der Schleife wartet der Dialog von
+ * `_propagateTokenUpdateToWorld` ohne Frist auf den Nutzer; alles, was danach
+ * geholt wuerde, koennte 403 sein.
+ *
+ * DIE STREAMENTSCHEIDUNG JE VARIANTE FAELLT HIER und nicht in der Schleife.
+ * Im Streambetrieb liegen Token, Draufsicht und, wenn die Posenliste es
+ * nennt, das Journalbild am Tor und werden nicht geholt. Rechnete die
+ * Schleife das noch einmal, koennten Vorholen und Schreiben auseinanderlaufen;
+ * sie nimmt `variantStreamt`, `journalStreamt` und `imSpiegel` darum aus
+ * diesem Ergebnis. Die Regeln selbst stehen in stream/kreatur-ziele.mjs.
+ *
+ * GESAMTFRIST UND ABBRUCH (MO-122, Weg A). Die Frist je Abruf begrenzt eine
+ * Datei, nicht die Kreatur: 20 Varianten zu vier Dateien und zwei Versuchen
+ * waeren bei einem Server, der annimmt und nie antwortet, 160 Abrufe zu je
+ * 60 s. Darum gilt je Kreatur KREATUR_FRIST_MS, knapp unter den 600 s der
+ * Adressen, nach denen ohnehin keine mehr gilt. Und nach
+ * KREATUR_ABBRUCH_NACH Fehlschlaegen in Folge wird nichts mehr geholt; ein
+ * Erfolg setzt den Zaehler zurueck, ein einzelner Fehlschlag bricht also
+ * nicht ab. Was nicht mehr geholt wird, steht in `fehlend` wie ein
+ * Fehlschlag: die Kreatur wird gemeldet und behaelt keine Signatur.
+ */
+const KREATUR_FRIST_MS = 540000
+const KREATUR_ABBRUCH_NACH = 3
+
+async function _beneosKreaturVorholen(tokenImages, tokenKey, { streamt = false, posen = null, fristMs = KREATUR_FRIST_MS } = {}) {
+  const fehlend = []
+  const dateien = []
+  const asset = new AbortController()
+  const uhr = setTimeout(() => asset.abort(new Error(`asset deadline ${fristMs} ms`)), fristMs)
+  let inFolge = 0
+  const holen = async (eintrag, wofuer) => {
+    if (!_beneosBildDa(eintrag)) return null
+    if (asset.signal.aborted || inFolge >= KREATUR_ABBRUCH_NACH) {
+      fehlend.push(wofuer)
+      return null
+    }
+    const datei = await _beneosBildDatei(eintrag, wofuer, fehlend, asset.signal)
+    inFolge = datei ? 0 : inFolge + 1
+    return datei
+  }
+  try {
+    // Zaehlschleife wie die Variantenschleife im Aufrufer: die Liste muss
+    // nur `length` und Indizes tragen, kein echtes Array sein.
+    const liste = tokenImages ?? []
+    for (let i = 0; i < liste.length; i++) {
+      const v = liste[i]
+      const n = `token ${tokenKey} variant ${i + 1}`
+      // Zielregel in stream/kreatur-ziele.mjs, dieselbe wie bei der
+      // Umstellung einer Bestandswelt (stre-T-064).
+      const variantStreamt = varianteStreamt({ streamt, tokenName: v?.token?.filename, topName: v?.top?.filename })
+      const imSpiegel = journalbildImSpiegel(posen, i + 1)
+      const journalStreamt = variantStreamt
+        && _beneosKreaturDateiOk(v?.journal?.filename)
+        && imSpiegel.zustand === true
+      dateien.push({
+        variantStreamt, journalStreamt, imSpiegel,
+        token: variantStreamt ? null : await holen(v?.token, `${n} token`),
+        journal: journalStreamt ? null : await holen(v?.journal, `${n} journal`),
+        avatar: await holen(v?.avatar, `${n} avatar`),
+        top: variantStreamt ? null : await holen(v?.top, `${n} top`),
+      })
+    }
+  } finally {
+    clearTimeout(uhr)
+  }
+  // `abgebrochen` sagt dem Aufrufer, dass Frist oder Abbruchzaehler gegriffen
+  // haben. Dann holt auch die Reparatur nach der Schleife nichts nach: sie
+  // laeuft ohne diese Frist und wuerde je fehlender Datei noch einmal bis zu
+  // zwei Abrufe zu 60 s anstossen (Kalt-Review MO-115: 20 Varianten 9960 s).
+  const abgebrochen = asset.signal.aborted || inFolge >= KREATUR_ABBRUCH_NACH
+  return { dateien, fehlend, abgebrochen }
 }
 
 function _beneosUsingTheForge() {
@@ -953,6 +1100,15 @@ export class BeneosManualZipImportMenu extends foundry.applications.api.Applicat
   }
 }
 
+// MO-190: every sign-in dialog opens at this fixed width. DialogV2.wait() sets no width, so
+// Foundry sized these windows to their content; the resend confirmation then collapsed to its
+// minimum, the address broke after every character and the footer pushed "Yes" out of view.
+// Keep it equal to max-width of .beneos-cloud-login-dialog in css/beneos-cloud.css.
+// Clamped to the viewport here because Foundry v13 clamps a fixed width only against the CSS
+// max-width, never against the window, and a narrow window would cut the dialog off.
+const LOGIN_DIALOG_WIDTH = 360
+const loginDialogPosition = () => ({ width: Math.min(LOGIN_DIALOG_WIDTH, document.documentElement.clientWidth) })
+
 export class BeneosCloudLogin extends FormApplication {
 
   /********************************************************************************** */
@@ -1013,6 +1169,7 @@ export class BeneosCloudLogin extends FormApplication {
         // unified-window look (gold accent, dark surfaces, compact form) instead
         // of Foundry's default Dialog chrome.
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: loginDialogPosition(),
         content,
         rejectClose: false,
         buttons: [{
@@ -1247,7 +1404,8 @@ export class BeneosCloudLogin extends FormApplication {
     // code, so the one retry with a fresh id still has a valid code.
     // tick-T-050: an unknown address answers new_account and keeps the code; after
     // "create" the same code goes again with confirmCreate=1.
-    const sende = async (kennung, mitBestaetigung) => {
+    // tick-T-151: built per address and code, so the account-email step reuses it.
+    const sendeFuer = (email, code) => async (kennung, mitBestaetigung) => {
       const verify = pruefAbruf(BeneosUtility.cloudBase(), email, code, kennung, mitBestaetigung)
       const resp = await fetch(verify.url, verify.init)
       game.beneos?.cloud?.markServerStatus?.(resp, null)
@@ -1257,6 +1415,7 @@ export class BeneosCloudLogin extends FormApplication {
       }
       return resp.json()
     }
+    const sende = sendeFuer(email, code)
     try {
       const { daten: data, kennung, wahl } = await pruefenMitRueckfrage(sende, userId, () => foundry.utils.randomID(32), () => this.confirmNewAccountDialog(email), confirmed)
       const ausgang = ausgangNachPruefung(data, wahl)
@@ -1266,6 +1425,10 @@ export class BeneosCloudLogin extends FormApplication {
         // Remember the verified address (this machine only) for next time.
         this.rememberLoginEmail(email)
         this.pollForAccess(kennung)
+      } else if (ausgang === "kontoadresse") {
+        // tick-T-151: not the account's own address. The server already sent a
+        // code to the account email; ask for that email and code, never request.
+        await this.anmeldenMitKontoCode(sendeFuer, kennung, data)
       } else {
         // MO-049: the server consumes the code before it creates the account and binds
         // this world, so a failure there must not read "invalid code". The machine field
@@ -1278,6 +1441,78 @@ export class BeneosCloudLogin extends FormApplication {
       console.error("BENEOS Cloud OTP verify error:", err)
       ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.LoginServerOffline"))
     }
+  }
+
+  /********************************************************************************** */
+  // tick-T-151: the server refused the address with patreon-email-mismatch and sent a
+  // code to the account's own email, which the answer does not name. The customer
+  // types that email and code here. No code is requested in this step: a request
+  // for the account email would replace the code the server just sent.
+  // `sendeFuer(email, code)` builds the verify call of connectWithCode.
+  async anmeldenMitKontoCode(sendeFuer, kennung, abgelehnt) {
+    const pruefe = (mail, kode, k) => pruefenMitRueckfrage(sendeFuer(mail, kode), k, () => foundry.utils.randomID(32), () => this.confirmNewAccountDialog(mail), false)
+    const r = await anmeldenMitKontoadresse(pruefe, () => this.kontoCodeDialog(), kennung)
+    if (r.status === "geschlossen") {
+      ui.notifications.warn(game.i18n.localize(otpFehlerSchluessel(abgelehnt)))
+      return
+    }
+    if (r.status === "erschoepft") {
+      ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.SignInFailed"))
+      return
+    }
+    const ausgang = ausgangNachPruefung(r.daten, r.wahl)
+    if (ausgang === "http" || ausgang === "still") return
+    if (ausgang === "zurueck") return this.loginRequest(null, r.email)
+    if (ausgang === "anmelden") {
+      this.rememberLoginEmail(r.email)
+      this.pollForAccess(r.kennung)
+      return
+    }
+    console.warn(`BENEOS Cloud | account code refused (${r.daten?.code || "no code"}): ${r.daten?.information || "no detail"}`)
+    ui.notifications.error(game.i18n.localize(otpFehlerSchluessel(r.daten)))
+  }
+
+  /********************************************************************************** */
+  // tick-T-151: asks for the account email and the code the server sent there.
+  // Returns { email, code } or null (closed). A second round shows the same hint
+  // with empty fields.
+  async kontoCodeDialog() {
+    const content = `<section class="bc-login-form">
+      <p class="bc-login-form__hint">${game.i18n.localize("BENEOS.Cloud.AccountCode.Hint")}</p>
+      <div class="bc-login-form__field">
+        <label for="bc-account-email" class="bc-login-form__label">${game.i18n.localize("BENEOS.Cloud.AccountCode.EmailLabel")}</label>
+        <input type="email" id="bc-account-email" name="accountEmail" autocomplete="email" class="bc-login-form__input" />
+      </div>
+      <div class="bc-login-form__field">
+        <label for="bc-account-code" class="bc-login-form__label">${game.i18n.localize("BENEOS.Cloud.AccountCode.CodeLabel")}</label>
+        <input type="text" id="bc-account-code" name="accountCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="bc-login-form__input" />
+      </div>
+    </section>`
+    let result = null
+    try {
+      result = await foundry.applications.api.DialogV2.wait({
+        window: { title: game.i18n.localize("BENEOS.Cloud.AccountCode.Title") },
+        classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        content,
+        rejectClose: false,
+        buttons: [{
+          action: "submit",
+          label: game.i18n.localize("BENEOS.Cloud.AccountCode.Submit"),
+          default: true,
+          callback: (event, button) => ({
+            email: button.form.elements.accountEmail?.value ?? "",
+            code: button.form.elements.accountCode?.value ?? "",
+          })
+        }, {
+          action: "cancel",
+          label: game.i18n.localize("BENEOS.Cloud.Login.Cancel"),
+          callback: () => null
+        }]
+      })
+    } catch (_e) {
+      result = null
+    }
+    return (result && typeof result === "object") ? result : null
   }
 
   /********************************************************************************** */
@@ -1348,6 +1583,7 @@ export class BeneosCloudLogin extends FormApplication {
       result = await foundry.applications.api.DialogV2.wait({
         window: { title: game.i18n.localize("BENEOS.Cloud.ConnectAccount.NewAccountConfirmTitle") },
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: loginDialogPosition(),
         content,
         rejectClose: false,
         buttons: [{
@@ -1382,6 +1618,7 @@ export class BeneosCloudLogin extends FormApplication {
       result = await foundry.applications.api.DialogV2.wait({
         window: { title: game.i18n.localize("BENEOS.Cloud.ConnectAccount.ResendConfirmTitle") },
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: loginDialogPosition(),
         content,
         rejectClose: false,
         buttons: [{
@@ -1455,6 +1692,7 @@ export class BeneosCloudLogin extends FormApplication {
       result = await foundry.applications.api.DialogV2.wait({
         window: { title: game.i18n.localize("BENEOS.Cloud.ConnectAccount.Title") },
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: loginDialogPosition(),
         content,
         rejectClose: false,
         render: (event, dialog) => {
@@ -2887,13 +3125,15 @@ export class BeneosCloud {
             BeneosUtility.debugMessage("Directory already exists")
           }
         }
+        const fehlend = []
         for (const aspect of ["front", "back", "icon"]) {
           const part = images[aspect]
           if (!_beneosBildDa(part)) continue // `OP-PRJ-146`, nicht auf Bytes pruefen
-          const file = await _beneosBildDatei(part, `${kind} ${key} ${aspect} (pf2e)`)
+          const file = await _beneosBildDatei(part, `${kind} ${key} ${aspect} (pf2e)`, fehlend)
           if (!file) continue
           await _beneosSafeUpload(finalFolder, file, `${kind} ${key} ${aspect} (pf2e)`)
         }
+        _beneosFehlendMelden(json.name || key, fehlend)
         const description = String(json.system?.description?.value || "").replaceAll(legacyBase, `beneos_assets/cloud/${cloudBase}/`)
         const flags = foundry.utils.deepClone(json.flags || {})
         const lootRender = foundry.utils.getProperty(flags, "beneos-module.loot.render")
@@ -3053,20 +3293,27 @@ export class BeneosCloud {
 
       // Decode the base64 tokenImg and upload it to the FilePicker
       let file = null
+      const fehlend = []
       if (!frontStreamt) {
-        file = await _beneosBildDatei(itemData.itemImage.front, `item ${itemKey} front`);
+        file = await _beneosBildDatei(itemData.itemImage.front, `item ${itemKey} front`, fehlend);
         if (file) await _beneosSafeUpload(finalFolder, file, `item ${itemKey} front`);
       }
 
       if (!backStreamt) {
-        file = await _beneosBildDatei(itemData.itemImage.back, `item ${itemKey} back`);
+        file = await _beneosBildDatei(itemData.itemImage.back, `item ${itemKey} back`, fehlend);
         if (file) await _beneosSafeUpload(finalFolder, file, `item ${itemKey} back`);
       }
 
       itemObjectData.system.description.value = itemObjectData.system.description.value.replaceAll("beneos_assets/beneos_items/", "beneos_assets/cloud/items/")
 
-      file = await _beneosBildDatei(itemData.itemImage.icon, `item ${itemKey} icon`);
+      file = await _beneosBildDatei(itemData.itemImage.icon, `item ${itemKey} icon`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `item ${itemKey} icon`);
+      _beneosFehlendMelden(itemObjectData?.name || itemKey, fehlend)
+      // Ohne Signatur gilt das Item nicht als vollstaendig installiert (MO-115).
+      // Neu geholt wird es erst, wenn der Kunde es wieder installiert, wie es
+      // die Meldung erbittet; die Suche zeigt dafuer keinen Update-Hinweis,
+      // denn ohne gespeicherte Signatur vergleicht sie nicht.
+      const signatur = fehlend.length ? "" : (itemData?.contentSignature ?? "")
       itemObjectData.img = `${finalFolder}/${itemData.itemImage.icon.filename}`
 
       // Loop thru itemObjectData.effects and update the img paths
@@ -3156,7 +3403,7 @@ export class BeneosCloud {
             try { await imported.update({ folder: itemCompendiumLeaf.id }) }
             catch (err) { BeneosUtility.debugMessage("Folder assign failed (compendium item)", err) }
           }
-          await imported.setFlag("world", "beneos", { itemKey, fullId: itemKey, idx: 1, installationDate: tNow, contentSignature: itemData?.contentSignature ?? "" })
+          await imported.setFlag("world", "beneos", { itemKey, fullId: itemKey, idx: 1, installationDate: tNow, contentSignature: signatur })
           BeneosUtility.beneosItems[itemKey] = {
             itemName: imported.name,
             img: imported.img,
@@ -3165,7 +3412,7 @@ export class BeneosCloud {
             itemKey: itemKey,
             fullId: itemKey,
             installDate: tNow,
-            contentSignature: itemData?.contentSignature ?? "",
+            contentSignature: signatur,
             number: 1
           }
           // World-copy import into the matching world-folder, except if in install *ALL* mode.
@@ -3278,16 +3525,23 @@ export class BeneosCloud {
       }
       BeneosUtility.debugMessage("Spell", spellData, spellObjectData)
       // Decode the base64 tokenImg and upload it to the FilePicker
-      let file = await _beneosBildDatei(spellData.spellImage.front, `spell ${spellKey} front`);
+      const fehlend = []
+      let file = await _beneosBildDatei(spellData.spellImage.front, `spell ${spellKey} front`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `spell ${spellKey} front`);
 
-      file = await _beneosBildDatei(spellData.spellImage.back, `spell ${spellKey} back`);
+      file = await _beneosBildDatei(spellData.spellImage.back, `spell ${spellKey} back`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `spell ${spellKey} back`);
 
       spellObjectData.system.description.value = spellObjectData.system.description.value.replaceAll("beneos_assets/beneos_spells/", "beneos_assets/cloud/spells/")
 
-      file = await _beneosBildDatei(spellData.spellImage.icon, `spell ${spellKey} icon`);
+      file = await _beneosBildDatei(spellData.spellImage.icon, `spell ${spellKey} icon`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `spell ${spellKey} icon`);
+      _beneosFehlendMelden(spellObjectData?.name || spellKey, fehlend)
+      // Ohne Signatur gilt der Spell nicht als vollstaendig installiert (MO-115).
+      // Neu geholt wird er erst, wenn der Kunde ihn wieder installiert, wie es
+      // die Meldung erbittet; die Suche zeigt dafuer keinen Update-Hinweis,
+      // denn ohne gespeicherte Signatur vergleicht sie nicht.
+      const signatur = fehlend.length ? "" : (spellData?.contentSignature ?? "")
       spellObjectData.img = `${finalFolder}/${spellData.spellImage.icon.filename}`
 
       // Loop thru spellObjectData.effects and update the img paths
@@ -3345,7 +3599,7 @@ export class BeneosCloud {
             try { await imported.update({ folder: spellCompendiumLeaf.id }) }
             catch (err) { BeneosUtility.debugMessage("Folder assign failed (compendium spell)", err) }
           }
-          await imported.setFlag("world", "beneos", { spellKey, fullId: spellKey, idx: 1, installationDate: tNow, contentSignature: spellData?.contentSignature ?? "" })
+          await imported.setFlag("world", "beneos", { spellKey, fullId: spellKey, idx: 1, installationDate: tNow, contentSignature: signatur })
           BeneosUtility.beneosSpells[spellKey] = {
             itemName: imported.name,
             img: imported.img,
@@ -3354,7 +3608,7 @@ export class BeneosCloud {
             spellKey: spellKey,
             fullId: spellKey,
             installDate: tNow,
-            contentSignature: spellData?.contentSignature ?? "",
+            contentSignature: signatur,
             number: 1
           }
           // World-copy import into the matching world-folder, except if in install *ALL* mode.
@@ -4491,6 +4745,14 @@ export class BeneosCloud {
       // Add journal entry
       let journalData = tokenData.journalJSON
 
+      // MO-115: alle Dateien der Kreatur VOR der Variantenschleife, mit der
+      // Streamentscheidung je Variante, der Frist der Kreatur und dem Abbruch
+      // bei Totalausfall. Begruendung bei `_beneosKreaturVorholen`. Was nicht
+      // ankommt, wird nach der Schleife gemeldet, und die Signatur bleibt
+      // leer, damit der naechste Lauf die Kreatur neu holt.
+      const vorab = await _beneosKreaturVorholen(tokenData.tokenImages, tokenKey, { streamt, posen: posenVorab })
+      const fehlend = vorab.fehlend
+      const signatur = fehlend.length ? "" : (tokenData?.contentSignature ?? "")
 
       for (let i = 0; i < tokenData.tokenImages.length; i++) {
         let fullId = tokenKey + "_" + (i + 1)
@@ -4503,11 +4765,9 @@ export class BeneosCloud {
         // Kreatur streamt. Das ist der Ausgang, der nichts kaputt macht: eine
         // Datei auf der Platte ist immer brauchbar, eine Adresse mit `..`
         // darin nicht.
-        const tokenNameRoh = tokenData.tokenImages[i].token?.filename
-        const topNameRoh = tokenData.tokenImages[i].top?.filename
-        // Zielregel in stream/kreatur-ziele.mjs, dieselbe wie bei der
-        // Umstellung einer Bestandswelt (stre-T-064).
-        const variantStreamt = varianteStreamt({ streamt, tokenName: tokenNameRoh, topName: topNameRoh })
+        // Gerechnet in `_beneosKreaturVorholen`, damit Holen und Schreiben
+        // dieselbe Entscheidung tragen (MO-115).
+        const variantStreamt = vorab.dateien[i].variantStreamt
 
         /*
          * DAS JOURNALBILD BEKOMMT SEINE EIGENE FRAGE, und das ist nicht
@@ -4522,10 +4782,8 @@ export class BeneosCloud {
          * brauchbar.
          */
         const journalNameRoh = tokenData.tokenImages[i].journal?.filename
-        const imSpiegel = journalbildImSpiegel(posenVorab, i + 1)
-        const journalStreamt = variantStreamt
-          && _beneosKreaturDateiOk(journalNameRoh)
-          && imSpiegel.zustand === true
+        const imSpiegel = vorab.dateien[i].imSpiegel
+        const journalStreamt = vorab.dateien[i].journalStreamt
         if (variantStreamt && !journalStreamt) {
           /*
            * ZWEI URSACHEN, ZWEI SAETZE. Ein Name, der keine Adresse werden
@@ -4570,7 +4828,7 @@ export class BeneosCloud {
         // Umschlag liegt jetzt in `_beneosBildDatei()`.
         let file
         if (!variantStreamt) {
-          file = await _beneosBildDatei(tokenData.tokenImages[i].token, `token ${tokenKey} variant ${i + 1} token`);
+          file = vorab.dateien[i].token
           if (file) await _beneosSafeUpload(finalFolder, file, `token ${tokenKey} variant ${i + 1} token`);
         }
 
@@ -4584,11 +4842,11 @@ export class BeneosCloud {
          * Schmuck. Siehe `OP-PRJ-137`.
          */
         if (!journalStreamt) {
-          file = await _beneosBildDatei(tokenData.tokenImages[i].journal, `token ${tokenKey} variant ${i + 1} journal`);
+          file = vorab.dateien[i].journal
           if (file) await _beneosSafeUpload(finalFolder, file, `token ${tokenKey} variant ${i + 1} journal`);
         }
 
-        file = await _beneosBildDatei(tokenData.tokenImages[i].avatar, `token ${tokenKey} variant ${i + 1} avatar`);
+        file = vorab.dateien[i].avatar
         if (file) await _beneosSafeUpload(finalFolder, file, `token ${tokenKey} variant ${i + 1} avatar`);
 
         // `*-top.webp` companion. Top-down used to be optional here: a
@@ -4616,7 +4874,7 @@ export class BeneosCloud {
           // Prototyp, und ein `continue` liesse `_beneosTopVerfuegbar`
           // undefined; der Prototyp zeigte dann auf eine Datei, die nicht da
           // ist, und das ist genau der 404-Fall aus M8.3.39.
-          const topFile = await _beneosBildDatei(topData, `token ${tokenKey} variant ${i + 1} top`);
+          const topFile = vorab.dateien[i].top
           // Fix M8.3.39: remember whether the top file actually landed on disk.
           // The prototype-token swap below must only point at -top.webp when
           // the upload succeeded; otherwise we leave a dangling reference that
@@ -4667,7 +4925,7 @@ export class BeneosCloud {
               }
             }
             newJournal = await insKompendiumImportieren(journalPack, journal);
-            await newJournal.setFlag("world", "beneos", { tokenkey: tokenKey, fullId: fullId, idx: i, installDate: tNow, contentSignature: tokenData?.contentSignature ?? "" })
+            await newJournal.setFlag("world", "beneos", { tokenkey: tokenKey, fullId: fullId, idx: i, installDate: tNow, contentSignature: signatur })
           }
         } else {
           BeneosUtility.debugMessage("No journal data for token", tokenKey)
@@ -4817,7 +5075,7 @@ export class BeneosCloud {
                 installationDate: Date.now(),
                 isBeneosCreature: true,
                 rendering: cloudRenderingFlag,
-                contentSignature: tokenData?.contentSignature ?? ""
+                contentSignature: signatur
               })
               BeneosUtility.beneosTokens[fullId] = {
                 actorName: imported.name,
@@ -4832,7 +5090,7 @@ export class BeneosCloud {
                 }),
                 actorId: imported.id,
                 installDate: tNow,
-                contentSignature: tokenData?.contentSignature ?? "",
+                contentSignature: signatur,
                 journalId: newJournal?.id,
                 folder: finalFolder,
                 tokenKey: tokenKey,
@@ -4885,7 +5143,7 @@ export class BeneosCloud {
                     actorPack,
                     beneosSegments,
                     tokenKey,
-                    contentSignature: tokenData?.contentSignature ?? "",
+                    contentSignature: signatur,
                     cloudRenderingFlag
                   })
                 }
@@ -4904,12 +5162,15 @@ export class BeneosCloud {
           ui.notifications.error(game.i18n.format("BENEOS.Cloud.Notification.TokenInstallError", { key: tokenKey }))
         }
       }
+      _beneosFehlendMelden(actorData?.name || tokenKey, fehlend)
       // Pass the images themselves, not their count: the expectation is then
       // built from what the server actually offered, filenames included.
       const _bnHealthToken = await _beneosValidateInstalledAsset("token", tokenKey, tokenData?.tokenImages || 1, { streamt })
       // Anything still missing after the first pass gets one sequential retry
       // before it counts as a failure, mirroring the battlemap installer.
-      await _beneosRepairMissingAspects("token", tokenKey, _bnHealthToken)
+      // Not after the prefetch gave up (deadline or three failures in a row):
+      // the retry has no deadline of its own and would hang on the same server.
+      if (!vorab.abgebrochen) await _beneosRepairMissingAspects("token", tokenKey, _bnHealthToken)
       // Used to be gated on isBatch, so a single install recorded nothing at
       // all and neither the summary nor telemetry ever saw it.
       if (_bnHealthToken.aspectsMissing.length > 0) {

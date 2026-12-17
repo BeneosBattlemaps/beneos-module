@@ -780,6 +780,9 @@
   font-size: 12px;
   line-height: 1.4;
   color: var(--bc-text-muted);
+  /* MO-190: the unknown-address question shows the address inside this text; a long one
+     must wrap instead of being cut off by the window. */
+  overflow-wrap: break-word;
 }
 /* Wave B-9-fix-64: sign-up text link. Low-prominence so it doesn't
    compete with the Sign-in button — small font, muted text colour,
@@ -897,7 +900,8 @@
   margin: 2px 0;
 }
 /* Resend confirm dialog: the address shown back to the user, made prominent so a typo
-   stands out. */
+   stands out. MO-190: break-word wraps only when the address does not fit and, unlike
+   word-break: break-all, does not shrink the content's minimum width to one character. */
 .beneos-cloud-login-dialog .bc-login-form__email {
   margin: 4px 0 0;
   text-align: center;
@@ -905,7 +909,7 @@
   font-weight: var(--bc-w-data);
   font-size: 15px;
   color: var(--bc-text);
-  word-break: break-all;
+  overflow-wrap: break-word;
 }
 /* OTP code dialog (tick-T-050): the address with "Change email" from the start. */
 .beneos-cloud-login-dialog .bc-login-form__address {
@@ -917,13 +921,20 @@
 .beneos-cloud-login-dialog .bc-login-form__address .bc-login-form__email {
   margin: 0;
   text-align: left;
+  /* MO-190: break-word no longer lowers the minimum width, so the address may shrink
+     below its longest run here and still wraps next to "Change email". */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .beneos-cloud-login-dialog .bc-login-form__address .bc-login-form__resend {
   align-self: center;
   flex: none;
+  /* MO-190: the button arrives here with the full row width from outside this file
+     (measured 328 px in a 328 px row), which left the address 0 px. Its own text width only. */
+  width: auto;
 }
 
-/* Dialog button row — keep buttons compact, right-align, gold accent on primary */
+/* Dialog button row: compact buttons, right-aligned, gold accent on the primary one */
 .beneos-cloud-login-dialog .form-footer,
 .beneos-cloud-login-dialog .dialog-buttons {
   display: flex !important;

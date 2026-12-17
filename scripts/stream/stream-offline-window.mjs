@@ -207,7 +207,16 @@ export class BeneosOfflineWindow extends HandlebarsApplicationMixin(ApplicationV
   static async _onRelease(event, target) {
     const { release, variant, karte } = target.dataset
     if (!release || !karte) return
-    await karteLoesen(release, variant || "", karte)
+    const r = await karteLoesen(release, variant || "", karte)
+    if (r?.grund === "nicht-gespeichert") {
+      // Die Karte bleibt offline; dieselbe Meldung wie beim Rechtsklick auf
+      // die Szene (MO-164). Nachgezogen wird nichts, es hat sich nichts geaendert.
+      const name = alleKarten().find((e) => e.release === release && e.karte === karte
+        && String(e.variant || "").toLowerCase() === String(variant || "").toLowerCase())?.name || karte
+      ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.ReleaseFailedNotSaved", { name })
+        || `"${name}" could not be removed from offline use: the world's list of offline maps could not be saved. The map stays available offline.`)
+      return this.render()
+    }
     await ziehKarteNach({ release, variant: variant || "", karte })
     try { ui.scenes?.render(); ui.nav?.render() } catch (_) { }
     return this.render()

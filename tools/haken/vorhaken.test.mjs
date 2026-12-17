@@ -45,6 +45,7 @@ import { execFile, execFileSync } from "node:child_process"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
 import { ROT_PRAEFIXE } from "../lib/kindlauf.mjs"
 import { BENCHES } from "../bench-sabotagen.mjs"
+import { AUSLOESER as TABELLE, fuerStatus, gedeckt } from "./lesemenge.mjs"
 
 const HIER = dirname(fileURLToPath(import.meta.url))
 const WURZEL = resolve(HIER, "../..")
@@ -167,6 +168,14 @@ function baum() {
   const env = { ...process.env, GIT_DIR, GIT_WORK_TREE: wt, GIT_INDEX_FILE: join(wegwerf("vorhaken-ix-"), "index"), BENEOS_HAKEN_ZEIT: "aus" }
   const git = (args, input) => execFileSync("git", args, { env, cwd: wt, encoding: "utf8", input })
   git(["read-tree", "HEAD"])
+  // Seit MO-136 faehrt der Kern jeden Satz aus einer Kopie des Index. Ein Stub
+  // nur auf der Platte liefe dort nicht; es liefe der echte Satz aus HEAD.
+  // Nur Pfade, die HEAD kennt: eine Datei nur auf der Platte (etwa mitten in
+  // einem Merge) fehlt in der Kopie ohnehin, und ein --add machte sie zu einem
+  // neuen Satz ohne Eintrag in der Lesemenge.
+  const stubBlob = git(["hash-object", "-w", "--stdin"], STUB).trim()
+  const inHead = new Set(git(["ls-files", "-z"]).split("\0"))
+  for (const p of stubs) if (inHead.has(p)) git(["update-index", "--cacheinfo", `100644,${stubBlob},${p}`])
   return { wt, env, git, stubs }
 }
 
@@ -230,10 +239,28 @@ async function fahreHaken(b) {
   return { doppelnamen: urteil(r.aus, WAECHTER.doppelnamen), v15: urteil(r.aus, WAECHTER.v15), aus: r.aus, rc: r.rc }
 }
 
-async function haken({ index, platte, skip = false }) {
+/**
+ * Traegt PROBE in der vorgemerkten Karte bei jedem gemessenen Satz ein, der
+ * scripts/ auflistet. Seit MO-136 misst der Haken auch die Benches unter
+ * fahre_weich wirksam nach; wer jede Datei unter scripts/ liest (doppelnamen,
+ * v15-globale, kompendium-riegel), liest die neue Probe, und das ist Wachstum,
+ * bis `lesemenge.mjs --schreiben --nur` nachgezogen ist. Der Test zieht hier
+ * nach, wie ein Entwickler es vor dem Commit taete.
+ */
+function karteMitProbe(b) {
+  const DATEI = "tools/haken/lesemenge.json"
+  const k = JSON.parse(b.git(["show", `:${DATEI}`]))
+  for (const e of Object.values(k.saetze ?? {})) {
+    if (!e.unbestimmt && e.lesemenge?.includes("scripts/")) e.lesemenge = [...new Set([...e.lesemenge, PROBE])].sort()
+  }
+  merke(b, DATEI, `${JSON.stringify(k, null, 1)}\n`)
+}
+
+async function haken({ index, platte, skip = false, nachgezogen = true }) {
   const b = baum()
   merkeBenches(b)
   merke(b, PROBE, { fehler: FEHLER, sauber: SAUBER, kaputt: KAPUTT }[index])
+  if (nachgezogen) karteMitProbe(b)
   // skip-worktree: committet wird der Indexinhalt, checkout-index ueberspringt
   // ihn aber ohne --ignore-skip-worktree-bits (Kalt-Review zu stre-T-157).
   if (skip) b.git(["update-index", "--skip-worktree", "--", PROBE])
@@ -348,8 +375,9 @@ const [eFalsch, eZwei] = await Promise.all([
 
 // MO-125: Bei einem roten Satz zeigte der Haken nur das Ende der Ausgabe, eine
 // fruehe rote Probe verschwand darin. Ein Satz ueber fahre (anker.test) und
-// einer ueber werte_aus (vorhaken.test per spur_node) geben zuerst rote
-// Zeilen aus, danach 40 ok-Zeilen, und enden mit 1.
+// einer ueber werte_aus (wachen.test per spur_node) geben zuerst rote
+// Zeilen aus, danach 40 ok-Zeilen, und enden mit 1. Bis MO-166 stand hier
+// vorhaken.test; der laeuft seit der Tabelle AUSLOESER im Commit nie.
 async function hakenSatz(satz, inhalt) {
   const b = baum()
   merkeBenches(b)
@@ -364,8 +392,11 @@ process.exit(1)
 const VIELE = Array.from({ length: 22 }, (_, i) => `  ROT  viele ${String(i + 1).padStart(2, "0")}`)
 const [rFahre, rWerte] = await Promise.all([
   hakenSatz("scripts/creature-installer/anker.test.mjs", roterSatz(["  ROT  frueh-fahre"])),
-  hakenSatz("tools/haken/vorhaken.test.mjs", roterSatz(["  FAIL frueh-werte", "FAIL bench-form", ...VIELE])),
+  hakenSatz("tools/haken/wachen.test.mjs", roterSatz(["  FAIL frueh-werte", "FAIL bench-form", ...VIELE])),
 ])
+// Gegenprobe zu karteMitProbe (MO-136): ohne den Eintrag ist die neue Probe
+// Wachstum, und der Haken nennt den Befehl zum Nachziehen.
+const fOhne = await haken({ index: "sauber", platte: "sauber", nachgezogen: false })
 const struktur = baum()
 const menge = (r) => r.aus.split("\n").map((z) => z.trim()).filter(Boolean)
 
@@ -410,6 +441,10 @@ p.gleich("der echte Haken fragt waehle vor anker und cloud-login-kennung",
     .filter((s) => !HAKENTEXT.includes(`if waehle "${s}"; then`)).join(", "), "")
 p.gleich("im Lauf der Kopie waehlt der Kern nach Lesemenge und misst nach",
   f2.aus.includes("pre-commit: Lesemenge nachgemessen ueber") && !f2.aus.includes("Lesemenge nicht auswertbar"), true)
+p.gleich("Gegenprobe: neue Datei unter scripts/ ohne nachgezogene Karte: Haken endet rot", fOhne.rc, 1)
+p.gleich("Gegenprobe: die Nachmessung nennt die Benches und den Befehl zum Nachziehen",
+  /Lesemenge gewachsen, nachziehen mit: node tools\/haken\/lesemenge\.mjs --schreiben --nur .*tools\/doppelnamen-bench\/bench\.mjs/.test(fOhne.aus)
+    && fOhne.aus.includes(`liest mehr als eingetragen: ${PROBE}`), true)
 p.gleich("im Lauf der Kopie faehrt modul die Doppelnamenwache", f2.doppelnamen, "ok")
 p.gleich("der echte Haken faehrt jeden Pflichtsatz per Namen",
   PFLICHT.filter((s) => !GERUFEN.includes(s)).join(", "), "")
@@ -492,7 +527,7 @@ p.gleich("Doppelname neben Parserfehler nennt die nicht gelesene Datei", /nicht 
 
 p.abschnitt("MO-125 rote Proben vor dem Ende der Ausgabe")
 p.gleich("Vorbedingung: der Haken faehrt anker.test ueber fahre und endet rot", rFahre.rc !== 0 && rFahre.aus.includes("pre-commit: ROT  anker.test.mjs, 22 Saetze"), true)
-p.gleich("Vorbedingung: der Haken faehrt vorhaken.test ueber werte_aus und endet rot", rWerte.rc !== 0 && rWerte.aus.includes("pre-commit: ROT  vorhaken.test.mjs"), true)
+p.gleich("Vorbedingung: der Haken faehrt wachen.test ueber werte_aus und endet rot", rWerte.rc !== 0 && rWerte.aus.includes("pre-commit: ROT  wachen.test.mjs"), true)
 p.gleich("fahre: die fruehe rote Probe vor 40 ok-Zeilen wird genannt", rFahre.aus.includes("pre-commit:   rot:   ROT  frueh-fahre"), true)
 p.gleich("Gegenwert: fahre: keine ok-Zeile wird als rot genannt", rFahre.aus.includes("rot:   ok   "), false)
 p.gleich("werte_aus: FAIL mit Einzug (Bench-Form) wird genannt", rWerte.aus.includes("pre-commit:   rot:   FAIL frueh-werte"), true)
@@ -519,6 +554,14 @@ function importHuelle(start) {
 const AUSLOESER = (HAKENTEXT.match(/^if waehle "tools\/haken\/vorhaken\.test\.mjs"((?: \S+)+)$/m)?.[1] ?? "").trim().split(" ").filter(Boolean)
 const UNGEDECKT = importHuelle("tools/haken/vorhaken.test.mjs").filter((f) => !AUSLOESER.some((a) => f === a || f.startsWith(`${a}/`)))
 p.struktur("jede Datei der Importhuelle von vorhaken.test steht in seinem Ausloeser", AUSLOESER.length > 0 ? UNGEDECKT.join(", ") : "keine Ausloeserzeile", "")
+// Seit MO-166 laeuft vorhaken.test im Commit nie; die Tabelle AUSLOESER in
+// lesemenge.mjs nennt ihn nur, wenn der Commit einen Pfad unter `hinweis`
+// beruehrt. Die Zeile oben gilt dann nur noch ohne Lesemenge. Jede Datei der
+// Importhuelle muss deshalb auch im Hinweis gedeckt sein, mit der Deckungsregel
+// der Auswahl fuer eine geaenderte Datei (Kalt-Review MO-166, B4).
+const HINWEIS = TABELLE["tools/haken/vorhaken.test.mjs"]?.hinweis ?? []
+const OHNE_HINWEIS = importHuelle("tools/haken/vorhaken.test.mjs").filter((f) => !gedeckt(fuerStatus(HINWEIS, "M"), f))
+p.struktur("jede Datei der Importhuelle von vorhaken.test steht in seinem Hinweis in AUSLOESER (MO-166)", HINWEIS.length > 0 ? OHNE_HINWEIS.join(", ") : "kein Hinweis in AUSLOESER", "")
 // Gegen Drift: das Muster des Hakens ist genau die Menge der Rotformen von
 // tools/lib/kindlauf.mjs und der rot-Listen in tools/bench-sabotagen.mjs.
 const ROT_SHELL = (HAKENTEXT.match(/^ROT_MUSTER='\^\((.*)\)'$/m)?.[1] ?? "").split("|").filter(Boolean).sort()

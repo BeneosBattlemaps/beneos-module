@@ -15,8 +15,9 @@
  *      des Haupt-Klons) und einen eigenstaendigen Klon daneben.
  *   3. Sonst null. Der Aufrufer meldet dann NICHT GEMESSEN, nie gruen.
  *
- * Dieselbe Regel steht in sh im Haken `tools/haken/commit-msg`; aendert sich
- * eine, muss die andere mit.
+ * Dieselbe Regel steht in sh in den Haken `tools/haken/commit-msg` und
+ * `tools/haken/pre-commit` (Abschnitt Indexkopie, MO-136); aendert sich eine,
+ * muessen die anderen mit.
  *
  * git laeuft ohne die GIT_*-Umgebung: aus einem Haken heraus zeigten GIT_DIR und
  * GIT_INDEX_FILE sonst auf das Repositorium des Aufrufers statt auf `wurzel`.

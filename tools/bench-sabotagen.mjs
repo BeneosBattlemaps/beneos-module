@@ -191,7 +191,7 @@ export const SABOTAGEN = [
     ersetze: [[CLOUD, "const BILDFORM_ADRESSE_AN = true", "const BILDFORM_ADRESSE_AN = false"]] },
   { bench: "bildform-adresse", ziel: ["A3 der Anhang steht an EINER Stelle"],
     ersetze: [[CLOUD, 'return BILDFORM_ADRESSE_AN ? { bildform: "adresse" } : {}', 'return { bildform: "adresse" }']] },
-  { bench: "bildform-adresse", ziel: ["C2 keine Stelle ausser dem Helfer fragt nach image64", "C5 drei Vorpruefungen "],
+  { bench: "bildform-adresse", ziel: ["C2 keine Stelle ausser dem Helfer fragt nach image64", "C5 drei Vorpruefungen, "],
     ersetze: [[CLOUD, "if (!_beneosBildDa(part)) continue", "if (!part.image64) continue"]] },
   // Der base64-Rueckfall faellt weg. Den Adresszweig immer zu nehmen
   // (`if (true)`) brach den Bench bis stre-T-162 mit einem Wurf ab; jetzt
@@ -211,8 +211,18 @@ export const SABOTAGEN = [
   { bench: "bildform-adresse", ziel: ["E4b und sie wird zweimal versucht"],
     ersetze: [[CLOUD, "if (versuch === 2) return null", "if (true) return null"]] },
   { bench: "bildform-adresse", ziel: ["F2 zwischen Abruf und Prototypfeld steht kein continue"],
-    ersetze: [[CLOUD, "const topFile = await _beneosBildDatei(topData, `token ${tokenKey} variant ${i + 1} top`);",
-      "const topFile = await _beneosBildDatei(topData, `token ${tokenKey} variant ${i + 1} top`);\n          if (!topFile) continue"]] },
+    // Seit MO-115 kommt die Datei aus dem Vorholen, der Anker zog mit.
+    ersetze: [[CLOUD, "const topFile = vorab.dateien[i].top\n",
+      "const topFile = vorab.dateien[i].top\n          if (!topFile) continue\n"]] },
+  // MO-115 Kalt-Review: nach einem Abbruch des Vorholens laeuft keine
+  // Reparatur. Je eine Haelfte der Regel: die Sperre im Token-Zweig und das
+  // Signal aus dem Vorholen.
+  { bench: "bildform-adresse", ziel: ["I16 nach einem Abbruch des Vorholens laeuft keine Reparatur"],
+    ersetze: [[CLOUD, 'if (!vorab.abgebrochen) await _beneosRepairMissingAspects("token"',
+      'await _beneosRepairMissingAspects("token"']] },
+  { bench: "bildform-adresse", ziel: ["I16 nach einem Abbruch des Vorholens laeuft keine Reparatur"],
+    ersetze: [[CLOUD, "const abgebrochen = asset.signal.aborted || inFolge >= KREATUR_ABBRUCH_NACH",
+      "const abgebrochen = false"]] },
   { bench: "bildform-adresse", ziel: ["E5 ein 403 wird nicht wiederholt", "E6 ein 404 wird nicht wiederholt"],
     ersetze: [[CLOUD, "if (antwort.status === 403 || antwort.status === 404) {", "if (false) {"]] },
   { bench: "bildform-adresse", ziel: ["E4 eine zu kurze Datei wird abgewiesen", "E4c die Meldung nennt beide Zahlen"],

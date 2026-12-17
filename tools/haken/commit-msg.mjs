@@ -14,8 +14,14 @@
  * gueltige Kennung, weitere Woerter mit `, ` daneben. Gueltig sind
  * `<dom>-T-nnn` mit mindestens drei Ziffern (die Liste fuehrt `T-047`, und der
  * Abgleich kanonisiert die Ziffern nicht: `stre-T-47` waere fuer ihn `T-47`),
- * `OP-XXX-n`, `RG-n` und `TC-...-n`. Ein blosses `T-n` ist mehrdeutig und
- * gilt nicht.
+ * `OP-XXX-n`, `RG-n`, `MO-nnn` und `TC-...-n`. Ein blosses `T-n` ist
+ * mehrdeutig und gilt nicht.
+ *
+ * `MO-nnn` (stre-T-1079, MO-191) ist die Kennung des Tabs modu, mit
+ * mindestens drei Ziffern wie bei `T-nnn` und nur in Grossbuchstaben. Im
+ * Uebergang schreibt modu beide Formen in die Klammer, `fix(modu-T-191,
+ * MO-191): x`; das ging schon vorher ueber `modu-T-191` durch, neu geht auch
+ * `MO-191` allein.
  *
  * OHNE PRUEFUNG: Merge-Commits (allein an der Datei MERGE_HEAD erkannt, von
  * der Huelle; ein Betreff `Merge ...` ohne Merge ist KEINE Ausnahme),
@@ -64,7 +70,7 @@ import { join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
 const KOPF = /^([a-z][a-z0-9]*)\(([^()]*)\)!?: [^ \t\n\v\f\r]/
-const KENNUNG = /^(?:[a-z]{2,5}-T-\d{3,}|OP-[A-Z]{2,4}-\d+|RG-\d+|TC-[A-Z]+(?:-[A-Z]+)*-\d+)$/
+const KENNUNG = /^(?:[a-z]{2,5}-T-\d{3,}|OP-[A-Z]{2,4}-\d+|RG-\d+|MO-\d{3,}|TC-[A-Z]+(?:-[A-Z]+)*-\d+)$/
 const AUSNAHME = /^(?:fixup! |squash! |amend! |Revert ")/
 
 /** Die erste nicht leere Zeile; Rautenzeilen nur ueberspringen, wenn ein Editor lief. */
@@ -137,7 +143,7 @@ export function hauptlauf(datei, env = process.env) {
   console.error("  Sollform: typ(<kennung>): text, die Kennung in der Klammer, zum Beispiel")
   console.error("    fix(stre-T-047): Betreff nennt die Kennung")
   console.error("    chore(stre-T-047): 14.5.0-beta.13")
-  console.error("  Gueltig: stre-T-nnn (mindestens drei Ziffern), OP-XXX-n, RG-n, TC-...-n.")
+  console.error("  Gueltig: stre-T-nnn (mindestens drei Ziffern), OP-XXX-n, RG-n, MO-nnn, TC-...-n.")
   const editmsg = git(["rev-parse", "--git-path", "COMMIT_EDITMSG"]) || ".git/COMMIT_EDITMSG"
   console.error(`  Den Betreff korrigieren und neu committen; die Nachricht steht noch in ${editmsg}.`)
   console.error("  Notweg nur mit Begruendung: BENEOS_COMMIT_NOTWEG=\"<grund>\" git commit ...")
