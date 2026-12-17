@@ -1099,6 +1099,12 @@ export class BeneosManualZipImportMenu extends foundry.applications.api.Applicat
   }
 }
 
+// MO-190: every sign-in dialog opens at this fixed width. DialogV2.wait() sets no width, so
+// Foundry sized these windows to their content; the resend confirmation then collapsed to its
+// minimum, the address broke after every character and the footer pushed "Yes" out of view.
+// Keep it equal to max-width of .beneos-cloud-login-dialog in css/beneos-cloud.css.
+const LOGIN_DIALOG_POSITION = { width: 360 }
+
 export class BeneosCloudLogin extends FormApplication {
 
   /********************************************************************************** */
@@ -1159,6 +1165,7 @@ export class BeneosCloudLogin extends FormApplication {
         // unified-window look (gold accent, dark surfaces, compact form) instead
         // of Foundry's default Dialog chrome.
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: { ...LOGIN_DIALOG_POSITION },
         content,
         rejectClose: false,
         buttons: [{
@@ -1492,6 +1499,7 @@ export class BeneosCloudLogin extends FormApplication {
       result = await foundry.applications.api.DialogV2.wait({
         window: { title: game.i18n.localize("BENEOS.Cloud.ConnectAccount.NewAccountConfirmTitle") },
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: { ...LOGIN_DIALOG_POSITION },
         content,
         rejectClose: false,
         buttons: [{
@@ -1526,6 +1534,7 @@ export class BeneosCloudLogin extends FormApplication {
       result = await foundry.applications.api.DialogV2.wait({
         window: { title: game.i18n.localize("BENEOS.Cloud.ConnectAccount.ResendConfirmTitle") },
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: { ...LOGIN_DIALOG_POSITION },
         content,
         rejectClose: false,
         buttons: [{
@@ -1599,6 +1608,7 @@ export class BeneosCloudLogin extends FormApplication {
       result = await foundry.applications.api.DialogV2.wait({
         window: { title: game.i18n.localize("BENEOS.Cloud.ConnectAccount.Title") },
         classes: ["dialog", "app", "window-app", "beneos-cloud-app", "beneos-cloud-login-dialog"],
+        position: { ...LOGIN_DIALOG_POSITION },
         content,
         rejectClose: false,
         render: (event, dialog) => {

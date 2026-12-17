@@ -897,7 +897,8 @@
   margin: 2px 0;
 }
 /* Resend confirm dialog: the address shown back to the user, made prominent so a typo
-   stands out. */
+   stands out. MO-190: break-word wraps only when the address does not fit and, unlike
+   word-break: break-all, does not shrink the content's minimum width to one character. */
 .beneos-cloud-login-dialog .bc-login-form__email {
   margin: 4px 0 0;
   text-align: center;
@@ -905,7 +906,7 @@
   font-weight: var(--bc-w-data);
   font-size: 15px;
   color: var(--bc-text);
-  word-break: break-all;
+  overflow-wrap: break-word;
 }
 /* OTP code dialog (tick-T-050): the address with "Change email" from the start. */
 .beneos-cloud-login-dialog .bc-login-form__address {
@@ -917,16 +918,23 @@
 .beneos-cloud-login-dialog .bc-login-form__address .bc-login-form__email {
   margin: 0;
   text-align: left;
+  /* MO-190: break-word no longer lowers the minimum width, so the address may shrink
+     below its longest run here and still wraps next to "Change email". */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .beneos-cloud-login-dialog .bc-login-form__address .bc-login-form__resend {
   align-self: center;
   flex: none;
 }
 
-/* Dialog button row — keep buttons compact, right-align, gold accent on primary */
+/* Dialog button row: compact buttons, right-aligned, gold accent on the primary one */
 .beneos-cloud-login-dialog .form-footer,
 .beneos-cloud-login-dialog .dialog-buttons {
   display: flex !important;
+  /* MO-190: wrap instead of overflowing; with flex-end an overflowing row pushes the first
+     (default) button out of the window on the left. */
+  flex-wrap: wrap !important;
   gap: var(--bc-space-2) !important;
   justify-content: flex-end !important;
   padding-top: var(--bc-space-3) !important;
