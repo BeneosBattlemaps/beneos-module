@@ -21,6 +21,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: Maps are no longer dropped from offline storage when the world's list of offline maps cannot be saved.
 - Fixed: Removing a map from offline use now tells you when the change could not be saved, and the map stays available offline.
 - Fixed: Uninstalling a release or letting the offline store expire no longer loses track of offline maps when saving fails; the next world start tries again.
+- Fixed: Keeping a map offline now reports failure when the world cannot save it, instead of reporting success while the map's symbols and creatures stayed unprotected.
 
 ### 14.5.0-beta.13 # 2026-12-05
 
