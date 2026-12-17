@@ -331,6 +331,32 @@ r12.schreib("alt/x.sh", `: > t/marke-unterordner\n`)
 r12.git("add", "tools/haken/wachen/a.sh", "tools/haken/wachen/alt/x.sh")
 const l12 = r12.fahr()
 
+// 13 (stre-T-1078): die Satzzahl der Sprachwache kommt aus der Bank. Der echte
+// Block aus stre.sh (Index) faehrt im Wegwerf-Repositorium eine Attrappe der
+// Bank, die ihre Bilanz wie die echte als letzte Zeile schreibt. Bis dahin
+// stand die Zahl fest im Block und veraltete mit jedem neuen Satz.
+const SPRACHBLOCK = (() => {
+  const t = FRAGMENT.stre ?? ""
+  const a = t.indexOf('if waehle "tools/stream-sprachen-bench/bench.mjs"')
+  const e = a < 0 ? -1 : t.indexOf("\nfi\n", a)
+  return a < 0 || e < 0 ? "" : t.slice(a, e + 4)
+})()
+function sprachLauf(bilanz, rc = 0) {
+  const r = repo()
+  mkdirSync(join(r.d, "tools/stream-sprachen-bench"), { recursive: true })
+  writeFileSync(join(r.d, "tools/stream-sprachen-bench/bench.mjs"),
+    `console.log("  ok   attrappe")\nconsole.log(${JSON.stringify(bilanz)})\nprocess.exit(${rc})\n`)
+  r.schreib("stre.sh", SPRACHBLOCK)
+  r.git("add", "tools/stream-sprachen-bench/bench.mjs", "tools/haken/wachen/stre.sh")
+  const l = r.fahr()
+  return { rc: l.rc, zeile: l.aus.split(/\r?\n/).find((z) => z.startsWith("pre-commit:      stream-sprachen-bench")) ?? "" }
+}
+const s3 = SPRACHBLOCK ? sprachLauf("\n3 bestanden, 0 gescheitert") : null
+const s4 = SPRACHBLOCK ? sprachLauf("\n4 bestanden, 0 gescheitert") : null
+const s3b = SPRACHBLOCK ? sprachLauf("\n3 bestanden, 0 gescheitert") : null
+const s31 = SPRACHBLOCK ? sprachLauf("\n3 bestanden, 1 gescheitert", 1) : null
+const sOhne = SPRACHBLOCK ? sprachLauf("fertig") : null
+
 // ------------------------------------------------------------ Urteil
 
 const p = pruefstand("wachen: die Wachen des Vorhakens je Domaene in einer Datei (stre-T-070)")
@@ -565,6 +591,14 @@ p.gleich("exit 0: die Meldung nennt die Datei", l11.aus.includes("die Wachendate
 p.gleich("exit 0: die Datei lief wirklich", r11.marke("exit"), true)
 p.gleich("Unterordner: die Datei darin laeuft nicht", r12.marke("unterordner") || l12.aus.includes("alt/x.sh"), false)
 p.gleich("Unterordner: die Datei daneben laeuft", l12.aus.includes("pre-commit: ok  probe-a"), true)
+p.abschnitt("Satzzahl der Sprachwache (stre-T-1078)")
+p.gleich("stre.sh traegt den Block der Sprachwache", SPRACHBLOCK.length > 0, true)
+p.gleich("die Satzzahl kommt aus der Bilanz der Bank", s3?.zeile, "pre-commit:      stream-sprachen-bench, 3 Saetze")
+p.gleich("ein Satz mehr in der Bank aendert die Ausgabe", s4?.zeile, "pre-commit:      stream-sprachen-bench, 4 Saetze")
+p.gleich("Gegenwert: bei unveraenderter Bank bleibt die Ausgabe gleich", Boolean(s3b?.zeile) && s3b.zeile === s3?.zeile, true)
+p.gleich("gescheiterte Saetze zaehlen mit, und die rote Bank bleibt rot",
+  `${s31?.zeile} rc ${s31?.rc}`, "pre-commit:      stream-sprachen-bench, 4 Saetze rc 1")
+p.gleich("ohne Bilanzzeile nennt die Ausgabe keine Zahl", sOhne?.zeile, "pre-commit:      stream-sprachen-bench, Satzzahl nicht lesbar")
 if (process.env.WACHEN_ZEIG) console.log([l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12][Number(process.env.WACHEN_ZEIG) - 1]?.aus)
 
 p.abschnitt("Quelle unter dem Haken (MO-130)")

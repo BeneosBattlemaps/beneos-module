@@ -2862,6 +2862,15 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["Teilcommit im verlinkten Baum: der Satz liest den Index des Commits"], ersetze: [[WACHEN_TEST, "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\" })", "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\", env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== \"GIT_INDEX_FILE\")) })"]] }, // W53 (MO-130)
   { satz: "wachen", ziel: ["Gegenprobe ohne Git-Variablen: der verlinkte Baum liest den Index", "Haupt-Klon mit relativem GIT_INDEX_FILE: der Satz liest den Index"], ersetze: [[WACHEN_TEST, "const g = (...a) => execFileSync(\"git\", [\"-C\", top, ...a], { encoding: \"utf8\" })", "const g = (...a) => execFileSync(\"git\", [\"-C\", HIER, ...a], { encoding: \"utf8\" })"]] }, // W54 (MO-130)
   { satz: "wachen", ziel: ["GIT_DIR und GIT_WORK_TREE auf einen Baum ohne .git: der Satz liest den Index"], ersetze: [[WACHEN_TEST, "  if (process.env.GIT_WORK_TREE) top = resolve(process.env.GIT_WORK_TREE)\n  else try {", "  try {"]] }, // W55 (MO-130)
+  // W56: die Satzzahl der Sprachwache steht wieder fest im Block, wie bis
+  // stre-T-1078. Der Gegenwert bleibt dabei gruen, er ist kein Ziel.
+  { satz: "wachen", ziel: ["die Satzzahl kommt aus der Bilanz der Bank", "ein Satz mehr in der Bank aendert die Ausgabe", "gescheiterte Saetze zaehlen mit, und die rote Bank bleibt rot"], ersetze: [[WACHE_STRE, "stream-sprachen-bench, $((sprach_ok + sprach_rot)) Saetze", "stream-sprachen-bench, 59 Saetze"]] }, // W56 (stre-T-1078)
+  // W57: der Block heisst anders, die Probe findet ihn nicht mehr. W58: die
+  // Ausgabe traegt die Prozessnummer und aendert sich bei gleicher Bank. W59:
+  // ohne Bilanzzeile schweigt der Block.
+  { satz: "wachen", ziel: ["stre.sh traegt den Block der Sprachwache"], ersetze: [[WACHE_STRE, "if waehle \"tools/stream-sprachen-bench/bench.mjs\" lang templates scripts tools\n", "if  waehle \"tools/stream-sprachen-bench/bench.mjs\" lang templates scripts tools\n"]] }, // W57 (stre-T-1078)
+  { satz: "wachen", ziel: ["Gegenwert: bei unveraenderter Bank bleibt die Ausgabe gleich"], ersetze: [[WACHE_STRE, "stream-sprachen-bench, $((sprach_ok + sprach_rot)) Saetze", "stream-sprachen-bench, $((sprach_ok + sprach_rot)) Saetze $$"]] }, // W58 (stre-T-1078)
+  { satz: "wachen", ziel: ["ohne Bilanzzeile nennt die Ausgabe keine Zahl"], ersetze: [[WACHE_STRE, "    meld \"pre-commit:      stream-sprachen-bench, Satzzahl nicht lesbar\"\n", "    :\n"]] }, // W59 (stre-T-1078)
   // ------------------------------------------------------------- lesemenge
   // MO-086 (G11): Auswahl nach Lesemenge, Nachmessung, Sperrklinken, Spur, G10.
   { satz: "lesemenge", ziel: ["nur fremde Datei vorgemerkt: x laeuft nicht", "alter Ausloeser des unbestimmten u vorgemerkt: x laeuft nicht"], ersetze: [[HAKEN, "    lm_hat gemessen \"$w_satz\" && return 1", "    lm_hat gemessen \"$w_satz\" && return 0"]] }, // L1
@@ -3388,11 +3397,16 @@ const SABOTAGEN = [
   { satz: "betreffkennung", ziel: ["sperrt: fix(stre-T-47): x", "echter Commit sperrt: fix(stre-T-47): x"], ersetze: [[KMSG, "-T-\\d{3,}|", "-T-\\d+|"]] },
   { satz: "betreffkennung", ziel: ["sperrt: fix(stre-T-122-review): x"], ersetze: [[KMSG, "(?:-[A-Z]+)*-\\d+)$/", "(?:-[A-Z]+)*-\\d+)/"]] },
   { satz: "betreffkennung", ziel: ["sperrt: chore(version): x", "sperrt: fix(T-056): x", "sperrt: fix(stre-T-47): x", "echter Commit sperrt: chore(version): 14.5.0-beta.13"], ersetze: [[KMSG, "KENNUNG.test(t))) return { ok: false", "KENNUNG.test(t))) return { ok: true"]] },
-  { satz: "betreffkennung", ziel: ["geht durch: feat(stre-T-001, stre-T-002): x"], ersetze: [[KMSG, "m[2].split(\",\")", "m[2].split(\";\")"]] },
+  { satz: "betreffkennung", ziel: ["geht durch: feat(stre-T-001, stre-T-002): x", "geht durch: fix(modu-T-191, MO-191): x", "geht durch: feat(stre-T-1079, MO-191): x"], ersetze: [[KMSG, "m[2].split(\",\")", "m[2].split(\";\")"]] },
   { satz: "betreffkennung", ziel: ["geht durch: feat(stream, stre-T-165): x"], ersetze: [[KMSG, "teile.some((t) =>", "teile.every((t) =>"]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(OP-PRJ-126): x"], ersetze: [[KMSG, "|OP-[A-Z]{2,4}-\\d+", ""]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(RG-2): x"], ersetze: [[KMSG, "|RG-\\d+", ""]] },
   { satz: "betreffkennung", ziel: ["geht durch: docs(TC-PRJ-STR-264): x"], ersetze: [[KMSG, "|TC-[A-Z]+(?:-[A-Z]+)*-\\d+", ""]] },
+  // stre-T-1079 (MO-191): die MO-Kennung. Ohne sie geht "MO-191" allein nicht
+  // mehr durch; die Uebergangsform bleibt dabei ueber modu-T gruen.
+  { satz: "betreffkennung", ziel: ["geht durch: fix(MO-191): x", "echter Commit mit MO-Kennung allein geht durch"], ersetze: [[KMSG, "|MO-\\d{3,}", ""]] },
+  { satz: "betreffkennung", ziel: ["sperrt: fix(MO-19): x"], ersetze: [[KMSG, "|MO-\\d{3,}", "|MO-\\d+"]] },
+  { satz: "betreffkennung", ziel: ["sperrt: fix(mo-191): x"], ersetze: [[KMSG, "|MO-\\d{3,}", "|[Mm][Oo]-\\d{3,}"]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(cla-T-005): x"], ersetze: [[KMSG, "/^(?:[a-z]{2,5}-T-", "/^(?:stre-T-"]] },
   { satz: "betreffkennung", ziel: ["geht durch: fix(stre-T-047): x", "geht durch: merge(stre-T-028): x", "geht durch: chore(stre-T-047): 14.5.0-beta.13", "Commit mit Kennung geht durch"], ersetze: [[KMSG, "/^(?:[a-z]{2,5}-T-", "/^(?:[a-z]{2,3}-T-"]] },
   { satz: "betreffkennung", ziel: ["eine Kommentarzeile vor dem Betreff stoert nicht", "mit Editor geht eine Rautenzeile vor gueltigem Betreff durch"], ersetze: [[KMSG, "    if (mitEditor && zeile.startsWith(\"#\")) continue\n", "\n"]] },
