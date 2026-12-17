@@ -33,7 +33,8 @@ import { MODULE_ID, SETTING, streamEnabled, localCacheEnabled, assetUrl, zerlege
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
-         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL } from "./stream-fetch.mjs"
+         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL,
+         geteilterEintragsSchluessel, doppelteKartenkopien } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
@@ -1077,7 +1078,7 @@ async function geteiltAustragen(kartenIds) {
     if (!e || typeof e !== "object") { delete vorrat[url]; continue }
     const rest = (e.karten || []).filter(id => !weg.has(id))
     if (rest.length) { e.karten = rest; continue }
-    frei.push(url)
+    frei.push([url, e.sha])
     bytes += Number(e.bytes) || 0
     delete vorrat[url]
   }
@@ -1086,8 +1087,15 @@ async function geteiltAustragen(kartenIds) {
   // denselben Bytes unter EINEM geteilten Schluessel; das Loesen der einen
   // gaebe sonst die Datei der anderen frei. Bei AUS hat jeder Eintrag seinen
   // eigenen Kartenschluessel, und es bleibt, wie es war.
-  const bleibt = new Set(Object.keys(vorrat).map(u => vorratsSchluessel(u)))
-  const loesen = frei.filter(u => !bleibt.has(vorratsSchluessel(u)))
+  //
+  // Der Schluessel kommt aus der gespeicherten Pruefsumme des Eintrags, nicht
+  // aus dem Sitzungsverzeichnis (Kalt-Review stre-T-056, B2): ist nur das
+  // Manifest der einen Karte geladen, sahen die beiden Eintraege sonst
+  // verschieden aus. Geloest wird ueber denselben Schluessel, damit auch die
+  // letzte Karte ohne geladenes Manifest ihre geteilte Datei freigibt.
+  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))
+  const loesen = [...new Set(frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha)))]
+    .filter(s => !bleibt.has(s))
   if (loesen.length) {
     try { await offlineFreigeben(loesen) }
     catch (err) { console.warn("Beneos Stream | geteilte Dateien nicht freigegeben", err) }
@@ -2284,7 +2292,7 @@ function zusagenStreng() {
  */
 export async function verwaisteLoesen() {
   const leer = { geprueft: 0, verwaist: 0, bytes: 0, geloest: 0 }
-  let gedeckt
+  let gedeckt, vorrat
   try {
     gedeckt = new Set()
     for (const e of Object.values(zusagenStreng())) {
@@ -2292,7 +2300,8 @@ export async function verwaisteLoesen() {
       for (const u of (e.urls || [])) gedeckt.add(adresseNormal(u))
     }
     // Mit der Pruefsumme des Eintrags, falls er eine traegt (stre-T-174).
-    for (const d of deckungDesVorrats(liesGeteilt())) gedeckt.add(d)
+    vorrat = liesGeteilt()
+    for (const d of deckungDesVorrats(vorrat)) gedeckt.add(d)
   } catch (fehler) {
     // Im Zweifel nichts anfassen. Ein uebersehener Block kostet Platz, ein
     // faelschlich geloester Vorrat kostet den Kunden seine Offline-Karten.
@@ -2304,7 +2313,13 @@ export async function verwaisteLoesen() {
   const gehalten = await gehalteneAdressen()
   if (!gehalten.length) return leer
 
-  const verwaist = ohneDeckung(gehalten, gedeckt)
+  // Dazu die Kartenkopie einer Datei, deren geteilte Kopie schon gehalten ist
+  // (Kalt-Review stre-T-056, B1): die Deckung haelt sonst beide Ablagen.
+  const verwaist = [...ohneDeckung(gehalten, gedeckt)]
+  const schon = new Set(verwaist.map(v => v.schluessel || v.url))
+  for (const g of doppelteKartenkopien(gehalten, vorrat)) {
+    if (!schon.has(g.schluessel || g.url)) { verwaist.push(g); schon.add(g.schluessel || g.url) }
+  }
   if (!verwaist.length) return { ...leer, geprueft: gehalten.length }
 
   const bytes = verwaist.reduce((s, v) => s + (Number(v.bytes) || 0), 0)

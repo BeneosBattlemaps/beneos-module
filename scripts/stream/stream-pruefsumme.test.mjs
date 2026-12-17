@@ -16,13 +16,9 @@
  *
  *   node scripts/stream/stream-pruefsumme.test.mjs
  */
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
-
 import { pruefstand, installiereFoundry, netz } from "../../tools/lib/foundry-attrappe.mjs"
 
-const { gleich, struktur, abschnitt, ende } = pruefstand("stream-pruefsumme, Pruefsumme im Gemeinschaftsvorrat")
+const { gleich, abschnitt, ende } = pruefstand("stream-pruefsumme, Pruefsumme im Gemeinschaftsvorrat")
 
 const BASIS = "https://gate.beneos.stream"
 const SCHLUESSEL = "k-attrappe-0001"
@@ -216,20 +212,112 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
   gleich("geteilteLuecken Gegenwert: die nicht gehaltene Datei wird als fehlend vermerkt",
     nachher["beneos_bm_0122|4k|map_assets/weg.webp"]?.fehlt, true)
   gleich("geteilteLuecken: genau eine Datei fehlt", r?.fehlend, 1)
-}
 
-abschnitt("Teil 4: Struktur")
-{
-  const hier = dirname(fileURLToPath(import.meta.url))
-  const code = readFileSync(join(hier, "stream-offline.mjs"), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((z) => z.replace(/\/\/.*$/, "")).join("\n")
-  // M6: S, die Pruefsumme des Eintrags wirkt nur bei GETEILTER_VORRAT_AN, der Schalter ist modulprivat und aus, im Pruefstand gleicht der Weg mit und ohne deckungDesVorrats also.
-  const verwaist = code.slice(code.indexOf("export async function verwaisteLoesen"))
-  struktur("verwaisteLoesen deckt den Gemeinschaftsvorrat ueber deckungDesVorrats",
-    /deckungDesVorrats\(liesGeteilt\(\)\)/.test(verwaist.slice(0, 900)), true)
-  const luecken = code.slice(code.indexOf("function geteilteLuecken"))
-  struktur("geteilteLuecken fragt mit dem Eintrag",
-    /istGehalten\(deckungDesVorrats\(\{\s*\[url\]:\s*e\s*\}\)\[0\]\)/.test(luecken), true)
+  /*
+   * DER AUSGELIEFERTE SCHALTER (stre-T-056). Seit `GETEILTER_VORRAT_AN` auf
+   * true steht, wirken die Pruefsumme des Eintrags und die Namensregel im Weg,
+   * den der Weltstart nimmt. Die Proben unten laufen deshalb ohne Naht und
+   * ersetzen die frueheren Strukturproben, die nur den Quelltext lasen.
+   */
+  await caches.delete()
+  const FREMD = geteilterSchluessel(SHA_B, "turm.webp")
+  const EIGEN = geteilterSchluessel(SHA_A, "tor.webp")
+  await lege(FREMD)
+  await lege(EIGEN)
+  einstellungen["beneos-stream-offline-held"] = {}
+  einstellungen["beneos-stream-offline-shared"] = {
+    "beneos_bm_0124|4k|map_assets/turm.webp": { bytes: 4, karten: ["x|y|z"], sha: SHA_A },
+    "beneos_bm_0124|4k|map_assets/tor.webp": { bytes: 4, karten: ["x|y|z"], sha: SHA_A },
+  }
+  try { r = await verwaisteLoesen() } catch (e) { r = { wurf: String(e?.message || e) } }
+  gleich("verwaisteLoesen, Schalter AN: gleicher Name, fremde Pruefsumme wird geloest",
+    await gehaltenImSpeicher(FREMD), false)
+  gleich("verwaisteLoesen Gegenwert: gleiche Pruefsumme bleibt gehalten",
+    await gehaltenImSpeicher(EIGEN), true)
+
+  await caches.delete()
+  await lege(geteilterSchluessel(SHA_B, "brunnen.webp"))
+  await lege(geteilterSchluessel(SHA_B, "mauer.webp"))
+  einstellungen["beneos-stream-offline-shared"] = {
+    // Alteintrag ohne Pruefsumme, gleicher Name gehalten: unklar.
+    "beneos_bm_0125|4k|map_assets/brunnen.webp": { bytes: 4, karten: ["x|y|z"], fehlt: true },
+    // Mit Pruefsumme, nur eine fremde Datei gleichen Namens gehalten: fehlt.
+    "beneos_bm_0125|4k|map_assets/mauer.webp": { bytes: 4, karten: ["x|y|z"], sha: SHA_A },
+    // Nichts gehalten: fehlt.
+    "beneos_bm_0125|4k|map_assets/quelle.webp": { bytes: 4, karten: ["x|y|z"] },
+  }
+  try { r = await geteilteLuecken() } catch (e) { r = { wurf: String(e?.message || e) } }
+  const spaeter = einstellungen["beneos-stream-offline-shared"] || {}
+  gleich("geteilteLuecken, Schalter AN: ein unklarer Eintrag behaelt seinen Fehlvermerk",
+    spaeter["beneos_bm_0125|4k|map_assets/brunnen.webp"]?.fehlt, true)
+  gleich("geteilteLuecken, Schalter AN: mit Pruefsumme deckt eine fremde Datei gleichen Namens nicht",
+    spaeter["beneos_bm_0125|4k|map_assets/mauer.webp"]?.fehlt, true)
+  gleich("geteilteLuecken, Schalter AN: der unklare Eintrag zaehlt nicht als fehlend", r?.fehlend, 2)
+
+  /*
+   * DIE DOPPELTE KOPIE NACH DEM UMSCHALTEN (Kalt-Review stre-T-056, B1). Ein
+   * Kunde haelt eine geteilte Datei aus der Zeit vor dem Schalter unter dem
+   * Kartenschluessel. Mit AN wird sie einmal neu geholt und liegt dann unter dem
+   * geteilten Schluessel. Die alte Kopie muss ihren Dauerstempel verlieren, sonst
+   * zaehlt sie dauerhaft doppelt gegen das Kontingent. Die Gegenprobe: eine
+   * Kartenkopie OHNE geteilte Kopie bleibt gehalten.
+   */
+  const kartenSchluessel = (rel, name) => `${URSPRUNG}/a/${rel}/4k/map_assets/${name}`
+  await caches.delete()
+  const DOPPELT_KARTE = kartenSchluessel("beneos_bm_0126", "laterne.webp")
+  const DOPPELT_GETEILT = geteilterSchluessel(SHA_A, "laterne.webp")
+  const EINZELN_KARTE = kartenSchluessel("beneos_bm_0126", "fass.webp")
+  await lege(DOPPELT_KARTE)
+  await lege(DOPPELT_GETEILT)
+  await lege(EINZELN_KARTE)
+  einstellungen["beneos-stream-offline-held"] = {
+    "beneos_bm_0126|4k|z": { release: "beneos_bm_0126", variant: "4k", karte: "z",
+      dateien: ["map_assets/laterne.webp", "map_assets/fass.webp"], bytes: 8 },
+  }
+  einstellungen["beneos-stream-offline-shared"] = {
+    "beneos_bm_0126|4k|map_assets/laterne.webp": { bytes: 4, karten: ["beneos_bm_0126|4k|z"], sha: SHA_A },
+    "beneos_bm_0126|4k|map_assets/fass.webp": { bytes: 4, karten: ["beneos_bm_0126|4k|z"], sha: SHA_B },
+  }
+  try { r = await verwaisteLoesen() } catch (e) { r = { wurf: String(e?.message || e) } }
+  gleich("verwaisteLoesen, Schalter AN: die Kartenkopie neben der geteilten Kopie wird geloest",
+    await gehaltenImSpeicher(DOPPELT_KARTE), false)
+  gleich("verwaisteLoesen: die geteilte Kopie bleibt gehalten", await gehaltenImSpeicher(DOPPELT_GETEILT), true)
+  gleich("verwaisteLoesen Gegenprobe: eine Kartenkopie ohne geteilte Kopie bleibt gehalten",
+    await gehaltenImSpeicher(EINZELN_KARTE), true)
+
+  // Beim Holen: die Zusage holt die geteilte Datei, die alte Kartenkopie faellt.
+  await caches.delete()
+  const HOLEN = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0127/4k/map_assets/eimer.webp`
+  const HOLEN_KARTE = kartenSchluessel("beneos_bm_0127", "eimer.webp")
+  const ZUSAGE_H = `${BASIS}/offline/${SCHLUESSEL}/beneos_bm_0127/4k/k9`
+  await lege(HOLEN_KARTE)
+  f.merkePruefsummen([[HOLEN, SHA_C]])
+  einstellungen["beneos-stream-offline-held"] = {}
+  einstellungen["beneos-stream-offline-shared"] = {}
+  // Der Rumpf als Variable: stream-sprachen-bench zaehlt einen Aufruf mit
+  // Wortliteral und Objekt dahinter sonst als Aufrufstelle einer Uebersetzung
+  // (Fehltreffer, stre-T-056).
+  const EIMER_RUMPF = "eimer"
+  netz((adresse) => {
+    if (adresse === ZUSAGE_H || adresse === `${ZUSAGE_H}/release`) return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    if (adresse.startsWith(`${BASIS}/a/`) || adresse.startsWith(`${BASIS}/s/`)) return new Response(EIMER_RUMPF, { status: 200, headers: { "content-type": "image/webp" } })
+    return undefined
+  })
+  try {
+    r = await karteZusagen({
+      release: "beneos_bm_0127", variant: "4k", karte: "k9", name: "Probe",
+      urls: [`${BASIS}/a/${SCHLUESSEL}/beneos_bm_0127/4k/k9.webp`], bytes: 10,
+      geteilt: [{ url: HOLEN, bytes: 4 }],
+    })
+  } catch (e) { r = { wurf: String(e?.message || e) } }
+  gleich("Holen, Vorbedingung: die Zusage gelingt", r?.ok, true)
+  gleich("Holen, Schalter AN: die geteilte Kopie ist gehalten",
+    await gehaltenImSpeicher(geteilterSchluessel(SHA_C, "eimer.webp")), true)
+  gleich("Holen, Schalter AN: die alte Kartenkopie ist geloest", await gehaltenImSpeicher(HOLEN_KARTE), false)
+  // Gegenwert: eine Datei ohne geteilten Schluessel (die Szenendatei der Karte)
+  // liegt unter ihrem Kartenschluessel und darf sich beim Ablegen nicht selbst loesen.
+  gleich("Holen Gegenwert: die Szenendatei bleibt nach dem Ablegen gehalten",
+    await gehaltenImSpeicher(`${URSPRUNG}/a/beneos_bm_0127/4k/k9.webp`), true)
 }
 
 ende()

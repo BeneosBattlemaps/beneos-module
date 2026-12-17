@@ -552,6 +552,55 @@ function schluesselMitSumme(roh, sha) {
   return name ? schluesselVonKennung(GETEILT_RAUM, sha, name) : ""
 }
 
+/**
+ * Der Vorratsschluessel eines Eintrags im Gemeinschaftsvorrat (Adresse oder
+ * Kennung), ueber die gespeicherte Pruefsumme, wo er eine traegt.
+ *
+ * WARUM NICHT `vorratsSchluessel(url)` (Kalt-Review stre-T-056, B2). Der
+ * geteilte Schluessel einer Adresse entsteht nur, wenn das Manifest ihrer Karte
+ * in dieser Sitzung geladen ist. Halten zwei Releases dieselben Bytes und ist
+ * nur ein Manifest geladen, bekaemen beide Eintraege verschiedene Schluessel,
+ * und das Loesen der einen Karte gaebe die Datei der anderen frei. Die
+ * Pruefsumme im Eintrag sagt das auch ohne Manifest.
+ */
+export function geteilterEintragsSchluessel(eintrag, sha, an = GETEILTER_VORRAT_AN) {
+  const genau = an ? schluesselMitSumme(eintrag, pruefsummeOderLeer(sha)) : ""
+  return genau || deckungsSchluessel(eintrag, an)
+}
+
+/**
+ * Gehaltene Kartenkopien, deren Bytes schon unter dem geteilten Schluessel
+ * liegen (Kalt-Review stre-T-056, B1).
+ *
+ * Mit dem Schalter AN legt das Modul eine geteilte Datei unter dem geteilten
+ * Schluessel ab. Aus der Zeit davor, oder aus einer Sitzung ohne Manifest,
+ * liegt dieselbe Datei oft noch einmal unter ihrem Kartenschluessel, ebenfalls
+ * gehalten. Die Deckung haelt beide, und der Kunde bezahlt die Bytes doppelt.
+ *
+ * Geloest wird nur eine Kartenkopie, deren Eintrag eine Pruefsumme traegt UND
+ * deren geteilte Kopie gehalten ist. Eine Kartenkopie ohne geteilte Kopie
+ * bleibt: sie ist dann die einzige Ablage der Datei.
+ *
+ * @param {Array<{url: string, schluessel?: string}>} gehalten  aus `gehalteneAdressen`
+ * @param {object} vorrat  der Gemeinschaftsvorrat, wie `liesGeteilt` ihn liefert
+ */
+export function doppelteKartenkopien(gehalten, vorrat, { an = GETEILTER_VORRAT_AN } = {}) {
+  if (!an) return []
+  const nachSchluessel = new Map()
+  for (const g of gehalten || []) nachSchluessel.set(gehaltenerSchluessel(g, false), g)
+  const raus = []
+  for (const d of deckungDesVorrats(vorrat)) {
+    const { roh, sha } = deckungsTeile(d)
+    const geteilt = schluesselMitSumme(roh, sha)
+    if (!geteilt || !nachSchluessel.has(adresseNormal(geteilt))) continue
+    const karte = deckungsSchluessel(roh, false)
+    if (karte === adresseNormal(geteilt)) continue
+    const g = nachSchluessel.get(karte)
+    if (g) raus.push(g)
+  }
+  return raus
+}
+
 function baueDecke(eintraege, an) {
   const decke = { schluessel: new Set(), namen: new Set() }
   for (const d of eintraege || []) {
@@ -703,24 +752,28 @@ const VORRAT_URSPRUNG = "https://beneos-stream.invalid"
  * findet; sie legt die Datei danach trotzdem unter ihrer eigenen Adresse ab,
  * und der Quelltext sagt das dort auch. Dieser Schluessel spart den PLATZ.
  *
- * WARUM EIN SCHALTER, UND WARUM ER AUS IST
+ * WARUM EIN SCHALTER, UND WARUM ER SEIT stre-T-056 AN IST
  *
  * Der Schluessel laesst sich nur dann in eine abrufbare Adresse
  * zurueckverwandeln, wenn der geteilte Raum im Spiegel GEFUELLT ist. Vorher
  * antwortet das Tor mit 404, und eine Datei, die nachgeladen werden muss,
  * kommt nicht. Die Fuellung ist ein eigener serverseitiger Durchgang
- * (`_trigger-geteilt-mirror-fill.php`, `eafb867`), er ist handgefuehrt, und er
- * ist am 08.11.2026 noch nicht gefahren.
+ * (`_trigger-geteilt-mirror-fill.php`, `eafb867`). Er ist am 17.12.2026
+ * gefahren; die Messung am Tor danach ergab fuer map_assets 63 von 63
+ * Abrufen ueber /s/ mit 200 und gleicher Pruefsumme, in 9 Packs, und ohne
+ * Recht jedes Mal die Abweisung.
  *
  * Ein Kundenschalter waere hier falsch: das ist eine
  * AUSLIEFERUNGSREIHENFOLGE und keine Kundenwahl. Deshalb eine Konstante, die
- * mit dem naechsten Modulstand auf `true` geht, NACHDEM der Durchgang gelaufen
- * ist. Dieselbe Bauart wie `BENEOS_STREAM_BEUTE` auf dem Server, und aus
- * demselben Grund.
+ * erst nach dem Durchgang auf `true` ging. Dieselbe Bauart wie
+ * `BENEOS_STREAM_BEUTE` auf dem Server, und aus demselben Grund.
  *
- * WAS BEI `false` PASSIERT: gar nichts. `geteilterDreiklang` gibt `null`, und
- * `vorratsSchluessel` bildet denselben Schluessel wie vorher. Das ist die
- * Richtung, in die ein Irrtum fallen soll.
+ * WAS EIN RUECKBAU AUF `false` KOSTET: `geteilterDreiklang` gibt `null`, und
+ * `vorratsSchluessel` bildet wieder den Kartenschluessel. Eine Datei, die ein
+ * Kunde unter dem geteilten Schluessel haelt, findet der Lesepfad dann nicht
+ * mehr, und `verwaisteLoesen` loest sie beim naechsten Weltstart, weil die
+ * Namensregel nur bei AN gilt. Offline gehaltene geteilte Dateien fehlen dem
+ * Kunden also, bis sie neu geholt sind. Ein Rueckbau ist kein Nullschritt.
  *
  * WAS BEIM UMSCHALTEN PASSIERT, und das gehoert benannt: jede geteilte Datei,
  * die ein Kunde heute im Vorrat hat, liegt danach unter einem ANDEREN
@@ -728,7 +781,7 @@ const VORRAT_URSPRUNG = "https://beneos-stream.invalid"
  * einmalige Preis, und er betrifft nur die geteilten Dateien, nicht den
  * Hauptbestand: gemessen 5,0 Prozent der Bytes.
  */
-const GETEILTER_VORRAT_AN = false
+const GETEILTER_VORRAT_AN = true
 
 /**
  * Der geteilte Dreiklang einer Adresse, oder `null`.
@@ -796,10 +849,11 @@ export function vorratsSchluessel(url) {
 /*
  * NAEHTE FUER `stream-geteilt.test.mjs` (stre-T-017, Betreiberentscheid vom
  * 14.11.2026). Der Schalter oben ist eine Konstante und bleibt eine: kein
- * Kunde und kein Aufruf im Modul kann ihn setzen. Diese beiden Exporte fahren
- * denselben Code mit dem Schalter AN, damit der Satz das Verhalten der
- * anderen Lage misst statt ihren Quelltext zu lesen. Das Modul selbst ruft
- * sie nie.
+ * Kunde und kein Aufruf im Modul kann ihn setzen. Diese Exporte fahren
+ * denselben Code mit einem festen Schalterwert, damit der Satz das Verhalten
+ * beider Lagen misst statt ihren Quelltext zu lesen. Seit stre-T-056 ist AN
+ * ausgeliefert; die Naehte mit AN gleichen dann den ausgelieferten Funktionen,
+ * die Naehte mit AUS halten den Rueckbau messbar. Das Modul selbst ruft sie nie.
  */
 export const geteilterDreiklangFuerPruefsatz = (url, t) => geteilterDreiklang(url, t, true)
 export const vorratsSchluesselMitVorratFuerPruefsatz = (url) => vorratsSchluesselBei(url, true)
@@ -808,6 +862,12 @@ export const fromStoreMitVorratFuerPruefsatz = (store, url) => fromStore(store, 
 export const offlineGehaltenMitVorratFuerPruefsatz = (urls) => offlineGehaltenBei(urls, true)
 export const alleImSpeicherMitVorratFuerPruefsatz = (urls) => alleImSpeicherBei(urls, true)
 export const nichtGehaltenMitVorratFuerPruefsatz = (urls) => nichtGehaltenBei(urls, true)
+// Der Lesepfad mit dem Schalter AUS, der Rueckbau, fuer
+// `stream-offline-geteilt.test.mjs` (stre-T-056). Nur fuer Pruefsaetze, das
+// Modul ruft sie nie.
+export const offlineGehaltenOhneVorratFuerPruefsatz = (urls) => offlineGehaltenBei(urls, false)
+export const alleImSpeicherOhneVorratFuerPruefsatz = (urls) => alleImSpeicherBei(urls, false)
+export const nichtGehaltenOhneVorratFuerPruefsatz = (urls) => nichtGehaltenBei(urls, false)
 
 function vorratsSchluesselBei(url, an) {
   const s = String(url || "")
@@ -2025,10 +2085,12 @@ async function alleImSpeicherBei(urls, an) {
         else kopf.delete(SHA_HEADER)
       }
       const bauen = () => new Response(daten, { status: 200, headers: kopf })
-      try { await vPut(store, url, bauen()); return true } catch (_) { /* voll, gleich weiter */ }
+      const abgelegt = async () => { if (keep) await kartenkopieLoesen(store, url); return true }
+      try { await vPut(store, url, bauen()); return await abgelegt() } catch (_) { /* voll, gleich weiter */ }
       // Etwas Luft ueber den reinen Bedarf, damit nicht jede zweite Datei raeumt.
       if (!(await raumSchaffen(Math.max(bytes * 2, 32 * 1048576)))) return grund("voll")
-      try { await vPut(store, url, bauen()); return true } catch (_) { return grund("voll") }
+      try { await vPut(store, url, bauen()) } catch (_) { return grund("voll") }
+      return await abgelegt()
     } catch (_) { return grund("ablage") }
   }
 
@@ -2819,6 +2881,26 @@ export async function offlineHalten(urls, onProgress) {
  * der ein Fehlgriff sie freigibt, und der Kunde muesste sie neu holen. So hat
  * er die gewoehnlichen 72 Stunden Puffer.
  */
+/*
+ * Nach dem gehaltenen Ablegen einer geteilten Datei die alte Kartenkopie
+ * derselben Adresse loesen (Kalt-Review stre-T-056, B1). Sie stammt aus der
+ * Zeit vor dem Schalter oder aus einer Sitzung ohne Manifest, und ihre Bytes
+ * liegen jetzt unter dem geteilten Schluessel. Geloest heisst: der Dauerstempel
+ * geht, die Datei bleibt bis zum naechsten Raeumen liegen. Wirft nie; ein
+ * Fehler hier darf die gelungene Ablage nicht in einen Fehlschlag verwandeln.
+ */
+async function kartenkopieLoesen(store, url, an = GETEILTER_VORRAT_AN) {
+  if (!an) return false
+  try {
+    const geteilt = vorratsSchluesselBei(url, an)
+    const karte = vorratsSchluesselBei(url, false)
+    if (!geteilt || geteilt === karte) return false
+    const hit = await store.match(karte)
+    if (!hit?.headers.get(KEEP_HEADER)) return false
+    return (await offlineFreigeben([karte])).geloest > 0
+  } catch (_) { return false }
+}
+
 export async function offlineFreigeben(urls) {
   const liste = eigeneEingaben(urls)
   if (!liste.length) return { geloest: 0 }

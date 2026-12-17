@@ -308,7 +308,8 @@ abschnitt("Geteilte Datei, die schon liegt: eigener Eintrag, kein fremdes Loesen
 {
   // Kalt-Review stre-T-175, Befund 2. Bei Schalter AN liegt eine Datei, die
   // Karte A geholt hat, fuer Karte B gleicher Bytes schon unter demselben
-  // Schluessel. Gemessen wird dieselbe Lage bei AUS: zwei Eintraege, die
+  // Schluessel. Gemessen wird dieselbe Lage ohne bekannte Pruefsumme, in der
+  // beide Schalterlagen den Kartenschluessel bilden: zwei Eintraege, die
   // denselben Vorratsschluessel bilden, und eine schon gehaltene Datei.
   const { vorratsSchluessel } = await import("./stream-fetch.mjs")
   const { geteilterStand } = await import("./stream-offline.mjs")
@@ -346,6 +347,54 @@ abschnitt("Geteilte Datei, die schon liegt: eigener Eintrag, kein fremdes Loesen
   await versuche(() => karteLoesen(B.release, B.variant, B.karte))
   const nachher = ablage.get(vorratsSchluessel(G_B))
   gleich("Loesen von B laesst die Datei gehalten, die C noch braucht", Boolean(nachher?.headers.get("x-beneos-keep")), true)
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+  ablage.clear()
+}
+
+abschnitt("Geteilte Datei zweier Releases, nur ein Manifest geladen (Kalt-Review stre-T-056, B2)")
+{
+  // Schalter AN: Karte A (Release 0003) und Karte B (Release 0004) halten
+  // dieselben Bytes unter EINEM geteilten Schluessel. In der Sitzung ist nur das
+  // Manifest von A geladen. Das Loesen von A darf B die Datei nicht nehmen.
+  const f = await import("./stream-fetch.mjs")
+  const A = { release: "beneos_bm_0003", variant: "4k", karte: "ka" }
+  const B = { release: "beneos_bm_0004", variant: "4k", karte: "kb" }
+  const SHA = "e".repeat(64)
+  const GA = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0003/4k/map_assets/wappen.webp`
+  const GB = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0004/4k/map_assets/wappen.webp`
+  netz((adresse) => adresse.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+  f.merkePruefsummen([[GA, SHA]])
+  ablage.clear()
+  const GETEILT = f.vorratsSchluessel(GA)
+  // Der Rumpf als Variable: stream-sprachen-bench zaehlt einen Aufruf mit
+  // Wortliteral und Objekt dahinter sonst als Aufrufstelle einer Uebersetzung
+  // (Fehltreffer, stre-T-056).
+  const WAPPEN_RUMPF = "w"
+  ablage.set(GETEILT, new Response(WAPPEN_RUMPF, { status: 200, headers: { "x-beneos-keep": "1" } }))
+  const karteVon = (k) => ({ ...k, name: k.karte, urls: [`${BASIS}/a/${SCHLUESSEL}/${k.release}/4k/${k.karte}.webp`], bytes: 10 })
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {
+    "beneos_bm_0003|4k|ka": karteVon(A),
+    "beneos_bm_0004|4k|kb": karteVon(B),
+  })
+  // Der Vorrat fuehrt seine Eintraege unter der Toradresse, wie
+  // `karteZusagen` sie schreibt (`vorrat[g.url]`).
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", {
+    [GA]: { bytes: 5, karten: ["beneos_bm_0003|4k|ka"], sha: SHA },
+    [GB]: { bytes: 5, karten: ["beneos_bm_0004|4k|kb"], sha: SHA },
+  })
+  gleich("Vorbedingung: der geteilte Schluessel ist gebildet",
+    GETEILT.startsWith("https://beneos-stream.invalid/a/shared/"), true)
+  gleich("Vorbedingung: ohne Manifest von B bildet B einen anderen Schluessel",
+    f.vorratsSchluessel(GB) !== GETEILT, true)
+  await versuche(() => karteLoesen(A.release, A.variant, A.karte))
+  gleich("Loesen von A laesst die gemeinsame Datei fuer B gehalten",
+    Boolean(ablage.get(GETEILT)?.headers.get("x-beneos-keep")), true)
+  gleich("B bleibt offline gehalten", await versuche(() => f.offlineGehalten([GB])), true)
+  // Gegenwert: braucht keine Karte die Datei mehr, verliert sie den Stempel.
+  await versuche(() => karteLoesen(B.release, B.variant, B.karte))
+  gleich("Gegenwert: nach dem Loesen auch von B ist die Datei nicht mehr gehalten",
+    Boolean(ablage.get(GETEILT)?.headers.get("x-beneos-keep")), false)
   await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
   await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
   ablage.clear()

@@ -31,11 +31,12 @@
  *                       will.
  *
  * DER SCHALTER IST DER WICHTIGSTE FALL DIESER DATEI. `GETEILTER_VORRAT_AN`
- * steht auf `false`, denn der geteilte Raum im Spiegel ist am 08.11.2026 LEER:
- * der serverseitige Durchgang ist gebaut (`eafb867`), handgefuehrt und nie
- * gefahren. Mit einem Schluessel, der auf einen leeren Raum zeigt, kommt eine
- * nachzuladende Datei nicht. Dieser Satz prueft deshalb BEIDE Lagen: dass bei
- * `false` alles bleibt wie vorher, und dass die Logik bei `true` stimmt.
+ * steht seit stre-T-056 auf `true`. Am 08.11.2026 war der geteilte Raum im
+ * Spiegel noch leer; der Fuellgang am 17.12.2026 hat ihn gefuellt, und die
+ * Messung am Tor ergab fuer map_assets 63 von 63 Abrufen ueber /s/ mit 200 und
+ * gleicher Pruefsumme. Dieser Satz prueft beide Seiten: eine map_assets-Datei
+ * mit bekannter Pruefsumme bekommt den geteilten Schluessel, alles andere
+ * (ohne Pruefsumme, Szenendateien) behaelt den Kartenschluessel.
  *
  * Der Lauf fasst nichts an: `game` wird gestellt und lebt nur fuer die Dauer
  * dieses Laufs.
@@ -389,18 +390,16 @@ gleich("eine fremde Adresse in der neuen Form ohne Pruefsumme bekommt null",
   zerlegeAdresse("https://example.com/s/k/r/v/shared/x/y"), null)
 
 // ---------------------------------------------------------------------------
-console.log("\nDer Schalter: bei AUS bleibt alles, wie es war")
+console.log("\nDer Schalter: ohne Pruefsumme bleibt alles, wie es war")
 
 /*
- * DAS IST DER WICHTIGSTE ABSCHNITT DIESER DATEI. Der geteilte Raum im Spiegel
- * ist am 08.11.2026 LEER, denn der serverseitige Durchgang ist handgefuehrt
- * und nie gefahren. Ein Schluessel, der auf einen leeren Raum zeigt, laesst
- * eine nachzuladende Datei nicht kommen. Solange der Schalter aus ist, DARF
- * sich am Vorratsschluessel nichts aendern.
+ * Der Schalter ist AN. Ohne bekannte Pruefsumme gibt es trotzdem nichts
+ * umzurechnen: dann DARF sich am Vorratsschluessel nichts aendern, sonst
+ * waere ein bestehender Vorrat ploetzlich unauffindbar.
  */
-// Dass der Schalter AUS steht, misst der Abschnitt "Der Umrechner mit dem
-// Schalter AN" unten: dieselbe Adresse mit bekannter Pruefsumme ergibt bei
-// AUS den Kartenschluessel und ueber die Naht den geteilten.
+// Dass der Schalter AN steht, misst der Abschnitt "Der Umrechner mit dem
+// Schalter AN" unten: dieselbe Adresse mit bekannter Pruefsumme ergibt
+// ueber die ausgelieferte Funktion und ueber die Naht den geteilten Schluessel.
 wahr("keine Kundeneinstellung nennt den Vorrat",
   !/geteilterVorrat/.test(JSON.stringify(SETTING)))
 // Ausgenommen ist der Gemeinschaftsvorrat selbst (`SETTING.offlineGeteilt`):
@@ -412,7 +411,7 @@ struktur("die Abrufschicht liest keine Einstellung zum Vorrat",
 
 const { vorratsSchluessel } = await import("./stream-fetch.mjs")
 const kartenAdresse = assetUrl("beneos_bm_0001", "4k", "map_assets/foundry_bm_ui.webp")
-gleich("eine geteilte Datei behaelt bei AUS den Kartenschluessel",
+gleich("eine geteilte Datei ohne bekannte Pruefsumme behaelt den Kartenschluessel",
   vorratsSchluessel(kartenAdresse),
   "https://beneos-stream.invalid/a/beneos_bm_0001/4k/map_assets/foundry_bm_ui.webp")
 /*
@@ -423,7 +422,7 @@ gleich("eine geteilte Datei behaelt bei AUS den Kartenschluessel",
 gleich("ein Schluessel bleibt ein Schluessel",
   vorratsSchluessel(vorratsSchluessel(kartenAdresse)),
   vorratsSchluessel(kartenAdresse))
-// Eine geteilte Adresse ergibt auch bei AUS einen lesbaren Schluessel, denn
+// Eine geteilte Adresse ergibt immer einen lesbaren Schluessel, denn
 // `zerlegeAdresse` kennt sie. Sonst waere ein Eintrag, den ein spaeterer
 // Modulstand angelegt hat, nach einem Rueckbau unlesbar.
 gleich("eine geteilte Adresse ergibt den geteilten Schluessel",
@@ -442,10 +441,11 @@ console.log("\nDer Umrechner mit dem Schalter AN, gemessen ueber die Naht")
  * Seit dem 14.11.2026 gibt es dafuer zwei Naehte in `stream-fetch.mjs`
  * (Betreiberentscheid): `geteilterDreiklangFuerPruefsatz` und
  * `vorratsSchluesselMitVorratFuerPruefsatz` fahren DENSELBEN Code mit dem
- * Schalter AN. Das Modul ruft sie nie. Damit misst dieser Abschnitt beide
- * Lagen an derselben Adresse mit derselben bekannten Pruefsumme: AUS ergibt
- * den Kartenschluessel, AN den geteilten. Faellt der Aufruf des Umrechners
- * weg, wird der zweite Wert rot; steht der Schalter AN, der erste.
+ * Schalter AN. Das Modul ruft sie nie. Seit stre-T-056 ist AN auch der
+ * ausgelieferte Wert, die Naht liefert also dasselbe wie die ausgelieferte
+ * Funktion. Gemessen werden beide Wege an derselben Adresse mit derselben
+ * bekannten Pruefsumme. Faellt der Aufruf des Umrechners weg, werden beide
+ * rot; faellt die Konstante auf false zurueck, wird der Wert ohne Naht rot.
  *
  * Eigene Adresse und eigene Pruefsumme (SHA2), damit das Verzeichnis, das
  * dieser Abschnitt fuellt, die Faelle "ohne Manifest" weiter unten nicht
@@ -478,8 +478,8 @@ console.log("\nDer Umrechner mit dem Schalter AN, gemessen ueber die Naht")
     f.merkePruefsummen([[KARTE_U, SHA2]])
 
     // DIE ZWEI-WERTE-PROBE DES SCHALTERS: dieselbe Adresse, derselbe Stand.
-    gleich("mit Pruefsumme, Schalter AUS (ausgeliefert): der Kartenschluessel bleibt",
-      f.vorratsSchluessel(KARTE_U), KARTENSCHLUESSEL)
+    gleich("mit Pruefsumme, Schalter AN (ausgeliefert): der geteilte Schluessel",
+      f.vorratsSchluessel(KARTE_U), GETEILTER_SCHLUESSEL)
     gleich("mit Pruefsumme, Schalter AN: der geteilte Schluessel",
       mitVorrat(KARTE_U), GETEILTER_SCHLUESSEL)
     gleich("bei AN idempotent: ein Schluessel bleibt ein Schluessel",
@@ -549,8 +549,11 @@ console.log("\nDie Abrufschicht: Vorratsschluessel release-frei, Rueckweg mit Tr
     gleich("zwei Traeger, ein Vorratsschluessel", ka, kb)
     gleich("und er nennt kein Release",
       ka, `https://beneos-stream.invalid/a/${GETEILT_RAUM}/${SHA}/foundry_bm_ui.webp`)
+    // Vor dem Manifest: der Kartenschluessel, wie ihn auch ein Vorrat aus der
+    // Zeit vor dem Schalter traegt.
+    const kartenKey = v(KARTE_A)
     gleich("eine Kartenadresse behaelt ihren Schluessel (Legacy, byte-gleich)",
-      v(KARTE_A), "https://beneos-stream.invalid/a/beneos_bm_0113/4k/map_assets/foundry_bm_ui.webp")
+      kartenKey, "https://beneos-stream.invalid/a/beneos_bm_0113/4k/map_assets/foundry_bm_ui.webp")
 
     const rueck = abruf.adresseAusSchluessel
     if (typeof rueck !== "function") {
@@ -563,7 +566,11 @@ console.log("\nDie Abrufschicht: Vorratsschluessel release-frei, Rueckweg mit Tr
       abruf.merkePruefsummen([[KARTE_A, SHA]])
       gleich("mit Manifest wird daraus die siebenteilige Adresse des Traegers", rueck(ka), adr)
       gleich("eine Karte kommt zurueck wie vorher (Legacy, byte-gleich)",
-        rueck(v(KARTE_A)), KARTE_A)
+        rueck(kartenKey), KARTE_A)
+      // Schalter AN (stre-T-056): mit Manifest liegt dieselbe Karte unter dem
+      // geteilten Schluessel, und der Rueckweg gibt die /s/-Adresse.
+      gleich("Schalter AN, mit Manifest: die Kartenadresse kommt als /s/-Adresse zurueck",
+        rueck(v(KARTE_A)), adr)
     }
 
     // Abweisungen werden je Recht gesammelt, und das Recht haengt am Traeger.
@@ -590,15 +597,12 @@ for (const punkt of [".", ".."]) {
 // ---------------------------------------------------------------------------
 console.log(`\n${gruen} bestanden, ${rot} gescheitert`)
 console.log("\nNicht geprueft, ausdruecklich benannt:")
-console.log("- Die Lage mit dem Schalter AN laeuft hier nur ueber die zwei Naehte in")
-console.log("  stream-fetch.mjs. Die Konstante selbst bleibt von aussen nicht")
-console.log("  setzbar, und das ist Absicht: ein setzbarer Schalter waere eine")
-console.log("  Kundenwahl, und das hier ist eine Auslieferungsreihenfolge. Nicht")
-console.log("  gemessen ist damit, was vPut, vMatch und vDelete im Browser-Cache")
-console.log("  bei AN tun.")
-console.log("- Dass der geteilte Raum im Spiegel wirklich Bytes liefert. Der")
-console.log("  Durchgang `_trigger-geteilt-mirror-fill.php` ist gebaut, handgefuehrt")
-console.log("  und am 08.11.2026 nie gefahren. Entscheidet TC-PRJ-STR-284.")
+console.log("- Was vPut, vMatch und vDelete im echten Browser-Cache mit dem Schalter")
+console.log("  AN tun. Das misst der Pruefstand in Foundry, nicht dieser Satz.")
+console.log("- Dass der geteilte Raum im Spiegel fuer jeden Pack Bytes liefert. Der")
+console.log("  Durchgang `_trigger-geteilt-mirror-fill.php` lief am 17.12.2026; am Tor")
+console.log("  gemessen sind 9 von 154 Packs, 63 map_assets (31 im ersten Pack, je 4")
+console.log("  in acht weiteren), nur 4k.")
 console.log("- Der einmalige Preis des Umschaltens: jede geteilte Datei, die ein")
 console.log("  Kunde heute haelt, gilt danach als fehlend und wird einmal neu")
 console.log("  geholt. Gemessen sind das 5,0 Prozent der Bytes, nicht der ganze")

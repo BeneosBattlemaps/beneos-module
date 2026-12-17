@@ -1,6 +1,7 @@
 /**
  * Pruefsatz: eine gehaltene geteilte Datei bleibt ohne Manifest erreichbar
- * (stre-T-175, Vorbedingung vor GETEILTER_VORRAT_AN = true).
+ * (stre-T-175, Vorbedingung vor GETEILTER_VORRAT_AN = true, ausgeliefert seit
+ * stre-T-056).
  *
  * Bei Schalter AN liegt eine geteilte Datei unter `geteilt/<sha>/<name>`. Die
  * Kartenadresse findet diesen Schluessel nur mit der Pruefsumme, und die kam
@@ -9,7 +10,8 @@
  * steht seit stre-T-174 aber im Gemeinschaftsvorrat, unter der Kartenkennung.
  *
  * Gemessen wird am echten Lesepfad (`fromStore`, `offlineGehalten`) mit dem
- * Schalter AN ueber die Naehte, und ohne Naht mit dem Schalter, wie er ist.
+ * Schalter AN ueber die Naehte, ohne Naht mit dem Schalter, wie er
+ * ausgeliefert ist (AN), und mit AUS ueber die Rueckbau-Naehte.
  *
  * Laeuft ohne Foundry, ohne Browser, ohne Netz:
  *
@@ -168,13 +170,21 @@ abschnitt("Grenzen des Rueckfalls")
   gleich("der nicht gehaltene Eintrag bleibt liegen", ablage.has(geteilt(SHA_FRISCH, "laterne.webp")), true)
 }
 
-abschnitt("Schalter AUS (die Konstante): nichts aendert sich")
+abschnitt("Schalter AN (die ausgelieferte Konstante, ohne Naht)")
 {
-  gleich("AUS: offlineGehalten meldet die geteilte Datei nicht", await versuche(() => f.offlineGehalten([KARTE])), false)
-  gleich("AUS: die eigene Datei bleibt gehalten", await versuche(() => f.offlineGehalten([EIGENE])), true)
-  gleich("AUS: alleImSpeicher findet die geteilte Datei nicht", await versuche(() => f.alleImSpeicher([KARTE])), false)
+  gleich("ausgeliefert: offlineGehalten meldet die geteilte Datei als gehalten", await versuche(() => f.offlineGehalten([KARTE])), true)
+  gleich("ausgeliefert: alleImSpeicher findet die geteilte Datei", await versuche(() => f.alleImSpeicher([KARTE])), true)
+  gleich("ausgeliefert: nichtGehalten nennt die geteilte Datei nicht",
+    JSON.stringify(await versuche(() => f.nichtGehalten([KARTE]))), "[]")
+}
+
+abschnitt("Schalter AUS (Rueckbau, ueber die Naht): nichts aendert sich")
+{
+  gleich("AUS: offlineGehalten meldet die geteilte Datei nicht", await versuche(() => f.offlineGehaltenOhneVorratFuerPruefsatz([KARTE])), false)
+  gleich("AUS: die eigene Datei bleibt gehalten", await versuche(() => f.offlineGehaltenOhneVorratFuerPruefsatz([EIGENE])), true)
+  gleich("AUS: alleImSpeicher findet die geteilte Datei nicht", await versuche(() => f.alleImSpeicherOhneVorratFuerPruefsatz([KARTE])), false)
   gleich("AUS: nichtGehalten nennt die geteilte Datei",
-    JSON.stringify(await versuche(() => f.nichtGehalten([KARTE]))), JSON.stringify([KARTE]))
+    JSON.stringify(await versuche(() => f.nichtGehaltenOhneVorratFuerPruefsatz([KARTE]))), JSON.stringify([KARTE]))
 }
 
 abschnitt("Schreiber bleiben ohne Rueckfall")
