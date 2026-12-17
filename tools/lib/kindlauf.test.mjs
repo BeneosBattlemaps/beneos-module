@@ -542,6 +542,11 @@ try {
     [null, "64", "1536"].map((r) => String(wert(heap, r))).join(","), "null,64,1536")
   p.gleich("P4 heapgrenze: 63, 1.5, abc und leer werfen mit --heapgrenze needs",
     ["63", "1.5", "abc", ""].map((r) => meldung(heap, r).startsWith("--heapgrenze needs")).join(","), "true,true,true,true")
+  p.gleich("P4b parallelZahl: 0x10, 1e1, 4., +4 und 32.0 werfen (Rohtext, nicht Number)",
+    ["0x10", "1e1", "4.", "+4", "32.0"].map((r) => meldung(parallel, r).startsWith("--parallel needs")).join(","), "true,true,true,true,true")
+  p.gleich("P4b heapgrenze: 0x40, 1e3, 1e21, 1048577 und 9007199254740993 werfen, 1048576 geht",
+    [...["0x40", "1e3", "1e21", "1048577", "9007199254740993"].map((r) => meldung(heap, r).startsWith("--heapgrenze needs")), wert(heap, "1048576") === 1048576].join(","),
+    "true,true,true,true,true,true")
 
   // Kind und Enkel melden ihre Heapgrenze, ob die Spur-Attrappe geladen ist und
   // ihr NODE_OPTIONS. Die Attrappe steht fuer tools/haken/lesespur.mjs.
@@ -587,6 +592,10 @@ try {
   p.gleich("P7b ohne heapMb und ohne NODE_OPTIONS: kindUmgebung setzt die Variable nicht", u7b.fehlt !== true && !("NODE_OPTIONS" in u7b), true)
   p.gleich("P7c heapMb 128 ohne NODE_OPTIONS: kindUmgebung setzt genau die Grenze",
     umg({ PATH: "x" }, null, 128).NODE_OPTIONS, "--max-old-space-size=128")
+  const u7d = umg({ Node_Options: "--trace-warnings", PATH: "x" }, null, 128)
+  p.gleich("P7d heapMb 128 mit Node_Options: angehaengt unter genau einem Namen NODE_OPTIONS",
+    JSON.stringify(Object.keys(u7d).filter((n) => n.toUpperCase() === "NODE_OPTIONS").map((n) => `${n}=${u7d[n]}`)),
+    JSON.stringify(["NODE_OPTIONS=--trace-warnings --max-old-space-size=128"]))
   const z7a = await zeige({ env: { NODE_OPTIONS: HAKEN_FORM } })
   const ohneGrenze = (b) => typeof b?.heap === "number" && b.heap > 1000 && !String(b.opts ?? "").includes("--max-old-space-size")
   p.gleich("P7a ohne heapMb: Kind und Enkel unbegrenzt, keine --max-old-space-size", ohneGrenze(z7a?.kind) && ohneGrenze(z7a?.enkel), true)
@@ -607,6 +616,9 @@ try {
   const mitHeap = dreissig.map((z, i) => (i === 14 ? "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory" : z))
   p.gleich("P9b kappe behaelt die Heapzeile zwischen Kopf und Ende",
     JSON.stringify(kappe(mitHeap)), JSON.stringify([...mitHeap.slice(0, 2), mitHeap[14], ...mitHeap.slice(20)]))
+  const vieleHeap = Array.from({ length: 1000 }, (z, i) => (i % 2 ? `heap ${i}: JavaScript heap out of memory` : `zeile ${i}`))
+  p.gleich("P9b kappe mit 500 Heapzeilen: genau eine bleibt, dreizehn Zeilen",
+    JSON.stringify(kappe(vieleHeap)), JSON.stringify([...vieleHeap.slice(0, 2), vieleHeap[3], ...vieleHeap.slice(990)]))
   p.gleich("P9b kappe ohne Heapzeile: zwoelf Zeilen wie bisher",
     JSON.stringify(kappe(dreissig)), JSON.stringify([...dreissig.slice(0, 2), ...dreissig.slice(20)]))
 

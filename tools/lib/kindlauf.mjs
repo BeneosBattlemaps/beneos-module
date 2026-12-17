@@ -512,7 +512,7 @@ export function laufGrenze(satz, roh) {
  */
 export function parallelZahl(roh) {
   if (roh === null) return 4
-  const n = Number(roh)
+  const n = GANZZAHL.test(String(roh)) ? Number(roh) : NaN
   if (!Number.isInteger(n) || n < 1 || n > 32) throw new RangeError(`--parallel needs a whole number from 1 to 32, got "${roh}"`)
   return n
 }
@@ -520,14 +520,19 @@ export function parallelZahl(roh) {
 /**
  * Raw value of `--heapgrenze` as megabytes for --max-old-space-size: null
  * (option absent) gives null, meaning no limit and an unchanged environment;
- * otherwise whole megabytes from 64 (MO-196, orch E3).
+ * otherwise whole megabytes from 64 to HEAP_HOECHST (MO-196, orch E3).
  */
 export function heapgrenze(roh) {
   if (roh === null) return null
-  const mb = Number(roh)
-  if (!Number.isInteger(mb) || mb < 64) throw new RangeError(`--heapgrenze needs whole megabytes from 64, got "${roh}"`)
+  const mb = GANZZAHL.test(String(roh)) ? Number(roh) : NaN
+  if (!Number.isInteger(mb) || mb < 64 || mb > HEAP_HOECHST) throw new RangeError(`--heapgrenze needs whole megabytes from 64 to ${HEAP_HOECHST}, got "${roh}"`)
   return mb
 }
+
+// Rohtext statt Number(): Number nimmt auch 0x40, 1e3, "4." und 1e21, und
+// node lehnt --max-old-space-size=1e+21 erst im Kind ab (Kalt-Review MO-196).
+const GANZZAHL = /^[1-9][0-9]{0,6}$/
+const HEAP_HOECHST = 1048576
 
 export const ROT_PRAEFIXE = ["  ROT  "]
 export const OK_PRAEFIXE = ["  ok   "]
@@ -553,14 +558,15 @@ export function maskiere(text) {
 /**
  * Behaelt bei mehr als `STDERR_ZEILEN` Zeilen die ersten zwei und das Ende:
  * Der Stapel eines Absturzes steht unten, Modulwarnungen stehen oben.
- * Eine Zeile mit `heap out of memory` bleibt immer stehen (MO-196): sie ist
- * die einzige Spur, dass ein Satz an der Heapgrenze starb, und V8 schreibt
+ * Die erste Zeile mit `heap out of memory` bleibt immer stehen (MO-196): sie
+ * ist die einzige Spur, dass ein Satz an der Heapgrenze starb, und V8 schreibt
  * danach einen langen nativen Stapel, der sie sonst aus dem Ende schiebt.
+ * Nur eine, damit viele sterbende Enkel die Kappung nicht aufheben.
  */
 export function kappe(zeilen) {
   if (zeilen.length <= STDERR_ZEILEN) return zeilen
   const ende = zeilen.length - (STDERR_ZEILEN - 2)
-  const heap = zeilen.slice(2, ende).filter((z) => z.includes(HEAP_ZEILE))
+  const heap = zeilen.slice(2, ende).filter((z) => z.includes(HEAP_ZEILE)).slice(0, 1)
   return [...zeilen.slice(0, 2), ...heap, ...zeilen.slice(ende)]
 }
 
@@ -571,11 +577,17 @@ export function kappe(zeilen) {
  * (MO-196); ohne bleibt NODE_OPTIONS Byte fuer Byte, wie es kam, auch wenn
  * es fehlt. Eigene Funktion, weil die Lesespur des Hakens jedes execFile
  * wickelt und dabei NODE_OPTIONS ergaenzt: was im Kind ankommt, sagt dort
- * nichts ueber diese Zeilen.
+ * nichts ueber diese Zeilen. Unter Windows ist der Name ohne Gross- und
+ * Kleinschreibung: steht dort `Node_Options`, wird daran angehaengt und unter
+ * NODE_OPTIONS geschrieben, sonst behielte node nur einen der beiden.
  */
 export function kindUmgebung(basis, env, heapMb) {
   const umgebung = { ...basis, BENEOS_KINDLAUF_SPUR: killSpurDatei(), ...(env ?? {}) }
-  if (heapMb != null) umgebung.NODE_OPTIONS = `${umgebung.NODE_OPTIONS ?? ""} --max-old-space-size=${heapMb}`.trim()
+  if (heapMb == null) return umgebung
+  const namen = Object.keys(umgebung).filter((n) => n.toUpperCase() === "NODE_OPTIONS")
+  const vorher = namen.map((n) => umgebung[n]).filter(Boolean).join(" ")
+  for (const n of namen) delete umgebung[n]
+  umgebung.NODE_OPTIONS = `${vorher} --max-old-space-size=${heapMb}`.trim()
   return umgebung
 }
 

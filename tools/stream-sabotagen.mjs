@@ -242,8 +242,10 @@
  * --grundgrenze gilt ohne --satz fuer den Grundlauf JEDES Satzes, auch fuer
  * Saetze mit hoeherem Tabellenwert; darum zusammen mit --satz setzen.
  * --parallel: Kopien zugleich, 1 bis 32, Vorgabe 4; nicht mit --alle-saetze.
- * --heapgrenze: --max-old-space-size jedes Satzlaufs und seiner Enkel, ab 64,
- * Vorgabe keine; angehaengt an NODE_OPTIONS, nie ersetzt (MO-196).
+ * --heapgrenze: --max-old-space-size jedes Satzlaufs und seiner Enkel, 64 bis
+ * 1048576, Vorgabe keine; angehaengt an NODE_OPTIONS, nie ersetzt (MO-196).
+ * Enkel, deren Eltern NODE_OPTIONS selbst neu setzen (etwa lesemenge.messen
+ * und lesemenge.test), erben die Grenze nicht.
  * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
@@ -4247,7 +4249,8 @@ try {
 // Vorgabe keine), MO-196. Beide werden hier geprueft, bevor eine Kopie
 // entsteht; ohne Wert sind sie "" und scheitern wie jeder schlechte Wert.
 // Die Heapgrenze haengt kindlauf an das NODE_OPTIONS jedes Satzlaufs an, so
-// erreicht sie auch die Enkel. `--alle-saetze` faehrt die Saetze nacheinander
+// erreicht sie auch die Enkel, ausser wo ein Elternteil NODE_OPTIONS selbst
+// neu setzt (lesemenge.messen, lesemenge.test). `--alle-saetze` faehrt die Saetze nacheinander
 // und kennt kein `--parallel`.
 const schalter = (name) => (process.argv.includes(name) ? (arg(name) ?? "") : null);
 let parallel;
