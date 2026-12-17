@@ -209,6 +209,8 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
     "beneos_bm_0122|4k|map_assets/da.webp": { bytes: 4, karten: ["x|y|z"], fehlt: true },
     "beneos_bm_0122|4k|map_assets/weg.webp": { bytes: 4, karten: ["x|y|z"] },
   }
+  // Seit stre-T-1081 vermerkt nur ein Browser, der die Datei gehalten hat.
+  einstellungen["beneos-stream-offline-seen"] = { "beneos_bm_0122|4k|map_assets/weg.webp": 1 }
   try { r = await geteilteLuecken() } catch (e) { r = { wurf: String(e?.message || e) } }
   const nachher = einstellungen["beneos-stream-offline-shared"] || {}
   gleich("geteilteLuecken: die gehaltene Datei verliert ihren Fehlvermerk",
@@ -250,6 +252,9 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
     // Nichts gehalten: fehlt.
     "beneos_bm_0125|4k|map_assets/quelle.webp": { bytes: 4, karten: ["x|y|z"] },
   }
+  // Dieser Browser hielt mauer und quelle (stre-T-1081), sonst vermerkte er nichts.
+  einstellungen["beneos-stream-offline-seen"] = {
+    "beneos_bm_0125|4k|map_assets/mauer.webp": 1, "beneos_bm_0125|4k|map_assets/quelle.webp": 1 }
   try { r = await geteilteLuecken() } catch (e) { r = { wurf: String(e?.message || e) } }
   const spaeter = einstellungen["beneos-stream-offline-shared"] || {}
   gleich("geteilteLuecken, Schalter AN: ein unklarer Eintrag behaelt seinen Fehlvermerk",
@@ -326,6 +331,11 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
   // liegt unter ihrem Kartenschluessel und darf sich beim Ablegen nicht selbst loesen.
   gleich("Holen Gegenwert: die Szenendatei bleibt nach dem Ablegen gehalten",
     await gehaltenImSpeicher(`${URSPRUNG}/a/beneos_bm_0127/4k/k9.webp`), true)
+  // V6 (stre-T-1081): wer eine geteilte Datei holt, merkt sie sich als gehalten.
+  // Sonst wuerde eine Datei, die vor dem naechsten Weltstart geraeumt wird, nie
+  // als fehlend vermerkt.
+  gleich("V6 Holen: die geholte geteilte Datei steht im Vermerk dieses Browsers",
+    (einstellungen["beneos-stream-offline-seen"] || {})["beneos_bm_0127|4k|map_assets/eimer.webp"], 1)
 
   /*
    * Befund (b) aus dem Pruefstand stre-T-056: Bytes, deren sha256 nicht zum
@@ -360,6 +370,146 @@ abschnitt("Teil 3b: Weltstart-Abgleich am Speicher")
     JSON.stringify(warnungen.map((w) => /checksum/i.test(w) && !w.includes("eimer") && !w.includes(BASIS))), "[true]")
   gleich("falsche Pruefsumme Gegenwert: die Szenendatei liegt trotzdem unter ihrem Kartenschluessel",
     await gehaltenImSpeicher(`${URSPRUNG}/a/beneos_bm_0128/4k/k10.webp`), true)
+}
+
+/*
+ * Teil 3c, DER VERMERK `fehlt` HAENGT NICHT AM ZUFAELLIGEN BROWSER (stre-T-1081).
+ *
+ * offline-shared ist eine Einstellung der Welt, der Speicher liegt je Browser.
+ * Bis stre-T-1081 schrieb `geteilteLuecken` den Zustand des Browsers, der die
+ * Welt gerade startet, in die Welt: ein zweiter Browser ohne Vorrat vermerkte
+ * jede geteilte Datei als fehlend, und der Kontingentstand kippte mit jedem
+ * Wechsel. Seit stre-T-1081 vermerkt nur, wer die Datei gehalten und verloren
+ * hat. Was ein Browser gehalten hat, steht in seiner client-Einstellung
+ * `beneos-stream-offline-seen`. Der zweite Browser wird hier durch einen
+ * getauschten Speicher und einen getauschten Vermerk nachgestellt.
+ */
+abschnitt("Teil 3c: offline-shared haengt nicht am zufaelligen Browser (stre-T-1081)")
+{
+  const { geteilteLuecken, vorratsstand } = await import("./stream-offline.mjs")
+  const store = await caches.open("x")
+  const lege = (schluessel) => store.put(schluessel, new Response("bild", {
+    status: 200, headers: { "x-beneos-keep": "1", "content-type": "image/webp", "content-length": "4" } }))
+  const SHARED = "beneos-stream-offline-shared", SEEN = "beneos-stream-offline-seen"
+  const adresse = (rel, name) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/map_assets/${name}`
+  const kennung = (rel, name) => `${rel}|4k|map_assets/${name}`
+  const drei = (rel) => ({
+    [kennung(rel, "a.webp")]: { bytes: 4, karten: ["x|y|z"] },
+    [kennung(rel, "b.webp")]: { bytes: 4, karten: ["x|y|z"] },
+    [kennung(rel, "c.webp")]: { bytes: 4, karten: ["x|y|z"] },
+  })
+  // Jeder Schreibzugriff auf offline-shared wird gezaehlt, wie in
+  // stream-offline-kreatur.test.mjs.
+  const setzeAlt = game.settings.set
+  let schreibt = 0, schreibtGesehen = 0
+  game.settings.set = async (modul, name, wert) => {
+    if (name === SHARED) schreibt++
+    if (name === SEEN) schreibtGesehen++
+    return setzeAlt.call(game.settings, modul, name, wert)
+  }
+  const lauf = async () => {
+    schreibt = 0
+    schreibtGesehen = 0
+    try { return await geteilteLuecken() } catch (e) { return { wurf: String(e?.message || e) } }
+  }
+  let r
+  try {
+    einstellungen["beneos-stream-offline-held"] = {}
+
+    // V1 KERNPROBE: ein zweiter Browser, leerer Speicher, leerer Vermerk.
+    await caches.delete()
+    einstellungen[SHARED] = drei("beneos_bm_0131")
+    einstellungen[SEEN] = {}
+    const vorher = JSON.stringify(einstellungen[SHARED])
+    r = await lauf()
+    gleich("V1 zweiter Browser ohne Vorrat: offline-shared bleibt unveraendert",
+      JSON.stringify(einstellungen[SHARED]), vorher)
+    gleich("V1 zweiter Browser ohne Vorrat: kein Schreibzugriff auf offline-shared", schreibt, 0)
+    gleich("V1 zweiter Browser ohne Vorrat: nichts fehlend, drei fremd",
+      JSON.stringify([r?.fehlend, r?.fremd]), JSON.stringify([0, 3]))
+
+    // V2 GEGENWERT: verloren heisst vermerkt, aber nur, was dieser Browser hielt.
+    await caches.delete()
+    einstellungen[SHARED] = drei("beneos_bm_0132")
+    einstellungen[SEEN] = { [kennung("beneos_bm_0132", "a.webp")]: 1, [kennung("beneos_bm_0132", "b.webp")]: 1 }
+    r = await lauf()
+    const v2 = einstellungen[SHARED]
+    gleich("V2 verloren: genau die zwei gehaltenen tragen fehlt",
+      JSON.stringify(["a.webp", "b.webp", "c.webp"].map((n) => v2[kennung("beneos_bm_0132", n)]?.fehlt === true)),
+      JSON.stringify([true, true, false]))
+    gleich("V2 verloren: beide stehen danach nicht mehr im Vermerk des Browsers",
+      JSON.stringify(Object.keys(einstellungen[SEEN] || {})), "[]")
+
+    // V3 HALTER LOESCHT: der Browser haelt die Datei, der Vermerk faellt.
+    await caches.delete()
+    await lege(f.vorratsSchluessel(adresse("beneos_bm_0133", "a.webp")))
+    einstellungen[SHARED] = { [kennung("beneos_bm_0133", "a.webp")]: { bytes: 4, karten: ["x|y|z"], fehlt: true } }
+    einstellungen[SEEN] = {}
+    r = await lauf()
+    gleich("V3 Halter: der Fehlvermerk faellt", "fehlt" in (einstellungen[SHARED][kennung("beneos_bm_0133", "a.webp")] || {}), false)
+    gleich("V3 Halter: die Datei steht danach im Vermerk des Browsers",
+      (einstellungen[SEEN] || {})[kennung("beneos_bm_0133", "a.webp")], 1)
+
+    // V4 KEIN PENDELN: A haelt, B ist leer, dann wieder A. Der Stand der Welt
+    // haengt nicht davon ab, welcher Browser gerade startet.
+    const REL4 = "beneos_bm_0134"
+    einstellungen[SHARED] = { [kennung(REL4, "a.webp")]: { bytes: 4, karten: ["x|y|z"] },
+      [kennung(REL4, "b.webp")]: { bytes: 4, karten: ["x|y|z"] } }
+    const legeA = async () => {
+      await caches.delete()
+      await lege(f.vorratsSchluessel(adresse(REL4, "a.webp")))
+      await lege(f.vorratsSchluessel(adresse(REL4, "b.webp")))
+    }
+    const staende = []
+    await legeA()
+    einstellungen[SEEN] = {}
+    await lauf()
+    const gesehenA = einstellungen[SEEN]
+    staende.push(vorratsstand().bytes)
+    await caches.delete()
+    einstellungen[SEEN] = {}
+    await lauf()
+    staende.push(vorratsstand().bytes)
+    await legeA()
+    einstellungen[SEEN] = gesehenA
+    await lauf()
+    staende.push(vorratsstand().bytes)
+    gleich("V4 A, B, A: der Vorratsstand der Welt bleibt gleich", JSON.stringify(staende), JSON.stringify([8, 8, 8]))
+
+    // V7 SPEICHERAUSFALL: weder offline-shared noch der Vermerk werden geschrieben.
+    await caches.delete()
+    einstellungen[SHARED] = drei("beneos_bm_0137")
+    einstellungen[SEEN] = { [kennung("beneos_bm_0137", "a.webp")]: 1 }
+    const vorher7 = JSON.stringify([einstellungen[SHARED], einstellungen[SEEN]])
+    const offenAlt = caches.open
+    caches.open = async () => { throw new Error("Speicher aus (Attrappe)") }
+    const warnAlt = console.warn
+    console.warn = () => {}
+    try {
+      await f.offlineGehalten([adresse("beneos_bm_0137", "a.webp")])
+      r = await lauf()
+    } finally {
+      caches.open = offenAlt
+      console.warn = warnAlt
+    }
+    gleich("V7 Speicherausfall: uebersprungen, kein Schreibzugriff, beide Werte unveraendert",
+      JSON.stringify([r?.uebersprungen, schreibt, schreibtGesehen, JSON.stringify([einstellungen[SHARED], einstellungen[SEEN]]) === vorher7]),
+      JSON.stringify(["speicher-aus", 0, 0, true]))
+    // Der Speicher erholt sich, der Vermerk des Ausfalls faellt.
+    await f.offlineGehalten([adresse("beneos_bm_0137", "a.webp")])
+
+    // V8 ZWEI WELTEN: ein Schluessel, den diese Welt nicht kennt, bleibt stehen.
+    await caches.delete()
+    await lege(f.vorratsSchluessel(adresse("beneos_bm_0138", "a.webp")))
+    einstellungen[SHARED] = { [kennung("beneos_bm_0138", "a.webp")]: { bytes: 4, karten: ["x|y|z"] } }
+    einstellungen[SEEN] = { [kennung("beneos_bm_0999", "fremd.webp")]: 1 }
+    r = await lauf()
+    gleich("V8 zwei Welten: der Schluessel der anderen Welt bleibt, der eigene kommt dazu",
+      JSON.stringify(Object.keys(einstellungen[SEEN] || {}).sort()),
+      JSON.stringify([kennung("beneos_bm_0138", "a.webp"), kennung("beneos_bm_0999", "fremd.webp")].sort()))
+  } finally {
+    game.settings.set = setzeAlt
+  }
 }
 
 ende()
