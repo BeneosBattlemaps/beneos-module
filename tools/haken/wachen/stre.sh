@@ -252,7 +252,22 @@ fi
 if waehle "tools/stream-sprachen-bench/bench.mjs" lang templates scripts tools
 then
   meld "pre-commit: Sprach- oder Aufrufdateien vorgemerkt, die Sprachwache laeuft mit"
-  fahre "tools/stream-sprachen-bench/bench.mjs" "stream-sprachen-bench, 59 Saetze"
+  # DIE SATZZAHL KOMMT AUS DER BANK (stre-T-1078). Bis dahin stand hier fest
+  # "59 Saetze", und die Zahl veraltete mit jedem neuen Satz still. Jetzt
+  # liest diese Zeile die Bilanz `N bestanden, M gescheitert`, die die Bank
+  # als letzte Zeile schreibt, aus `$TMP/lauf`. Die Datei wird vorher
+  # geleert, damit nie die Bilanz eines anderen Satzes gezaehlt wird. Der
+  # Kern bleibt unberuehrt, seine Meldezeilen sind Anker der Sabotagebank.
+  : > "$TMP/lauf"
+  fahre "tools/stream-sprachen-bench/bench.mjs" "stream-sprachen-bench"
+  sprach_ok=$(sed -n 's/^\([0-9][0-9]*\) bestanden, [0-9][0-9]* gescheitert$/\1/p' "$TMP/lauf" | tail -n 1)
+  sprach_rot=$(sed -n 's/^[0-9][0-9]* bestanden, \([0-9][0-9]*\) gescheitert$/\1/p' "$TMP/lauf" | tail -n 1)
+  if [ -n "$sprach_ok" ] && [ -n "$sprach_rot" ]; then
+    meld "pre-commit:      stream-sprachen-bench, $((sprach_ok + sprach_rot)) Saetze"
+  elif [ -f "tools/stream-sprachen-bench/bench.mjs" ]; then
+    # Ohne die Bank lief nichts, dann gibt es auch keine Zahl zu melden.
+    meld "pre-commit:      stream-sprachen-bench, Satzzahl nicht lesbar"
+  fi
 fi
 
 # Die Schluesselpruefung der Sprachdateien (stre-T-496), wenn eine Sprachdatei

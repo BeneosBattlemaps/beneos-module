@@ -1182,7 +1182,17 @@ const AUFRUFFORMEN = ["javascript", "handlebars"]
 const RE_AUFRUF_JS = /[A-Za-z_$#][\w$#]*\(\s*(["'`])([A-Za-z0-9_.]+)\1\s*,\s*\{/g
 const RE_AUFRUF_HBS = /\{\{[#~]?\s*localize\s+(["'`])([A-Za-z0-9_.]+)\1([^}]*)\}\}/g
 
-function aufrufeSammeln(texte) {
+/*
+ * `schluessel` ist die Menge der Uebersetzungsschluessel. Ein Treffer des
+ * Musters, dessen Schluessel nicht darin steht, ist keine Aufrufstelle einer
+ * Uebersetzung und zaehlt nicht (stre-T-1077, siehe die siebte Gegenprobe).
+ * Fuer die Pruefung der Platzhalter aendert das nichts, denn `ungefuellte`
+ * fragt nur nach Schluesseln der Sollmenge.
+ */
+function aufrufeSammeln(texte, schluessel) {
+  if (!(schluessel instanceof Set) || schluessel.size === 0) {
+    throw new Error("aufrufeSammeln braucht die Menge der Uebersetzungsschluessel")
+  }
   const gefuellt = new Map()
   const offen = new Set()
   const jeForm = { javascript: 0, handlebars: 0 }
@@ -1192,6 +1202,7 @@ function aufrufeSammeln(texte) {
   }
   for (const text of texte) {
     for (const m of text.matchAll(RE_AUFRUF_JS)) {
+      if (!schluessel.has(m[2])) continue
       const lit = literalAb(text, m.index + m[0].length - 1)
       if (lit === null) continue
       jeForm.javascript++
@@ -1239,7 +1250,7 @@ function ungefuellte(soll, gefuellt, offen) {
 const quellDateien = quellenSammeln(QUELLORDNER)
 const quellTexte = quellDateien.map((p) => readFileSync(p, "utf8"))
 const { gefuellt: aufrufe, offen: aufrufOffen, jeForm } =
-  aufrufeSammeln(quellTexte)
+  aufrufeSammeln(quellTexte, new Set(Object.keys(en)))
 const soll6 = sollNamen(en)
 const r6 = ungefuellte(soll6, aufrufe, aufrufOffen)
 
@@ -1249,8 +1260,15 @@ const r6 = ungefuellte(soll6, aufrufe, aufrufOffen)
  * ein Sammler, der nichts mehr findet, ist von einem sauberen Bestand nicht
  * zu unterscheiden, und eine Schranke im Rumpf ihres eigenen Satzes prueft
  * niemand.
+ *
+ * Die Zahl der Form javascript ist am 17.12.2026 neu gesetzt (stre-T-1077).
+ * Seit nur noch Aufrufe mit Uebersetzungsschluessel zaehlen, findet die Form
+ * 211 statt 479 Stellen. Die Schranke steht bei drei Vierteln davon: wer mehr
+ * als ein Viertel der Aufrufstellen verliert, macht den Satz rot, und bis 317
+ * Stellen bleibt die Rechnung der Schranke gruen, also rund 100 neue echte
+ * Aufrufe, bevor sie nachgezogen werden muss.
  */
-const AUFRUF_MIND = { dateien: 223, javascript: 364, handlebars: 720,
+const AUFRUF_MIND = { dateien: 223, javascript: 158, handlebars: 720,
   geprueft: 166 }
 
 ok(`die Formenliste nennt genau ${AUFRUFFORMEN.length} Aufrufformen`,
@@ -1335,7 +1353,7 @@ const KOEDER6_QUELLE = [
   // Javascript, heil, in Kurzschreibweise. Messfehler 2 von oben.
   'this.#f("K6.Kurz", { name })',
 ]
-const k6 = aufrufeSammeln(KOEDER6_QUELLE)
+const k6 = aufrufeSammeln(KOEDER6_QUELLE, new Set(Object.keys(KOEDER6_EN)))
 const k6r = ungefuellte(sollNamen(KOEDER6_EN), k6.gefuellt, k6.offen)
 const K6_SOLL = ["K6.Hbs", "K6.Weg"]
 ok(`die Probe findet genau die ${K6_SOLL.length} verdorbenen Koeder und `
@@ -1362,7 +1380,8 @@ ok(`die Koederliste nennt ${K6_SOLL.length} Faelle und der Koeder `
  * ausgenommen und der ganze Abschnitt waere wirkungslos.
  */
 const STREU_EN = { "S6.Streu": "Hello {name}, {count} left" }
-const streu = aufrufeSammeln(['Lf("S6.Streu", { ...daten })'])
+const streu = aufrufeSammeln(['Lf("S6.Streu", { ...daten })'],
+  new Set(Object.keys(STREU_EN)))
 const streuR = ungefuellte(sollNamen(STREU_EN), streu.gefuellt, streu.offen)
 ok("eine Streuung wird nicht beanstandet und auch nicht als geprueft gezaehlt",
   streuR.schlecht.length === 0 && streuR.mitSpread === 1
@@ -1377,11 +1396,36 @@ ok("eine Streuung wird nicht beanstandet und auch nicht als geprueft gezaehlt",
  */
 const TIEF_EN = { "T6.Tief": "Hello {name}, {count} left" }
 const tief = aufrufeSammeln(
-  ['Lf("T6.Tief", { teile: { a: 1, b: 2 }, name: x, count: n })'])
+  ['Lf("T6.Tief", { teile: { a: 1, b: 2 }, name: x, count: n })'],
+  new Set(Object.keys(TIEF_EN)))
 const tiefR = ungefuellte(sollNamen(TIEF_EN), tief.gefuellt, tief.offen)
 ok("ein verschachteltes Objektliteral wird ganz gelesen",
   tiefR.schlecht.length === 0 && tiefR.geprueft === 1,
   tiefR.schlecht.join(" | ") || `geprueft ${tiefR.geprueft}`)
+
+/*
+ * UND DIE SIEBTE ZIELT AUF DIE ZAEHLUNG DER FORM JAVASCRIPT (stre-T-1077).
+ * Das Muster nimmt jeden Namen vor der Klammer, siehe Messweg 1. Gemessen am
+ * 17.12.2026 waren deshalb 260 von 479 Treffern keine Uebersetzung:
+ * `new Response("weg", { status: 200 })`, `upd("Tile", { ... })` in den
+ * Tests, `track("world_open", { ... })`. Sie trieben die Zahl und damit die
+ * Schranke, und jeder neue Test mit einer Attrappe brachte den Satz naeher an
+ * Rot, ohne dass ein Text dazukam. Gezaehlt wird darum nur ein Aufruf, dessen
+ * Schluessel ein Uebersetzungsschluessel ist. Der Name vor der Klammer bleibt
+ * beliebig, sonst kehrt Messweg 1 zurueck.
+ */
+const ZAEHL_EN = { "Z6.Echt": "Hello {name}" }
+const zaehl = aufrufeSammeln([
+  'return new Response("weg", { status: 200 })',
+  'upd("Tile", { flags: {} })',
+  'Lf("Z6.Echt", { name: wert })',
+], new Set(Object.keys(ZAEHL_EN)))
+ok("ein Aufruf ohne Uebersetzungsschluessel zaehlt nicht, ein echter zaehlt "
+  + "weiter",
+  zaehl.jeForm.javascript === 1 && zaehl.gefuellt.has("Z6.Echt")
+  && !zaehl.gefuellt.has("weg") && !zaehl.gefuellt.has("Tile"),
+  `javascript ${zaehl.jeForm.javascript}, `
+  + `gefuellt [${[...zaehl.gefuellt.keys()]}]`)
 
 /* ------------------------------------------------------------------ Bilanz */
 
