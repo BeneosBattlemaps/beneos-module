@@ -20,6 +20,7 @@
 import { BeneosUtility } from "../../beneos_utility.js"
 import { BeneosCloudLogin } from "../../beneos_cloud.js"
 import { ackWhatsNew, fetchWhatsNew } from "../services/whats-new-api.mjs"
+import { SPELL_SCHOOL_ICONS, spellPlateSpec, spellPlateSvg } from "./spell-plate.mjs"
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api
 
@@ -85,9 +86,52 @@ const REVEAL_START = 900
 const REVEAL_TITLE_HOLD = 400
 const REVEAL_STEP = 500
 
+// A spell shown as a plate assembles itself (glyph, ring, level), which needs
+// more room than a pop. Operator decision 16.12.2026: one second each up to
+// eight plates, beyond that the plates share eight seconds, but never less
+// than 0.4 s each, and the floor wins. Twenty-four plates therefore take 9.6 s.
+// Entries without a plate keep REVEAL_STEP, so a card where the catalog came
+// too late does not stall between two pops.
+const PLATE_STEP = 1000
+const PLATE_BUDGET = 8000
+const PLATE_STEP_FLOOR = 400
+
+// How long the window waits for the spell catalog before it renders, and only
+// when it needs the catalog at all (see present()).
+const CATALOG_WAIT_MS = 5000
+
+// Ids inside the inline plates must be unique across the document.
+let plateSerial = 0
+
 /** Server asset type to the type string the module's catalog and tabs use. */
 function toModuleType(serverType) {
   return String(serverType) === "battlemap" ? "bmap" : String(serverType)
+}
+
+/** "0163_fracture_focus" to "Fracture Focus": number prefix off, words capitalised. */
+function nameFromKey(key) {
+  return String(key ?? "")
+    .replace(/^\d+_/, "")
+    .split("_")
+    .filter(Boolean)
+    .map(word => word[0].toUpperCase() + word.slice(1))
+    .join(" ")
+}
+
+/**
+ * The name an entry shows, one rule for every type. The server sends the asset
+ * name, and for spells that is the folder name ("0163_fracture_focus"). Only
+ * that known wrong case is replaced: a name that is empty or equal to the key
+ * gives way to the catalog name, then to one built from the key. Any other
+ * server name stays as it is, even where the catalog spells it differently.
+ */
+function displayName(entry, catalogEntry) {
+  const key = String(entry.key ?? "")
+  const server = String(entry.name ?? "")
+  if (server && server !== key) return server
+  const fromCatalog = String(catalogEntry?.name ?? "")
+  if (fromCatalog && fromCatalog !== key) return fromCatalog
+  return nameFromKey(key) || key
 }
 
 export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -145,8 +189,11 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
    * branch below therefore fails towards silence, and nothing here is allowed to
    * hold up the rest of the boot. An offline world never opens it and never logs
    * anything louder than a debug line.
+   *
+   * `optionen` ({ loginSchritte, schrittMs, hartMs }) shorten the sign-in wait
+   * for tests; beneos_tours.js passes none.
    */
-  static async present() {
+  static async present(optionen = {}) {
     try {
       if (!game.user?.isGM) return false
       let enabled = true
@@ -154,13 +201,22 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
       catch (_e) { enabled = true }
       if (!enabled) return false
       // Cheapest gate first, before any waiting: no network, no window, and in
-      // particular no fifteen second wait for a login that cannot happen.
+      // particular no wait for a login that cannot happen.
       if (BeneosWhatsNewWindow.#isOffline()) return false
 
       const storedId = BeneosWhatsNewWindow.#storedFoundryId()
       let loggedIn = false
       if (storedId) {
-        loggedIn = await BeneosWhatsNewWindow.#waitForCloudLogin()
+        // MO-177: wait for the OUTCOME of the world-start sign-in, not a wall
+        // clock. Measured: the page was blocked 33.7 s after ready, and a
+        // 15 second deadline by Date.now ran out although the cloud had
+        // answered in 0.56 s. See cloud-v2/anmelde-warten.mjs.
+        loggedIn = (await game.beneos?.cloud?.warteAufAnmeldung?.({
+          schritte: optionen.loginSchritte,
+          schrittMs: optionen.schrittMs,
+          hartMs: optionen.hartMs,
+          istOffline: () => BeneosWhatsNewWindow.#isOffline()
+        })) === true
         // A world that HAS an account must never be shown the account-free
         // card. If the login is slow, expired or unreachable, the honest answer
         // is to stay quiet: guessing "not signed in" would put a stack of Join
@@ -174,8 +230,19 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
       const win = new BeneosWhatsNewWindow(payload)
       if (!win.cards.length) return false
       // Before the first frame, so the opening note is heard the moment the
-      // window appears and every later note lands on its own unlock.
-      await BeneosWhatsNewWindow.#preloadSfx()
+      // window appears and every later note lands on its own unlock. The
+      // catalog wait and the glyph preload run alongside, never after it.
+      const hasSpells = win.#hasSpells()
+      const needsCatalog = hasSpells && !game.beneos?.databaseHolder
+      const started = Date.now()
+      const [catalog] = await Promise.all([
+        needsCatalog ? BeneosWhatsNewWindow.#waitForCatalog() : Promise.resolve("not-needed"),
+        BeneosWhatsNewWindow.#preloadSfx(),
+        hasSpells ? BeneosWhatsNewWindow.#preloadSchoolIcons() : Promise.resolve()
+      ])
+      // One line per world start, so the race with the catalog can be measured
+      // (MO-177 K9) without a debugger attached.
+      console.debug(`[Beneos What's New] catalog at render: ${!!game.beneos?.databaseHolder}, wait: ${catalog}, ${Date.now() - started} ms`)
       await win.render({ force: true })
       return true
     } catch (err) {
@@ -209,23 +276,63 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
     return (!storedId || storedId === "anonymous") ? "" : storedId
   }
 
+  /** Whether any card carries a spell, the only entries the catalog changes. */
+  #hasSpells() {
+    return this.cards.some(card => (card.bucket?.items ?? []).some(entry => toModuleType(entry.type) === "spell"))
+  }
+
   /**
-   * The cloud login resolves through an async round trip that is still in
-   * flight when the ready hook runs, so asking isLoggedIn() right away always
-   * answered no and the popup never appeared on a real world start. Hence the
-   * bounded wait: a world start is not time critical, an endless wait would be.
+   * Wait for the spell catalog, bounded.
    *
-   * Only called when this world has a stored account. Drops out the moment the
-   * connection goes away, so an offline start never spends the full budget.
+   * Only called when the card has spells and the catalog is not there yet: it
+   * gives the plates and the spell names, nothing else. The module stores the
+   * whole load chain including its catch as game.beneos.databaseReady, so the
+   * promise settles even when loading failed; the catch here covers anything
+   * that still rejects. Without the catalog the spell tiles fall back to the
+   * preview image, never to a silent window.
+   *
+   * Resolves to "settled", "failed", "timeout" or "missing" for the debug line.
+   * "settled" only says the load is over: the module's chain never rejects, so
+   * a failed load settles too. Whether the catalog arrived is the line's other
+   * value, catalog at render.
    */
-  static async #waitForCloudLogin(timeoutMs = 15000, stepMs = 500) {
-    const deadline = Date.now() + timeoutMs
-    while (Date.now() < deadline) {
-      if (game.beneos?.cloud?.isLoggedIn?.()) return true
-      if (BeneosWhatsNewWindow.#isOffline()) return false
-      await new Promise(resolve => setTimeout(resolve, stepMs))
+  static async #waitForCatalog(timeoutMs = CATALOG_WAIT_MS) {
+    const ready = game.beneos?.databaseReady
+    if (!ready || typeof ready.then !== "function") return "missing"
+    let timer = null
+    try {
+      return await Promise.race([
+        Promise.resolve(ready).then(() => "settled", () => "failed"),
+        new Promise(resolve => { timer = setTimeout(() => resolve("timeout"), timeoutMs) })
+      ])
+    } catch (_e) {
+      return "failed"
+    } finally {
+      clearTimeout(timer)
     }
-    return false
+  }
+
+  /**
+   * Load the eight school glyphs before the window opens.
+   *
+   * The glyph is an image inside the inline plate SVG, and an image there only
+   * starts loading when it is inserted. On the first window after an update the
+   * cache is cold, and the plate would pop in without its glyph and the glyph
+   * jump in afterwards. Bounded like the sound preload, and a failure is
+   * swallowed: the plate then simply loads the glyph itself.
+   */
+  static async #preloadSchoolIcons(timeoutMs = 1500) {
+    if (typeof globalThis.Image !== "function") return
+    const bounded = (src) => Promise.race([
+      new Promise((resolve) => {
+        const img = new globalThis.Image()
+        img.onload = img.onerror = () => resolve()
+        img.src = src
+        img.decode?.().then(resolve, resolve)
+      }),
+      new Promise(resolve => setTimeout(resolve, timeoutMs))
+    ]).catch(() => {})
+    await Promise.all(Object.values(SPELL_SCHOOL_ICONS).map(bounded))
   }
 
   async _prepareContext() {
@@ -252,20 +359,33 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
 
     const entries = (card?.bucket?.items ?? []).map(entry => {
       const type = toModuleType(entry.type)
+      // The catalog is cloned per type, so it is only read where it is needed:
+      // for a spell plate, or for a name the server did not really send.
+      const needsCatalog = type === "spell" || !entry.name || entry.name === entry.key
+      const catalogEntry = needsCatalog ? catalogFor(type)?.[entry.key] : undefined
+      // A plate needs the catalog's school and level. Without them the tile
+      // shows the preview image with the ordinary pop, never a guessed plate.
+      const spec = type === "spell" && catalogEntry?.properties ? spellPlateSpec(catalogEntry.properties) : null
       return {
         key: entry.key,
-        name: entry.name || entry.key,
+        name: displayName(entry, catalogEntry),
         type,
         locked: !isShopCard && entry.owned !== true,
         typeLabel: game.i18n.localize(TYPE_LABEL_KEY[type] ?? ""),
-        thumbnail: this.#thumbnailFor(type, entry.key, entry.thumbnailUrl, catalogFor)
+        thumbnail: this.#thumbnailFor(type, entry.key, entry.thumbnailUrl, catalogFor),
+        plate: spec ? { spec, svg: spellPlateSvg(spec, `bwn-sp-${++plateSerial}-`) } : null
       }
     })
 
     // One timeline across the whole card: every heading and every entry gets an
     // absolute delay, so the browser plays them in written order without the
-    // window having to drive the sequence from JavaScript.
+    // window having to drive the sequence from JavaScript. Plates get their own
+    // step (see PLATE_STEP), everything else REVEAL_STEP.
     const step = REVEAL_STEP
+    const plateCount = entries.filter(e => e.plate).length
+    const plateStep = plateCount <= PLATE_BUDGET / PLATE_STEP
+      ? PLATE_STEP
+      : Math.max(PLATE_STEP_FLOOR, Math.round(PLATE_BUDGET / plateCount))
     let clock = REVEAL_START
     const groups = []
     for (const group of GROUPS) {
@@ -275,7 +395,9 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
       clock += REVEAL_TITLE_HOLD
       for (const item of items) {
         item.delay = clock
-        clock += step
+        // The plate's phases scale with its slot (--bwn-u in the CSS).
+        item.unit = item.plate ? plateStep : step
+        clock += item.unit
       }
       // The campaign flag answers the common case ("you support the other
       // Patreon"); the per-entry check catches the rarer one, where someone is
@@ -383,6 +505,10 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
           }
         })
       }
+      // A click on the card that misses every control ends the reveal. The card
+      // element is replaced with every render, so the listener goes with it.
+      this.element?.querySelector?.(".bwn-card")
+        ?.addEventListener?.("click", event => this._onRevealSkip(event))
     } catch (err) {
       console.warn("[Beneos What's New] Render wiring failed:", err)
     }
@@ -434,7 +560,10 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
   #releasePopAfterLanding() {
     for (const node of this.element?.querySelectorAll?.(".bwn-pop") ?? []) {
       node.addEventListener("animationend", event => {
-        if (event.animationName !== "bwn-pop-in") return
+        // Plate tiles fade their frame in instead of popping; the plate parts
+        // inside run their own animations, which must not release the tile.
+        if (event.target !== node) return
+        if (event.animationName !== "bwn-pop-in" && event.animationName !== "bwn-plate-in") return
         node.classList.remove("bwn-pop")
         node.style.willChange = "auto"
       }, { once: false })
@@ -469,6 +598,24 @@ export class BeneosWhatsNewWindow extends HandlebarsApplicationMixin(Application
   #clearSpawnSounds() {
     for (const timer of this.spawnTimers ?? []) clearTimeout(timer)
     this.spawnTimers = []
+  }
+
+  /**
+   * End the reveal on a click into empty card space (operator decision
+   * 16.12.2026). A click on an entry still opens it, as the hint below the list
+   * says, and so does every other control; only a click that hits none of them
+   * skips ahead. The card then shows its finished state at once (is-revealed
+   * in the CSS) and the unlock notes still waiting are dropped with it.
+   * Escape stays with Foundry, where it closes the window.
+   */
+  _onRevealSkip(event) {
+    const target = event?.target
+    if (!target?.closest?.(".bwn-card")) return
+    if (target.closest("button, a, input, label")) return
+    const card = this.element?.querySelector?.(".bwn-card")
+    if (!card) return
+    card.classList.add("is-revealed")
+    this.#clearSpawnSounds()
   }
 
   _onClose(options) {

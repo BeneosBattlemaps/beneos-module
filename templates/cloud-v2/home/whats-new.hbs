@@ -65,13 +65,18 @@
       {{else}}
       <div class="bwn-tiles">
         {{#each this.items}}
-        <button type="button" class="bwn-tile bwn-pop{{#if this.locked}} is-locked{{/if}}" style="--bwn-d: {{this.delay}}ms"
+        {{!-- A spell with catalog data is shown as its plate, rebuilt inline so
+              it can assemble piece by piece (scripts/cloud-v2/home/spell-plate.mjs).
+              The SVG is inserted unescaped: it carries no catalog text, only a
+              school from a fixed list and a clamped level. --bwn-u is the
+              plate's slot, its phases scale with it. --}}
+        <button type="button" class="bwn-tile bwn-pop{{#if this.plate}} bwn-pop--plate{{/if}}{{#if this.locked}} is-locked{{/if}}" style="--bwn-d: {{this.delay}}ms; --bwn-u: {{this.unit}}ms"
                 data-action="whatsNewOpen"
                 data-entry-key="{{this.key}}"
                 data-entry-type="{{this.type}}"
                 data-entry-name="{{this.name}}">
-          <span class="bwn-tile-art">
-            {{#if this.thumbnail}}<img src="{{this.thumbnail}}" alt="" decoding="async">{{/if}}
+          <span class="bwn-tile-art{{#if this.plate}} bwn-tile-art--plate{{/if}}">
+            {{#if this.plate}}{{{this.plate.svg}}}{{else}}{{#if this.thumbnail}}<img src="{{this.thumbnail}}" alt="" decoding="async">{{/if}}{{/if}}
             {{#if this.locked}}<span class="bwn-lock" title="{{../../lockedLabel}}"><i class="fas fa-lock"></i></span>{{/if}}
           </span>
           <span class="bwn-tile-name">{{this.name}}</span>
