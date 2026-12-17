@@ -21,6 +21,7 @@
 
 import { streamBase, streamEnabled, streamMode, leinwandAdresse } from "./stream-settings.mjs"
 import { schluesselAdresse } from "./stream-zeichen.mjs"
+import { sceneLevels } from "../beneos-scene-levels.mjs"
 
 // Probing while the answer is already known is pointless traffic. These follow
 // the cloud client's own probe loop: start soon, then back off.
@@ -314,7 +315,10 @@ function installSceneGuard() {
   // refusal produced the same sentence twice in a row. Measured 2026-08-12.
   let lastRefusal = { id: "", at: 0 }
   const wrapped = async function beneosStreamView(...args) {
-    if (streamEnabled() && isOffline() && hasStreamedContent(this)) {
+    // Ohne Netz verlangt die Wache die Liste von heute, also nur die erste
+    // Ebene (MO-163, B9): eine Szene, die bisher mit Platzhaltern auf einer
+    // weiteren Ebene oeffnete, wird nicht neu abgelehnt.
+    if (streamEnabled() && isOffline() && hasStreamedContent(this, { ersteStufe: true })) {
       // Liegt die Szene vollstaendig im Speicher, wird sie NICHT abgelehnt.
       //
       // Bis zum 2026-08-28 fehlte diese Frage, und die Wache sperrte auch aus,
@@ -331,7 +335,7 @@ function installSceneGuard() {
       // Laufzeit ist das Modul laengst geladen, der Aufruf kostet nichts.
       try {
         const { alleImSpeicher } = await import("./stream-fetch.mjs")
-        if (await alleImSpeicher(streamAdressenVon(this))) {
+        if (await alleImSpeicher(streamAdressenVon(this, { ersteStufe: true }))) {
           console.debug(`Beneos Stream | "${this.name}" liegt vollstaendig im Speicher, wird trotz offline gezeichnet`)
           return original.apply(this, args)
         }
@@ -452,6 +456,27 @@ function hostVomTor() {
 }
 
 /**
+ * Die Ebenen einer Szene, deren Bilder am Tor haengen koennen.
+ *
+ * Vorn steht die Ebene, die diese Datei schon immer las: `firstLevel`, oder
+ * bei der Array-Form der Attrappen `levels[0]`. Dahinter jede weitere Ebene
+ * einer Foundry-14-Collection (MO-163). Die Reihenfolge traegt `adressen[0]`,
+ * das `karteZuSzene` zerlegt: es bleibt der Hintergrund von `firstLevel`,
+ * nicht der Ebene, auf der die Szene oeffnet.
+ *
+ * Mit `ersteStufe` nur die vordere Ebene, also genau die Liste von heute.
+ * So fragen die Szenenwache, `karteZuSzene` und alles, was eine Karte offline
+ * mitnimmt (Index der geteilten Dateien, Kreaturen). Alle Ebenen sehen nur
+ * das Hinweisschild, der Ordnerhinweis vor dem Warmlauf und die Ordnersuche
+ * im Fehlt-Dialog, die alle nur anzeigen.
+ */
+function stufenVon(scene, { ersteStufe = false } = {}) {
+  const erste = scene?.firstLevel ?? (Array.isArray(scene?.levels) ? scene.levels[0] : null)
+  if (ersteStufe) return [erste]
+  return [erste, ...sceneLevels(scene).filter((l) => l && l !== erste)]
+}
+
+/**
  * Does this scene depend on the gate at all?
  *
  * A world holds installed scenes next to streamed ones, and a scene that lives
@@ -478,7 +503,7 @@ function hostVomTor() {
  * 13.351 und 14.360 mit je 25 Notizen. Das alte Feld `icon` traegt in beiden
  * Fassungen nichts und wird deshalb nicht gelesen.
  */
-export function streamAdressenVon(scene) {
+export function streamAdressenVon(scene, { ersteStufe = false } = {}) {
   const host = (() => { try { return new URL(streamBase()).host } catch (_) { return "" } })()
   if (!host) return []
   /*
@@ -493,10 +518,16 @@ export function streamAdressenVon(scene) {
   // In Schluesselform (stre-T-124 Teil M): ein vorbereitetes Feld kann ein
   // Zeichen tragen, die Abweisungsliste fuehrt die Schluesselform.
   const nimm = (s) => { if (remote(s)) raus.push(schluesselAdresse(leinwandAdresse(s))) }
-  const stufe = scene?.firstLevel ?? (Array.isArray(scene?.levels) ? scene.levels[0] : null)
+  const [stufe, ...weitere] = stufenVon(scene, { ersteStufe })
   for (const s of [stufe?.background?.src, scene?._source?.background?.src,
                    stufe?.foreground?.src, scene?._source?.foreground]) {
     nimm(s)
+  }
+  // Die weiteren Ebenen nach den Feldern der ersten, damit `adressen[0]`
+  // bleibt, was es war.
+  for (const s of weitere) {
+    nimm(s?.background?.src)
+    nimm(s?.foreground?.src)
   }
   for (const tile of scene?.tiles ?? []) {
     nimm(tile?.texture?.src)
@@ -511,7 +542,7 @@ export function streamAdressenVon(scene) {
   return [...new Set(raus)]
 }
 
-export function hasStreamedContent(scene) {
+export function hasStreamedContent(scene, { ersteStufe = false } = {}) {
   const host = (() => { try { return new URL(streamBase()).host } catch (_) { return "" } })()
   if (!host) return false
   // Schluesselfrei zaehlt mit, Begruendung bei `streamAdressenVon`.
@@ -536,13 +567,17 @@ export function hasStreamedContent(scene) {
   // wurde gezeichnet statt abgelehnt, Hintergrund 1 Pixel, zehn Platzhalter,
   // und die einzige Meldung war Foundrys eigenes `SCENE.Loading`.
   //
-  // `firstLevel` ist der Dokumentzugriff und warnt nicht. Vier andere Stellen
-  // im Modul benutzen ihn bereits, unter anderem `beneos_utility.js:1014`.
-  // Der Rueckfall auf `_source` bleibt fuer V13, wo es keine Stufen gibt.
-  const stufe = scene?.firstLevel ?? (Array.isArray(scene?.levels) ? scene.levels[0] : null)
+  // `firstLevel` und die Collection `levels` sind Dokumentzugriffe und warnen
+  // nicht. Seit MO-163 zaehlt jede Ebene, nicht nur `firstLevel`: Gestreamtes
+  // auf einer weiteren Ebene haengt genauso am Tor (`stufenVon`). Der
+  // Rueckfall auf `_source` bleibt fuer V13, wo es keine Stufen gibt.
+  const [stufe, ...weitere] = stufenVon(scene, { ersteStufe })
   const hintergrund = stufe?.background?.src || scene?._source?.background?.src || null
   const vordergrund = stufe?.foreground?.src || scene?._source?.foreground || null
   if (remote(hintergrund) || remote(vordergrund)) return true
+  for (const s of weitere) {
+    if (remote(s?.background?.src) || remote(s?.foreground?.src)) return true
+  }
   for (const tile of scene?.tiles ?? []) {
     if (remote(tile?.texture?.src)) return true
     if (remote(tile?.flags?.["beneos-module"]?.stream?.video)) return true

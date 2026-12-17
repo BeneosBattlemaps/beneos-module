@@ -66,6 +66,12 @@
 
 set -u
 
+# MSYS_NO_PATHCONV=1 oder MSYS2_ARG_CONV_EXCL='*' aus der aufrufenden Shell
+# schalten die Pfadumsetzung von Git-sh ab: der mktemp-Pfad /tmp/... kommt bei
+# node falsch an, und der Haken wird faelschlich rot (MO-166, Flackermessung
+# 16.12.2026; die zweite Variable aus dem Kalt-Review).
+unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
+
 WURZEL=$(git rev-parse --show-toplevel) || exit 1
 cd "$WURZEL" || exit 1
 
@@ -165,6 +171,75 @@ done < "$TMP/vorgemerkt"
 
 [ "$ANZ_SYNTAX" -gt 0 ] && meld "pre-commit: node --check ueber $ANZ_SYNTAX vorgemerkte Datei(en)"
 
+# ------------------------------------------------------------- Indexkopie ---
+# JEDER SATZ LAEUFT AUS EINER VOLLEN KOPIE DES INDEX (MO-136). Bis dahin fuhren
+# `fahre` und `spur_node` im Arbeitsbaum, nur `fahre_weich` aus einer Teilkopie.
+# Ein Satz, der eine Datei bevorzugt, wenn sie da ist (gemessen: cfg.local.json
+# vor cfg.json), sah dort die unverfolgte Datei: seine Lesemenge trug die
+# vorgemerkte Datei nicht, ein Commit an ihr waehlte ihn nicht, und gefahren
+# war er gruen, obwohl der Commit eine kaputte Fassung trug. In der Kopie
+# liegt genau das, was committet wird, und sonst nichts.
+#
+# VOLL, NICHT WIE AUF main NUR `scripts tools lang module.json`: Saetze lesen
+# auch templates, ui, css, package.json und .gitattributes (gemessen am
+# 14.12.2026 in lesemenge.json). Gemessen 2,3 bis 4,2 s fuer 3614 Dateien.
+#
+# DIE UMGEBUNG DER SAETZE (satz_node). Die Kopie traegt kein `.git`. Ohne die
+# GIT_*-Variablen des Hakens, denn ein Satz mit eigenem Wegwerf-Repo erbte sonst
+# unseren Index. Dafuer nennen drei Variablen, was ein Satz sonst nicht fuende:
+#   VORHAKEN_GIT_DIR     das git-dir dieses Baums (wie die Sabotagebank)
+#   VORHAKEN_GIT_INDEX   der Index, den dieser Commit traegt (auch bei
+#                        `commit -a` oder `commit <pfad>`, dann ein Wegwerfindex)
+#   BENEOS_PROGRAMMING   der Programmierordner, Regel aus
+#                        tools/lib/programmierordner.mjs, wenn nicht gesetzt
+# Ein unverfolgter Pfad fehlt in der Kopie; schreibt ein Satz in sein cwd,
+# landet es in der Kopie und nicht im Arbeitsbaum.
+IDX="$TMP/idx"
+mkdir -p "$IDX"
+if ! git ls-files -z > "$TMP/indexliste" 2>"$TMP/fehler" \
+   || ! git checkout-index -z --stdin --ignore-skip-worktree-bits \
+        --prefix="$IDX/" < "$TMP/indexliste" 2>>"$TMP/fehler"
+then
+  meld ""
+  meld "pre-commit: ROT  der Index liess sich nicht ausspielen, kein Satz lief"
+  sed -n '1,6p' "$TMP/fehler" >&2
+  meld "pre-commit: $((ROT + 1)) Befund(e), Commit abgebrochen."
+  meld "Bewusst umgehen: git commit --no-verify"
+  exit 1
+fi
+SATZ_GIT_DIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || SATZ_GIT_DIR=""
+SATZ_GIT_INDEX=$(git rev-parse --path-format=absolute --git-path index 2>/dev/null) || SATZ_GIT_INDEX=""
+SATZ_PROGRAMMIERORDNER=${BENEOS_PROGRAMMING:-}
+if [ -z "$SATZ_PROGRAMMIERORDNER" ]; then
+  satz_gemeinsam=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+    && SATZ_PROGRAMMIERORDNER=$(dirname "$(dirname "$satz_gemeinsam")")
+fi
+
+# satz_node <satz> [<spurdatei>]: faehrt `node <satz>` in der Indexkopie, in
+# einer Subshell ohne GIT_*, mit den drei Variablen oben. Mit Spurdatei laeuft
+# er unter der Lesespur (lm_lauf). Die Ausgabe geht an den Aufrufer.
+satz_node() {
+  (
+    cd "$IDX" || exit 1
+    for satz_var in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+      unset "$satz_var"
+    done
+    VORHAKEN_GIT_DIR=$SATZ_GIT_DIR
+    VORHAKEN_GIT_INDEX=$SATZ_GIT_INDEX
+    export VORHAKEN_GIT_DIR VORHAKEN_GIT_INDEX
+    if [ -n "$SATZ_PROGRAMMIERORDNER" ]; then
+      BENEOS_PROGRAMMING=$SATZ_PROGRAMMIERORDNER
+      export BENEOS_PROGRAMMING
+    fi
+    if [ -n "${2:-}" ]; then
+      NODE_OPTIONS="${NODE_OPTIONS:-} --import=\"$LM_SPUR\""
+      LESESPUR_AUS=$2
+      export NODE_OPTIONS LESESPUR_AUS
+    fi
+    exec node "$1"
+  ) < /dev/null
+}
+
 # ------------------------------------------------------------- Pruefungen ----
 # DIE ROTEN PROBEN ZUERST (MO-125). Bei Rot zeigt der Haken das Ende der
 # Ausgabe (tail); eine fruehe rote Probe verschwand darin, sichtbar blieb nur
@@ -186,15 +261,15 @@ rote_proben() {
 fahre() {
   datei=$1
   name=$2
-  if [ ! -f "$datei" ]; then
+  if [ ! -f "$IDX/$datei" ]; then
     if git cat-file -e "HEAD:$datei" 2>/dev/null; then
-      meld "pre-commit: $name fehlt im Arbeitsbaum, HEAD kennt sie aber ($datei)"
+      meld "pre-commit: $name fehlt im Index, HEAD kennt sie aber ($datei)"
       ROT=$((ROT + 1))
     fi
     # Kennt HEAD sie nicht, ist dies ein Zweig ohne diese Pruefung. Kein Befund.
     return
   fi
-  if lm_lauf "$WURZEL" "$datei" "$datei"; then
+  if lm_lauf "$datei"; then
     meld "pre-commit: ok  $name"
   else
     meld ""
@@ -210,45 +285,12 @@ fahre() {
 # Das ist kein Befund und darf keinen Commit blockieren; es wird gemeldet,
 # damit niemand die Deckung fuer gegeben haelt. Nur Austritt 1 ist rot.
 #
-# DIE BENCH LAEUFT GEGEN DEN INDEX, NICHT GEGEN DIE PLATTE (stre-T-157). Sie
-# liest den ganzen Ordner `scripts`; bis dahin sah sie die Platte. Ein
-# vorgemerkter Fehler bei sauberer Platte rutschte durch, und eine fremde
-# unverfolgte Datei sperrte einen sauberen Commit. Darum werden `scripts`
-# und der Ordner der Bench aus dem Index nach `$TMP/index` gelegt, und die
-# Bench laeuft von dort. Sie liest relativ zu ihrer eigenen Lage, die
-# Indexkopie ist also ihre Wurzel. Die Benches selbst lesen weiter die
-# Platte, denn `tools/bench-sabotagen.mjs` faehrt sie in Kopien ohne Git.
+# Die Bench laeuft wie jeder Satz aus der Indexkopie (stre-T-157, seit MO-136
+# fuer alle). Weitere Pfade hinter dem Namen nannten bis MO-136 Teile der
+# damaligen Teilkopie, etwa tools/foundry-orte.mjs (stre-T-019); die volle
+# Kopie traegt sie, die Angabe bleibt als Doku in den Wachendateien stehen.
 fahre_weich() {
-  datei=$1
-  name=$2
-  shift 2
-  if ! git cat-file -e ":$datei" 2>/dev/null; then
-    if git cat-file -e "HEAD:$datei" 2>/dev/null; then
-      meld "pre-commit: $name fehlt im Index, HEAD kennt sie aber"
-      ROT=$((ROT + 1))
-    fi
-    return
-  fi
-  rm -rf "$TMP/index"
-  # Ueber eine Datei, nicht ueber ein Rohr: sh kennt kein pipefail, und eine
-  # unvollstaendige Indexkopie (etwa ein Eintrag mit skip-worktree) liesse die
-  # Bench sonst still eine Teilmenge lesen.
-  #
-  # Weitere Pfade hinter dem Namen kommen mit in die Indexkopie, etwa die
-  # gemeinsame Ortsliste tools/foundry-orte.mjs (stre-T-019). Fehlt einer,
-  # bricht die Bench beim Laden ab und der Satz wird rot, nicht gruen.
-  if ! git ls-files -z -- scripts "$(dirname "$datei")" "$@" > "$TMP/indexliste" \
-     || ! git checkout-index -z --stdin --ignore-skip-worktree-bits \
-          --prefix="$TMP/index/" < "$TMP/indexliste" 2>"$TMP/fehler"
-  then
-    meld ""
-    meld "pre-commit: ROT  $name (Indexkopie unvollstaendig)"
-    sed -n '1,6p' "$TMP/fehler" >&2
-    ROT=$((ROT + 1))
-    return
-  fi
-  lm_lauf "$LM_ORT/index" "$datei" "$TMP/index/$datei" "$TMP/index"
-  werte_aus "$?" "$name"
+  spur_node "$1" "$2"
 }
 
 # Liest den Austritt eines Satzes mit DREI Austritten: 0 ok, 2 nicht
@@ -286,13 +328,15 @@ werte_aus() {
 #
 # EINE LESEMENGE KANN NUR WACHSEN, WENN SICH EINE DATEI DARIN AENDERT. Dann
 # laeuft der Satz, und er laeuft unter der Spur `lesespur.mjs`. Liest er mehr
-# als eingetragen, ist das rot (Nachmessung vor dem Ausgang). Merge-Commits
-# und `--no-verify` laufen an diesem Haken vorbei; das faengt erst die
-# Regression mit `lesemenge.mjs --pruefen`.
+# als eingetragen, ist das rot (Nachmessung vor dem Ausgang). Merge-Commits,
+# `--no-verify` und die Saetze der Tabelle AUSLOESER in lesemenge.mjs
+# (`nachts` nie, `pfade` nur an ihren Pfaden, MO-166) laufen daran vorbei;
+# das faengt erst die Regression mit `lesemenge.mjs --pruefen`.
 #
 # UNBESTIMMT ist ein Satz, dessen Lesemenge die Spur nicht vollstaendig sieht
 # (ein Fremdprozess im Repo, oder Austritt 2 beim Messen). Er behaelt den
-# Ausloeser, den die Wachendatei hinter seinem Namen nennt; das ist die
+# Ausloeser, den die Wachendatei hinter seinem Namen nennt, ausser die Tabelle
+# AUSLOESER in lesemenge.mjs gibt ihm nachts oder pfade (MO-166); das ist die
 # Ausnahme mit Grund, die G11 erlaubt. Ohne Pfade laeuft er auf jeden Commit.
 # Die Zahl der unbestimmten Saetze und die der Saetze mit Sabotagelaeufer
 # duerfen nur sinken (Sperrklinke in `lesemenge.mjs --auswahl`).
@@ -316,6 +360,12 @@ if git cat-file -e ":tools/haken/lesemenge.mjs" 2>/dev/null; then
     LM_ORT=$(sed -n "s/^ort$TAB//p" "$TMP/auswahl")
     LM_SPUR=$(sed -n "s/^spur$TAB//p" "$TMP/auswahl")
     if grep -qx 'unbekannt' "$TMP/auswahl"; then LM_AN=0; else LM_AN=1; fi
+    # Ein Satz, der nur nachts laeuft, nennt sich, wenn der Commit seinen
+    # Gegenstand beruehrt: er gehoert dann in die PRUEFAUSWAHL des Pakets (MO-166).
+    sed -n "s/^hinweis$TAB//p" "$TMP/auswahl" > "$TMP/lm-hinweis"
+    while IFS= read -r lm_zeile; do
+      [ -n "$lm_zeile" ] && meld "pre-commit: $lm_zeile"
+    done < "$TMP/lm-hinweis"
     grep "^ROT$TAB" "$TMP/auswahl" > "$TMP/lm-rot"
     while IFS= read -r lm_zeile; do
       [ -n "$lm_zeile" ] || continue
@@ -341,6 +391,8 @@ lm_hat() {
 }
 
 # waehle <satz> [<alter Ausloeser> ...]: Austritt 0, wenn der Satz laeuft.
+#   nachts      laeuft nie im Commit, nur in der Regression (MO-166, Tabelle
+#               AUSLOESER in lesemenge.mjs); vor dem alten Ausloeser
 #   gemessen    laeuft genau dann, wenn die Auswahl ihn nennt
 #   neu         (ohne Eintrag) laeuft, und die Auswahl hat ihn schon rot gemeldet
 #   fehlt im Index: laeuft, damit `fahre` meldet, dass HEAD ihn kennt
@@ -349,6 +401,9 @@ waehle() {
   w_satz=$1
   shift
   if [ "$LM_AN" -eq 1 ]; then
+    # Ein nachts-Satz, der in der Indexkopie fehlt, laeuft doch, damit
+    # spur_node sein Fehlen rot meldet (auch nach git rm --cached).
+    if lm_hat nachts "$w_satz"; then [ -f "$IDX/$w_satz" ] && return 1; return 0; fi
     lm_hat lauf "$w_satz" && return 0
     lm_hat gemessen "$w_satz" && return 1
     lm_hat unbestimmt "$w_satz" || return 0
@@ -357,42 +412,32 @@ waehle() {
   git diff --cached --name-only --diff-filter=ACMRDT -- "$@" | grep -q .
 }
 
-# lm_lauf <wurzel> <satz> <datei> [<kopie>]: faehrt `node <datei>` nach
+# lm_lauf <satz>: faehrt den Satz mit satz_node aus der Indexkopie nach
 # $TMP/lauf und gibt seinen Austritt zurueck. Ist der Satz gemessen, laeuft er
 # unter der Spur, und die Nachmessung vor dem Ausgang vergleicht sie mit dem
-# Eintrag. <wurzel> ist die Wurzel des Laufs in Windowsform (bei fahre_weich
-# die Indexkopie), denn die Spur zeichnet Windowspfade auf.
-#
-# <kopie> ist die Indexkopie von fahre_weich. Sie wird nach einem gespurten
-# Lauf unter eigener Nummer aufgehoben, denn der naechste fahre_weich loescht
-# `$TMP/index`, und die Nachmessung braucht die Kopie noch: sie fragt, ob ein
-# gelesener Pfad dort liegt. Ohne Kopie galt jeder Pfad als fehlend und damit
-# als neu gelesen (gefunden mit vorhaken.test, MO-086).
+# Eintrag. Die Wurzel des Laufs ist die Indexkopie in Windowsform
+# (`$LM_ORT/idx`), denn die Spur zeichnet Windowspfade auf. Die Kopie bleibt bis
+# zum Ausgang liegen: die Nachmessung fragt, ob ein gelesener Pfad dort liegt.
 lm_lauf() {
-  if [ "$LM_AN" -eq 1 ] && lm_hat gemessen "$2"; then
+  if [ "$LM_AN" -eq 1 ] && lm_hat gemessen "$1"; then
     lm_n=$((lm_n + 1))
     lm_aus="$LM_ORT/spur-$lm_n.jsonl"
-    NODE_OPTIONS="${NODE_OPTIONS:-} --import=\"$LM_SPUR\"" LESESPUR_AUS="$lm_aus" \
-      node "$3" > "$TMP/lauf" 2>&1
+    satz_node "$1" "$lm_aus" > "$TMP/lauf" 2>&1
     lm_rc=$?
-    lm_wurzel=$1
-    if [ -n "${4:-}" ] && mv "$4" "$4-$lm_n" 2>/dev/null; then
-      lm_wurzel="$1-$lm_n"
-    fi
-    printf '%s\t%s\t%s\t%s\n' "$2" "$lm_aus" "$lm_wurzel" "$lm_rc" >> "$TMP/nachmessen"
+    printf '%s\t%s\t%s\t%s\n' "$1" "$lm_aus" "$LM_ORT/idx" "$lm_rc" >> "$TMP/nachmessen"
     return "$lm_rc"
   fi
-  node "$3" > "$TMP/lauf" 2>&1
+  satz_node "$1" > "$TMP/lauf" 2>&1
 }
 
-# spur_node <satz> <name>: ein Satz mit drei Austritten (werte_aus), aus dem
-# Arbeitsbaum gefahren. Fehlt er und HEAD kennt ihn, ist das rot.
+# spur_node <satz> <name>: ein Satz mit drei Austritten (werte_aus), aus der
+# Indexkopie gefahren. Fehlt er im Index und HEAD kennt ihn, ist das rot.
 spur_node() {
-  if [ -f "$1" ]; then
-    lm_lauf "$WURZEL" "$1" "$1"
+  if [ -f "$IDX/$1" ]; then
+    lm_lauf "$1"
     werte_aus "$?" "$2"
   elif git cat-file -e "HEAD:$1" 2>/dev/null; then
-    meld "pre-commit: $2 fehlt im Arbeitsbaum, HEAD kennt sie aber"
+    meld "pre-commit: $2 fehlt im Index, HEAD kennt sie aber"
     ROT=$((ROT + 1))
   fi
 }

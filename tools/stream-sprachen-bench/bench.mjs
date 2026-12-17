@@ -1250,7 +1250,7 @@ const r6 = ungefuellte(soll6, aufrufe, aufrufOffen)
  * zu unterscheiden, und eine Schranke im Rumpf ihres eigenen Satzes prueft
  * niemand.
  */
-const AUFRUF_MIND = { dateien: 223, javascript: 239, handlebars: 720,
+const AUFRUF_MIND = { dateien: 223, javascript: 364, handlebars: 720,
   geprueft: 166 }
 
 ok(`die Formenliste nennt genau ${AUFRUFFORMEN.length} Aufrufformen`,

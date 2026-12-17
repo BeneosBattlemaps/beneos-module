@@ -43,6 +43,7 @@ const UNGUELTIG = "BENEOS.Cloud.Notification.CodeInvalid"
 const NICHT_VERBUNDEN = "BENEOS.Cloud.Notification.CodeAcceptedNotConnected"
 const FEHLGESCHLAGEN = "BENEOS.Cloud.Notification.SignInFailed"
 const T481_TEXT = "Could not connect this Foundry world, please request a new code"
+const KONTOADRESSE = "BENEOS.Cloud.Notification.AccountEmailCodeSent"
 
 // --- 1. Die Abbildung ---------------------------------------------------------
 
@@ -74,6 +75,11 @@ test("Zwei-Werte-Probe: code bind-failed aendert den Schluessel, information ohn
   const ohne = otpFehlerSchluessel({ result: "error" })
   assert.notEqual(otpFehlerSchluessel({ result: "error", code: "bind-failed" }), ohne)
   assert.equal(otpFehlerSchluessel({ result: "error", information: T481_TEXT }), ohne)
+})
+
+test("tick-T-151 Zwei-Werte-Probe: patreon-email-mismatch zeigt den Kontohinweis, code-invalid weiter CodeInvalid", () => {
+  assert.equal(otpFehlerSchluessel({ result: "error", code: "patreon-email-mismatch", information: "x" }), KONTOADRESSE)
+  assert.equal(otpFehlerSchluessel({ result: "error", code: "code-invalid" }), UNGUELTIG)
 })
 
 // --- 2. Die Verdrahtung in connectWithCode ------------------------------------
@@ -121,6 +127,102 @@ test("OK-Weg unveraendert: Adresse merken und pollen, keine Fehlermeldung", asyn
   const spur = await verifiziere(json({ result: "OK", information: "Account connected" }))
   assert.deepEqual(fehler, [])
   assert.deepEqual(spur, { poll: 1, gemerkt: 1 })
+})
+
+// tick-T-151: der Kontoschritt nach patreon-email-mismatch, mit Zaehlern fuer
+// Anforderung, Zustellpruefung, Dialog, Merken und Poll.
+async function kontoLauf(antworten, dialogAntwort) {
+  fehler.length = 0
+  const rumpfe = []
+  globalThis.fetch = async (_url, init) => {
+    rumpfe.push(Object.fromEntries(init.body))
+    return json(antworten[rumpfe.length - 1] ?? { result: "error" })
+  }
+  const z = { anfragen: 0, zustellung: 0, dialog: 0, gemerkt: [], poll: 0, warnungen: [] }
+  const l = Object.create(BeneosCloudLogin.prototype)
+  l.requestCode = async () => { z.anfragen++; return { status: "ok", ttl: 600, retryAfter: 0 } }
+  l.scheduleDeliveryCheck = () => { z.zustellung++ }
+  l.codeDialog = async () => ({ code: "123456" })
+  l.kontoCodeDialog = async () => { z.dialog++; return dialogAntwort }
+  l.rememberLoginEmail = (e) => { z.gemerkt.push(e) }
+  l.pollForAccess = () => { z.poll++ }
+  const warnAlt = ui.notifications.warn
+  const konsole = console.warn
+  ui.notifications.warn = (t) => { z.warnungen.push(t) }
+  console.warn = () => {}
+  try {
+    await l.connectWithCode("gm@example.org", "welt-1")
+  } finally {
+    ui.notifications.warn = warnAlt
+    console.warn = konsole
+  }
+  z.rumpfe = rumpfe.map((r) => [r.email, r.code])
+  return z
+}
+const ABGELEHNT = { result: "error", code: "patreon-email-mismatch", information: "This email is not confirmed for your Beneos account." }
+
+test("tick-T-151: mismatch, dann Kontoadresse und Code: ein Pruefruf mehr, keine neue Anforderung, die Kontoadresse wird gemerkt", async () => {
+  const z = await kontoLauf([ABGELEHNT, { result: "OK" }], { email: "konto@example.org", code: "654321" })
+  assert.deepEqual(fehler, [])
+  assert.equal(z.anfragen, 1)
+  assert.equal(z.zustellung, 1)
+  assert.deepEqual(z.rumpfe, [["gm@example.org", "123456"], ["konto@example.org", "654321"]])
+  assert.deepEqual(z.gemerkt, ["konto@example.org"])
+  assert.equal(z.poll, 1)
+})
+
+test("tick-T-151 Zwei-Werte-Probe: ein echter Fehlcode oeffnet keinen Kontoschritt und bleibt CodeInvalid", async () => {
+  const z = await kontoLauf([{ result: "error", code: "code-invalid" }], { email: "konto@example.org", code: "654321" })
+  assert.equal(z.dialog, 0)
+  assert.deepEqual(fehler, [UNGUELTIG])
+  assert.equal(z.rumpfe.length, 1)
+})
+
+test("tick-T-151: Kontoschritt geschlossen zeigt den Kontohinweis, kein weiterer Ruf", async () => {
+  const z = await kontoLauf([ABGELEHNT], null)
+  assert.deepEqual(z.warnungen, [KONTOADRESSE])
+  assert.deepEqual(fehler, [])
+  assert.equal(z.rumpfe.length, 1)
+  assert.equal(z.anfragen, 1)
+})
+
+test("tick-T-151: zweimal abgelehnt im Kontoschritt: einmal neu geoeffnet, dann SignInFailed", async () => {
+  const z = await kontoLauf([ABGELEHNT, ABGELEHNT, ABGELEHNT], { email: "andere@example.org", code: "654321" })
+  assert.equal(z.dialog, 2)
+  assert.equal(z.rumpfe.length, 3)
+  assert.deepEqual(fehler, [FEHLGESCHLAGEN])
+  assert.equal(z.anfragen, 1)
+  assert.equal(z.poll, 0)
+})
+
+test("tick-T-151: Netzfehler beim Pruefruf des Kontoschritts endet als LoginServerOffline", async () => {
+  const err = console.error
+  console.error = () => {}
+  let rufe = 0
+  const fetchAlt = globalThis.fetch
+  try {
+    fehler.length = 0
+    globalThis.fetch = async () => {
+      rufe++
+      if (rufe === 1) return json(ABGELEHNT)
+      throw new Error("offline")
+    }
+    const l = Object.create(BeneosCloudLogin.prototype)
+    const z = { poll: 0, gemerkt: 0 }
+    l.requestCode = async () => ({ status: "ok", ttl: 600, retryAfter: 0 })
+    l.scheduleDeliveryCheck = () => {}
+    l.codeDialog = async () => ({ code: "123456" })
+    l.kontoCodeDialog = async () => ({ email: "konto@example.org", code: "654321" })
+    l.rememberLoginEmail = () => { z.gemerkt++ }
+    l.pollForAccess = () => { z.poll++ }
+    await l.connectWithCode("gm@example.org", "welt-1")
+    assert.equal(rufe, 2)
+    assert.deepEqual(fehler, ["BENEOS.Cloud.Notification.LoginServerOffline"])
+    assert.deepEqual(z, { poll: 0, gemerkt: 0 })
+  } finally {
+    console.error = err
+    globalThis.fetch = fetchAlt
+  }
 })
 
 test("Netzfehler und unlesbare Antwort bleiben LoginServerOffline wie bisher", async () => {

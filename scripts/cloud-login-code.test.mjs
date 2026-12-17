@@ -19,6 +19,7 @@ const anfrageStufe = modul?.anfrageStufe ?? (() => ({}))
 const pruefen = modul?.pruefenMitRueckfrage ?? (async () => ({ daten: {}, kennung: "", wahl: null }))
 const ausgang = modul?.ausgangNachPruefung ?? (() => "")
 const htmlSicher = modul?.htmlSicher ?? ((s) => s)
+const kontoschritt = modul?.anmeldenMitKontoadresse ?? (async () => ({ status: "", kennung: "" }))
 
 const t = pruefstand("tick-T-050: Code-Anmeldung otpv=3")
 
@@ -146,6 +147,70 @@ t.gleich("check: zurueck zum Formular", ausgang({ result: "new_account" }, "chec
 t.gleich("Rueckfrage geschlossen: still", ausgang({ result: "new_account" }, null), "still")
 t.gleich("OK: anmelden, auch nach create", `${ausgang({ result: "OK" }, null)},${ausgang({ result: "OK" }, "create")}`, "anmelden,anmelden")
 t.gleich("Fehler oder new_account nach create: ungueltig", `${ausgang({ result: "error" }, null)},${ausgang({ result: "new_account" }, "create")}`, "ungueltig,ungueltig")
+// tick-T-151, Zwei-Wert: die fremde Adresse fuehrt in den Kontoschritt, ein falscher Code nicht.
+t.gleich("patreon-email-mismatch: Schritt Kontoadresse", ausgang({ result: "error", code: "patreon-email-mismatch" }, null), "kontoadresse")
+t.gleich("code-invalid bleibt ungueltig", ausgang({ result: "error", code: "code-invalid" }, null), "ungueltig")
+
+t.abschnitt("Schritt Kontoadresse und Code (tick-T-151)")
+const MISMATCH = { result: "error", code: "patreon-email-mismatch" }
+/** Ein Pruefer-Attrappe: Antworten der Reihe nach; `neueKennung` in einer Antwort spielt das Neuwuerfeln. */
+function kontoPruefer(...antworten) {
+  const rufe = []
+  const pruefe = async (email, code, kennung) => {
+    rufe.push({ email, code, kennung })
+    const daten = antworten[rufe.length - 1] ?? { result: "error" }
+    return { daten, kennung: daten.neueKennung ?? kennung, wahl: null }
+  }
+  return { pruefe, rufe }
+}
+/** Die Eingaben des Dialogs der Reihe nach; null heisst geschlossen. */
+function eingaben(...liste) {
+  const f = async () => { f.mal += 1; return liste[f.mal - 1] ?? null }
+  f.mal = 0
+  return f
+}
+{
+  const p = kontoPruefer({ result: "OK" })
+  const r = await kontoschritt(p.pruefe, eingaben({ email: " konto@x.example ", code: " 654321 " }), ALT)
+  t.gleich("Kontoschritt: ein Pruefruf mit Kontoadresse, Code und Kennung, getrimmt", JSON.stringify(p.rufe), JSON.stringify([{ email: "konto@x.example", code: "654321", kennung: ALT }]))
+  t.gleich("Kontoschritt OK: geprueft mit der Kontoadresse", `${r.status},${r.email},${r.daten?.result}`, "geprueft,konto@x.example,OK")
+}
+{
+  const p = kontoPruefer({ result: "OK" })
+  const f = eingaben(null)
+  const r = await kontoschritt(p.pruefe, f, ALT)
+  t.gleich("Kontoschritt geschlossen: kein Pruefruf", `${r.status},${p.rufe.length},${f.mal}`, "geschlossen,0,1")
+}
+{
+  // Kalt-Review W1: Enter im Adressfeld schickt den Code leer ab; das fragt erneut statt zu schliessen.
+  const p = kontoPruefer({ result: "OK" })
+  const f = eingaben({ email: "konto@x.example", code: "  " }, { email: "konto@x.example", code: "654321" })
+  const r = await kontoschritt(p.pruefe, f, ALT)
+  t.gleich("Kontoschritt ohne Code: fragt erneut, erst dann ein Pruefruf", `${r.status},${f.mal},${JSON.stringify(p.rufe.map((x) => x.code))}`, "geprueft,2,[\"654321\"]")
+}
+{
+  const p = kontoPruefer(MISMATCH, { result: "OK" })
+  const f = eingaben({ email: "a@x", code: "111111" }, { email: "konto@x", code: "222222" })
+  const r = await kontoschritt(p.pruefe, f, ALT)
+  t.gleich("Kontoschritt: nach erneuter Ablehnung genau einmal neu", `${r.status},${f.mal},${p.rufe.length},${r.email}`, "geprueft,2,2,konto@x")
+}
+{
+  const p = kontoPruefer(MISMATCH, MISMATCH, { result: "OK" })
+  const f = eingaben({ email: "a@x", code: "111111" }, { email: "b@x", code: "222222" }, { email: "konto@x", code: "333333" })
+  const r = await kontoschritt(p.pruefe, f, ALT)
+  t.gleich("Kontoschritt: nach zwei Ablehnungen Schluss", `${r.status},${f.mal},${p.rufe.length}`, "erschoepft,2,2")
+}
+{
+  const p = kontoPruefer({ ...MISMATCH, neueKennung: NEU }, { result: "OK" })
+  await kontoschritt(p.pruefe, eingaben({ email: "a@x", code: "111111" }, { email: "konto@x", code: "222222" }), ALT)
+  t.gleich("Kontoschritt: die zweite Runde traegt die Kennung der ersten", p.rufe[1]?.kennung, NEU)
+}
+{
+  const p = kontoPruefer({ result: "error", code: "code-invalid" })
+  const f = eingaben({ email: "konto@x", code: "999999" }, { email: "konto@x", code: "999998" })
+  const r = await kontoschritt(p.pruefe, f, ALT)
+  t.gleich("Kontoschritt: falscher Code oeffnet nicht neu", `${r.status},${f.mal},${r.daten?.code}`, "geprueft,1,code-invalid")
+}
 
 t.abschnitt("Anzeige")
 t.gleich("htmlSicher maskiert < > & und Anfuehrungszeichen", htmlSicher("<a>&\"b"), "&lt;a&gt;&amp;&quot;b")
@@ -167,6 +232,16 @@ t.abschnitt("Einbindung in beneos_cloud.js")
   t.gleich("[Struktur] der Codedialog maskiert die Adresse ueber htmlSicher", zahl("const safeEmail = htmlSicher(email)"), 1)
   t.gleich("[Struktur] eine verwaiste Resend-Rueckfrage sendet nicht", zahl("const answer = await this.confirmEmailDialog(email)\n              // tick-T-050: the confirm dialog is not modal; if the code dialog closed\n              // meanwhile (Change email, Cancel), this answer must not send anything.\n              if (wantsEmailChange || !root.isConnected) return"), 1)
   t.gleich("[Struktur] der Knopf Adresse aendern schliesst mit Adresswechsel", zahl("querySelector(\"[data-bc-change-email]\")?.addEventListener(\"click\", () => {\n            wantsEmailChange = true"), 1)
+  // tick-T-151: der Kontoschritt.
+  t.gleich("[Struktur] connectWithCode baut den Pruefruf ueber sendeFuer(email, code)", zahl("const sende = sendeFuer(email, code)"), 1)
+  t.gleich("[Struktur] connectWithCode verzweigt bei kontoadresse in den Kontoschritt", /\} else if \(ausgang === "kontoadresse"\) \{\n(?:\s*\/\/[^\n]*\n)*\s*await this\.anmeldenMitKontoCode\(sendeFuer, kennung, data\)\n/.test(quelle), true)
+  t.gleich("[Struktur] der Kontoschritt prueft ueber sendeFuer mit der getippten Adresse", zahl("pruefenMitRueckfrage(sendeFuer(mail, kode), k,"), 1)
+  const anfang = quelle.indexOf("async anmeldenMitKontoCode(")
+  const block = anfang < 0 ? "" : quelle.slice(anfang, quelle.indexOf("// Requests an OTP for an email.", anfang))
+  const zahlIn = (s) => block.split(s).length - 1
+  t.gleich("[Struktur] der Kontoschritt fordert keinen Code an und prueft keine Zustellung", `${block.includes("async kontoCodeDialog(")},${zahlIn("requestCode(")},${zahlIn("scheduleDeliveryCheck(")},${zahlIn("foundry-otp-request")}`, "true,0,0,0")
+  t.gleich("[Struktur] Erfolg im Kontoschritt merkt die Kontoadresse und pollt", zahl("      this.rememberLoginEmail(r.email)\n      this.pollForAccess(r.kennung)\n"), 1)
+  t.gleich("[Struktur] zwei Ablehnungen im Kontoschritt melden SignInFailed", zahl("if (r.status === \"erschoepft\") {\n      ui.notifications.error(game.i18n.localize(\"BENEOS.Cloud.Notification.SignInFailed\"))"), 1)
 }
 
 t.abschnitt("Sprachen")
@@ -178,6 +253,27 @@ t.abschnitt("Sprachen")
   t.gleich("jede Sprache traegt CodeSendFailed", ohne.join(","), "")
   const en = JSON.parse(readFileSync(new URL("../lang/en.json", import.meta.url), "utf8"))
   t.gleich("englischer Wortlaut nach Betreiberentscheid E3", en["BENEOS.Cloud.Notification.CodeSendFailed"], "We could not send the code right now. Please try again in a moment.")
+  // tick-T-151: die Schluessel des Kontoschritts.
+  const KONTO = ["BENEOS.Cloud.Notification.AccountEmailCodeSent", "BENEOS.Cloud.AccountCode.Title", "BENEOS.Cloud.AccountCode.Hint", "BENEOS.Cloud.AccountCode.EmailLabel", "BENEOS.Cloud.AccountCode.CodeLabel", "BENEOS.Cloud.AccountCode.Submit"]
+  const strich = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`)
+  const maengel = []
+  for (const d of dateien) {
+    const daten = JSON.parse(readFileSync(new URL(`../lang/${d}`, import.meta.url), "utf8"))
+    for (const k of KONTO) {
+      const w = daten[k]
+      if (typeof w !== "string" || !w.trim() || strich.test(w)) maengel.push(`${d} ${k}`)
+    }
+    if (daten[KONTO[0]] !== daten[KONTO[2]]) maengel.push(`${d} Hint ungleich Meldung`)
+  }
+  t.gleich("jede Sprache traegt die Schluessel des Kontoschritts, nicht leer, ohne Gedankenstrich, Hinweis gleich Meldung", maengel.join(","), "")
+  t.gleich("englischer Wortlaut des Kontoschritts nach Entscheid orch-tick-1 (15.12.)", JSON.stringify(KONTO.map((k) => en[k])), JSON.stringify([
+    "This email is not confirmed for your Beneos account. We sent a login code to the email of your Beneos account. Enter that email and the code to sign in.",
+    "Sign in with your account email",
+    "This email is not confirmed for your Beneos account. We sent a login code to the email of your Beneos account. Enter that email and the code to sign in.",
+    "Account email",
+    "Login code",
+    "Sign in",
+  ]))
 }
 
 t.ende()

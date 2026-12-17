@@ -344,4 +344,216 @@ abschnitt("Wer nachzieht: der setzende Spielleiter, beim Spieler der aktive")
   } finally { game.user = user; game.users = users }
 }
 
+abschnitt("MO-163: Speichern scheitert beim Offline-Schalten einer Szene")
+{
+  // MO-107 #1, (e). `schalteKarte` liest `game.scenes?.get`; hier ist
+  // `game.scenes` ein Array, also bekommt es fuer diesen Abschnitt ein `get`
+  // (Muster stream-hakenfehler.test.mjs). Der Gegenwert ohne Wurf steht in
+  // derselben Probe.
+  const { meldungen } = await import("../../tools/lib/foundry-attrappe.mjs")
+  const szenen = game.scenes
+  szenen.get = (id) => szenen.find((s) => s.id === id)
+  const altSet = game.settings.set
+  const zuruecksetzen = async () => {
+    ablage.clear()
+    indexVergessen?.()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  }
+  const schluessel = (liste) => liste.map((m) => m.text).filter((t) => t.startsWith("BENEOS.Stream.Offline.Kept") || t.startsWith("BENEOS.Stream.Offline.KeepFailed"))
+  try {
+    await zuruecksetzen()
+    meldungen.length = 0
+    const gut = await versuche(() => o.schalteKarte("s5"))
+    const gutMeldung = schluessel(meldungen)
+
+    await zuruecksetzen()
+    meldungen.length = 0
+    game.settings.set = async function (modul, n, wert) {
+      if (n === "beneos-stream-offline-held") throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+    const r = await versuche(() => o.schalteKarte("s5"))
+    game.settings.set = altSet
+    gleich("(e) Speichern scheitert: KeepFailedNotSaved statt Kept (ohne Wurf: Kept)",
+      JSON.stringify([r?.ok, schluessel(meldungen), gut?.ok, gutMeldung]),
+      JSON.stringify([false, ["BENEOS.Stream.Offline.KeepFailedNotSaved"], true, ["BENEOS.Stream.Offline.Kept"]]))
+  } finally {
+    game.settings.set = altSet
+    delete szenen.get
+    await zuruecksetzen()
+  }
+}
+
+abschnitt("MO-163: die Karte einer Mehrebenen-Szene kommt aus ihrer ersten Ebene")
+{
+  // MO-107 #7, (m), Plan-Review B8. `karteZuSzene` liest die Pflichtliste von
+  // heute (`ersteStufe`). Traegt die zweite Ebene ein Bild eines anderen
+  // Platzes, der im Manifest VOR dem Platz der ersten steht, kommt trotzdem
+  // der Platz der ersten Ebene, wie an 692f5d24. Die Gegenwerte (nur die
+  // erste Ebene, und die erste Ebene auf dem vorderen Platz) stehen in derselben Probe.
+  const R6 = "beneos_bm_0006"
+  MANIFESTE[R6] = {
+    entries: [{ key: "vorn-bm.webm", bytes: 600 }, { key: "hinten-bm.webm", bytes: 700 }],
+    places: [{ id: "vorn", name: "VORN", files: ["vorn-bm.webm"] }, { id: "hinten", name: "HINTEN", files: ["hinten-bm.webm"] }],
+  }
+  const ebene = (id, src) => ({ id, background: { src }, foreground: { src: null } })
+  const v14 = (id, stufen) => {
+    const levels = new Map(stufen.map((s) => [s.id, s]))
+    levels.sorted = [...stufen]
+    return { id, firstLevel: stufen[0], initialLevel: stufen[0], levels, tiles: [], notes: [], tokens: [], _source: {} }
+  }
+  const HINTEN = kartenDatei(R6, "hinten-bm.webm"), VORN = kartenDatei(R6, "vorn-bm.webm")
+  const zwei = v14("s6", [ebene("L1", HINTEN), ebene("L2", VORN)])
+  const eine = v14("s7", [ebene("L1", HINTEN)])
+  const vornErst = v14("s8", [ebene("L1", VORN), ebene("L2", HINTEN)])
+  const platzVon = async (sz) => (await versuche(() => o.karteZuSzene(sz)))?.karte ?? null
+  gleich("(m) zweite Ebene auf einem Platz weiter vorn im Manifest: die Karte der ersten Ebene (Gegenwerte: eine Ebene, erste Ebene vorn)",
+    JSON.stringify([await platzVon(zwei), await platzVon(eine), await platzVon(vornErst)]),
+    JSON.stringify(["hinten", "hinten", "vorn"]))
+}
+
+abschnitt("MO-163: was eine Karte offline mitnimmt, kommt aus der ersten Ebene ihrer Szenen")
+{
+  // Kalt-Review 55b427a0. Szene X: Ebene 1 Karte A, Ebene 2 Karte B, Symbol
+  // sx, Kreatur marder. Szene Y: Ebene 1 Karte B, Symbol sy, Kreatur dachs.
+  // Ohne Netz scheitert X an Ebene 1, also gehoeren sx und marder zu A, nicht
+  // zu B. Sonst holt B Dateien, die ihr nichts nuetzen, und eine Zusage von B
+  // von vor dem Update stuende beim Weltstart als unvollstaendig da.
+  // Die Gegenwerte ueber Ebene 1 stehen je in derselben Probe.
+  const R9 = "beneos_bm_0009"
+  MANIFESTE[R9] = {
+    entries: [{ key: "a-bm.webm", bytes: 100 }, { key: "b-bm.webm", bytes: 200 },
+      { key: "map_assets/sx.webp", bytes: 7 }, { key: "map_assets/sy.webp", bytes: 9 }],
+    places: [{ id: "a", name: "A", files: ["a-bm.webm"] }, { id: "b", name: "B", files: ["b-bm.webm"] }],
+  }
+  const A = kartenDatei(R9, "a-bm.webm"), B = kartenDatei(R9, "b-bm.webm")
+  const SX = kartenDatei(R9, "map_assets/sx.webp"), SY = kartenDatei(R9, "map_assets/sy.webp")
+  const ebene = (id, src) => ({ id, background: { src }, foreground: { src: null } })
+  const v14 = (id, stufen, symbol, tier) => {
+    const levels = new Map(stufen.map((s) => [s.id, s]))
+    levels.sorted = [...stufen]
+    return { id, name: id, firstLevel: stufen[0], initialLevel: stufen[0], levels, tiles: [],
+      notes: [{ texture: { src: symbol } }], tokens: [{ texture: { src: kreatur(tier, "token") } }], _source: {} }
+  }
+  const X = v14("sx", [ebene("L1", A), ebene("L2", B)], SX, "marder")
+  const Y = v14("sy", [ebene("L1", B)], SY, "dachs")
+  const vorherSzenen = game.scenes
+  const vorherHeld = structuredClone(game.settings.get("beneos-module", "beneos-stream-offline-held") || {})
+  const vorherGeteilt = structuredClone(geteilt())
+  const name = (u) => String(u).split("/").pop()
+  const fehltVon = (p, karte) => (p?.fehlend || []).filter((e) => e.release === R9 && e.karte === karte)
+    .flatMap((e) => (e.fehlendeDateien || []).map(name)).filter((n) => n.startsWith("s"))
+  try {
+    globalThis.game.scenes = [...vorherSzenen, X, Y]
+    indexVergessen()
+    const kB = await versuche(() => o.karteZuSzene(Y))
+    const kA = await versuche(() => o.karteZuSzene(X))
+    gleich("(o) die Karte auf Ebene 2 einer fremden Szene bringt deren Symbol nicht mit (Ebene 1: Symbol dabei)",
+      JSON.stringify([(kB?.geteilt || []).map((g) => name(g.url)), (kA?.geteilt || []).map((g) => name(g.url))]),
+      JSON.stringify([["sy.webp"], ["sx.webp"]]))
+
+    const zB = await versuche(() => karteZusagen({ ...kB, geteilt: [{ url: SY, bytes: 9 }] }))
+    gleich("(q) Zusage von B haelt die Kreatur ihrer eigenen Szene, nicht die der fremden (Ebene 1: dachs gehalten)",
+      JSON.stringify([zB?.ok, await gehalten("dachs", "token"), await gehalten("marder", "token")]),
+      JSON.stringify([true, true, false]))
+
+    const nX = await versuche(() => kreaturenNachziehen(X))
+    gleich("(r) Nachziehen auf X ohne gehaltene Karte A: nicht-zugesagt, marder bleibt ungehalten",
+      JSON.stringify([nX?.grund, await gehalten("marder", "token")]), JSON.stringify(["nicht-zugesagt", false]))
+
+    const held = structuredClone(game.settings.get("beneos-module", "beneos-stream-offline-held") || {})
+    held[`${R9}|4k|a`] = { release: R9, variant: "4k", karte: "a", name: "A", urls: [A], bytes: 100, geteilt: [] }
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", held)
+    indexVergessen()
+    const p = await versuche(() => pruefeVorrat())
+    gleich("(p) pruefeVorrat: B mit sy ist vollstaendig, A ohne sx fehlt sx (Ebene 1 zaehlt weiter)",
+      JSON.stringify([fehltVon(p, "b"), fehltVon(p, "a")]), JSON.stringify([[], ["sx.webp"]]))
+  } finally {
+    globalThis.game.scenes = vorherSzenen
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", vorherHeld)
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", vorherGeteilt)
+    indexVergessen()
+  }
+}
+
+abschnitt("MO-164: Speichern scheitert beim Loesen einer Szene und beim Verfall")
+{
+  // (g) `schalteKarte` auf eine zugesagte Karte: scheitert das Speichern,
+  // meldet sie ReleaseFailedNotSaved und nicht Released. (h) `beimWeltstart`
+  // mit abgelaufener Frist: scheitert das Speichern, faellt nichts, der Bericht
+  // traegt `verfallGescheitert`, die Pruefung laeuft, und das Protokoll sagt
+  // nicht "nichts verfallen". `game.scenes` bekommt ein `get` wie in MO-163 (e);
+  // `offline-last-seen` liegt weiter zurueck als VERFALL_TAGE, und `berechtigt`
+  // ist false, sonst setzte `berechtigungGesehen` die Frist frisch. Die
+  // Gegenwerte ohne Wurf stehen in der Probe ihres roten Falls.
+  const { meldungen } = await import("../../tools/lib/foundry-attrappe.mjs")
+  const szenen = game.scenes
+  szenen.get = (id) => szenen.find((s) => s.id === id)
+  const altSet = game.settings.set
+  const sperre = () => {
+    game.settings.set = async function (modul, n, wert) {
+      if (n === "beneos-stream-offline-held") throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  const zuruecksetzen = async () => {
+    game.settings.set = altSet
+    ablage.clear()
+    indexVergessen?.()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  }
+  const loeseMeldung = (liste) => liste.map((m) => m.text).filter((t) => t.startsWith("BENEOS.Stream.Offline.Released") || t.startsWith("BENEOS.Stream.Offline.ReleaseFailed"))
+  const protokoll = async (fn) => {
+    const zeilen = []
+    const altLog = console.log, altWarn = console.warn
+    console.log = (...a) => zeilen.push(a.map(String).join(" "))
+    console.warn = (...a) => zeilen.push(a.map(String).join(" "))
+    try { return { wert: await fn(), zeilen } } finally { console.log = altLog; console.warn = altWarn }
+  }
+  try {
+    // (g)
+    await zuruecksetzen()
+    await versuche(() => o.schalteKarte("s5"))
+    meldungen.length = 0
+    const gut = await versuche(() => o.schalteKarte("s5"))
+    const gutMeldung = loeseMeldung(meldungen)
+    await zuruecksetzen()
+    await versuche(() => o.schalteKarte("s5"))
+    meldungen.length = 0
+    sperre()
+    const r = await versuche(() => o.schalteKarte("s5"))
+    game.settings.set = altSet
+    gleich("(g) Loesen ueber den Rechtsklick, Speichern scheitert: ReleaseFailedNotSaved statt Released (ohne Wurf: Released)",
+      JSON.stringify([r?.ok, loeseMeldung(meldungen), gut?.ok, gutMeldung]),
+      JSON.stringify([false, ["BENEOS.Stream.Offline.ReleaseFailedNotSaved"], true, ["BENEOS.Stream.Offline.Released"]]))
+
+    // (h)
+    const ALT = Date.now() - (o.VERFALL_TAGE + 2) * 24 * 60 * 60 * 1000
+    const vorbereiten = async () => {
+      await zuruecksetzen()
+      await versuche(() => o.schalteKarte("s5"))
+      await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", ALT)
+      await game.settings.set("beneos-module", "beneos-stream-offline-warnungen", 0)
+    }
+    await vorbereiten()
+    const gutW = await protokoll(() => versuche(() => o.beimWeltstart({ berechtigt: false })))
+    await vorbereiten()
+    sperre()
+    const w = await protokoll(() => versuche(() => o.beimWeltstart({ berechtigt: false })))
+    game.settings.set = altSet
+    const neueZeile = w.zeilen.some((z) => z.includes("Offline-Vorrat sollte verfallen, das Verzeichnis liess sich nicht speichern"))
+    const alteZeile = w.zeilen.some((z) => z.includes("nichts verfallen"))
+    gleich("(h) Weltstart nach Fristablauf, Speichern scheitert: verfallGescheitert, kein verfallen, Pruefung gelaufen, neue Logzeile statt \"nichts verfallen\" (ohne Wurf: eine Karte verfallen)",
+      JSON.stringify([w.wert?.verfallGescheitert, w.wert?.verfallen, Boolean(w.wert?.stand), neueZeile, alteZeile, gutW.wert?.verfallen]),
+      JSON.stringify([true, undefined, true, true, false, 1]))
+  } finally {
+    game.settings.set = altSet
+    delete szenen.get
+    await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", 0)
+    await zuruecksetzen()
+  }
+}
+
 ende()

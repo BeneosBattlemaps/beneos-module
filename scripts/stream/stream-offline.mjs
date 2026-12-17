@@ -266,8 +266,12 @@ async function schreib(alle) {
     const { urls, ...rest } = e
     sauber[id] = { ...rest, dateien }
   }
-  try { await game.settings.set(MODULE_ID, SETTING.offlineHeld, sauber) }
-  catch (e) { console.warn("Beneos Stream | Offline-Verzeichnis nicht schreibbar", e) }
+  // Die Rueckgabe sagt, ob das Verzeichnis jetzt in der Welt steht. Wer eine
+  // Zusage meldet, muss sie lesen: ohne Eintrag ist die Karte beim naechsten
+  // Laden der Welt nicht mehr gehalten, auch wenn ihre Dateien noch liegen
+  // (MO-163).
+  try { await game.settings.set(MODULE_ID, SETTING.offlineHeld, sauber); return true }
+  catch (e) { console.warn("Beneos Stream | Offline-Verzeichnis nicht schreibbar", e); return false }
 }
 
 /** Die Kennung einer Karte, eindeutig ueber alle Releases und Varianten. */
@@ -324,8 +328,10 @@ async function schreibGeteilt(alle) {
     const sha = pruefsummeVon(url) || (/^[a-f0-9]{64}$/.test(String(alt || "")) ? String(alt) : "")
     sauber[kennungVon(url) || url] = sha ? { ...rest, sha } : rest
   }
-  try { await game.settings.set(MODULE_ID, SETTING.offlineGeteilt, sauber) }
-  catch (e) { console.warn("Beneos Stream | Gemeinschaftsvorrat nicht schreibbar", e) }
+  // Wie `schreib`: die Rueckgabe sagt, ob der Vorrat jetzt in der Welt steht.
+  // `geteiltAustragen` gibt nur frei, was danach auch ausgetragen ist (MO-164).
+  try { await game.settings.set(MODULE_ID, SETTING.offlineGeteilt, sauber); return true }
+  catch (e) { console.warn("Beneos Stream | Gemeinschaftsvorrat nicht schreibbar", e); return false }
 }
 
 /*
@@ -416,7 +422,13 @@ function geteilterIndex() {
   if (indexCache) return indexCache
   const index = new Map()
   for (const szene of game.scenes ?? []) {
-    const adressen = streamAdressenVon(szene) || []
+    // NUR DIE ERSTE EBENE, wie die Szenenwache und `karteZuSzene` (MO-163,
+    // Kalt-Review). Ohne Netz scheitert eine Szene an ihrer ersten Ebene; was
+    // auf einer weiteren liegt, macht sie nicht nutzbar. Laese der Index
+    // alle Ebenen, bekaeme eine Karte die Symbole jeder Szene, in der sie nur
+    // auf Ebene 2 liegt, und eine Zusage von vor dem Update stuende beim
+    // Weltstart als unvollstaendig da.
+    const adressen = streamAdressenVon(szene, { ersteStufe: true }) || []
     const geteilt = adressen.filter(istGeteilteDatei)
     if (!geteilt.length) continue
     for (const u of adressen) {
@@ -579,7 +591,8 @@ function kreaturenDerKarte(urls) {
   if (!eigene.size) return []
   const raus = new Set()
   for (const szene of game.scenes ?? []) {
-    const zeigt = (streamAdressenVon(szene) || []).some(a => eigene.has(kennungVon(a)))
+    // Erste Ebene, aus demselben Grund wie in `geteilterIndex` (MO-163).
+    const zeigt = (streamAdressenVon(szene, { ersteStufe: true }) || []).some(a => eigene.has(kennungVon(a)))
     if (!zeigt) continue
     for (const u of kreaturAdressenVon(szene)) raus.add(u)
   }
@@ -662,7 +675,9 @@ async function kreaturenNachziehenJetzt(scene) {
   if (!streamEnabled()) return { geholt: 0, grund: "kein-streaming" }
   const adressen = kreaturAdressenVon(scene)
   if (!adressen.length) return { geholt: 0, grund: "keine-kreaturen" }
-  const szenenDateien = new Set((streamAdressenVon(scene) || []).map(a => kennungVon(a)).filter(Boolean))
+  // Erste Ebene, wie `kreaturenDerKarte`: eine Karte nur auf Ebene 2 bucht
+  // keine Kreatur dieser Szene (MO-163).
+  const szenenDateien = new Set((streamAdressenVon(scene, { ersteStufe: true }) || []).map(a => kennungVon(a)).filter(Boolean))
   const karten = alleKarten()
     .filter(e => (e.urls || []).some(u => szenenDateien.has(kennungVon(u))))
     .map(e => karteId(e.release, e.variant, e.karte))
@@ -1054,7 +1069,25 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
     permanent: zusage.inhalt?.permanent === true,
     seit: Date.now(),
   }
-  await schreib(alle)
+  if (!(await schreib(alle))) {
+    // DAS VERZEICHNIS STEHT NICHT IN DER WELT, ALSO IST NICHTS ZUGESAGT.
+    //
+    // Ohne den Eintrag kennt die naechste Sitzung die Karte nicht mehr: sie
+    // zeigt sie nicht als gehalten, gibt sie nie frei, und das Tor zaehlt
+    // Bytes, zu denen es keine Karte gibt. Also alles zuruecknehmen wie beim
+    // unvollstaendigen Holen: die Besitzvermerke dieser Karte im
+    // Gemeinschaftsvorrat, ihre Dateien, und die Zusage beim Tor (MO-163).
+    //
+    // GRENZE: Ist auch der Gemeinschaftsvorrat nicht schreibbar, stehen die
+    // frisch geholten geteilten Dateien dort nie unter dieser Karte, und
+    // `geteiltAustragen` findet nichts freizugeben. Sie bleiben gehalten,
+    // bis `verwaisteLoesen` sie beim naechsten Weltstart raeumt (Kalt-Review
+    // 55b427a0).
+    await geteiltAustragen([meineId])
+    await offlineFreigeben(liste)
+    await torFragen(kartenWeg(release, variant, karte) + "/release", "POST")
+    return { ok: false, grund: "nicht-gespeichert", ergebnis }
+  }
   return { ok: true, ergebnis, geteiltGeholt, geteiltFehlt }
 }
 
@@ -1066,7 +1099,14 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
  * Kunde saehe seine uebrigen Offline-Karten wieder abgelehnt, ohne dass er
  * etwas an ihnen getan haette.
  *
- * @returns {{freigegeben: number, bytes: number}}
+ * ERST SPEICHERN, DANN FREIGEBEN (MO-164). Scheitert das Speichern, bleibt
+ * alles, wie es war: der Vorrat fuehrt die Datei weiter, und sie bleibt
+ * gehalten. Andersherum stuende ein Eintrag fuer eine Datei, die nicht mehr
+ * gehalten ist, und die Karte saehe beim naechsten Weltstart beschaedigt aus.
+ * Scheitert erst das Freigeben, liegt eine Datei ohne Eintrag; die raeumt
+ * `verwaisteLoesen` beim Weltstart.
+ *
+ * @returns {{freigegeben: number, bytes: number, gespeichert: boolean}}
  */
 async function geteiltAustragen(kartenIds) {
   const weg = new Set(kartenIds)
@@ -1088,12 +1128,12 @@ async function geteiltAustragen(kartenIds) {
   // eigenen Kartenschluessel, und es bleibt, wie es war.
   const bleibt = new Set(Object.keys(vorrat).map(u => vorratsSchluessel(u)))
   const loesen = frei.filter(u => !bleibt.has(vorratsSchluessel(u)))
+  if (!(await schreibGeteilt(vorrat))) return { freigegeben: 0, bytes: 0, gespeichert: false }
   if (loesen.length) {
     try { await offlineFreigeben(loesen) }
     catch (err) { console.warn("Beneos Stream | geteilte Dateien nicht freigegeben", err) }
   }
-  await schreibGeteilt(vorrat)
-  return { freigegeben: frei.length, bytes }
+  return { freigegeben: frei.length, bytes, gespeichert: true }
 }
 
 /**
@@ -1104,15 +1144,21 @@ async function geteiltAustragen(kartenIds) {
  * freigegeben; ihm das zu verweigern, weil das Tor gerade nicht antwortet,
  * hiesse, sein Kontingent zu sperren statt es zu fuehren. Beim naechsten
  * Weltstart laeuft der Abgleich ohnehin.
+ *
+ * Das Verzeichnis dagegen MUSS gespeichert sein, bevor etwas freigegeben
+ * wird (MO-164). Sonst hielte die Welt eine Karte, deren Dateien nicht mehr
+ * gehalten sind, und der naechste Weltstart meldete einen Schaden, den
+ * niemand verursacht hat. Scheitert das Speichern, bleibt die Karte gehalten
+ * und beim Tor zugesagt; beides stimmt dann ueberein.
  */
 export async function karteLoesen(release, variant, karte) {
   const alle = lies()
   const id = karteId(release, variant, karte)
   const eintrag = alle[id]
   if (!eintrag) return { ok: false, grund: "nicht-zugesagt" }
-  await offlineFreigeben(eintrag.urls || [])
   delete alle[id]
-  await schreib(alle)
+  if (!(await schreib(alle))) return { ok: false, grund: "nicht-gespeichert" }
+  await offlineFreigeben(eintrag.urls || [])
   const geteilt = await geteiltAustragen([id])
   const beimTor = await torFragen(kartenWeg(release, variant, karte) + "/release", "POST")
   return { ok: true, beimTor: beimTor.ok, geteilt }
@@ -1165,17 +1211,22 @@ export async function releaseLoesen(release, variant) {
 
   if (!treffer.length) return { ok: true, geloest: 0, bytes: 0, beimTor: 0 }
 
+  for (const [id] of treffer) delete alle[id]
+  // Ein Schreibvorgang fuer alle: das Verzeichnis liegt in einer
+  // Welteinstellung, und je Karte zu schreiben hiesse, bei einem Release mit
+  // zwoelf Karten zwoelf Mal dieselbe Einstellung zu setzen.
+  //
+  // Und er steht VOR dem Freigeben, wie bei `karteLoesen` (MO-164). Scheitert
+  // er, bleibt jede Karte gehalten und zugesagt; der naechste Weltstart holt
+  // das Loesen ueber `zusagenOhneSzene` nach, sobald die Welt das Release
+  // nicht mehr kennt und eine Szene geladen ist.
+  if (!(await schreib(alle))) return { ok: false, grund: "nicht-gespeichert", geloest: 0, bytes: 0, beimTor: 0 }
   let bytes = 0
   for (const [id, e] of treffer) {
     try { await offlineFreigeben(e.urls || []) }
     catch (err) { console.warn("Beneos Stream | Bytes einer Karte nicht freigegeben", id, err) }
     bytes += Number(e.bytes) || 0
-    delete alle[id]
   }
-  // Ein Schreibvorgang fuer alle: das Verzeichnis liegt in einer
-  // Welteinstellung, und je Karte zu schreiben hiesse, bei einem Release mit
-  // zwoelf Karten zwoelf Mal dieselbe Einstellung zu setzen.
-  await schreib(alle)
   const geteilt = await geteiltAustragen(treffer.map(([id]) => id))
 
   let beimTor = 0
@@ -1248,7 +1299,9 @@ async function manifestVon(release, variant) {
  * Manifeste tragen das Feld erst nach ihrer Neuerzeugung.
  */
 export async function karteZuSzene(scene) {
-  const adressen = streamAdressenVon(scene)
+  // Nur die erste Ebene, wie vor MO-163: Platz, Release und geteilte Dateien
+  // einer Karte kommen aus der Liste von heute (Plan-Review B8).
+  const adressen = streamAdressenVon(scene, { ersteStufe: true })
   if (!adressen.length) return null
   const erste = zerlegeAdresse(adressen[0])
   if (!erste) return null
@@ -1912,6 +1965,11 @@ export async function schalteKarte(sceneId) {
     if (ergebnis.ok) {
       ui.notifications?.info(game.i18n.format("BENEOS.Stream.Offline.Released", { name: k.name })
         || `"${k.name}" is streamed again.`)
+    } else if (ergebnis.grund === "nicht-gespeichert") {
+      // Die Karte bleibt offline, und genau das soll der Spielleiter lesen
+      // (MO-164). Ohne Meldung saehe er einen Klick ohne Wirkung.
+      ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.ReleaseFailedNotSaved", { name: k.name })
+        || `"${k.name}" could not be removed from offline use: the world's list of offline maps could not be saved. The map stays available offline.`)
     }
   } else {
     ui.notifications?.info(game.i18n.format("BENEOS.Stream.Offline.Fetching1", { name: k.name })
@@ -1953,6 +2011,12 @@ export async function schalteKarte(sceneId) {
     } else if (ergebnis.ursache === "abgewiesen") {
       ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedDenied", { name: k.name })
         || `"${k.name}" was not kept: your account is not entitled to all of its files.`)
+    } else if (ergebnis.grund === "nicht-gespeichert") {
+      // Geholt war alles, nur das Verzeichnis der Welt nahm den Eintrag nicht
+      // an. Ein erneuter Versuch kann gelingen; "nicht vollstaendig geholt"
+      // waere der falsche Grund (MO-163).
+      ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedNotSaved", { name: k.name })
+        || `"${k.name}" was not kept: this world's list of offline maps could not be saved. Try again.`)
     } else {
       ui.notifications?.error(game.i18n.format("BENEOS.Stream.Offline.KeepFailed", { name: k.name })
         || `"${k.name}" could not be fetched completely and was not kept.`)
@@ -2020,12 +2084,16 @@ export async function szenenLoesen(szenen) {
   const vor = await szenenVorschau(szenen)
   const dran = vor.karten.filter(k => k.zugesagt)
   let geloest = 0
+  // Wie viele Karten bleiben, weil das Verzeichnis nicht gespeichert werden
+  // konnte. Der Ordnerdialog nennt sie (MO-164).
+  let nichtGespeichert = 0
   for (const k of dran) {
     const e = await karteLoesen(k.release, k.variant, k.karte)
     if (e.ok) { geloest++; await ziehKarteNach(k) }
+    else if (e.grund === "nicht-gespeichert") nichtGespeichert++
   }
   try { ui.scenes?.render(); ui.nav?.render() } catch (_) { }
-  return { gesamt: dran.length, geloest }
+  return { gesamt: dran.length, geloest, nichtGespeichert }
 }
 
 // ---- Die Berechtigungsuhr ---------------------------------------------
@@ -2107,7 +2175,7 @@ export function verfallsstand() {
  *
  * DIE GETEILTEN DATEIEN ZAEHLEN MIT, und ohne sie war diese Pruefung wertlos.
  * Bis zum 2026-09-01 sah sie nur `urls`, also die eigenen Dateien der Karte.
- * Die Szenenwache fragt daneben `alleImSpeicher(streamAdressenVon(szene))` und
+ * Die Szenenwache fragt daneben `alleImSpeicher(streamAdressenVon(szene, { ersteStufe: true }))` und
  * damit ueber ALLE Adressen der Szene. Gemessen im Pruefstand V14: die Pruefung
  * meldete zwei von zwei Dateien und damit "vollstaendig", die Wache fand drei
  * von fuenf fehlend und lehnte ab. Zwei Stellen, zwei Antworten, und der Kunde
@@ -2361,11 +2429,14 @@ export async function geteilteWaisen() {
   if (!tote.size) return { ...leer, geprueft: eintraege.length }
 
   const erg = await geteiltAustragen([...tote])
+  if (!erg.gespeichert) {
+    console.warn("Beneos Stream | Gemeinschaftsvorrat nicht speicherbar, tote Eintraege bleiben bis zum naechsten Weltstart")
+  }
   if (erg.freigegeben) {
     console.log(`Beneos Stream | Gemeinschaftsvorrat: ${erg.freigegeben} Datei(en) ohne zugesagte `
       + `Karte ausgetragen, ${Math.round(erg.bytes / 1048576)} MB wieder raeumbar`)
   }
-  return { geprueft: eintraege.length, tot: tote.size, freigegeben: erg.freigegeben, bytes: erg.bytes }
+  return { geprueft: eintraege.length, tot: tote.size, freigegeben: erg.freigegeben, bytes: erg.bytes, gespeichert: erg.gespeichert }
 }
 
 /**
@@ -2680,12 +2751,22 @@ export async function beimWeltstart({ berechtigt }) {
   if (berechtigt) await berechtigungGesehen()
 
   const frist = verfallsstand()
+  let verfallGescheitert = false
   if (frist.abgelaufen) {
     const v = await vorratVerfallen()
     // Zwei Saetze, weil sie zwei verschiedene Dinge melden. "verfallen: 0
     // Karten" liest sich wie ein Verfall und wuerde jede Fehlersuche in die
     // falsche Richtung schicken.
-    console.log(v.gefallen > 0
+    if (v.grund === "nicht-gespeichert") {
+      // Nichts ist gefallen, alles liegt noch. Die Pruefung laeuft also wie
+      // gewohnt weiter, und der Verfall kommt beim naechsten Weltstart wieder
+      // dran (MO-164). Diese Zeile ERSETZT die beiden unten: "nichts
+      // verfallen" stimmte hier nicht, denn `behalten` zaehlt dann auch die
+      // gemieteten Karten.
+      console.warn("Beneos Stream | Offline-Vorrat sollte verfallen, das Verzeichnis liess sich nicht speichern; "
+        + "nichts freigegeben, naechster Versuch beim naechsten Weltstart")
+      verfallGescheitert = true
+    } else console.log(v.gefallen > 0
       ? `Beneos Stream | Offline-Vorrat verfallen: ${v.gefallen} Karten, `
         + `${v.behalten} gekaufte behalten, `
         + `seit ${VERFALL_TAGE} Tagen keine gueltige Berechtigung`
@@ -2712,7 +2793,9 @@ export async function beimWeltstart({ berechtigt }) {
   // dem Klick. Der Melder bekommt sie fertig geliefert.
   const heilbar = await heilbarkeit(stand)
 
-  return { stand, heilbar, frist, vorrat, waisen, verwaist, luecken, verwaisteZusagen }
+  const bericht = { stand, heilbar, frist, vorrat, waisen, verwaist, luecken, verwaisteZusagen }
+  if (verfallGescheitert) bericht.verfallGescheitert = true
+  return bericht
 }
 
 // ---- Was der Kunde davon sieht ----------------------------------------
@@ -2925,14 +3008,27 @@ export async function vorratVerfallen() {
   const bleibt = {}
   const gefalleneIds = []
   let gefallen = 0
+  const fallen = []
   for (const e of liste) {
     const id = karteId(e.release, e.variant, e.karte)
     if (e.permanent === true) { bleibt[id] = e; continue }
-    try { await offlineFreigeben(e.urls || []) } catch (_) { /* weiter */ }
+    fallen.push(e)
     gefalleneIds.push(id)
+  }
+  // Erst speichern, dann freigeben (MO-164). Scheitert das Speichern, faellt
+  // nichts: die Karten bleiben gehalten, und der naechste Weltstart versucht
+  // den Verfall erneut. Sonst laege der Vorrat frei, das Verzeichnis hielte
+  // ihn weiter, und jeder Start meldete denselben Verfall noch einmal.
+  // Faellt nichts, weil alle Karten gekauft sind, gibt es nichts zu speichern:
+  // ein gescheitertes Schreiben des unveraenderten Verzeichnisses ist dann
+  // kein gescheiterter Verfall und meldet keinen.
+  if (fallen.length && !(await schreib(bleibt))) {
+    return { gefallen: 0, behalten: liste.length, geteilt: { freigegeben: 0, bytes: 0 }, grund: "nicht-gespeichert" }
+  }
+  for (const e of fallen) {
+    try { await offlineFreigeben(e.urls || []) } catch (_) { /* weiter */ }
     gefallen++
   }
-  await schreib(bleibt)
   // Die verfallenen Karten aus dem Gemeinschaftsvorrat austragen. Bleibt eine
   // gekaufte Karte, bleiben auch ihre Symbole; erst wenn keine Karte mehr auf
   // eine geteilte Datei zeigt, geht sie. Ohne diesen Schritt lagen 13,85 MB

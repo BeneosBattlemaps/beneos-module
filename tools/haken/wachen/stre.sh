@@ -272,10 +272,10 @@ fi
 # Pruefung; das gibt es auf stream-beta nicht, und der Kern gehoert nicht zu
 # dieser Domaene. Die Sammlung der Streamsaetze oben liest nur `scripts/`.
 #
-# GEGEN DEN INDEX, nicht gegen den Arbeitsbaum: `fahre_weich` legt die
-# vorgemerkte Fassung von `tools` und `lang` in eine Kopie und faehrt die
-# Pruefung dort. Eine halb vorgemerkte Sprachdatei wird also so geprueft, wie
-# sie committet wird.
+# GEGEN DEN INDEX, nicht gegen den Arbeitsbaum: seit MO-136 faehrt der Kern
+# jeden Satz in einer Kopie des ganzen Index, `fahre_weich` also auch. Eine
+# halb vorgemerkte Sprachdatei wird so geprueft, wie sie committet wird. Das
+# `lang` hinter dem Namen ist nur noch Doku (pre-commit, vor fahre_weich).
 #
 # DIE ROT-ZEILEN ZUERST. Das Ende der Ausgabe ist das TAP von node:test ohne
 # einen Dateinamen. Die Pruefung schreibt vorher je Abweichung eine Zeile
@@ -302,6 +302,8 @@ fi
 # Laeufer selbst faehrt der Haken nicht, sie brauchen Minuten.
 #
 # Seit MO-086 fragt jeder der zwei Saetze einzeln nach seiner Lesemenge.
+# Seit MO-166 gilt fuer beide die Tabelle AUSLOESER in tools/haken/lesemenge.mjs;
+# die Pfade hier wirken nur ohne Lesemenge.
 if waehle "tools/lib/kindlauf.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then
   meld "pre-commit: Lesemenge des Sabotagelaeufers vorgemerkt, kindlauf laeuft mit"
@@ -420,8 +422,10 @@ fi
 # Seit MO-125 liest der Satz die Rotformen aus tools/lib/kindlauf.mjs und
 # tools/bench-sabotagen.mjs (mit dessen Importen tools/lib/ersetze.mjs und,
 # seit stre-T-880, tools/lib/bankkopf.mjs). In der
-# Lesemenge ist er unbestimmt, also waehlt nur diese Zeile. Eine Strukturprobe
+# Lesemenge ist er unbestimmt. Eine Strukturprobe
 # in vorhaken.test haelt fest, dass jede Datei seiner Importhuelle hier steht.
+# Seit MO-166 laeuft er im Commit nie (Tabelle AUSLOESER in
+# tools/haken/lesemenge.mjs); die Pfade hier wirken nur ohne Lesemenge.
 if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/bench-sabotagen.mjs
 then
   meld "pre-commit: Vorhaken oder seine Benches vorgemerkt, sein Satz laeuft mit"
@@ -469,7 +473,9 @@ fi
 # Austritt 2 heisst nicht messbar (kein git oder sh, oder cf5ddc5 fehlt im
 # Klon, etwa einem flachen) und sperrt nicht. Rund 15 s, deshalb nur bei
 # Beruehrung, auch der Pruefhilfe, aus der er importiert. Seine Sabotagen:
-# `tools/stream-sabotagen.mjs --satz wachen`.
+# `tools/stream-sabotagen.mjs --satz wachen`. Seit MO-166 waehlt ihn die
+# Tabelle AUSLOESER in tools/haken/lesemenge.mjs; die Pfade hier wirken nur
+# ohne Lesemenge.
 if waehle "tools/haken/wachen.test.mjs" tools/haken/pre-commit tools/haken/wachen tools/haken/wachen.test.mjs tools/lib/foundry-attrappe.mjs
 then
   meld "pre-commit: Kern oder Wachendatei vorgemerkt, der Satz der Teilung laeuft mit"
@@ -480,7 +486,8 @@ fi
 # lesemenge.mjs und lesespur.mjs in einem Wegwerf-Repo: Zwei-Werte-Probe der
 # Auswahl, Wachstum, neuer Satz, beide Sperrklinken, Gegenprobe der Spur, und
 # die G10-Sperre im commit-msg-Haken. Austritt 2 heisst, das G10-Werkzeug aus
-# dem Hub fehlt auf diesem Rechner. Gemessen 26 s, deshalb nach Lesemenge.
+# dem Hub fehlt auf diesem Rechner. Gemessen 77 s im Haken; seit MO-166 laeuft
+# er im Commit nie (Tabelle AUSLOESER in tools/haken/lesemenge.mjs).
 if waehle "tools/haken/lesemenge.test.mjs"; then
   spur_node "tools/haken/lesemenge.test.mjs" "lesemenge.test.mjs"
 fi

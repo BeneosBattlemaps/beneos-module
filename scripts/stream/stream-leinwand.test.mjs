@@ -392,6 +392,66 @@ console.log("Szenenwache und Offline-Zusage: Altwelt wie heute, schluesselfrei e
   gleich("oertlich: haengt nicht am Tor", hasStreamedContent(oertlich), false)
 }
 
+console.log("MO-163: alle Ebenen einer V14-Szene")
+{
+  // MO-107 #7. Foundry 14 fuehrt die Ebenen als Collection, `firstLevel` ist
+  // nur die zuerst angelegte. Gestreamtes auf einer weiteren Ebene muss die
+  // Wache sehen; `adressen[0]` bleibt der Hintergrund von `firstLevel` (orch
+  // 15.12., Entscheid 1), und mit `ersteStufe` bleibt die Liste die von heute.
+  // Die Gegenwerte stehen in den Proben ihres Falls.
+  const A = mitVon({ release: "beneos_bm_0113", variant: "4k", pfad: "erdgeschoss.webp" })
+  const B = mitVon({ release: "beneos_bm_0113", variant: "4k", pfad: "obergeschoss.webp" })
+  const ebene = (id, src) => ({ id, background: { src }, foreground: { src: null } })
+  const lokal = (id) => ebene(id, `worlds/x/${id}.webp`)
+  const v14 = (stufen, initial = stufen[0]) => {
+    const levels = new Map(stufen.map((s) => [s.id, s]))
+    levels.sorted = [...stufen]
+    return { firstLevel: stufen[0], initialLevel: initial, levels, tiles: [], notes: [], _source: {} }
+  }
+  const hinten = v14([lokal("L1"), ebene("L2", B)])
+  const vorn = v14([ebene("L1", A), lokal("L2")])
+  const still = v14([lokal("L1")])
+  const zwei = v14([ebene("L1", A), ebene("L2", B)])
+  const haupt = v14([ebene("L1", A), ebene("L2", B)])
+  haupt.initialLevel = haupt.levels.get("L2")
+  const alt = { levels: [ebene("L1", A)], tiles: [], notes: [], _source: {} }
+  gleich("(f) Gestreamtes nur auf der zweiten Ebene: haengt am Tor (erste Ebene: ja, alles oertlich: nein)",
+    [hasStreamedContent(hinten), hasStreamedContent(vorn), hasStreamedContent(still)], [true, true, false])
+  gleich("(g) die Adressliste enthaelt die zweite Ebene (alles oertlich: leer, Array-Form levels = [stufe] weiter gelesen)",
+    [streamAdressenVon(hinten), streamAdressenVon(still), streamAdressenVon(alt)], [[B], [], [A]])
+  gleich("(h) initialLevel ungleich firstLevel: firstLevel vorn, die Hauptebene dahinter",
+    streamAdressenVon(haupt), [A, B])
+  gleich("(l) ersteStufe: nur die heutige erste Stufe, wie an 692f5d24",
+    [streamAdressenVon(hinten, { ersteStufe: true }), hasStreamedContent(hinten, { ersteStufe: true }), streamAdressenVon(zwei, { ersteStufe: true })],
+    [[], false, [A]])
+  // (n) Die Szenenwache selbst, woertlich aus stream-online.mjs geschnitten.
+  // Nur die zwei Laufzeitimporte werden zu Attrappen; `alleImSpeicher` haelt
+  // die Regel des Speichers (leere Liste: false, stream-fetch.mjs). Die Wache
+  // verlangt ohne Netz die Liste von heute, also nur die erste Ebene (B9).
+  const { readFileSync } = await import("node:fs")
+  const QUELLE = readFileSync(new URL("./stream-online.mjs", import.meta.url), "utf8")
+  let wache = QUELLE.slice(QUELLE.indexOf("function installSceneGuard() {"), QUELLE.indexOf("function installKlangWache() {"))
+  const ersetzt = []
+  for (const [vorher, nachher] of [['await import("./stream-fetch.mjs")', "await __fetchModul()"], ['await import("./stream-hinweis.mjs")', "await __hinweisModul()"]]) {
+    ersetzt.push(wache.split(vorher).length - 1)
+    wache = wache.replace(vorher, nachher)
+  }
+  const fahreWache = (sz, gespeichert) => {
+    const Scene = function () {}
+    Scene.prototype.view = async function () { return "gezeichnet" }
+    new Function("foundry", "streamEnabled", "isOffline", "hasStreamedContent", "streamAdressenVon", "ui", "__fetchModul", "__hinweisModul",
+      `${wache}\ninstallSceneGuard()`)(
+      { documents: { Scene } }, () => true, () => true, hasStreamedContent, streamAdressenVon, { notifications: { warn() {} } },
+      async () => ({ alleImSpeicher: async (liste) => liste.length > 0 && liste.every((u) => gespeichert.has(u)) }),
+      async () => ({ hinweisText: (_k, _d, v) => v }))
+    return Scene.prototype.view.call(sz).then((r) => (r === "gezeichnet" ? r : "abgelehnt"))
+  }
+  const einzeln = v14([ebene("L1", A)])
+  gleich("(n) ohne Netz: erste Ebene gespeichert, Bild einer weiteren nicht: die Szene oeffnet wie an 692f5d24 (Gegenwerte: ungespeichert abgelehnt, gespeichert gezeichnet, nur weitere Ebene gestreamt gezeichnet)",
+    [ersetzt, await fahreWache(zwei, new Set([A])), await fahreWache(hinten, new Set()), await fahreWache(einzeln, new Set()), await fahreWache(einzeln, new Set([A]))],
+    [[1, 1], "gezeichnet", "gezeichnet", "abgelehnt", "gezeichnet"])
+}
+
 console.log("Offline-Sperre: schluesselfrei wird gesperrt wie die Toradresse")
 {
   gleich("online: nichts gesperrt", offlineGesperrt(OHNE), false)
@@ -824,7 +884,7 @@ console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
  * Von Hand nachgezogen, siehe Kopf. Weicht die gezaehlte Zahl ab, ist der Lauf
  * mittendrin gestorben oder ein Block ist still weggefallen.
  */
-const ERWARTET = 236
+const ERWARTET = 241
 if (aussagen !== ERWARTET) {
   console.log(`ROT  erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)

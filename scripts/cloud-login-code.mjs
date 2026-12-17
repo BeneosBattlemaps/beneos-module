@@ -69,16 +69,62 @@ export function htmlSicher(text) {
 }
 
 /**
+ * tick-T-151: der Fehlercode, mit dem foundry-otp-verify.php eine Adresse
+ * ablehnt, die nicht die eigene des Kontos ist (cloud-server tick-T-139 und
+ * T-152). Der Server hat dann schon einen Modulcode an die Kontoadresse
+ * geschickt; die Antwort nennt diese Adresse nicht, der Kunde tippt sie.
+ */
+export const KONTOADRESSE_CODE = "patreon-email-mismatch"
+
+/**
  * Was nach dem Pruefen geschieht: "http" (Fehler schon gemeldet), "zurueck"
  * (Adresse pruefen, zum Formular), "still" (Rueckfrage geschlossen),
- * "anmelden" oder "ungueltig".
+ * "anmelden", "kontoadresse" (Schritt Kontoadresse und Code) oder "ungueltig".
  */
 export function ausgangNachPruefung(daten, wahl) {
   if (daten?.result === "http") return "http"
   if (wahl === "check") return "zurueck"
   if (daten?.result === "new_account" && wahl !== "create") return "still"
   if (daten?.result === "OK") return "anmelden"
+  if (daten?.result === "error" && daten?.code === KONTOADRESSE_CODE) return "kontoadresse"
   return "ungueltig"
+}
+
+/**
+ * tick-T-151: wie oft der Schritt "Kontoadresse und Code" hoechstens offen
+ * ist. Einmal, und nach einer zweiten Ablehnung derselben Art einmal neu
+ * (Entscheid orch-tick-1, 15.12.2026); danach SignInFailed.
+ */
+export const KONTOSCHRITT_RUNDEN = 2
+
+/**
+ * tick-T-151: der Schritt nach einer Ablehnung mit KONTOADRESSE_CODE.
+ * `frage(runde)` liefert { email, code } oder null (geschlossen; ein leeres
+ * Feld fragt in derselben Runde erneut),
+ * `pruefe(email, code, kennung)` ist ein Pruefruf wie pruefenMitRueckfrage.
+ * Hier wird nie ein Code angefordert: eine neue Anforderung fuer die
+ * Kontoadresse ersetzte den Code, den der Server gerade geschickt hat.
+ *
+ * @returns {Promise<{status:'geprueft'|'geschlossen'|'erschoepft', daten?: object, kennung: string, wahl?: string|null, email?: string}>}
+ */
+export async function anmeldenMitKontoadresse(pruefe, frage, kennung) {
+  let k = kennung
+  for (let runde = 0; runde < KONTOSCHRITT_RUNDEN; runde++) {
+    // Ein Absenden mit leerem Feld fragt erneut; nur Schliessen beendet den Schritt,
+    // denn ein Neuanfang forderte einen Code an und ersetzte den Kontocode.
+    let email = ""
+    let code = ""
+    while (!email || !code) {
+      const eingabe = await frage(runde)
+      if (!eingabe) return { status: "geschlossen", kennung: k }
+      email = String(eingabe.email ?? "").trim()
+      code = String(eingabe.code ?? "").trim()
+    }
+    const r = await pruefe(email, code, k)
+    k = r.kennung
+    if (ausgangNachPruefung(r.daten, r.wahl) !== "kontoadresse") return { status: "geprueft", ...r, email }
+  }
+  return { status: "erschoepft", kennung: k }
 }
 
 /**

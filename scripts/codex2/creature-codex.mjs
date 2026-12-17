@@ -502,9 +502,18 @@ export async function buildCreatureDetailCtx({ tokenKey, activeTab, activeTactic
  *  pre-1.4 migrated docs. */
 function _collectAbilities(actor, data, resolveItem = null) {
   const out = [];
-  const cacheKarten = new Set();
+  // Card of a spell copy -> id of the item whose activity cast it (null if unreadable).
+  const senderVon = new Map();
+  // Chips of hidden copies, handed to their caster after the loop. The dnd5e sheet shows
+  // such a copy's save at the caster's cast activity (dnd5e 5.3.3, dnd5e.mjs:15641-15649,
+  // 56484-56486), so the codex shows it on the caster's card. The copy gets no card.
+  const verborgen = [];
   for (const item of actor.items ?? []) {
-    if (_istVerborgenerCache(item)) continue;
+    if (_istVerborgenerCache(item)) {
+      const sender = _senderDerKopie(item);
+      if (sender && item.system?.linkedActivity) verborgen.push({ sender, pills: buildHeaderPills(item, actor) });
+      continue;
+    }
     const sys = item.system ?? {};
     // dnd5e 5.x stores activation either on system.activation or on the
     // first entry of system.activities (Map or plain object — handle both).
@@ -538,23 +547,74 @@ function _collectAbilities(actor, data, resolveItem = null) {
       isPassive:   filterKey === "passive",
     };
     out.push(karte);
-    if (item.flags?.dnd5e?.cachedFor) cacheKarten.add(karte);
+    if (item.flags?.dnd5e?.cachedFor) senderVon.set(karte, _senderDerKopie(item));
   }
   // A spell copy made by a cast activity only gets a card when no visible card
   // of the same name exists: the feat that casts it (Misty Step), a real spell
   // (Shield) or an earlier copy (Fear cast by two activities). Cards that do
   // not come from a copy are never dropped. Letters of every script count, so
   // translated names stay apart; a copy without a usable name is never merged.
+  // The card that stays takes over the chips of the dropped copy (_chipsUebernehmen),
+  // but only when it belongs to the same caster: the item that cast the copy, or another
+  // copy cast by that item. A real Fireball (DC from spellcasting) must not show the
+  // DC of a Necklace of Fireballs copy as if it were its own.
   const norm = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const vergeben = new Set(out.filter((k) => !cacheKarten.has(k)).map((k) => norm(k.name)).filter(Boolean));
-  return out.filter((k) => {
-    if (!cacheKarten.has(k)) return true;
+  const vergeben = new Map();
+  // Cards that are not copies, by item id: the target is chosen by the caster's id,
+  // because the first card of a name may be another item (a real Slow before the feat).
+  const karteVon = new Map();
+  for (const k of out) {
+    if (senderVon.has(k)) continue;
+    karteVon.set(k.id, k);
+    const name = norm(k.name);
+    if (name && !vergeben.has(name)) vergeben.set(name, k);
+  }
+  const karten = out.filter((k) => {
+    if (!senderVon.has(k)) return true;
     const name = norm(k.name);
     if (!name) return true;
-    if (vergeben.has(name)) return false;
-    vergeben.add(name);
+    const bleibt = vergeben.get(name);
+    if (bleibt) {
+      const sender = senderVon.get(k);
+      const eigen = sender ? karteVon.get(sender) : null;
+      const ziel = (eigen && norm(eigen.name) === name) ? eigen
+                 : (sender && senderVon.get(bleibt) === sender) ? bleibt : null;
+      if (ziel) _chipsUebernehmen(ziel, k);
+      return false;
+    }
+    vergeben.set(name, k);
     return true;
   });
+  for (const v of verborgen) {
+    const karte = karteVon.get(v.sender);
+    if (karte) _chipsUebernehmen(karte, v);
+  }
+  return karten;
+}
+
+/** Adds the chips of a dropped spell copy to the card that stays in its place
+ *  (MO-153 Weg 3, clou-T-927a). The feat that casts Slow carries "Recharge 5-6";
+ *  the save DC sits only on the copy, so without this the codex lost it. The
+ *  staying card keeps its own chips first; a label it already shows is not
+ *  added again. Called only when the staying card has the same caster as the copy,
+ *  and for a copy hidden by _istVerborgenerCache with its caster's card (the copy
+ *  itself still gets no card, MO-153 Weg C). */
+function _chipsUebernehmen(karte, kopie) {
+  const da = new Set((karte.pills ?? []).map((p) => p?.label));
+  const dazu = [];
+  for (const p of kopie.pills ?? []) {
+    if (!p?.label || da.has(p.label)) continue;
+    da.add(p.label);
+    dazu.push(p);
+  }
+  if (dazu.length) karte.pills = [...(karte.pills ?? []), ...dazu];
+}
+
+/** Id of the item whose cast activity made this spell copy. dnd5e 5.x writes
+ *  flags.dnd5e.cachedFor as a relative uuid ".Item.<itemId>.Activity.<activityId>".
+ *  Null when the flag has another shape; such a copy then hands over no chips. */
+function _senderDerKopie(item) {
+  return /\.Item\.([^.]+)\.Activity\./.exec(String(item?.flags?.dnd5e?.cachedFor ?? ""))?.[1] ?? null;
 }
 
 /** True for a dnd5e 5.x spell copy (flags.dnd5e.cachedFor) whose cast activity
