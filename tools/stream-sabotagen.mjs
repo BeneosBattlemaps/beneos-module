@@ -509,6 +509,39 @@ const SABOTAGEN = [
   // Kalt-Review stre-T-056, B2: der Abgleich laeuft ueber die gespeicherte Eintrags-sha.
   { satz: "zusage", ziel: ["Loesen von A laesst die gemeinsame Datei fuer B gehalten","B bleibt offline gehalten"], ersetze: [[OFFLINE, ".map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha))", ".map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },
   { satz: "zusage", ziel: ["Gegenwert: nach dem Loesen auch von B ist die Datei nicht mehr gehalten"], ersetze: [[OFFLINE, "frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha))", "frei.map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },
+  // stre-T-056 Teil D: in einer Download-Welt kein Offline-Vorrat (D1 bis D8).
+  // D1 die Wache in karteZusagen fehlt.
+  { satz: "zusage", ziel: ["Download-Welt: das Tor wird nicht gefragt","Download-Welt: grund download-welt","Download-Welt: kein Eintrag, nichts geholt, nichts gehalten"], ersetze: [[OFFLINE, "  if (offlineVorratAus()) return { ok: false, grund: \"download-welt\" }\n", "\n"]] },
+  // D1g Gegenwert: die Wache greift auch in der Stream-Welt.
+  { satz: "zusage", ziel: ["Gegenwert Stream-Welt: das Tor wird gefragt und die Zusage gelingt"], ersetze: [[OFFLINE, "  if (offlineVorratAus()) return { ok: false, grund: \"download-welt\" }\n", "  if (true) return { ok: false, grund: \"download-welt\" }\n"]] },
+  // D2 die Wache steht hinter der Buchung am Tor.
+  { satz: "zusage", ziel: ["Download-Welt: das Tor wird nicht gefragt"], ersetze: [[OFFLINE, "  if (offlineVorratAus()) return { ok: false, grund: \"download-welt\" }\n", "\n"], [OFFLINE, "  const zusage = await torFragen(kartenWeg(release, variant, karte), \"POST\")\n", "  const zusage = await torFragen(kartenWeg(release, variant, karte), \"POST\")\n  if (offlineVorratAus()) return { ok: false, grund: \"download-welt\" }\n"]] },
+  // D3 die Wache in offlineHalten fehlt.
+  { satz: "offline-kreatur", ziel: ["Download-Welt: Nachziehen ruft 0 Dateien ab","Download-Welt: der Iltis bleibt ungehalten, offlineHalten meldet downloadWelt"], ersetze: [[FETCH, "  if (offlineVorratAus()) {\n    ergebnis.downloadWelt = true\n", "  if (false) {\n    ergebnis.downloadWelt = true\n"]] },
+  // D3g Gegenwert: die Wache in offlineHalten greift auch in der Stream-Welt.
+  { satz: "offline-kreatur", ziel: ["Gegenwert Stream-Welt: Nachziehen holt den Iltis"], ersetze: [[FETCH, "  if (offlineVorratAus()) {\n    ergebnis.downloadWelt = true\n", "  if (true) {\n    ergebnis.downloadWelt = true\n"]] },
+  // D4 der Zweig in schalteKarte fehlt: erst "Fetching", dann nichts.
+  { satz: "offline-kreatur", ziel: ["Download-Welt: Rueckruf zeigt den Hinweis DownloadWorld und kein Fetching"], ersetze: [[OFFLINE, "  } else if (offlineVorratAus()) {\n", "  } else if (false) {\n"]] },
+  // D4g Gegenwert: der Zweig greift auch in der Stream-Welt.
+  { satz: "offline-kreatur", ziel: ["Gegenwert Stream-Welt: derselbe Rueckruf zeigt Fetching"], ersetze: [[OFFLINE, "  } else if (offlineVorratAus()) {\n", "  } else if (true) {\n"]] },
+  // D4+D1 beide Wachen auf dem Menueweg fehlen: das Tor wird gefragt.
+  { satz: "offline-kreatur", ziel: ["Download-Welt: grund download-welt, das Tor wird nicht gefragt"], ersetze: [[OFFLINE, "  } else if (offlineVorratAus()) {\n", "  } else if (false) {\n"], [OFFLINE, "  if (offlineVorratAus()) return { ok: false, grund: \"download-welt\" }\n", "\n"]] },
+  // D5 der fruehe Ausgang in ordnerDialog fehlt.
+  { satz: "offline-kreatur", ziel: ["Download-Welt: genau der Hinweis DownloadWorld als Warnung","Download-Welt: es oeffnet sich kein Dialog"], ersetze: [[SZENENUI, "  if (offlineVorratAus()) {\n    ui.notifications?.warn(", "  if (false) {\n    ui.notifications?.warn("]] },
+  // D5g Gegenwert: der fruehe Ausgang greift auch in der Stream-Welt.
+  { satz: "offline-kreatur", ziel: ["Gegenwert Stream-Welt: kein Hinweis DownloadWorld, der Weg geht in die Vorschau"], ersetze: [[SZENENUI, "  if (offlineVorratAus()) {\n    ui.notifications?.warn(", "  if (true) {\n    ui.notifications?.warn("]] },
+  // D6 der fruehe Ausgang in beimWeltstart fehlt.
+  { satz: "zusage", ziel: ["Weltstart in der Download-Welt: uebersprungen download-welt","Weltstart in der Download-Welt: kein Abruf, die Zusage bleibt"], ersetze: [[OFFLINE, "  if (offlineVorratAus()) {\n    console.log(`Beneos Stream | Offline-Vorrat: Download-Betrieb", "  if (false) {\n    console.log(`Beneos Stream | Offline-Vorrat: Download-Betrieb"]] },
+  // D6g Gegenwert: der fruehe Ausgang greift auch in der Stream-Welt.
+  { satz: "zusage", ziel: ["Gegenwert Stream-Welt: der Weltstart meldet die fehlende Karte"], ersetze: [[OFFLINE, "  if (offlineVorratAus()) {\n    console.log(`Beneos Stream | Offline-Vorrat: Download-Betrieb", "  if (true) {\n    console.log(`Beneos Stream | Offline-Vorrat: Download-Betrieb"]] },
+  // D7 die Quelle selbst luegt: offlineVorratAus meldet nie Download, alle Wachen fallen zugleich.
+  { satz: "zusage", ziel: ["Download-Welt: das Tor wird nicht gefragt","Download-Welt: grund download-welt","Weltstart in der Download-Welt: uebersprungen download-welt"], ersetze: [[SETTINGS, "export function offlineVorratAus() {\n  return downloadMode()\n", "export function offlineVorratAus() {\n  return false\n"]] },
+  { satz: "offline-kreatur", ziel: ["Download-Welt: Nachziehen ruft 0 Dateien ab","Download-Welt: Rueckruf zeigt den Hinweis DownloadWorld und kein Fetching"], ersetze: [[SETTINGS, "export function offlineVorratAus() {\n  return downloadMode()\n", "export function offlineVorratAus() {\n  return false\n"]] },
+  // D8 das Menue zeigt in der Download-Welt den roten Kontingent-Eintrag statt "Keep offline".
+  { satz: "offline-kreatur", ziel: ["Download-Welt: Keep offline sichtbar, kein roter Eintrag"], ersetze: [[SZENENUI, "grundBedingung(li) && (offlineVorratAus() || zustandVon(li)?.passt !== false)", "grundBedingung(li) && zustandVon(li)?.passt !== false"]] },
+  { satz: "offline-kreatur", ziel: ["Download-Welt: Keep offline sichtbar, kein roter Eintrag"], ersetze: [[SZENENUI, "grundBedingung(li) && !offlineVorratAus() && zustandVon(li)?.passt === false", "grundBedingung(li) && zustandVon(li)?.passt === false"]] },
+  // D8g Gegenwert: der rote Eintrag faellt auch in der Stream-Welt weg.
+  { satz: "offline-kreatur", ziel: ["Gegenwert Stream-Welt: die zu grosse Karte bekommt den roten Eintrag"], ersetze: [[SZENENUI, "grundBedingung(li) && !offlineVorratAus() && zustandVon(li)?.passt === false", "false"]] },
   { satz: "geteilt", ziel: ["ein geteilter Dreiklang wird nicht zweimal umgerechnet"], ersetze: [[FETCH, "  if (t.raum === \"geteilt\") return null\n", "\n"]] },
   { satz: "geteilt", ziel: ["eine Szenendatei mit bekannter Pruefsumme ist nicht geteilt","und behaelt bei AN ihren Kartenschluessel"], ersetze: [[FETCH, "  if (!istGeteilteDatei(url)) return null\n", "\n"]] },
   { satz: "geteilt", ziel: ["ohne bekannte Pruefsumme: kein Dreiklang, auch bei AN","ohne bekannte Pruefsumme: der Kartenschluessel, auch bei AN"], ersetze: [[FETCH, "  const sha = shaZuAdresse.get(ohneAbfrage(url))\n  if (!sha) return null", "  const sha = shaZuAdresse.get(ohneAbfrage(url)) || \"0\".repeat(64)\n  if (!sha) return null"]] },
@@ -4109,6 +4142,8 @@ const EIGENPROBEN = {
       "Determinismus von assetUrl. Bewacht ist der Gegenwert \"anderer Traeger, andere Adresse\"; eine Sabotage, die bei gleicher Eingabe anders baut, braeuchte Zustand oder Zufall im Bauer, den es nicht gibt.",
   },
   "offline-kreatur": {
+    "Vorbedingung: der Zustand von s4 ist bekannt und passt nicht":
+      "Vorbedingung des Menue-Aufbaus (stre-T-056 Teil D): sie stellt fest, dass die Karte s4 im Pruefstand zu gross ist, sonst saehe auch die Stream-Welt keinen roten Eintrag. Bewacht sind die Menueproben ueber D8 und deren Gegenwert.",
     "ihre Kontingentsumme ist die der Karte":
       "Gegenwert der Zwei-Werte-Probe (stre-T-844): eine Karte ohne Toradressen-Kreatur, ihre Kontingentsumme ist die reine Kartengroesse. Eine Sabotage, die Kreaturbytes in die Summe nimmt, aendert sie nicht, weil es keine gibt; genau das ist die Aussage. Bewacht ist die Seite mit Kreaturen, \"die Kontingentsumme bleibt die der Karte\".",
     "das oertliche Token-Bild wird nie abgerufen":

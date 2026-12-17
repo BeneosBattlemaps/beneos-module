@@ -20,7 +20,7 @@
  * to the gate cut, video running, 59 frames per second.
  */
 
-import { assetUrl, budgetFor, downloadMode, GETEILT_RAUM, geteilteAdresse, istGeteilteDatei, localCacheEnabled, maxConcurrent, MODULE_ID, SETTING, streamEnabled, streamHost, streamMode, zerlegeAdresse } from "./stream-settings.mjs"
+import { assetUrl, budgetFor, downloadMode, GETEILT_RAUM, geteilteAdresse, istGeteilteDatei, localCacheEnabled, maxConcurrent, MODULE_ID, offlineVorratAus, SETTING, streamEnabled, streamHost, streamMode, zerlegeAdresse } from "./stream-settings.mjs"
 import { ohneSchluessel, ohneSchluesselImText, reportFailure, reportedSoFar } from "./stream-report.mjs"
 import { isOffline, noteResult } from "./stream-online.mjs"
 import { meldeAusfall, merkeVideoToast } from "./stream-hinweis.mjs"
@@ -2819,6 +2819,16 @@ export async function offlineHalten(urls, onProgress) {
   const ergebnis = { gehalten: 0, geholt: 0, fehlgeschlagen: 0, bytes: 0, deckelErreicht: false, gruende: {}, jeDatei: {} }
   const zaehlGrund = (g) => { const k = g || "unbekannt"; ergebnis.gruende[k] = (ergebnis.gruende[k] || 0) + 1 }
   if (!liste.length) return ergebnis
+  // Das Netz unter allem, was Dateien haelt: Kreaturen nachziehen, Heilen beim
+  // Weltstart und im Fenster, die API. In einer Download-Welt liest der Abruf
+  // nicht aus dem Speicher (`measuring`), Gehaltenes wuerde nie gelesen
+  // (stre-T-056 Teil D). Still, nur eine Zeile: diese Wege startet niemand
+  // bewusst, der sichtbare Hinweis steht bei der Zusage.
+  if (offlineVorratAus()) {
+    ergebnis.downloadWelt = true
+    console.log(`Beneos Stream | ${liste.length} Datei(en) nicht offline gehalten: Download-Betrieb`)
+    return ergebnis
+  }
   // `speicherAus` sagt, dass DIESER Aufruf nichts halten konnte. Ohne das Feld
   // sieht das Ergebnis voller Nullen aus wie Erfolg. Der modulweite Vermerk aus
   // `speicherAusfallStand()` taugt dafuer nicht: ihn setzt jeder gescheiterte

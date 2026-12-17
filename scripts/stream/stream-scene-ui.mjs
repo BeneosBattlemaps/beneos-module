@@ -24,11 +24,11 @@
  * also wird sie bei jedem Zeichnen neu gesetzt.
  */
 
-import { streamEnabled } from "./stream-settings.mjs"
+import { streamEnabled, offlineVorratAus } from "./stream-settings.mjs"
 import { zahlform } from "../zahlform.mjs"
 import {
   zustandAusCache, schalteKarte, warmeZustaende, ordnerNochKalt,
-  szenenVorschau, szenenZusagen, szenenLoesen, szenenImOrdner,
+  szenenVorschau, szenenZusagen, szenenLoesen, szenenImOrdner, DOWNLOAD_WELT_TEXT,
 } from "./stream-offline.mjs"
 
 const KLASSE = "beneos-offline-held"
@@ -262,6 +262,13 @@ const BESTAETIGUNG = ["dialog", "app", "window-app", "beneos-cloud-app", "beneos
  * oder ob er umplanen muss.
  */
 async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
+  // In einer Download-Welt gibt es keinen Vorrat (stre-T-056 Teil D). Der
+  // Hinweis kommt VOR der Vorschau: sonst saehe der Spielleiter erst MB-Zahlen
+  // und einen Ja-Knopf und danach "0 of n". Deckt Ordner und Release-Kachel.
+  if (offlineVorratAus()) {
+    ui.notifications?.warn(localize("BENEOS.Stream.Offline.DownloadWorld", DOWNLOAD_WELT_TEXT))
+    return
+  }
   // Der Bestaetigungsdialog nimmt dem Inhalt jeden Abstand; Grund, Abstand und
   // Listenstil kommen nur aus diesem Stil, also vor dem Oeffnen einhaengen.
   ensureStyle()
@@ -435,14 +442,17 @@ export function installStreamSceneUi() {
     // rot und untaetig, statt zu fehlen. Ein fehlender Eintrag sieht aus wie
     // ein Defekt; ein roter erklaert sich. Dasselbe Muster benutzt das Modul
     // schon fuer die Static-Umschaltung ohne Standbild.
+    // In einer Download-Welt zaehlt das Kontingent nicht: dort steht der
+    // gewoehnliche Eintrag, und sein Rueckruf sagt, warum nichts geht
+    // (stre-T-056 Teil D). Der rote Eintrag naennte den falschen Grund.
     const grundBedingung = halten.condition
-    halten.condition = li => grundBedingung(li) && zustandVon(li)?.passt !== false
+    halten.condition = li => grundBedingung(li) && (offlineVorratAus() || zustandVon(li)?.passt !== false)
     const zuGross = {
       name: localize("BENEOS.Stream.Offline.Keep", "Keep offline"),
       label: localize("BENEOS.Stream.Offline.Keep", "Keep offline"),
       icon: "",
       classes: "beneos-offline-voll",
-      condition: li => grundBedingung(li) && zustandVon(li)?.passt === false,
+      condition: li => grundBedingung(li) && !offlineVorratAus() && zustandVon(li)?.passt === false,
       callback: li => {
         const z = zustandVon(li)
         const mb = n => Math.round((n || 0) / 1048576)

@@ -13,7 +13,7 @@
  *
  * Aufruf: node scripts/stream/stream-offline-kreatur.test.mjs
  */
-import { pruefstand, installiereFoundry, netz, nimmAbrufe } from "../../tools/lib/foundry-attrappe.mjs"
+import { pruefstand, installiereFoundry, netz, nimmAbrufe, meldungen, haken } from "../../tools/lib/foundry-attrappe.mjs"
 
 const { gleich, abschnitt, ende } = pruefstand("stream-offline-kreatur, Kreaturen einer Karte offline")
 
@@ -320,6 +320,130 @@ abschnitt("Nachziehen nimmt einen Fehlvermerk zurueck")
   await versuche(() => kreaturenNachziehen(S1))
   gleich("der Dachs liegt wieder", await istGehalten("dachs"), true)
   gleich("der Fehlvermerk ist weg", geteilt()[kennung("dachs", "token")]?.fehlt, undefined)
+}
+
+/**
+ * stre-T-056 Teil D: in einer Download-Welt haelt `offlineHalten` nichts, der
+ * Abruf liest dort nicht aus dem Speicher. Das Netz unter dem Nachziehen, das
+ * an `karteZusagen` vorbeigeht. Zwei Werte: derselbe Token in der Stream-Welt
+ * wird geholt.
+ */
+abschnitt("Download-Welt: Nachziehen ruft nichts ab (stre-T-056 Teil D)")
+{
+  const MODUS = "beneos-stream-install-mode"
+  const { offlineHalten } = await import("./stream-fetch.mjs")
+  S1.tokens.push({ texture: { src: kreatur("iltis", "token") } })
+  await game.settings.set("beneos-module", MODUS, "download")
+  nimmAbrufe()
+  const n = await versuche(() => kreaturenNachziehen(S1))
+  const direkt = await versuche(() => offlineHalten([torAdresse("iltis", "token")]))
+  const abrufe = nimmAbrufe()
+  gleich("Download-Welt: Nachziehen ruft 0 Dateien ab", abrufeVon(abrufe, "iltis-1-token.webp"), 0)
+  gleich("Download-Welt: der Iltis bleibt ungehalten, offlineHalten meldet downloadWelt",
+    JSON.stringify([await istGehalten("iltis"), direkt?.downloadWelt, direkt?.gehalten]), "[false,true,0]")
+  await game.settings.set("beneos-module", MODUS, "stream")
+  nimmAbrufe()
+  await versuche(() => kreaturenNachziehen(S1))
+  gleich("Gegenwert Stream-Welt: Nachziehen holt den Iltis",
+    JSON.stringify([abrufeVon(nimmAbrufe(), "iltis-1-token.webp"), await istGehalten("iltis")]), "[1,true]")
+}
+
+/**
+ * stre-T-056 Teil D, der sichtbare Weg: Rechtsklick "Keep offline" auf eine
+ * Szene. Der Eintrag bleibt sichtbar (Entscheid "mit Hinweis"), auch wenn die
+ * Karte nicht ins Kontingent passte; sein Rueckruf zeigt den Hinweis
+ * DownloadWorld und keine Meldung "Fetching". Zwei Werte: in der Stream-Welt
+ * zeigt derselbe Rueckruf "Fetching", und eine zu grosse Karte bekommt den
+ * roten Eintrag.
+ */
+abschnitt("Download-Welt: Keep offline zeigt den Hinweis (stre-T-056 Teil D)")
+{
+  const MODUS = "beneos-stream-install-mode"
+  globalThis.HTMLElement ??= class HTMLElement {}
+  const SU = await import("./stream-scene-ui.mjs")
+  SU.installStreamSceneUi()
+  const menue = () => haken.liste.filter((h) => h.name === "getSceneContextOptions").at(-1)?.fn({}, []) ?? []
+  const li = [{ dataset: { sceneId: "s4" } }]
+  const sichtbar = () => menue().map((e) => `${e.classes || "normal"}:${Boolean(e.condition(li))}`).join(" ")
+  const hatteGet = Object.prototype.hasOwnProperty.call(game.scenes, "get")
+  game.scenes.get = (id) => game.scenes.find((s) => s.id === id)
+  const vorherNav = Object.getOwnPropertyDescriptor(globalThis, "navigator")
+  try {
+    // Ein Browser mit 100 Bytes: die Karte k3 (400 Bytes) passt nicht.
+    o.kontingentVergessenFuerPruefsatz?.()
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { estimate: async () => ({ quota: 100, usage: 0 }) } } })
+    await versuche(() => o.warmeZustaende())
+    gleich("Vorbedingung: der Zustand von s4 ist bekannt und passt nicht",
+      JSON.stringify([o.zustandAusCache("s4")?.bekannt, o.zustandAusCache("s4")?.passt]), "[true,false]")
+
+    await game.settings.set("beneos-module", MODUS, "download")
+    gleich("Download-Welt: Keep offline sichtbar, kein roter Eintrag",
+      sichtbar(), "normal:true beneos-offline-voll:false normal:false")
+    meldungen.length = 0
+    nimmAbrufe()
+    const r = await versuche(() => o.schalteKarte("s4"))
+    const tor = nimmAbrufe().filter((a) => a.adresse.startsWith(`${BASIS}/offline/`)).length
+    const texte = meldungen.map((m) => `${m.art} ${m.text === o.DOWNLOAD_WELT_TEXT ? "DownloadWorld" : m.text}`).join(" | ")
+    gleich("Download-Welt: Rueckruf zeigt den Hinweis DownloadWorld und kein Fetching", texte, "warn DownloadWorld")
+    gleich("Download-Welt: grund download-welt, das Tor wird nicht gefragt", JSON.stringify([r?.grund, tor]), JSON.stringify(["download-welt", 0]))
+
+    await game.settings.set("beneos-module", MODUS, "stream")
+    gleich("Gegenwert Stream-Welt: die zu grosse Karte bekommt den roten Eintrag",
+      sichtbar(), "normal:false beneos-offline-voll:true normal:false")
+    o.kontingentVergessenFuerPruefsatz?.()
+    if (vorherNav) Object.defineProperty(globalThis, "navigator", vorherNav)
+    else delete globalThis.navigator
+    meldungen.length = 0
+    await versuche(() => o.schalteKarte("s4"))
+    gleich("Gegenwert Stream-Welt: derselbe Rueckruf zeigt Fetching",
+      meldungen[0]?.text, "BENEOS.Stream.Offline.Fetching1")
+    await versuche(() => karteLoesen("beneos_bm_0003", "4k", "k3"))
+  } finally {
+    await game.settings.set("beneos-module", MODUS, "stream")
+    o.kontingentVergessenFuerPruefsatz?.()
+    if (vorherNav) Object.defineProperty(globalThis, "navigator", vorherNav)
+    else delete globalThis.navigator
+    if (!hatteGet) delete game.scenes.get
+  }
+}
+
+/*
+ * DOWNLOAD-WELT, ORDNER UND RELEASE-KACHEL (stre-T-056 Teil D). Beide laufen
+ * durch `ordnerDialog`. In einer Download-Welt kommt der Hinweis VOR der
+ * Vorschau, es oeffnet sich kein Dialog. Zwei Werte: in der Stream-Welt kommt
+ * kein Hinweis, der Weg laeuft weiter in die Vorschau. Die Probe steht hier und
+ * nicht in stream-ordner-einleitung, weil nur dieser Satz Sabotagen hat (D5).
+ */
+abschnitt("Download-Welt: Ordner und Release-Kachel zeigen den Hinweis, keinen Dialog (stre-T-056 Teil D)")
+{
+  const MODUS = "beneos-stream-install-mode"
+  const SU = await import("./stream-scene-ui.mjs")
+  const api = foundry.applications.api
+  const vorherDialog = api.DialogV2
+  let dialoge = 0
+  api.DialogV2 = { confirm: async () => { dialoge++; return false }, prompt: async () => { dialoge++ }, wait: async () => { dialoge++ } }
+  const lauf = async () => {
+    meldungen.length = 0
+    dialoge = 0
+    let wurf = ""
+    // Eine echte Streamszene (s4, Karte k3): nur mit ihr oeffnet die Stream-Welt
+    // den Dialog, sonst bliebe "kein Dialog" auch ohne Wache gruen.
+    try { await SU.releaseOfflineSchalten([game.scenes.find((x) => x.id === "s4")], "halten") } catch (e) { wurf = String(e?.message || e) }
+    return { texte: meldungen.map((m) => `${m.art} ${m.text === o.DOWNLOAD_WELT_TEXT ? "DownloadWorld" : m.text}`), dialoge, wurf }
+  }
+  try {
+    await game.settings.set("beneos-module", MODUS, "download")
+    const d = await lauf()
+    gleich("Download-Welt: genau der Hinweis DownloadWorld als Warnung", JSON.stringify(d.texte), JSON.stringify(["warn DownloadWorld"]))
+    gleich("Download-Welt: es oeffnet sich kein Dialog", JSON.stringify([d.dialoge, d.wurf]), JSON.stringify([0, ""]))
+    await game.settings.set("beneos-module", MODUS, "stream")
+    const s = await lauf()
+    gleich("Gegenwert Stream-Welt: kein Hinweis DownloadWorld, der Weg geht in die Vorschau",
+      JSON.stringify([s.texte.includes("warn DownloadWorld"), s.dialoge, s.wurf]), JSON.stringify([false, 1, ""]))
+  } finally {
+    await game.settings.set("beneos-module", MODUS, "stream")
+    api.DialogV2 = vorherDialog
+  }
 }
 
 abschnitt("Wer nachzieht: der setzende Spielleiter, beim Spieler der aktive")

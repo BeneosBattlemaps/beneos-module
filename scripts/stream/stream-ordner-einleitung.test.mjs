@@ -210,4 +210,21 @@ for (const [sprache, texte] of Object.entries(sprachen)) {
   gleich(`${sprache}: Form fuer wenige ${eigene ? "eigen" : "gleich der Mehrzahl"}`, texte[FEW] !== texte[MEHRZAHL], eigene)
 }
 
+/*
+ * DOWNLOAD-WELT (stre-T-056 Teil D, Betreiberentscheid 17.12.2026 "Sperren mit
+ * Hinweis", Langform). Das Verhalten von Ordner und Release-Kachel prueft
+ * stream-offline-kreatur.test.mjs (dort mit Sabotage D5). Hier stehen die
+ * Texte: jede Sprache hat den Hinweis, keiner traegt einen Gedankenstrich, und
+ * der englische ist derselbe wie der Ersatztext im Code.
+ */
+abschnitt("Der Hinweis DownloadWorld steht in jeder Sprachdatei, ohne Gedankenstrich")
+{
+  const { DOWNLOAD_WELT_TEXT } = await import("./stream-offline.mjs")
+  gleich("en: DownloadWorld gleich dem Ersatztext im Code", sprachen.en["BENEOS.Stream.Offline.DownloadWorld"], DOWNLOAD_WELT_TEXT)
+}
+for (const [sprache, texte] of Object.entries(sprachen)) {
+  const t = String(texte["BENEOS.Stream.Offline.DownloadWorld"] ?? "")
+  gleich(`${sprache}: DownloadWorld vorhanden, ohne Gedankenstrich`, t.length > 40 && !/[–—]/.test(t), true)
+}
+
 ende()

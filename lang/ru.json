@@ -2452,6 +2452,7 @@
   "BENEOS.Stream.Offline.KeepFailed": "«{name}» не удалось загрузить полностью, карта не сохранена.",
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "«{name}» не сохранена: в браузере больше нет места. Освободи место на диске и попробуй снова.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "«{name}» не сохранена: у твоей учётной записи нет прав на все её файлы.",
+  "BENEOS.Stream.Offline.DownloadWorld": "Этот мир устанавливает сцены как файлы, поэтому карты здесь нельзя сохранить офлайн. Переустанови потоковые сцены в этом мире, чтобы они были на твоём компьютере.",
   "BENEOS.Stream.Offline.QuotaExceeded": "Для «{name}» нужно {needs} МБ, а свободно только {free} МБ офлайн-хранилища. Сначала удалите другую карту.",
   "BENEOS.Stream.Offline.QuotaFull": "Офлайн-хранилище заполнено. Удалите карту, прежде чем сохранять следующую.",
   "BENEOS.Stream.Offline.FolderTitle": "Сохранить эту папку офлайн?",

@@ -584,4 +584,68 @@ abschnitt("Kontingent: kleinerer Wert aus 7 GB und 0,7 x Browserspeicher (stre-T
   }
 }
 
+/**
+ * stre-T-056 Teil D, Betreiberentscheid 17.12.2026 "Sperren mit Hinweis": in
+ * einer Download-Welt liest der Abruf nicht aus dem Speicher, eine Zusage
+ * buchte also Kontingent fuer Dateien, die offline nie gelesen werden. Die
+ * Sperre steht VOR dem Tor. Zwei Werte: derselbe Auftrag in der Stream-Welt
+ * fragt das Tor und gelingt.
+ */
+const MODUS = "beneos-stream-install-mode"
+abschnitt("Download-Welt: keine Offline-Zusage, das Tor wird nicht gefragt (stre-T-056 Teil D)")
+{
+  torSagtZu()
+  ablage.clear()
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+  await game.settings.set("beneos-module", MODUS, "download")
+  nimmAbrufe()
+  const r = await versuche(() => karteZusagen(auftrag()))
+  const alle = nimmAbrufe()
+  const tor = alle.filter((a) => a.adresse.startsWith(`${BASIS}/offline/`)).length
+  const dateien = alle.filter((a) => a.adresse.startsWith(`${BASIS}/a/`)).length
+  gleich("Download-Welt: das Tor wird nicht gefragt", tor, 0)
+  gleich("Download-Welt: grund download-welt", r?.grund, "download-welt")
+  gleich("Download-Welt: kein Eintrag, nichts geholt, nichts gehalten",
+    JSON.stringify([eintraege(), dateien, ablage.size]), "[0,0,0]")
+
+  await game.settings.set("beneos-module", MODUS, "stream")
+  nimmAbrufe()
+  const zu = await versuche(() => karteZusagen(auftrag()))
+  gleich("Gegenwert Stream-Welt: das Tor wird gefragt und die Zusage gelingt",
+    JSON.stringify([torAbrufe().length, zu?.ok]), "[1,true]")
+  await versuche(() => karteLoesen(KARTE.release, KARTE.variant, KARTE.karte))
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+  ablage.clear()
+}
+
+/**
+ * Bestand in einer Download-Welt (Betreiberentscheid "Stehen lassen"): eine
+ * schon bestehende Zusage bleibt, aber der Weltstart heilt nicht und fragt
+ * nicht "Fetch now". Gegenwert Stream-Welt: dieselbe Lage meldet die fehlende
+ * Karte.
+ */
+abschnitt("Weltstart in der Download-Welt: Zusage bleibt, kein Heilen (stre-T-056 Teil D)")
+{
+  const { beimWeltstart } = await import("./stream-offline.mjs")
+  torSagtZu()
+  ablage.clear()
+  const bestand = { "beneos_bm_0001|4k|k1": { ...KARTE, name: "Probe", urls: [`${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/k1.webp`], bytes: 10 } }
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", bestand)
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  await game.settings.set("beneos-module", MODUS, "download")
+  nimmAbrufe()
+  const r = await versuche(() => beimWeltstart({ berechtigt: false }))
+  const abrufe = nimmAbrufe().filter((a) => a.adresse.startsWith(`${BASIS}/offline/`) || a.adresse.startsWith(`${BASIS}/a/`)).length
+  gleich("Weltstart in der Download-Welt: uebersprungen download-welt", r?.uebersprungen, "download-welt")
+  gleich("Weltstart in der Download-Welt: kein Abruf, die Zusage bleibt",
+    JSON.stringify([abrufe, eintraege(), "stand" in (r || {})]), "[0,1,false]")
+
+  await game.settings.set("beneos-module", MODUS, "stream")
+  const s = await versuche(() => beimWeltstart({ berechtigt: false }))
+  gleich("Gegenwert Stream-Welt: der Weltstart meldet die fehlende Karte",
+    JSON.stringify([s?.uebersprungen ?? null, s?.stand?.fehlend?.length ?? s?.wurf]), "[null,1]")
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+  ablage.clear()
+}
+
 ende()

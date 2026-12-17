@@ -1098,6 +1098,22 @@ export function downloadMode() {
 }
 
 /**
+ * Kann diese Welt einen Offline-Vorrat nutzen? Wahr heisst: nein.
+ *
+ * Eine eigene Frage neben `downloadMode()`, weil sie etwas anderes fragt. In
+ * einer Download-Welt liest der Abruf nicht aus dem Speicher
+ * (`stream-fetch.mjs`, `measuring`), eine Zusage dort buchte also Kontingent
+ * am Tor fuer Dateien, die offline nie gelesen werden (stre-T-056 Teil D,
+ * Betreiberentscheid 17.12.2026 "Sperren mit Hinweis"). Kommt eine zweite
+ * Ursache dazu, aendert sich nur diese Funktion; die Wachen in `karteZusagen`,
+ * `offlineHalten`, `schalteKarte`, `ordnerDialog` und `beimWeltstart` fragen
+ * alle hier.
+ */
+export function offlineVorratAus() {
+  return downloadMode()
+}
+
+/**
  * Liefert dieser Lauf TORADRESSEN oder DATEIEN?
  *
  * Die Frage gehoert hierher, neben `installMode()`, weil jeder

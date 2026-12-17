@@ -2452,6 +2452,7 @@
   "BENEOS.Stream.Offline.KeepFailed": "«{name}» no s'ha pogut baixar completament i no s'ha mantingut.",
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "«{name}» no s'ha mantingut: el navegador no té més espai d'emmagatzematge. Allibera espai al disc i torna-ho a provar.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "«{name}» no s'ha mantingut: el teu compte no té dret a tots els seus fitxers.",
+  "BENEOS.Stream.Offline.DownloadWorld": "Aquest món instal·la les escenes com a fitxers, així que aquí no es poden mantenir mapes sense connexió. Reinstal·la les escenes en streaming d'aquest món per tenir-les al teu ordinador.",
   "BENEOS.Stream.Offline.QuotaExceeded": "«{name}» necessita {needs} MB, però només {free} MB de la teva quota fora de línia estan lliures. Elimina primer un altre mapa.",
   "BENEOS.Stream.Offline.QuotaFull": "El teu emmagatzematge fora de línia és ple. Elimina un mapa abans de mantenir-ne un altre.",
   "BENEOS.Stream.Offline.FolderTitle": "Vols mantenir aquesta carpeta fora de línia?",

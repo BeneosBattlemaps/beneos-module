@@ -29,7 +29,7 @@
  * er den Abend kostet.
  */
 
-import { MODULE_ID, SETTING, streamEnabled, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
+import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
@@ -817,6 +817,10 @@ const kartenWeg = (release, variant, karte) =>
  */
 export async function karteZusagen({ release, variant, karte, name, urls, bytes, geteilt, onProgress }) {
   if (!streamEnabled()) return { ok: false, grund: "kein-streaming" }
+  // In einer Download-Welt liest der Abruf nicht aus dem Speicher, die Karte
+  // waere offline trotzdem leer. Gefragt wird VOR dem Tor, denn die Zusage
+  // bucht dort Kontingent (stre-T-056 Teil D).
+  if (offlineVorratAus()) return { ok: false, grund: "download-welt" }
   const liste = [...new Set((urls || []).filter(Boolean))]
   if (!liste.length) return { ok: false, grund: "keine-dateien" }
   // Ohne Speicher wird nichts gehalten, also auch nichts zugesagt. Gefragt
@@ -1921,6 +1925,12 @@ export async function schalteKarte(sceneId) {
       ui.notifications?.info(game.i18n.format("BENEOS.Stream.Offline.Released", { name: k.name })
         || `"${k.name}" is streamed again.`)
     }
+  } else if (offlineVorratAus()) {
+    // Vor "Fetching": eine Meldung, dass geholt wird, und danach eine, dass es
+    // nicht geht, waere die schlechteste Reihenfolge (stre-T-056 Teil D). Der
+    // Menueeintrag bleibt sichtbar, der Entscheid lautet "mit Hinweis".
+    ui.notifications?.warn(localize("BENEOS.Stream.Offline.DownloadWorld", DOWNLOAD_WELT_TEXT))
+    return { ok: false, grund: "download-welt" }
   } else {
     ui.notifications?.info(game.i18n.format("BENEOS.Stream.Offline.Fetching1", { name: k.name })
       || `Fetching "${k.name}" for offline use...`)
@@ -2694,6 +2704,17 @@ export async function beimWeltstart({ berechtigt }) {
 
   if (berechtigt) await berechtigungGesehen()
 
+  // In einer Download-Welt bleibt der Bestand stehen (Betreiberentscheid
+  // 17.12.2026, stre-T-056 Teil D): kein Verfall, keine Pruefung, also auch
+  // kein Dialog "Fetch now", der nichts holen koennte. Die Abgleiche oben
+  // laufen trotzdem, sie raeumen nur auf. Die Uhr laeuft mit, damit eine Welt,
+  // die zurueck auf Stream schaltet, nicht sofort verfaellt.
+  if (offlineVorratAus()) {
+    console.log(`Beneos Stream | Offline-Vorrat: Download-Betrieb, ${alleKarten().length} Zusage(n) `
+      + `stehen gelassen, keine Pruefung`)
+    return { uebersprungen: "download-welt", waisen, verwaist, luecken, verwaisteZusagen }
+  }
+
   const frist = verfallsstand()
   if (frist.abgelaufen) {
     const v = await vorratVerfallen()
@@ -2738,6 +2759,15 @@ function localize(key, fallback) {
   try { const t = game.i18n.localize(key); return (t && t !== key) ? t : fallback }
   catch (_) { return fallback }
 }
+
+/**
+ * Der Hinweis zur gesperrten Zusage in einer Download-Welt, als Ersatztext zu
+ * `BENEOS.Stream.Offline.DownloadWorld` (stre-T-056 Teil D, Langform nach
+ * Betreiberentscheid 17.12.2026). Einmal hier, damit Szene, Ordner und
+ * Release-Kachel denselben Satz zeigen.
+ */
+export const DOWNLOAD_WELT_TEXT = "This world installs scenes as files, so maps cannot be kept offline here. "
+  + "Reinstall streamed scenes in this world to have them on your computer."
 
 /**
  * Fehlende Karten melden, und zwar mit Namen.
