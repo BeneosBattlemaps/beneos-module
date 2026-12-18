@@ -3271,13 +3271,23 @@ export async function halterAbgleich(gehalten, verwaist, { jetzt = Date.now(), d
  * `alleWelten` nimmt den Dauerstempel ohne Blick ins Halteregister. Das ist der
  * Verfall beim Ende der Berechtigung (`alleZusagenLoesen`): die Berechtigung
  * gilt fuer das Konto, nicht fuer eine Welt (stre-T-1123).
+ *
+ * `ohneSchonfrist` nennt Adressen, fuer die die Altbestandsmarke nicht
+ * schuetzt: die doppelten Kartenkopien aus `verwaisteLoesen`. Ihre Bytes haelt
+ * diese Welt schon unter dem geteilten Schluessel; eine Marke aus der Zeit
+ * davor hielte sie sonst 30 Tage doppelt gegen das Kontingent (stre-T-1143).
+ * Haelt eine andere Welt sie ausdruecklich, bleiben sie trotzdem.
  */
-export async function offlineFreigeben(urls, { alleWelten = false } = {}) {
+export async function offlineFreigeben(urls, { alleWelten = false, ohneSchonfrist = [] } = {}) {
   const liste = eigeneEingaben(urls)
   if (!liste.length) return { geloest: 0, andereWelt: 0 }
   const store = await openStore()
   if (!store) return { geloest: 0, andereWelt: 0 }
 
+  const ohneFrist = new Set()
+  for (const u of ohneSchonfrist) {
+    try { ohneFrist.add(halterSchluessel(u)) } catch (_) { /* unlesbar: die Marke gilt wie sonst */ }
+  }
   // Erst das Register, ohne `await` zwischen Lesen und Schreiben (B1), dann
   // die Stempel nur fuer die Dateien, die diese Welt wirklich loest.
   const gelesen = liesHalter()
@@ -3292,7 +3302,8 @@ export async function offlineFreigeben(urls, { alleWelten = false } = {}) {
       // EINE ANDERE WELT HAELT DIE DATEI, ODER SIE IST ALTBESTAND IN DER
       // SCHONFRIST (stre-T-1123): diese Welt streicht nur sich selbst, der
       // Dauerstempel bleibt.
-      if (!alleWelten && (weltHaeltNoch(halter, k, welt) || altbestandSchuetzt(halter[k]))) {
+      const schonfrist = !ohneFrist.has(k) && altbestandSchuetzt(halter[k])
+      if (!alleWelten && (weltHaeltNoch(halter, k, welt) || schonfrist)) {
         if (halterStreichen(halter, k, welt)) halterGeaendert = true
         andereWelt++
         continue

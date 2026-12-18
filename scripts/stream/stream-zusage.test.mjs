@@ -840,6 +840,24 @@ abschnitt("Zwei Welten im selben Browser: eine Welt loest nicht den Vorrat der a
     JSON.stringify([gehalten(K17), gehalten(geteilt(S17, N17))]), "[false,true]")
   await neu()
 
+  // T17b (stre-T-1143): dieselbe doppelte Kartenkopie, aber sie traegt schon
+  // die Altbestandsmarke, etwa von einem Weltstart, bevor ihre Bytes geteilt
+  // wurden. Die Marke darf sie beim Loesen nicht zurueckhalten. Gegenwert im
+  // selben Weltstart: eine markierte Altdatei ohne Doppel bleibt in der Frist.
+  const S17b = "e6".repeat(32), N17b = "t1143-siebzehn-b.webp"
+  const K17b = `https://beneos-stream.invalid/a/beneos_bm_0223/4k/map_assets/${N17b}`
+  const K17c = f.vorratsSchluessel(kartenAdresse("beneos_bm_0224"))
+  halte(K17b)
+  halte(geteilt(S17b, N17b))
+  halte(K17c)
+  await game.settings.set("beneos-module", HALTER, { [K17b]: { "~seit": Date.now() }, [K17c]: { "~seit": Date.now() } })
+  await starte("welt-a", {
+    held: { "beneos_bm_0223|4k|z": { release: "beneos_bm_0223", variant: "4k", karte: "z", dateien: [`map_assets/${N17b}`], bytes: 4 } },
+    shared: { [kennung("beneos_bm_0223", N17b)]: { bytes: 4, karten: ["beneos_bm_0223|4k|z"], sha: S17b } } })
+  gleich("T-1143 T17b: eine doppelte Kartenkopie mit Altbestandsmarke wird geloest, die markierte Altdatei ohne Doppel bleibt",
+    JSON.stringify([gehalten(K17b), gehalten(geteilt(S17b, N17b)), gehalten(K17c)]), "[false,true,true]")
+  await neu()
+
   // T18: ist das Register nicht lesbar, gilt das Verhalten von vorher. Die
   // Altdatei ohne Zusage wird geloest; mit einem leeren Register an seiner
   // Stelle bliebe sie fuer immer, denn jeder Weltstart setzte die Marke neu.

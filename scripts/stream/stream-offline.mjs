@@ -2603,7 +2603,10 @@ export async function verwaisteLoesen() {
   const bytes = loesen.reduce((s, v) => s + (Number(v.bytes) || 0), 0)
   // Geloest wird ueber den Schluessel: eine geteilte Datei ohne bekannten
   // Traeger hat keine Toradresse (stre-T-081).
-  const erg = await offlineFreigeben(loesen.map(v => v.schluessel || v.url))
+  // Doppelte Kopien loest die Marke nicht zurueck (stre-T-1143), wie schon
+  // `halterAbgleich` sie fuer sie nicht gelten laesst.
+  const erg = await offlineFreigeben(loesen.map(v => v.schluessel || v.url),
+    { ohneSchonfrist: doppelt.map(v => v.schluessel || v.url) })
   console.log(`Beneos Stream | ${loesen.length} gehaltene Datei(en) ohne Zusage geloest, `
     + `${Math.round(bytes / 1048576)} MB wieder raeumbar`)
   return { geprueft: gehalten.length, verwaist: loesen.length, bytes, geloest: erg.geloest || 0, fremd }
