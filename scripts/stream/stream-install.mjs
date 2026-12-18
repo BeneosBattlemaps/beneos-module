@@ -152,7 +152,9 @@ export async function loadStreamManifest(release, variant) {
       // Dokumente tragen den Praefix `_docs/` und werden nie ueber den
       // Speicherweg geholt. Sie ins Verzeichnis zu nehmen braechte nichts.
       if (key.startsWith("_docs/")) continue
-      paare.push([assetUrl(release, variant, key), sha])
+      // Die Bytes gehen mit: schreibGeteilt braucht nach einem Update die
+      // Groesse der neuen Datei (stre-T-1122).
+      paare.push([assetUrl(release, variant, key), sha, Number(e?.bytes) || 0])
     }
     merkePruefsummen(paare)
   } catch (_) { /* das Verzeichnis ist Kuer, das Manifest ist Pflicht */ }

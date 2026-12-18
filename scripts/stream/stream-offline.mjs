@@ -33,8 +33,8 @@ import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, localCacheEnabled,
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, gehalteneBytes, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
-         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL,
-         geteilterEintragsSchluessel, doppelteKartenkopien } from "./stream-fetch.mjs"
+         deckungDesVorrats, pruefsummeVon, groesseVon, KEEP_ANTEIL,
+         geteilterEintragsSchluessel, vorratsZaehlSchluessel, doppelteKartenkopien, halterAbgleich } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
@@ -216,6 +216,59 @@ export function adresseVon(kennung) {
   return adresseVonKennung(kennung)
 }
 
+/*
+ * Die Pruefsumme, die diese Sitzung fuer einen Eintrag des Gemeinschaftsvorrats
+ * kennt, sonst "". Eine Regel fuer `schreibGeteilt`, `vorratsSumme` und
+ * `geteiltAustragen` (stre-T-1119).
+ *
+ * UEBER DIE KENNUNG, NICHT NUR UEBER DIE ADRESSE (Kalt-Review stre-T-1117, B2).
+ * Ein Alteintrag in Adressform traegt den Streamschluessel seiner Zeit, das
+ * Sitzungsverzeichnis fuehrt die Adressen mit dem Schluessel von jetzt. Die alte
+ * Adresse traefe dort nie, und der Eintrag behielte nach einem Update die alte
+ * Summe. Ueber die Kennung entsteht die heutige Adresse derselben Datei.
+ */
+function sitzungsSumme(url) {
+  return pruefsummeVon(url) || pruefsummeVon(adresseVon(kennungVon(url)))
+}
+
+/*
+ * Die Groesse zur `sitzungsSumme`, sonst 0 (stre-T-1122). Sie kommt von
+ * derselben Adresse, ueber die die Summe gefunden wurde, damit Summe und
+ * Groesse aus einem Manifesteintrag stammen.
+ */
+function sitzungsGroesse(url) {
+  return pruefsummeVon(url) ? groesseVon(url) : groesseVon(adresseVon(kennungVon(url)))
+}
+
+/*
+ * DIE GROESSE DER SITZUNG GILT (stre-T-1124, vorher stre-T-1122). Kennt die
+ * Sitzung Summe und Groesse eines Eintrags, steht die Groesse der Datei fest:
+ * beide kommen aus demselben Manifesteintrag, und der Server erhebt sie an
+ * derselben Datei. Gemessen am 18.12.2026 ueber alle 310 ausgelieferten
+ * Manifeste: jede Groesse > 0, zu jeder Summe genau eine, gleich der
+ * Dateigroesse auf der Platte. Das gilt auch bei gleicher Summe und bei einem
+ * Eintrag ohne Summe. Sonst blieben die falschen Bytes stehen, die
+ * 14.5.0-beta.12 und .13 nach einem Update geschrieben haben ({neue Summe,
+ * alte Bytes}), und die eines Eintrags aus beta.5 bis .11 ohne Summe.
+ *
+ * Kennt die Sitzung nur die Summe (ein Manifest ohne bytes, im Bestand nicht
+ * vorhanden), bleibt die Sicherung aus stre-T-1122: Wechselt eine gueltige
+ * gespeicherte Summe, gehoeren die alten Bytes zu einer anderen Datei, also 0
+ * ("unbekannt"). Sonst und ohne Sitzung `null`, die Bytes bleiben.
+ *
+ * Eine Regel fuer den Schreiber `schreibGeteilt` und den Leser `vorratsSumme`
+ * (Kalt-Review stre-T-1122, W1): sonst zeigte der Stand bis zum naechsten
+ * Schreiben die alte Groesse und sprang dann ohne Datenaenderung.
+ */
+function groesseNachUpdate(url, e) {
+  const neu = sitzungsSumme(url)
+  if (!neu) return null
+  const groesse = sitzungsGroesse(url)
+  if (groesse > 0) return groesse
+  const alt = String(e?.sha || "")
+  return /^[a-f0-9]{64}$/.test(alt) && neu !== alt ? 0 : null
+}
+
 /**
  * Die Dateipfade eines Eintrags, egal in welcher Form er gespeichert ist.
  *
@@ -323,6 +376,33 @@ function liesGeteilt() {
   return raus
 }
 
+/*
+ * ZWEI EINTRAEGE, EINE KENNUNG (stre-T-1124, b). Ein Alteintrag in Adressform
+ * mit dem Streamschluessel seiner Zeit und ein Eintrag unter der heutigen
+ * Adresse derselben Datei bilden dieselbe Kennung. Frueher gewann der spaetere,
+ * und die Karten des frueheren waren weg: Loeste der Kunde danach die letzte
+ * verbliebene Karte, gab der Vorrat die Datei frei, die die verlorenen noch
+ * brauchten. Jetzt bleiben alle Karten.
+ *
+ * Sonst gilt der spaetere Eintrag, er ist das neuere Wissen: die Eintraege, die
+ * eine Sitzung im Speicher anlegt, stehen hinter den gelesenen. Das gilt fuer
+ * den `fehlt`-Vermerk (Kalt-Review stre-T-1124, W1) und fuer die Summe; eine
+ * Summe fehlt dem Eintrag nur, wenn es keine gibt, dann bleibt die fruehere
+ * (`schreibGeteilt` legt `sha` nur mit Wert an). Die Bytes nehmen den
+ * groesseren Wert nur bei gleicher oder fehlender Summe, wie `vorratsSumme` je
+ * Schluessel; bei zwei verschiedenen Summen gehoeren die Bytes zu der Summe,
+ * die bleibt (W3), sonst entstuende das Paar {Summe, fremde Bytes}.
+ */
+function zusammenlegen(frueher, spaeter) {
+  const raus = { ...frueher, ...spaeter }
+  raus.karten = [...new Set([...(frueher.karten || []), ...(spaeter.karten || [])])]
+  const andereSumme = frueher.sha && spaeter.sha && frueher.sha !== spaeter.sha
+  raus.bytes = andereSumme ? (Number(spaeter.bytes) || 0)
+    : Math.max(Number(frueher.bytes) || 0, Number(spaeter.bytes) || 0)
+  if (!spaeter.fehlt) delete raus.fehlt
+  return raus
+}
+
 async function schreibGeteilt(alle) {
   const sauber = {}
   for (const [url, e] of Object.entries(alle || {})) {
@@ -335,9 +415,23 @@ async function schreibGeteilt(alle) {
     // damit jeder Eintrag, den diese Fassung anfasst, die Summe traegt, bevor
     // der Schalter umgelegt wird. Der Schluessel bleibt die Kennung, und eine
     // aeltere Fassung liest den Eintrag weiter: sie kennt das Feld nicht.
+    //
+    // Mit der Summe wechselt die Groesse (`groesseNachUpdate`, stre-T-1122):
+    // Heilen traegt bei vorhandenen Eintraegen keine nach, und seit stre-T-1117
+    // gewinnt in `vorratsSumme` der groessere Wert. Eine geschrumpfte Datei
+    // hielte den Stand sonst dauerhaft zu hoch.
+    //
+    // GRENZE (stre-T-1124, c): Eine Sitzung, die ihr Manifest vor einer
+    // Neuveroeffentlichung geladen hat, schreibt die aeltere Summe zurueck. Das
+    // Paar bleibt stimmig, weil Summe und Groesse aus einem Manifesteintrag
+    // stammen, und das naechste Schreiben mit frischem Manifest setzt die neue.
     const { sha: alt, ...rest } = e
-    const sha = pruefsummeVon(url) || (/^[a-f0-9]{64}$/.test(String(alt || "")) ? String(alt) : "")
-    sauber[kennungVon(url) || url] = sha ? { ...rest, sha } : rest
+    const sha = sitzungsSumme(url) || (/^[a-f0-9]{64}$/.test(String(alt || "")) ? String(alt) : "")
+    const nachUpdate = groesseNachUpdate(url, e)
+    if (nachUpdate !== null) rest.bytes = nachUpdate
+    const k = kennungVon(url) || url
+    const neu = sha ? { ...rest, sha } : rest
+    sauber[k] = sauber[k] ? zusammenlegen(sauber[k], neu) : neu
   }
   // Wie `schreib`: die Rueckgabe sagt, ob der Vorrat jetzt in der Welt steht.
   // `geteiltAustragen` gibt nur frei, was danach auch ausgetragen ist (MO-164).
@@ -888,9 +982,15 @@ export async function kreaturenAbgleichen() {
  * `geteilteLuecken`.
  */
 export function geteilterStand() {
-  // Je Vorratsschluessel einmal (Kalt-Review stre-T-175): bei Schalter AN
-  // fuehren zwei Karten gleicher Bytes zwei Eintraege fuer EINE Ablage. Bei AUS
-  // hat jeder Eintrag seinen eigenen Schluessel.
+  // Je Zaehlschluessel einmal (`vorratsZaehlSchluessel`, stre-T-1120): je
+  // gueltiger Pruefsumme einmal, unabhaengig von Name und Schalter, wie das Tor.
+  // Ohne Summe je Ablageschluessel, und der kommt weiter aus dem
+  // Sitzungsverzeichnis. Sonst zaehlt eine Datei zweier Releases beim Weltstart
+  // ohne Manifest zweimal. Die Summe kommt aus der Sitzung vor dem Eintrag, wie
+  // in `schreibGeteilt` (stre-T-1115, stre-T-1117). `geteiltAustragen` bildet
+  // dagegen Ablageschluessel (`geteilterEintragsSchluessel`), dort sind zwei
+  // Namen zwei Dateien. Es gibt eine ausgetragene Datei unter der gespeicherten
+  // und der Sitzungssumme frei (stre-T-1119).
   return vorratsSumme(false)
 }
 
@@ -903,17 +1003,54 @@ export function kreaturStand() {
   return vorratsSumme(true)
 }
 
-/** Je Vorratsschluessel einmal, nur Kreaturen oder nur alles andere. */
+/** Nicht-Kreaturen je Zaehlschluessel, Kreaturen je Ablageschluessel (stre-T-1120). */
 function vorratsSumme(kreaturen) {
   const je = new Map()
   for (const [url, e] of Object.entries(liesGeteilt())) {
     if (!e || typeof e !== "object" || e.fehlt) continue
     if (istKreaturDatei(url) !== kreaturen) continue
-    const s = vorratsSchluessel(url)
-    if (!je.has(s)) je.set(s, e)
+    /*
+     * JE GUELTIGER PRUEFSUMME EINMAL, OHNE NAMEN, WIE DAS TOR RECHNET
+     * (stre-T-1115, stre-T-1120). Das Tor bucht je Inhalt (stream-worker
+     * src/offline.js, belegteBytes); dieselben Bytes unter zwei Namen zaehlen
+     * deshalb auch hier einmal (`vorratsZaehlSchluessel`). Ohne gueltige
+     * Pruefsumme zaehlt jede Ablage einzeln, dann wird nicht geraten.
+     * KREATUREN zaehlen je Ablage: sie gehen nicht aufs Kontingent, nur auf die
+     * Platte, und dort liegen zwei Adressen gleicher Bytes zweimal (stre-T-844).
+     *
+     * Eine GRENZE bleibt bewusst stehen: Dieselben Bytes koennen zweimal im
+     * Browser liegen und hier einmal zaehlen, unter zwei Namen (F2) oder unter
+     * Kartenschluesseln aus der Zeit mit Schalter AUS. Das unterschaetzt den
+     * Platz im Browser, folgt aber dem Kontingent am Tor (Entscheid orch 17.12.
+     * und 18.12.). Gemessen sind es hoechstens 0,73 MB je F2-Doppel, 15,5 MB
+     * ueber den ganzen Katalog. DAUERHAFT gilt das fuer Namen, die `routenName`
+     * in stream-fetch.mjs abweist (Leerzeichen, Nicht-ASCII): sie liegen immer
+     * unter Kartenschluesseln, eine geteilte Kopie entsteht nie, und sie
+     * zaehlen hier trotzdem je Pruefsumme einmal.
+     *
+     * DIE SITZUNG GEHT VOR, WIE IN `schreibGeteilt` (stre-T-1117, F3). Die neue
+     * Summe nach einem Update steht nur in Eintraegen, die mit geladenem
+     * Manifest geschrieben wurden; ein anderer traegt noch die alte. Ohne
+     * Manifest bleibt die gespeicherte das einzige Wissen. Die Sitzung findet
+     * auch einen Alteintrag in Adressform (`sitzungsSumme`, stre-T-1119 B2).
+     *
+     * JE SCHLUESSEL DER GROESSERE BYTES-WERT (stre-T-1117, F1). Gleiche Summe
+     * heisst gleiche Bytes, und eine 0 heisst "unbekannt": Heilen und die Zusage
+     * einer schon liegenden Datei schreiben sie, wenn kein Manifest die Groesse
+     * nennt.
+     *
+     * NACH EINEM UPDATE DIE GROESSE DER NEUEN SUMME, wie `schreibGeteilt` sie
+     * schreiben wird (`groesseNachUpdate`, stre-T-1122). Je Schluessel steht
+     * deshalb die Zahl, nicht der Eintrag.
+     */
+    const sha = sitzungsSumme(url) || e?.sha
+    const s = kreaturen ? geteilterEintragsSchluessel(url, sha) : vorratsZaehlSchluessel(url, sha)
+    const alt = je.get(s)
+    const bytes = groesseNachUpdate(url, e) ?? (Number(e.bytes) || 0)
+    if (alt === undefined || bytes > alt) je.set(s, bytes)
   }
   const alle = [...je.values()]
-  return { dateien: alle.length, bytes: alle.reduce((s, e) => s + (Number(e.bytes) || 0), 0) }
+  return { dateien: alle.length, bytes: alle.reduce((s, b) => s + b, 0) }
 }
 
 /**
@@ -1337,13 +1474,23 @@ async function geteiltAustragen(kartenIds) {
   // gaebe sonst die Datei der anderen frei. Bei AUS hat jeder Eintrag seinen
   // eigenen Kartenschluessel, und es bleibt, wie es war.
   //
-  // Der Schluessel kommt aus der gespeicherten Pruefsumme des Eintrags, nicht
-  // aus dem Sitzungsverzeichnis (Kalt-Review stre-T-056, B2): ist nur das
-  // Manifest der einen Karte geladen, sahen die beiden Eintraege sonst
-  // verschieden aus. Geloest wird ueber denselben Schluessel, damit auch die
-  // letzte Karte ohne geladenes Manifest ihre geteilte Datei freigibt.
-  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))
-  const loesen = [...new Set(frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha)))]
+  // Der Schluessel kommt aus der Pruefsumme, nicht aus `vorratsSchluessel`
+  // (Kalt-Review stre-T-056, B2): ist nur das Manifest der einen Karte geladen,
+  // sahen die beiden Eintraege sonst verschieden aus. Ohne Manifest ist es die
+  // gespeicherte, damit auch die letzte Karte ihre geteilte Datei freigibt.
+  //
+  // WELCHE PRUEFSUMME, WENN EIN UPDATE SIE GEAENDERT HAT (stre-T-1119):
+  //   - `bleibt` nimmt die der Sitzung zuerst. So speichert `schreibGeteilt`
+  //     den Vorrat gleich unten, und unter ihr liest ein Eintrag mit geladenem
+  //     Manifest (`vorratsSchluessel`). Mit der gespeicherten gaebe das Loesen
+  //     der einen Karte die Datei frei, aus der die andere mit neuer Summe liest.
+  //   - `loesen` nimmt beide. Die Bytes einer ausgetragenen Karte liegen unter
+  //     der Summe beim Holen, und das ist die gespeicherte; die Sitzung kann eine
+  //     neuere kennen. Ein Schluessel ohne Ablage ist in `offlineFreigeben` ein
+  //     Nullschritt, einer, den ein verbleibender Eintrag fuehrt, faellt durch
+  //     `bleibt` heraus.
+  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, sitzungsSumme(u) || e?.sha)))
+  const loesen = [...new Set(frei.flatMap(([u, sha]) => [geteilterEintragsSchluessel(u, sha), geteilterEintragsSchluessel(u, sitzungsSumme(u) || sha)]))]
     .filter(s => !bleibt.has(s))
   if (!(await schreibGeteilt(vorrat))) return { freigegeben: 0, bytes: 0, gespeichert: false }
   if (loesen.length) {
@@ -2613,18 +2760,28 @@ export async function verwaisteLoesen({ zusatzVorrat = {} } = {}) {
   // (Kalt-Review stre-T-056, B1): die Deckung haelt sonst beide Ablagen.
   const verwaist = [...ohneDeckung(gehalten, gedeckt)]
   const schon = new Set(verwaist.map(v => v.schluessel || v.url))
-  for (const g of doppelteKartenkopien(gehalten, vorrat)) {
+  const doppelt = doppelteKartenkopien(gehalten, vorrat)
+  for (const g of doppelt) {
     if (!schon.has(g.schluessel || g.url)) { verwaist.push(g); schon.add(g.schluessel || g.url) }
   }
-  if (!verwaist.length) return { ...leer, geprueft: gehalten.length }
 
-  const bytes = verwaist.reduce((s, v) => s + (Number(v.bytes) || 0), 0)
+  // ZWEI WELTEN IM SELBEN BROWSER (stre-T-1123). `gehalten` ist der ganze
+  // Speicher dieses Ursprungs, `gedeckt` nur diese Welt. Ohne Deckung heisst
+  // hier also nicht verwaist: eine andere Welt kann die Datei halten. Das
+  // Halteregister sagt es, und es nimmt auch den Anspruch dieser Welt auf.
+  const { loesen, fremd } = await halterAbgleich(gehalten, verwaist, { doppelt })
+  if (!loesen.length) return { ...leer, geprueft: gehalten.length, fremd }
+
+  const bytes = loesen.reduce((s, v) => s + (Number(v.bytes) || 0), 0)
   // Geloest wird ueber den Schluessel: eine geteilte Datei ohne bekannten
   // Traeger hat keine Toradresse (stre-T-081).
-  const erg = await offlineFreigeben(verwaist.map(v => v.schluessel || v.url))
-  console.log(`Beneos Stream | ${verwaist.length} gehaltene Datei(en) ohne Zusage geloest, `
+  // Doppelte Kopien loest die Marke nicht zurueck (stre-T-1143), wie schon
+  // `halterAbgleich` sie fuer sie nicht gelten laesst.
+  const erg = await offlineFreigeben(loesen.map(v => v.schluessel || v.url),
+    { ohneSchonfrist: doppelt.map(v => v.schluessel || v.url) })
+  console.log(`Beneos Stream | ${loesen.length} gehaltene Datei(en) ohne Zusage geloest, `
     + `${Math.round(bytes / 1048576)} MB wieder raeumbar`)
-  return { geprueft: gehalten.length, verwaist: verwaist.length, bytes, geloest: erg.geloest || 0 }
+  return { geprueft: gehalten.length, verwaist: loesen.length, bytes, geloest: erg.geloest || 0, fremd }
 }
 
 /**
