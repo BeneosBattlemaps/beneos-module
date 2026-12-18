@@ -315,11 +315,18 @@ abschnitt("Nachziehen nimmt einen Fehlvermerk zurueck")
   const v = geteilt()
   if (v[kennung("dachs", "token")]) v[kennung("dachs", "token")].fehlt = true
   await game.settings.set("beneos-module", "beneos-stream-offline-shared", v)
+  // stre-T-1081 (Kalt-Review B3): der Vermerk dieses Browsers ist vorher leer.
+  // Name und Wert als Variablen: stream-sprachen-bench zaehlt Wortliteral plus
+  // Objekt sonst als Aufrufstelle einer Uebersetzung.
+  const SEEN = "beneos-stream-offline-seen", leer = {}
+  await game.settings.set("beneos-module", SEEN, leer)
   for (const s of [...ablage.keys()]) if (s.includes("dachs-1-token")) ablage.delete(s)
   gleich("Vorbedingung: der Dachs liegt nicht mehr", await istGehalten("dachs"), false)
   await versuche(() => kreaturenNachziehen(S1))
   gleich("der Dachs liegt wieder", await istGehalten("dachs"), true)
   gleich("der Fehlvermerk ist weg", geteilt()[kennung("dachs", "token")]?.fehlt, undefined)
+  gleich("V12 Nachziehen: der nachgezogene Dachs steht im Vermerk dieses Browsers",
+    JSON.stringify(Object.values((game.settings.get("beneos-module", SEEN) || {})[kennung("dachs", "token")] || {})), "[1]")
 }
 
 /**
@@ -443,6 +450,46 @@ abschnitt("Download-Welt: Ordner und Release-Kachel zeigen den Hinweis, keinen D
   } finally {
     await game.settings.set("beneos-module", MODUS, "stream")
     api.DialogV2 = vorherDialog
+  }
+}
+
+/*
+ * V5 (stre-T-1081, Nebenbefund): ein geteilter Eintrag mit Fehlvermerk liegt
+ * nicht im Speicher und kostet beim Zusagen wieder Kontingent (wie `braucht` in
+ * `karteZusagen`). Die Vorschau zaehlte ihn bis stre-T-1081 als vorhanden,
+ * waehrend `frei` ihn ueber `vorratsstand` herausrechnete: die Kosten waren um
+ * seine Bytes zu klein. Zwei Werte: ohne Vermerk kostet er nichts.
+ */
+abschnitt("Vorschau: ein geteilter Eintrag mit Fehlvermerk kostet seine Bytes (stre-T-1081)")
+{
+  // Eigene Kennung, nicht beneos_bm_0006: MO-163 (m) belegt sie weiter unten
+  // mit einem anderen Manifest, und das hier geladene bliebe gemerkt.
+  const R6 = "beneos_bm_0016"
+  const KOMPASS = kartenDatei(R6, "map_assets/kompass.webp")
+  const KENNUNG_K = `${R6}|4k|map_assets/kompass.webp`
+  MANIFESTE[R6] = { entries: [{ key: "k6-bm.webm", bytes: 600 }, { key: "map_assets/kompass.webp", bytes: 70 }],
+    places: [{ id: "k6", name: "K6", files: ["k6-bm.webm"] }] }
+  const S6 = szene("s16", kartenDatei(R6, "k6-bm.webm"), [])
+  S6.tiles = [{ texture: { src: KOMPASS } }]
+  game.scenes.push(S6)
+  const SHARED = "beneos-stream-offline-shared"
+  const vorherGeteilt = game.settings.get("beneos-module", SHARED)
+  try {
+    indexVergessen()
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt, [KENNUNG_K]: { bytes: 70, karten: ["x|y|z"], fehlt: true } })
+    const vf = await versuche(() => o.szenenVorschau([S6]))
+    const zf = await versuche(() => o.szenenzustand(S6))
+    gleich("V5 Ordner: der vermerkte Eintrag kostet seine Bytes", vf?.bytes, 670)
+    gleich("V5 Szene: der vermerkte Eintrag kostet seine Bytes", zf?.geteiltBytes, 70)
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt, [KENNUNG_K]: { bytes: 70, karten: ["x|y|z"] } })
+    const vg = await versuche(() => o.szenenVorschau([S6]))
+    const zg = await versuche(() => o.szenenzustand(S6))
+    gleich("V5 Gegenwert: ohne Vermerk kostet der Eintrag nichts",
+      JSON.stringify([vg?.bytes, zg?.geteiltBytes]), JSON.stringify([600, 0]))
+  } finally {
+    await game.settings.set("beneos-module", SHARED, vorherGeteilt)
+    game.scenes.splice(game.scenes.indexOf(S6), 1)
+    indexVergessen()
   }
 }
 

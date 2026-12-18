@@ -236,11 +236,16 @@
  *
  * Alles laeuft in Wegwerfkopien unter dem Temp-Verzeichnis. Kein Netz.
  *
- * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>]
- *           node tools/stream-sabotagen.mjs --alle-saetze
+ * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>] [--parallel <n>] [--heapgrenze <mb>]
+ *           node tools/stream-sabotagen.mjs --alle-saetze [--heapgrenze <mb>]
  * Rueckgabe 0 alles belegt, 1 ein Befund, 2 nicht pruefbar.
  * --grundgrenze gilt ohne --satz fuer den Grundlauf JEDES Satzes, auch fuer
  * Saetze mit hoeherem Tabellenwert; darum zusammen mit --satz setzen.
+ * --parallel: Kopien zugleich, 1 bis 32, Vorgabe 4; nicht mit --alle-saetze.
+ * --heapgrenze: --max-old-space-size jedes Satzlaufs und seiner Enkel, 64 bis
+ * 1048576, Vorgabe keine; angehaengt an NODE_OPTIONS, nie ersetzt (MO-196).
+ * Enkel, deren Eltern NODE_OPTIONS selbst neu setzen (etwa lesemenge.messen
+ * und lesemenge.test), erben die Grenze nicht.
  * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
@@ -250,7 +255,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs";
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete, parallelZahl, heapgrenze } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 import { sabotageKopf } from "./lib/bankkopf.mjs";
 
@@ -312,6 +317,8 @@ const SATZ_AUSSERHALB = {
   planen: "tools/regression-planen.test.mjs",
   // Unter scripts/stream mit Bindestrich im Dateinamen (MO-150).
   spaeterschluessel: "scripts/stream/stream-spaeter-schluessel.test.mjs",
+  // Zwei Pruefsaetze in einem Lauf, Fenster und Platte (MO-177).
+  "update-fenster": "tools/update-fenster-satz.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -418,6 +425,14 @@ const CSS_JOURNAL = "css/beneos-journal.css";
 const CSS_BOGEN = "css/beneos-character-sheet.css";
 const CSS_WIKI = "css/beneos-wiki.css";
 const CSS_BENEOS = "css/beneos.css";
+// Das Update-Fenster mit der Spell-Platte (MO-177, Satz update-fenster).
+const WN = "scripts/cloud-v2/home/whats-new-window.mjs";
+const PLATTE = "scripts/cloud-v2/home/spell-plate.mjs";
+const WN_HBS = "templates/cloud-v2/home/whats-new.hbs";
+const CSS_CLOUD = "css/beneos-cloud.css";
+const AW = "scripts/cloud-v2/anmelde-warten.mjs";
+const CP = "scripts/cloud-v2/country-prompt.mjs";
+const UF_P6 = ["Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy", "Transmutation"];
 
 // vertrag-manifest (stre-T-021): die Probennamen tragen die Vorlage vorn. Die
 // Namen der /2-Manifeste stehen in der Vorlage von beneos-stream-beta; aendert
@@ -499,7 +514,7 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["verwaisteLoesen Gegenwert: gleiche Pruefsumme bleibt gehalten","geteilteLuecken, Schalter AN: der unklare Eintrag zaehlt nicht als fehlend","Holen, Schalter AN: die geteilte Kopie ist gehalten"], ersetze: [[FETCH, "const GETEILTER_VORRAT_AN = true\n", "const GETEILTER_VORRAT_AN = false\n"]] },
   { satz: "pruefsumme", ziel: ["verwaisteLoesen: die geteilte Kopie bleibt gehalten"], ersetze: [[FETCH, "    const g = nachSchluessel.get(karte)\n", "    const g = nachSchluessel.get(adresseNormal(geteilt))\n"]] },
   // Kalt-Review stre-T-056, B1: die Kartenkopie neben einer gehaltenen geteilten Kopie.
-  { satz: "pruefsumme", ziel: ["verwaisteLoesen, Schalter AN: die Kartenkopie neben der geteilten Kopie wird geloest"], ersetze: [[OFFLINE, "  for (const g of doppelteKartenkopien(gehalten, vorrat)) {\n", "  for (const g of []) {\n"]] },
+  { satz: "pruefsumme", ziel: ["verwaisteLoesen, Schalter AN: die Kartenkopie neben der geteilten Kopie wird geloest"], ersetze: [[OFFLINE, "  const doppelt = doppelteKartenkopien(gehalten, vorrat)\n", "  const doppelt = []\n"]] },
   { satz: "pruefsumme", ziel: ["verwaisteLoesen Gegenprobe: eine Kartenkopie ohne geteilte Kopie bleibt gehalten"], ersetze: [[FETCH, "    if (!geteilt || !nachSchluessel.has(adresseNormal(geteilt))) continue\n", "    if (!geteilt) continue\n"]] },
   { satz: "pruefsumme", ziel: ["Holen, Schalter AN: die alte Kartenkopie ist geloest"], ersetze: [[FETCH, "if (keep) await kartenkopieLoesen(store, url)", "if (false) await kartenkopieLoesen(store, url)"]] },
   { satz: "pruefsumme", ziel: ["Holen Gegenwert: die Szenendatei bleibt nach dem Ablegen gehalten"], ersetze: [[FETCH, "    if (!geteilt || geteilt === karte) return false\n", "\n"]] },
@@ -508,8 +523,8 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["falsche Pruefsumme: genau ein Warnhinweis, ohne Pfad"], ersetze: [[FETCH, "        console.warn(\"Beneos Stream | shared copy not stored, checksum mismatch\")\n", "\n"]] },
   { satz: "pruefsumme", ziel: ["falsche Pruefsumme Gegenwert: die Szenendatei liegt trotzdem unter ihrem Kartenschluessel"], ersetze: [[FETCH, "      if (soll !== null && (await sha256Hex(daten)) !== soll) {\n", "      if ((await sha256Hex(daten)) !== soll) {\n"]] },
   // Kalt-Review stre-T-056, B2: der Abgleich laeuft ueber die gespeicherte Eintrags-sha.
-  { satz: "zusage", ziel: ["Loesen von A laesst die gemeinsame Datei fuer B gehalten","B bleibt offline gehalten"], ersetze: [[OFFLINE, ".map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha))", ".map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },
-  { satz: "zusage", ziel: ["Gegenwert: nach dem Loesen auch von B ist die Datei nicht mehr gehalten"], ersetze: [[OFFLINE, "frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha))", "frei.map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },
+  { satz: "zusage", ziel: ["Loesen von A laesst die gemeinsame Datei fuer B gehalten","B bleibt offline gehalten"], ersetze: [[OFFLINE, ".map(([u, e]) => geteilterEintragsSchluessel(u, sitzungsSumme(u) || e?.sha))", ".map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },
+  { satz: "zusage", ziel: ["Gegenwert: nach dem Loesen auch von B ist die Datei nicht mehr gehalten"], ersetze: [[OFFLINE, "frei.flatMap(([u, sha]) => [geteilterEintragsSchluessel(u, sha), geteilterEintragsSchluessel(u, sitzungsSumme(u) || sha)])", "frei.map(([u]) => geteilterEintragsSchluessel(u, \"\"))"]] },
   // stre-T-056 Teil D: in einer Download-Welt kein Offline-Vorrat (D1 bis D8).
   // D1 die Wache in karteZusagen fehlt.
   { satz: "zusage", ziel: ["Download-Welt: das Tor wird nicht gefragt","Download-Welt: grund download-welt","Download-Welt: kein Eintrag, nichts geholt, nichts gehalten"], ersetze: [[OFFLINE, "  if (offlineVorratAus()) return { ok: false, grund: \"download-welt\" }\n", "\n"]] },
@@ -3316,7 +3331,11 @@ const SABOTAGEN = [
   { satz: "vorrat", ziel: ["fremder Ursprung wird nicht geloest"], ersetze: [[FETCH, "u.startsWith(`${VORRAT_URSPRUNG}/a/`)", "u.startsWith(VORRAT_URSPRUNG)"]] },
   // Die Traegersuche in der Kennung entfernt (W2).
   { satz: "vorrat", ziel: ["geteilte Kennung mit bekanntem Traeger gibt die /s/-Adresse"], ersetze: [[FETCH, "    if (mitTraeger) return mitTraeger\n", "\n"]] },
-  { satz: "pruefsumme", ziel: ["eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt"], ersetze: [[OFFLINE, "  return adresseVonKennung(kennung)\n", "  return \"\"\n"]] },
+  // Seit stre-T-1124 heilt `zusammenlegen` den Schreibweg dieser Sabotage (die
+  // Summe bleibt), deshalb zielt sie auf den Rueckweg ueber die Kennung, den
+  // sitzungsGroesse fuer einen Alteintrag in Adressform braucht. Gemessen:
+  // unter der Sabotage 13 rote Proben in zusage, 35 in offline-kreatur.
+  { satz: "zusage", ziel: ["T-1122 R3: Alteintrag in Adressform bekommt die Groesse ueber die Kennung", "T-1119 U7 B2: schreibGeteilt gibt dem Alteintrag in Adressform die Summe der Sitzung"], ersetze: [[OFFLINE, "  return adresseVonKennung(kennung)\n", "  return \"\"\n"]] },
   // stre-T-208: Die zwei Sabotagen "verwaisteLoesen loest ueber die Adresse statt den Schluessel" und
   // "gehalteneAdressen ohne Schluessel" sind gleichwertige Mutanten. Gemessen: pruefsumme Teil 3b bleibt unter
   // beiden gruen, und der Rueckweg Schluessel, Adresse, Schluessel kommt fuer Karte, /a/-Datei, alten
@@ -3370,20 +3389,54 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["geteilteLuecken, Alteintrag ohne Pruefsumme: unklar wie vorher"], ersetze: [[FETCH, "    return name && namen.has(name) ? \"unklar\" : false", "    return name && namen.has(name) ? true : false"]] },
   { satz: "pruefsumme", ziel: ["AUS, Kartenschluessel: geteilteLuecken mit Pruefsumme wie ohne"], ersetze: [[FETCH, "    if (schluessel.has(s)) return true\n    // Mit Pruefsumme", "    if (!sha && schluessel.has(s)) return true\n    // Mit Pruefsumme"]] },
   { satz: "pruefsumme", ziel: ["AUS, geteilter Schluessel: geteilteLuecken mit Pruefsumme wie ohne"], ersetze: [[FETCH, "    const genau = an ? schluesselMitSumme(eintrag, sha) : \"\"", "    const genau = schluesselMitSumme(eintrag, sha)"]] },
-  { satz: "pruefsumme", ziel: ["bekannte Pruefsumme wird mitgeschrieben"], ersetze: [[OFFLINE, "    const sha = pruefsummeVon(url) || (", "    const sha = ("]] },
-  { satz: "pruefsumme", ziel: ["eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt"], ersetze: [[OFFLINE, "    const sha = pruefsummeVon(url) || (/^[a-f0-9]{64}$/.test(String(alt || \"\")) ? String(alt) : \"\")", "    const sha = pruefsummeVon(url)"]] },
+  { satz: "pruefsumme", ziel: ["bekannte Pruefsumme wird mitgeschrieben"], ersetze: [[OFFLINE, "    const sha = sitzungsSumme(url) || (", "    const sha = ("]] },
+  { satz: "pruefsumme", ziel: ["eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt"], ersetze: [[OFFLINE, "    const sha = sitzungsSumme(url) || (/^[a-f0-9]{64}$/.test(String(alt || \"\")) ? String(alt) : \"\")", "    const sha = sitzungsSumme(url)"]] },
   { satz: "pruefsumme", ziel: ["eine vorhandene Pruefsumme bleibt, wenn die Sitzung keine kennt"], ersetze: [[OFFLINE, "        ...(vorrat[g.url]?.sha ? { sha: vorrat[g.url].sha } : {}) }\n", "        }\n"]] },
   { satz: "pruefsumme", ziel: ["eine kaputte Pruefsumme wird nicht geschrieben"], ersetze: [[OFFLINE, "(/^[a-f0-9]{64}$/.test(String(alt || \"\")) ? String(alt) : \"\")", "String(alt || \"\")"]] },
-  { satz: "pruefsumme", ziel: ["der Schluessel des Eintrags bleibt die Kennung"], ersetze: [[OFFLINE, "    sauber[kennungVon(url) || url] = sha ? { ...rest, sha } : rest\n", "    sauber[url] = sha ? { ...rest, sha } : rest\n"]] },
+  { satz: "pruefsumme", ziel: ["der Schluessel des Eintrags bleibt die Kennung"], ersetze: [[OFFLINE, "    const k = kennungVon(url) || url\n", "    const k = url\n"]] },
   { satz: "pruefsumme", ziel: ["Vorbedingung: die Zusage gelingt"], ersetze: [[OFFLINE, "    const { sha: alt, ...rest } = e\n", "    const { sha: alt, ...rest } = null\n"]] },
   { satz: "pruefsumme", ziel: ["verwaisteLoesen, Schalter AN: gleicher Name, fremde Pruefsumme wird geloest"], ersetze:[[OFFLINE, "    for (const d of deckungDesVorrats(vorrat)) gedeckt.add(d)\n", "    for (const u of Object.keys(vorrat)) gedeckt.add(adresseNormal(u))\n"]] },
   { satz: "pruefsumme", ziel: ["geteilteLuecken, Schalter AN: mit Pruefsumme deckt eine fremde Datei gleichen Namens nicht"], ersetze:[[OFFLINE, "istGehalten(deckungDesVorrats({ [url]: e })[0])", "istGehalten(url)"]] },
-  { satz: "pruefsumme", ziel: ["verwaisteLoesen: zwei Dateien ohne Zusage werden geloest","verwaisteLoesen: die Kartendatei ohne Zusage ist nicht mehr gehalten","verwaisteLoesen: die geteilte Datei ohne Traeger ist nicht mehr gehalten"], ersetze: [[OFFLINE, "  const erg = await offlineFreigeben(verwaist.map(v => v.schluessel || v.url))", "  const erg = await offlineFreigeben([])"]] },
+  { satz: "pruefsumme", ziel: ["verwaisteLoesen: zwei Dateien ohne Zusage werden geloest","verwaisteLoesen: die Kartendatei ohne Zusage ist nicht mehr gehalten","verwaisteLoesen: die geteilte Datei ohne Traeger ist nicht mehr gehalten"], ersetze: [[OFFLINE, "  const erg = await offlineFreigeben(loesen.map(v => v.schluessel || v.url),\n", "  const erg = await offlineFreigeben([],\n"]] },
   { satz: "pruefsumme", ziel: ["verwaisteLoesen Gegenwert: die zugesagte Kartendatei bleibt gehalten"], ersetze: [[OFFLINE, "      for (const u of (e.urls || [])) gedeckt.add(adresseNormal(u))\n", "\n"]] },
   { satz: "pruefsumme", ziel: ["geteilteLuecken Gegenwert: die nicht gehaltene Datei wird als fehlend vermerkt"], ersetze: [[OFFLINE, "    if (!e.fehlt) { e.fehlt = true; geaendert++ }\n", "\n"]] },
-  { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: die geteilte Datei ist nicht mehr gehalten","N1 (c) ohne Manifest, nur Pruefsumme: die geteilte Datei ist nicht mehr gehalten"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))\n  const loesen = [...new Set(frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha)))]\n    .filter(s => !bleibt.has(s))\n", "  const bleibt = new Set(Object.keys(vorrat).map(u => vorratsSchluessel(u)))\n  const loesen = frei.filter(u => !bleibt.has(vorratsSchluessel(u)))\n"]] }, // N1s stre-T-056 RG-122: die naive Aufloesung der Merge-Stelle (Seite von M1)
-  { satz: "pruefsumme", ziel: ["N1 (b) Gegenwert: dieselbe Pruefsumme in einem anderen Release haelt die Datei"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))\n", "  const bleibt = new Set()\n"]] }, // N1b stre-T-056 RG-122: verbleibende Eintraege zaehlen nicht
+  { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: die geteilte Datei ist nicht mehr gehalten","N1 (c) ohne Manifest, nur Pruefsumme: die geteilte Datei ist nicht mehr gehalten"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, sitzungsSumme(u) || e?.sha)))\n  const loesen = [...new Set(frei.flatMap(([u, sha]) => [geteilterEintragsSchluessel(u, sha), geteilterEintragsSchluessel(u, sitzungsSumme(u) || sha)]))]\n    .filter(s => !bleibt.has(s))\n", "  const bleibt = new Set(Object.keys(vorrat).map(u => vorratsSchluessel(u)))\n  const loesen = frei.filter(u => !bleibt.has(vorratsSchluessel(u)))\n"]] }, // N1s stre-T-056 RG-122: die naive Aufloesung der Merge-Stelle (Seite von M1)
+  { satz: "pruefsumme", ziel: ["N1 (b) Gegenwert: dieselbe Pruefsumme in einem anderen Release haelt die Datei"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, sitzungsSumme(u) || e?.sha)))\n", "  const bleibt = new Set()\n"]] }, // N1b stre-T-056 RG-122: verbleibende Eintraege zaehlen nicht
   { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: gespeichert, ein Eintrag frei, Verzeichnis leer"], ersetze: [[OFFLINE, "  return { freigegeben: frei.length, bytes, gespeichert: true }\n", "  return { freigegeben: 0, bytes, gespeichert: true }\n"]] }, // N1r stre-T-056 RG-122: die Rueckgabe zaehlt die freien Eintraege nicht
+  // stre-T-1081: offline-shared haengt nicht am zufaelligen Browser (S1 bis S8).
+  // S1 die neue Bedingung entfaellt: ein Browser ohne Vorrat setzt wie vorher.
+  { satz: "pruefsumme", ziel: ["V1 zweiter Browser ohne Vorrat: offline-shared bleibt unveraendert","V1 zweiter Browser ohne Vorrat: kein Schreibzugriff auf offline-shared","V1 zweiter Browser ohne Vorrat: nichts fehlend, drei fremd","V4 A, B, A: der Vorratsstand der Welt bleibt gleich"], ersetze: [[OFFLINE, "    if (!gesehenHier(gesehen, k)) {\n", "    if (false) {\n"]] },
+  // S2 der Vermerk des Browsers wird nie gelesen.
+  { satz: "pruefsumme", ziel: ["V2 verloren: genau die zwei gehaltenen tragen fehlt","geteilteLuecken Gegenwert: die nicht gehaltene Datei wird als fehlend vermerkt"], ersetze: [[OFFLINE, "  const gesehen = liesGesehen()\n", "  const gesehen = {}\n"]] },
+  // S3 das Streichen beim Setzen entfaellt.
+  { satz: "pruefsumme", ziel: ["V2 verloren: beide stehen danach nicht mehr im Vermerk des Browsers"], ersetze: [[OFFLINE, "    streichen.push(k)\n", "\n"]] },
+  // S4 das Aufnehmen beim Halten entfaellt.
+  { satz: "pruefsumme", ziel: ["V3 Halter: die Datei steht danach im Vermerk des Browsers","V8 zwei Welten: der Vermerk der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "      aufnehmen.push(k)\n", "\n"]] },
+  // S4b der Halter loescht den Vermerk nicht mehr.
+  { satz: "pruefsumme", ziel: ["V3 Halter: der Fehlvermerk faellt","geteilteLuecken: die gehaltene Datei verliert ihren Fehlvermerk"], ersetze: [[OFFLINE, "      if (e.fehlt) { delete e.fehlt; geaendert++ }\n      aufnehmen.push(k)\n", "      aufnehmen.push(k)\n"]] },
+  // S5 die Holstelle merkt nichts.
+  { satz: "pruefsumme", ziel: ["V6 Holen: die geholte geteilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "    await merkeGehalten([...nunGehalten, ...schonGehalten].map(g => g.url))\n", "\n"]] },
+  // S6 ueberschreiben statt zusammenfuehren.
+  { satz: "pruefsumme", ziel: ["V8 zwei Welten: der Vermerk der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = liesGesehen()\n", "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = {}\n"]] },
+  // S7 die Vorschau ohne den Zusatz `fehlt` (Ruecknahme des Nebenbefunds), je Stelle.
+  { satz: "offline-kreatur", ziel: ["V5 Szene: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url && !schonGeteilt[g.url])"]] },
+  { satz: "offline-kreatur", ziel: ["V5 Ordner: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, "(schonGeteilt[g.url] && !schonGeteilt[g.url].fehlt)", "schonGeteilt[g.url]"]] },
+  // S7g Gegenwert: die Vorschau zaehlt jeden geteilten Eintrag, auch einen liegenden.
+  { satz: "offline-kreatur", ziel: ["V5 Gegenwert: ohne Vermerk kostet der Eintrag nichts"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url)"]] },
+  // S8 das Sicherheitsnetz vor dem Speicherausfall entfaellt.
+  { satz: "pruefsumme", ziel: ["V7 Speicherausfall: uebersprungen, kein Schreibzugriff, beide Werte unveraendert"], ersetze: [[OFFLINE, "  if (speicherAusfallStand()) return { ...leer, uebersprungen: \"speicher-aus\" }\n", "\n"]] },
+  // Kalt-Review stre-T-1081. S9 das Austragen streicht den Vermerk nicht.
+  { satz: "pruefsumme", ziel: ["V9 Loesen: der Vermerk dieser Welt faellt, der der anderen Welt bleibt","V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  await schreibGesehen([], frei.map(([url]) => gesehenKennung(url)))\n", "\n"]] },
+  // S13 (Schritt 2 auf M1): die Weiche faellt, ein gescheitertes Speichern streicht den Vermerk trotzdem.
+  { satz: "pruefsumme", ziel: ["V13 Speichern scheitert: der Vermerk dieses Browsers bleibt, kein Wurf"], ersetze: [[OFFLINE, "  await schreibGesehen(aufnehmen, gespeichert ? streichen : [])\n", "  await schreibGesehen(aufnehmen, streichen)\n"]] },
+  // S9w der Vermerk gilt wieder fuer alle Welten.
+  { satz: "pruefsumme", ziel: ["V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  return !!w && typeof w === \"object\" && w[gesehenWelt()] === 1\n", "  return !!w && typeof w === \"object\" && Object.keys(w).length > 0\n"]] },
+  // S10 das Heilen merkt nichts.
+  { satz: "pruefsumme", ziel: ["V10 Heilen: die geheilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "  await merkeGehalten(gehaltenGesehen)\n", "\n"]] },
+  // S11 das Zusagen merkt nur, was es selbst geholt hat.
+  { satz: "pruefsumme", ziel: ["V11 Zusagen: die schon liegende geteilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "[...nunGehalten, ...schonGehalten].map(g => g.url)", "[...nunGehalten].map(g => g.url)"]] },
+  // S12 das Nachziehen merkt nichts.
+  { satz: "offline-kreatur", ziel: ["V12 Nachziehen: der nachgezogene Dachs steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "  await merkeGehalten(liegt)\n", "\n"]] },
   // ---------------------------------------------------------------- traeger-ersatz (stre-T-173, Kalt-Review cab0a2e)
   // Der Rueckfall am echten Abrufersatz: eine nicht endgueltige Abweisung meldet
   // nichts an den Kunden, eine endgueltige wie vorher, und der Abfrageteil
@@ -3401,8 +3454,79 @@ const SABOTAGEN = [
   { satz: "offline-geteilt", ziel: ["Manifest geladen, Deckel erreicht: keine alten Bytes"], ersetze: [[FETCH, "  if (manifestGeladen.has(`${t.release}|${t.variant}`)) return \"\"\n", "  if (shaZuAdresse.has(roh)) return \"\"\n"]] },
   { satz: "offline-geteilt", ziel: ["abgelaufener Alteintrag verdeckt die gehaltene Kopie nicht","abgelaufener Alteintrag: alleImSpeicher findet die gehaltene Kopie","abgelaufener Alteintrag: offlineGehalten meldet gehalten"], ersetze: [[FETCH, "  if (!an || hit?.headers.get(KEEP_HEADER)) return hit\n", "  if (hit || !an) return hit\n"]] },
   { satz: "zusage", ziel: ["die schon gehaltene geteilte Datei bekommt einen Eintrag fuer B"], ersetze: [[OFFLINE, "      if (!e && schonGehalten.has(g)) e = vorrat[g.url] = { bytes: Number(g.bytes) || 0, karten: [] }\n", "\n"]] },
-  { satz: "zusage", ziel: ["Loesen von B laesst die Datei gehalten, die C noch braucht"], ersetze: [[OFFLINE, "    .filter(s => !bleibt.has(s))\n", "\n"]] },
-  { satz: "zusage", ziel: ["dieselbe Ablage zaehlt im Stand einmal"], ersetze: [[OFFLINE, "    if (!je.has(s)) je.set(s, e)\n", "    je.set(`${s}|${je.size}`, e)\n"]] },
+  { satz: "zusage", ziel: ["Loesen von B laesst die Datei gehalten, die C noch braucht", "T-1119 U1: Loesen von A laesst die Datei gehalten, aus der B mit neuer Summe liest", "T-1119 U3 Gegenwert: gleiche Summe, nach A bleibt die Datei fuer B gehalten"], ersetze: [[OFFLINE, "    .filter(s => !bleibt.has(s))\n", "\n"]] }, // mit T1119c zusammengelegt (Kalt-Review stre-T-1119)
+  { satz: "zusage", ziel: ["dieselbe Ablage zaehlt im Stand einmal", "T-1115 Gegenwert mit Manifest: dieselbe Datei zaehlt weiter einmal", "T-1115 gemischt: ein Eintrag mit, einer ohne Pruefsumme, Manifest geladen, zaehlt einmal"], ersetze: [[OFFLINE, "    if (alt === undefined || bytes > alt) je.set(s, bytes)\n", "    je.set(`${s}|${je.size}`, bytes)\n"]] },
+  { satz: "zusage", ziel: ["T-1117 F1: erster Eintrag ohne Groesse, die Bytes des zweiten zaehlen"], ersetze: [[OFFLINE, "    if (alt === undefined || bytes > alt) je.set(s, bytes)\n", "    if (alt === undefined) je.set(s, bytes)\n"]] }, // T1117a: der erste Eintrag gewinnt blind
+  { satz: "zusage", ziel: ["T-1117 F1 Gegenwert: zweiter Eintrag ohne Groesse, die Bytes des ersten bleiben"], ersetze: [[OFFLINE, "    if (alt === undefined || bytes > alt) je.set(s, bytes)\n", "    je.set(s, bytes)\n"]] }, // T1117b: der letzte Eintrag gewinnt blind
+  { satz: "zusage", ziel: ["T-1115 ohne Manifest: eine geteilte Datei zweier Releases zaehlt einmal", "T-1115 ohne Manifest: der Vorratsstand nennt die Bytes einmal", "T-1120 R1: gleiche Pruefsumme unter zwei Namen im selben Release zaehlt einmal", "T-1120 R8: die Leiste nennt die Bytes zweier Namen gleicher Pruefsumme einmal"], ersetze: [[OFFLINE, "    const sha = sitzungsSumme(url) || e?.sha\n", "    const sha = \"\"\n"]] }, // T1115b: die Pruefsumme des Eintrags bleibt ungenutzt (Anker seit stre-T-1120 auf der Summenzeile)
+  { satz: "zusage", ziel: ["T-1115 Gegenwert: zwei Dateien verschiedener Pruefsumme zaehlen zweimal", "T-1115 Bestand ohne Pruefsumme und ohne Manifest: nichts wird geraten, zwei Eintraege", "T-1117 F3 Gegenwert: alte und neue Summe ohne Manifest, nichts wird geraten, zwei Eintraege", "T-1120 R4 Gegenwert: gleicher Name, zwei Pruefsummen, zaehlt zweimal", "T-1120 R5 Gegenwert: zwei Namen ohne Pruefsumme und ohne Manifest zaehlen zweimal", "T-1120 K1: zwei Kreaturdateien gleicher Pruefsumme zaehlen auf der Platte zweimal, nicht im Kontingent"], ersetze: [[OFFLINE, "    const s = kreaturen ? geteilterEintragsSchluessel(url, sha) : vorratsZaehlSchluessel(url, sha)\n", "    const s = \"eins\"\n"]] }, // T1115c: alles ein Schluessel
+  { satz: "zusage", ziel: ["T-1117 F3: alte und neue gespeicherte Summe, Manifest geladen, zaehlt einmal"], ersetze: [[OFFLINE, "    const sha = sitzungsSumme(url) || e?.sha\n", "    const sha = e?.sha\n"]] }, // T1117c: die gespeicherte Summe geht vor der Sitzung. R3 nicht: dort traegt auch der geteilte Ablageschluessel die Manifestsumme (Kalt-Review T-1120)
+  { satz: "zusage", ziel: ["T-1120 R1: gleiche Pruefsumme unter zwei Namen im selben Release zaehlt einmal", "T-1120 R2: gleiche Pruefsumme unter zwei Namen zweier Releases zaehlt einmal", "T-1120 R3: zwei Namen, Pruefsumme nur aus dem Manifest, zaehlen einmal", "T-1120 R6: ein Paar gleicher Pruefsumme einmal, ein Eintrag ohne Pruefsumme einmal", "T-1120 R8: die Leiste nennt die Bytes zweier Namen gleicher Pruefsumme einmal"], ersetze: [[OFFLINE, " : vorratsZaehlSchluessel(url, sha)\n", " : geteilterEintragsSchluessel(url, sha)\n"]] }, // T1120a: der Zaehlschluessel traegt wieder den Namen
+  { satz: "zusage", ziel: ["T-1115 Bestand ohne Pruefsumme und ohne Manifest: nichts wird geraten, zwei Eintraege", "T-1120 R5 Gegenwert: zwei Namen ohne Pruefsumme und ohne Manifest zaehlen zweimal"], ersetze: [[FETCH, "  return s ? `sha256:${s}` : ablage\n", "  return `sha256:${String(sha || \"\")}`\n"]] }, // T1120b: auch ohne gueltige Pruefsumme nur die Summe
+  { satz: "zusage", ziel: ["T-1120 K1: zwei Kreaturdateien gleicher Pruefsumme zaehlen auf der Platte zweimal, nicht im Kontingent"], ersetze: [[OFFLINE, "kreaturen ? geteilterEintragsSchluessel(url, sha) : vorratsZaehlSchluessel(url, sha)", "vorratsZaehlSchluessel(url, sha)"]] }, // T1120c: Kreaturen zaehlen je Pruefsumme
+  { satz: "zusage", ziel: ["T-1120 R7: von zwei Namen gleicher Pruefsumme fehlt einer, die Datei zaehlt einmal"], ersetze: [[OFFLINE, "    if (!e || typeof e !== \"object\" || e.fehlt) continue\n", "    if (!e || typeof e !== \"object\") continue\n"]] }, // T1120d: ein fehlender Eintrag zaehlt mit
+  { satz: "zusage", ziel: ["T-1120 R9: geteilte Kennung ohne Feld sha und Karte gleicher Summe zaehlen einmal"], ersetze: [[FETCH, "  const s = pruefsummeOderLeer(sha) || summeImGeteiltenSchluessel(ablage)\n", "  const s = pruefsummeOderLeer(sha)\n"]] }, // T1120e: die Summe im geteilten Schluessel zaehlt nicht
+  { satz: "zusage", ziel: ["T-1119 U1: Loesen von A laesst die Datei gehalten, aus der B mit neuer Summe liest", "T-1119 U6 B2: Loesen von A laesst die Datei gehalten, die der Alteintrag B unter der neuen Summe liest"], ersetze: [[OFFLINE, "geteilterEintragsSchluessel(u, sitzungsSumme(u) || e?.sha)", "geteilterEintragsSchluessel(u, e?.sha)"]] }, // T1119a: bleibt wieder mit der gespeicherten Summe
+  { satz: "zusage", ziel: ["T-1119 U2 Gegenwert: die Ablage unter der gespeicherten alten Summe wird freigegeben"], ersetze: [[OFFLINE, "[geteilterEintragsSchluessel(u, sha), geteilterEintragsSchluessel(u, sitzungsSumme(u) || sha)]", "[geteilterEintragsSchluessel(u, sitzungsSumme(u) || sha)]"]] }, // T1119b: loesen nur mit der Sitzung
+  { satz: "zusage", ziel: ["T-1119 U2 Gegenwert: die Ablage unter der gespeicherten alten Summe wird freigegeben", "T-1119 U3 Gegenwert: nach B ist sie frei", "T-1119 U4 Gegenwert ohne Manifest: die Summe von A wird frei", "T-1119 U5 Gegenwert nicht geteilt: die Datei unter dem Kartenschluessel wird frei"], ersetze: [[OFFLINE, "    .filter(s => !bleibt.has(s))\n", "    .filter(() => false)\n"]] }, // T1119g: Austragen gibt nichts frei
+  { satz: "zusage", ziel: ["T-1119 U4 Gegenwert ohne Manifest: die Summe von B bleibt gehalten"], ersetze: [[OFFLINE, "    if (rest.length) { e.karten = rest; continue }\n", "    if (rest.length) { e.karten = rest }\n"]] }, // T1119h: auch Eintraege mit verbleibender Karte werden ausgetragen
+  { satz: "zusage", ziel: ["T-1119 B2: Alteintrag in Adressform mit altem Schluessel und alter Summe, Manifest geladen, zaehlt einmal", "T-1119 U6 B2: Loesen von A laesst die Datei gehalten, die der Alteintrag B unter der neuen Summe liest", "T-1119 U7 B2: schreibGeteilt gibt dem Alteintrag in Adressform die Summe der Sitzung"], ersetze: [[OFFLINE, "  return pruefsummeVon(url) || pruefsummeVon(adresseVon(kennungVon(url)))\n", "  return pruefsummeVon(url)\n"]] }, // T1119d: sitzungsSumme ohne den Weg ueber die Kennung
+  { satz: "zusage", ziel: ["T-1119 U7 B2: schreibGeteilt gibt dem Alteintrag in Adressform die Summe der Sitzung"], ersetze: [[OFFLINE, "    const sha = sitzungsSumme(url) || (", "    const sha = pruefsummeVon(url) || ("]] }, // T1119e: schreibGeteilt ohne sitzungsSumme
+  { satz: "zusage", ziel: ["T-1123 T1 W1: der Weltstart von B loest die Karte nicht, die A offline haelt", "T-1123 T2 W2: Loesen in B laesst die Datei gehalten, die A fuer dasselbe Release haelt", "T-1123 T3 W3: Austragen in B laesst die geteilte Datei gehalten, die A fuehrt", "T-1123 T9: was A beim Halten eintraegt, loest der Weltstart von B nicht", "T-1123 T8 Kundensicht: nach A, B, A meldet A keine fehlende Karte"], ersetze: [[FETCH, "  return Object.entries(w).some(([id, v]) => id !== welt && id !== ALTBESTAND_SEIT && eintragHaelt(v, jetzt))\n", "  return false\n"]] }, // T1123a: weltHaeltNoch kennt keine andere Welt
+  { satz: "zusage", ziel: ["T-1123 T4 Gegenwert: in einer einzigen Welt gibt das Loesen die Datei frei", "T-1123 T5 Gegenwert: loest danach auch A, ist die Datei frei"], ersetze: [[FETCH, "some(([id, v]) => id !== welt && id !== ALTBESTAND_SEIT && eintragHaelt(v, jetzt))", "some(([id, v]) => id !== ALTBESTAND_SEIT && eintragHaelt(v, jetzt))"]] }, // T1123b: die eigene Welt zaehlt als fremde
+  { satz: "zusage", ziel: ["T-1123 T5 Gegenwert: loest danach auch A, ist die Datei frei"], ersetze: [[FETCH, "        if (halterStreichen(halter, k, welt)) halterGeaendert = true\n        andereWelt++\n", "        andereWelt++\n"]] }, // T1123c: offlineFreigeben streicht die eigene Welt nicht
+  { satz: "zusage", ziel: ["T-1123 T12: was A vor einem Abbruch gestempelt hat, traegt A ein, und der Weltstart von B loest es nicht"], ersetze: [[FETCH, "  const vorab = await halterVorab(liste)\n", "  const vorab = { neu: new Set(), ohneEintrag: new Set() }\n"]] }, // T1123d: offlineHalten beansprucht nicht vor dem ersten Stempel
+  { satz: "zusage", ziel: ["T-1123 T14: nach einem Manifest mitten im Halten traegt das Register den geteilten Schluessel"], ersetze: [[FETCH, "  for (const k of da) if (halterSetzen(alle, k, welt, jetzt).geaendert) geaendert = true\n", "\n"]] }, // T1123h: der Abschluss traegt die gelungenen Schluessel nicht nach
+  { satz: "zusage", ziel: ["T-1123 T13: ein misslungenes Halten hinterlaesst keinen Anspruch", "T-1123 T14: nach einem Manifest mitten im Halten traegt das Register den geteilten Schluessel"], ersetze: [[FETCH, "  for (const k of neuBeansprucht) if (!da.has(k) && halterStreichen(alle, k, welt)) geaendert = true\n", "\n"]] }, // T1123i: ein Anspruch ohne Datei bleibt stehen
+  { satz: "zusage", ziel: ["T-1123 T10: nach dem Loesen der einzigen Welt traegt das Register die Datei nicht mehr"], ersetze: [[FETCH, "      if (k in halter) { delete halter[k]; halterGeaendert = true }\n", "\n"]] }, // T1123j: offlineFreigeben laesst den eigenen Eintrag stehen
+  { satz: "zusage", ziel: ["T-1123 T11: hat B die Zusage verloren, gibt das Loesen in A die Datei frei"], ersetze: [[FETCH, "      if (halterStreichen(alle, k, welt)) geaendert = true\n      fremd++\n", "      fremd++\n"]] }, // T1123k: der Weltstart streicht die Welt ohne Deckung nicht
+  { satz: "zusage", ziel: ["T-1123 T1 W1: der Weltstart von B loest die Karte nicht, die A offline haelt", "T-1123 T2 W2: Loesen in B laesst die Datei gehalten, die A fuer dasselbe Release haelt", "T-1123 T3 W3: Austragen in B laesst die geteilte Datei gehalten, die A fuehrt", "T-1123 T8 Kundensicht: nach A, B, A meldet A keine fehlende Karte"], ersetze: [[FETCH, "    if (!verwaistS.has(k) && halterSetzen(alle, k, welt, jetzt, true).geaendert) geaendert = true\n", "\n"]] }, // T1123e: der Weltstart nimmt keinen Anspruch auf
+  { satz: "zusage", ziel: ["T-1123 T7 Gegenwert: alleZusagenLoesen loest auch, was eine andere Welt haelt"], ersetze: [[FETCH, "  return offlineFreigeben(adressen, { alleWelten: true })\n", "  return offlineFreigeben(adressen)\n"]] }, // T1123f: das Ende der Berechtigung achtet das Halteregister
+  { satz: "zusage", ziel: ["T-1123 T1 W1: der Weltstart von B loest die Karte nicht, die A offline haelt", "T-1123 T2 W2: Loesen in B laesst die Datei gehalten, die A fuer dasselbe Release haelt", "T-1123 T3 W3: Austragen in B laesst die geteilte Datei gehalten, die A fuehrt", "T-1123 T8 Kundensicht: nach A, B, A meldet A keine fehlende Karte"], ersetze: [[OFFLINE, "  const { loesen, fremd } = await halterAbgleich(gehalten, verwaist, { doppelt })\n", "  const loesen = verwaist, fremd = 0\n"]] }, // T1123g: verwaisteLoesen fragt das Halteregister nicht, und kein Weltstart nimmt einen Anspruch auf
+  { satz: "zusage", ziel: ["T-1123 T6: Altbestand ohne Eintrag bleibt beim Weltstart in der Schonfrist gehalten", "T-1123 T6 Frist: nach 29 Tagen noch geschuetzt, nach 30 Tagen frei", "T-1123 T15: Altdatei zweier Welten bleibt nach dem Loesen der ersten Welt gehalten", "T-1123 T16: eine neu zugesagte Altdatei bleibt nach dem Loesen in der Schonfrist gehalten"], ersetze: [[FETCH, "const ALTBESTAND_SCHONFRIST_MS = 30 * 24 * 60 * 60 * 1000\n", "const ALTBESTAND_SCHONFRIST_MS = 0\n"]] }, // T1123l: keine Schonfrist, Stand vor dem Betreiberentscheid
+  { satz: "zusage", ziel: ["T-1123 T6 Frist: nach 29 Tagen noch geschuetzt, nach 30 Tagen frei"], ersetze: [[FETCH, "const ALTBESTAND_SCHONFRIST_MS = 30 * 24 * 60 * 60 * 1000\n", "const ALTBESTAND_SCHONFRIST_MS = Infinity\n"]] }, // T1123m: die Schonfrist endet nie
+  { satz: "zusage", ziel: ["T-1123 T6 Frist: nach 29 Tagen noch geschuetzt, nach 30 Tagen frei"], ersetze: [[FETCH, "  return seit > 0 && jetzt - seit < ALTBESTAND_SCHONFRIST_MS\n", "  return seit > 0 && jetzt - seit <= ALTBESTAND_SCHONFRIST_MS\n"]] }, // T1123n: die Grenze zaehlt einen Tag zu viel
+  { satz: "zusage", ziel: ["T-1123 T15: Altdatei zweier Welten bleibt nach dem Loesen der ersten Welt gehalten"], ersetze: [[FETCH, "  if (alt && !da) e[ALTBESTAND_SEIT] = jetzt\n", "\n"]] }, // T1123o: der erste Anspruch beim Weltstart setzt keine Altbestandsmarke (B4)
+  { satz: "zusage", ziel: ["T-1123 T16: eine neu zugesagte Altdatei bleibt nach dem Loesen in der Schonfrist gehalten"], ersetze: [[FETCH, "        if (hatteStempel && vorab.ohneEintrag.has(k)) altGefunden.push(k)\n", "\n"]] }, // T1123p: offlineHalten erkennt Altbestand nicht (B4)
+  { satz: "zusage", ziel: ["T-1123 T15: Altdatei zweier Welten bleibt nach dem Loesen der ersten Welt gehalten", "T-1123 T16: eine neu zugesagte Altdatei bleibt nach dem Loesen in der Schonfrist gehalten"], ersetze: [[FETCH, "      const schonfrist = !ohneFrist.has(k) && altbestandSchuetzt(halter[k])\n", "      const schonfrist = false\n"]] }, // T1123q: offlineFreigeben achtet die Altbestandsmarke nicht
+  { satz: "zusage", ziel: ["T-1123 T6: Altbestand ohne Eintrag bleibt beim Weltstart in der Schonfrist gehalten"], ersetze: [[FETCH, "    if (schonfrist && (!alle[k] || typeof alle[k] !== \"object\")) { alle[k] = { [ALTBESTAND_SEIT]: jetzt }; geaendert = true }\n", "\n"]] }, // T1123r: der Weltstart markiert verwaisten Altbestand nicht
+  { satz: "zusage", ziel: ["T-1123 T17: die doppelte Kartenkopie wird trotz Schonfrist geloest, die geteilte Kopie bleibt"], ersetze: [[FETCH, "    const schonfrist = !doppeltS.has(k)\n", "    const schonfrist = true\n"]] }, // T1123t: die doppelte Kartenkopie bekommt die Schonfrist
+  { satz: "zusage", ziel: ["T-1123 T18: bei unlesbarem Register loest der Weltstart wie vorher"], ersetze: [[FETCH, "    return roh && typeof roh === \"object\" ? { ...roh } : {}\n  } catch (_) { return null }\n", "    return roh && typeof roh === \"object\" ? { ...roh } : {}\n  } catch (_) { return {} }\n"]] }, // T1123u: ein unlesbares Register gilt als leer
+  { satz: "zusage", ziel: ["T-1123 T6 Frist: nach 29 Tagen noch geschuetzt, nach 30 Tagen frei"], ersetze: [[FETCH, "weltHaeltNoch(alle, k, welt, jetzt) || (schonfrist && altbestandSchuetzt(alle[k], jetzt))", "weltHaeltNoch(alle, k, welt, jetzt)"]] }, // T1123s: der Weltstart achtet die Altbestandsmarke nicht (T6 selbst haelt dann offlineFreigeben)
+  { satz: "zusage", ziel: ["T-1125 V1: eine Welt ohne Start seit mehr als 30 Tagen verliert ihren Anspruch, die Datei wird geloest", "T-1125 V5 Frist: nach 29 Tagen haelt der Eintrag, nach 30 Tagen nicht mehr"], ersetze: [[FETCH, "const HALTER_FRIST_MS = 30 * 24 * 60 * 60 * 1000\n", "const HALTER_FRIST_MS = Infinity\n"]] }, // T1125a: ein Halteeintrag verfaellt nie
+  { satz: "zusage", ziel: ["T-1125 V2 Gegenwert: ein Anspruch innerhalb der Frist haelt die Datei", "T-1125 V3 Gegenwert: haelt eine andere Welt dieselbe Datei, behaelt sie sie", "T-1125 V4: der Weltstart frischt den Anspruch auf, zwei Tage spaeter haelt er noch"], ersetze: [[FETCH, "const HALTER_FRIST_MS = 30 * 24 * 60 * 60 * 1000\n", "const HALTER_FRIST_MS = 0\n"]] }, // T1125b: jeder Halteeintrag ist sofort verfallen
+  { satz: "zusage", ziel: ["T-1125 V5 Frist: nach 29 Tagen haelt der Eintrag, nach 30 Tagen nicht mehr"], ersetze: [[FETCH, "  return Number.isFinite(seit) && seit > 1 && jetzt - seit < HALTER_FRIST_MS\n", "  return Number.isFinite(seit) && seit > 1 && jetzt - seit <= HALTER_FRIST_MS\n"]] }, // T1125c: die Grenze zaehlt einen Tag zu viel
+  { satz: "zusage", ziel: ["T-1125 V1: eine Welt ohne Start seit mehr als 30 Tagen verliert ihren Anspruch, die Datei wird geloest", "T-1125 V5 Frist: nach 29 Tagen haelt der Eintrag, nach 30 Tagen nicht mehr"], ersetze: [[FETCH, "  return Number.isFinite(seit) && seit > 1 && jetzt - seit < HALTER_FRIST_MS\n", "  return Number.isFinite(seit) && seit > 1\n"]] }, // T1125d: der Zeitpunkt wird nicht gegen die Frist gehalten
+  { satz: "zusage", ziel: ["T-1125 V4: der Weltstart frischt den Anspruch auf, zwei Tage spaeter haelt er noch"], ersetze: [[FETCH, "  if (da && w[welt] === jetzt) return { neu, geaendert: false }\n", "  if (da && eintragHaelt(w[welt], jetzt)) return { neu, geaendert: false }\n"]] }, // T1125e: ein gueltiger Anspruch wird nicht aufgefrischt
+  { satz: "zusage", ziel: ["T-1125 V6: ein Eintrag ohne Zeitpunkt haelt und bekommt beim Weltstart einen"], ersetze: [[FETCH, "    alle[k] = { ...w, ...Object.fromEntries(ohneZeit.map(id => [id, jetzt])) }\n", "    continue\n"]] }, // T1125f: ein Eintrag der Form 1 bekommt nie einen Zeitpunkt
+  { satz: "zusage", ziel: ["T-1125 V7: ein Eintrag ohne Zeitpunkt haelt die Datei auch beim Loesen einer anderen Welt"], ersetze: [[FETCH, "  if (v === 1) return true\n", "\n"]] }, // T1125g: ein Eintrag der Form 1 gilt als verfallen
+  { satz: "zusage", ziel: ["T-1125 V8: die Altbestandsmarke zaehlt nicht als haltende Welt"], ersetze: [[FETCH, "id !== welt && id !== ALTBESTAND_SEIT && eintragHaelt(v, jetzt)", "id !== welt && eintragHaelt(v, jetzt)"]] }, // T1125h: die Altbestandsmarke zaehlt als Welt
+  { satz: "zusage", ziel: ["T-1143 T17b: eine doppelte Kartenkopie mit Altbestandsmarke wird geloest, die markierte Altdatei ohne Doppel bleibt"], ersetze: [[OFFLINE, "    { ohneSchonfrist: doppelt.map(v => v.schluessel || v.url) })\n", "    {})\n"]] }, // T1143a: verwaisteLoesen gibt die doppelten Kopien nicht mit
+  { satz: "zusage", ziel: ["T-1143 T17b: eine doppelte Kartenkopie mit Altbestandsmarke wird geloest, die markierte Altdatei ohne Doppel bleibt"], ersetze: [[FETCH, "      const schonfrist = !ohneFrist.has(k) && altbestandSchuetzt(halter[k])\n", "      const schonfrist = altbestandSchuetzt(halter[k])\n"]] }, // T1143b: offlineFreigeben achtet die Marke auch bei doppelten Kopien
+  { satz: "zusage", ziel: ["T-1119 B2: Alteintrag in Adressform mit altem Schluessel und alter Summe, Manifest geladen, zaehlt einmal"], ersetze: [[OFFLINE, "    const sha = sitzungsSumme(url) || e?.sha\n", "    const sha = pruefsummeVon(url) || e?.sha\n"]] }, // T1119f: vorratsSumme ohne sitzungsSumme
+  { satz: "zusage", ziel: ["T-1122 R1: geschrumpfte Datei, neue Summe mit der Groesse aus dem Manifest", "T-1122 R2: neue Summe ohne bekannte Groesse, die alte Groesse faellt auf 0", "T-1122 R3: Alteintrag in Adressform bekommt die Groesse ueber die Kennung"], ersetze: [[OFFLINE, "    if (nachUpdate !== null) rest.bytes = nachUpdate\n", ""]] }, // T1122a: schreibGeteilt laesst die alten Bytes stehen
+  { satz: "zusage", ziel: ["T-1122 W1: der Stand nennt die neue Groesse schon vor dem Schreiben"], ersetze: [[OFFLINE, "    const bytes = groesseNachUpdate(url, e) ?? (Number(e.bytes) || 0)\n", "    const bytes = Number(e.bytes) || 0\n"]] }, // T1122i: der Leser rechnet mit der alten Groesse
+  { satz: "zusage", ziel: ["T-1122 R1: geschrumpfte Datei, neue Summe mit der Groesse aus dem Manifest", "T-1122 R3: Alteintrag in Adressform bekommt die Groesse ueber die Kennung", "T-1122 W1: der Stand nennt die neue Groesse schon vor dem Schreiben", "T-1122 R1 Stand: die alte Groesse zaehlt nicht mehr", "T-1124 G1: gleiche Summe, die Groesse der Sitzung gilt", "T-1124 G3: Eintrag ohne Summe bekommt Summe und Groesse der Sitzung"], ersetze: [[OFFLINE, "  if (groesse > 0) return groesse\n", ""]] }, // T1122b: die Manifestgroesse bleibt ungenutzt
+  { satz: "zusage", ziel: ["T-1124 G1: gleiche Summe, die Groesse der Sitzung gilt"], ersetze: [[OFFLINE, "  if (groesse > 0) return groesse\n", "  if (groesse > 0 && neu !== String(e?.sha || \"\")) return groesse\n"]] }, // T1122c (neu gefasst, stre-T-1124): bei gleicher Summe bleibt die alte Groesse
+  { satz: "zusage", ziel: ["T-1122 G2 Gegenwert: ohne Sitzung bleiben Summe und Groesse"], ersetze: [[OFFLINE, "  if (!neu) return null\n", ""]] }, // T1122j: ohne Sitzung zurueckgesetzt
+  { satz: "zusage", ziel: ["T-1124 G3: Eintrag ohne Summe bekommt Summe und Groesse der Sitzung"], ersetze: [[OFFLINE, "  if (groesse > 0) return groesse\n", "  if (groesse > 0 && /^[a-f0-9]{64}$/.test(String(e?.sha || \"\"))) return groesse\n"]] }, // T1122d (ersetzt, stre-T-1124): ein Eintrag ohne Summe behaelt die alte Groesse
+  { satz: "zusage", ziel: ["T-1124 S1: Eintrag ohne Summe, Sitzung ohne Groesse, die Bytes bleiben"], ersetze: [[OFFLINE, "  return /^[a-f0-9]{64}$/.test(alt) && neu !== alt ? 0 : null\n", "  return neu !== alt ? 0 : null\n"]] }, // T1124a: die Sicherung setzt einen Eintrag ohne Summe auf 0
+  { satz: "zusage", ziel: ["T-1124 S2: gleiche Summe, Sitzung ohne Groesse, die Bytes bleiben"], ersetze: [[OFFLINE, "  return /^[a-f0-9]{64}$/.test(alt) && neu !== alt ? 0 : null\n", "  return /^[a-f0-9]{64}$/.test(alt) ? 0 : null\n"]] }, // T1124b: die Sicherung setzt auch bei gleicher Summe auf 0
+  { satz: "zusage", ziel: ["T-1124 B1: gleiche Kennung, die Karten beider Eintraege bleiben", "T-1124 B1: gleiche Kennung, die groessere Groesse bleibt", "T-1124 B6: der spaetere Eintrag ohne Summe, die fruehere bleibt"], ersetze: [[OFFLINE, "    sauber[k] = sauber[k] ? zusammenlegen(sauber[k], neu) : neu\n", "    sauber[k] = neu\n"]] }, // T1124c: der spaetere Eintrag gewinnt
+  { satz: "zusage", ziel: ["T-1124 B1: gleiche Kennung, die Karten beider Eintraege bleiben"], ersetze: [[OFFLINE, "  raus.karten = [...new Set([...(frueher.karten || []), ...(spaeter.karten || [])])]\n", ""]] }, // T1124d: die Karten werden nicht vereinigt
+  { satz: "zusage", ziel: ["T-1124 B1: gleiche Kennung, die groessere Groesse bleibt"], ersetze: [[OFFLINE, "    : Math.max(Number(frueher.bytes) || 0, Number(spaeter.bytes) || 0)\n", "    : (Number(spaeter.bytes) || 0)\n"]] }, // T1124e: die Groesse des spaeteren gewinnt
+  { satz: "zusage", ziel: ["T-1124 B2: fehlt nur im Alteintrag, der Vermerk faellt"], ersetze: [[OFFLINE, "  if (!spaeter.fehlt) delete raus.fehlt\n", ""]] }, // T1124f: der Vermerk des frueheren bleibt
+  { satz: "zusage", ziel: ["T-1124 B3: fehlt in beiden, der Vermerk bleibt", "T-1124 B4: fehlt nur im spaeteren Eintrag, der Vermerk bleibt"], ersetze: [[OFFLINE, "  if (!spaeter.fehlt) delete raus.fehlt\n", "  delete raus.fehlt\n"]] }, // T1124g: der Vermerk faellt immer
+  { satz: "zusage", ziel: ["T-1124 B4: fehlt nur im spaeteren Eintrag, der Vermerk bleibt"], ersetze: [[OFFLINE, "  if (!spaeter.fehlt) delete raus.fehlt\n", "  if (!(frueher.fehlt && spaeter.fehlt)) delete raus.fehlt\n"]] }, // T1124h: der Vermerk bleibt nur, wenn beide ihn tragen
+  { satz: "zusage", ziel: ["T-1124 B5: zwei verschiedene Summen, die Bytes gehoeren zur bleibenden"], ersetze: [[OFFLINE, "  const andereSumme = frueher.sha && spaeter.sha && frueher.sha !== spaeter.sha\n", "  const andereSumme = false\n"]] }, // T1124i: auch bei zwei Summen der groessere Wert
+  { satz: "zusage", ziel: ["T-1124 B6: der spaetere Eintrag ohne Summe, die fruehere bleibt"], ersetze: [[OFFLINE, "  const raus = { ...frueher, ...spaeter }\n", "  const raus = { ...spaeter }\n"]] }, // T1124j: die fruehere Summe geht verloren
+  { satz: "zusage", ziel: ["T-1122 F2: gleiche Summe mit Groesse traegt die Groesse nach"], ersetze: [[FETCH, "      if (mitGroesse) groesseZuAdresse.set(adresse, groesse)\n      continue\n", "      continue\n"]] }, // T1122k: gleiche Summe traegt keine Groesse nach
+  { satz: "zusage", ziel: ["T-1122 F2: gleiche Summe ohne Groesse behaelt sie"], ersetze: [[FETCH, "      if (mitGroesse) groesseZuAdresse.set(adresse, groesse)\n      continue\n", "      if (mitGroesse) groesseZuAdresse.set(adresse, groesse)\n      else groesseZuAdresse.delete(adresse)\n      continue\n"]] }, // T1122m: gleiche Summe ohne Groesse loescht sie
+  { satz: "offline-geteilt", ziel: ["T-1122 W3 Deckel: Summe und Groesse bleiben beim alten Paar"], ersetze: [[FETCH, "    if (shaZuAdresse.get(adresse) === sha) {\n      if (mitGroesse) groesseZuAdresse.set(adresse, groesse)\n      continue\n    }\n", "    if (mitGroesse) groesseZuAdresse.set(adresse, groesse)\n    if (shaZuAdresse.get(adresse) === sha) continue\n"]] }, // T1122l: die Groesse wird vor dem Deckel gemerkt
+  { satz: "zusage", ziel: ["T-1122 R3: Alteintrag in Adressform bekommt die Groesse ueber die Kennung"], ersetze: [[OFFLINE, "  return pruefsummeVon(url) ? groesseVon(url) : groesseVon(adresseVon(kennungVon(url)))\n", "  return groesseVon(url)\n"]] }, // T1122g: sitzungsGroesse ohne den Weg ueber die Kennung
+  { satz: "zusage", ziel: ["T-1122 M1: loadStreamManifest meldet die Bytes des Eintrags"], ersetze: [[INSTALL, "paare.push([assetUrl(release, variant, key), sha, Number(e?.bytes) || 0])", "paare.push([assetUrl(release, variant, key), sha])"]] }, // T1122e: das Manifest meldet keine Groesse
+  { satz: "zusage", ziel: ["T-1122 F1: neue Summe ohne Groesse, die alte Groesse ist weg"], ersetze: [[FETCH, "    else groesseZuAdresse.delete(adresse)\n", ""]] }, // T1122f: die Groesse der alten Datei bleibt im Verzeichnis
+  { satz: "zusage", ziel: ["T-1122 F1: das Verzeichnis nennt die Groesse zur Summe", "T-1122 M1: loadStreamManifest meldet die Bytes des Eintrags"], ersetze: [[FETCH, "    if (mitGroesse) groesseZuAdresse.set(adresse, groesse)\n    else groesseZuAdresse.delete(adresse)\n", "    groesseZuAdresse.delete(adresse)\n"]] }, // T1122h: das Verzeichnis merkt keine Groesse
   { satz: "zusage", ziel: ["(a) Speichern scheitert: kein ok, grund nicht-gespeichert (ohne Wurf: ok und ein Eintrag)"], ersetze: [[OFFLINE, "console.warn(\"Beneos Stream | Offline-Verzeichnis nicht schreibbar\", e); return false }", "console.warn(\"Beneos Stream | Offline-Verzeichnis nicht schreibbar\", e); return true }"]] }, // MO-163 S1 schreib meldet Erfolg im catch
   { satz: "zusage", ziel: ["(a) Speichern scheitert: kein ok, grund nicht-gespeichert (ohne Wurf: ok und ein Eintrag)", "(b) Speichern scheitert: die Zusage geht ans Tor zurueck"], ersetze: [[OFFLINE, "  if (!(await schreib(alle))) {\n    // DAS VERZEICHNIS STEHT NICHT IN DER WELT", "  await schreib(alle); if (false) {\n    // DAS VERZEICHNIS STEHT NICHT IN DER WELT"]] }, // MO-163 S2 karteZusagen liest die Rueckgabe nicht
   { satz: "zusage", ziel: ["(b) Speichern scheitert: die Zusage geht ans Tor zurueck"], ersetze: [[OFFLINE, "    await offlineFreigeben(liste)\n    await torFragen(kartenWeg(release, variant, karte) + \"/release\", \"POST\")\n    return { ok: false, grund: \"nicht-gespeichert\"", "    await offlineFreigeben(liste)\n    return { ok: false, grund: \"nicht-gespeichert\""]] }, // MO-163 S3 der Freigaberuf im Zweig nicht-gespeichert faellt weg
@@ -3464,7 +3588,7 @@ const SABOTAGEN = [
   { satz: "offline-kreatur", ziel: ["die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht steht mit Besitzer im Vorrat","der Wolf hat zwei Besitzer","nach der ersten Freigabe liegt der Wolf noch"], ersetze: [[OFFLINE, "      if (!e) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n", "      if (!e || g.url.includes(\"beneos_ct_\")) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n"]] },
   { satz: "offline-kreatur", ziel: ["der nachgezogene Dachs steht nach der Zusage im Vorrat"], ersetze: [[OFFLINE, "    const nunGehalten = []\n", "    const frueh = liesGeteilt()\n    const nunGehalten = []\n"], [OFFLINE, "    const vorrat = liesGeteilt()\n    for (const g of nunGehalten) {\n", "    const vorrat = frueh\n    for (const g of nunGehalten) {\n"]] },
   { satz: "offline-kreatur", ziel: ["zusammen zwei Dateien gemeldet","der Marder wurde einmal abgerufen"], ersetze: [[OFFLINE, "  const lauf = nachziehKette.then(() => kreaturenNachziehenJetzt(scene))\n", "  const lauf = kreaturenNachziehenJetzt(scene)\n"]] },
-  { satz: "offline-kreatur", ziel: ["ein oertlicher Token schreibt nichts"], ersetze: [[OFFLINE, "  if (geaendert) await schreibGeteilt(vorrat)\n  return { geholt }\n", "  await schreibGeteilt(vorrat)\n  return { geholt }\n"]] },
+  { satz: "offline-kreatur", ziel: ["ein oertlicher Token schreibt nichts"], ersetze: [[OFFLINE, "  if (geaendert) await schreibGeteilt(vorrat)\n  // Nach dem Schreiben: zwischen", "  await schreibGeteilt(vorrat)\n  // Nach dem Schreiben: zwischen"]] },
   { satz: "offline-kreatur", ziel: ["der Fehlvermerk ist weg"], ersetze: [[OFFLINE, "    if (e.fehlt) { delete e.fehlt; geaendert = true }\n", "\n"]] },
   { satz: "offline-kreatur", ziel: ["eigener Token: ja"], ersetze: [[OFFLINE, "  if (userId === game.user.id) return true\n", "\n"]] },
   { satz: "offline-kreatur", ziel: ["Token eines anderen Spielleiters: nein"], ersetze: [[OFFLINE, "  if (game.users?.get?.(userId)?.isGM) return false\n", "\n"]] },
@@ -3995,6 +4119,68 @@ const SABOTAGEN = [
   { satz: "spaeterschluessel", ziel: ["S6 Weltstart und Ruf nach der Anmeldung zugleich: die Einrichtung laeuft genau einmal"], ersetze: [[EINSTIEG, "  if (einrichtungGelaufen) return\n", ""]] }, // MO-150 E Einmal-Riegel weg
   { satz: "spaeterschluessel", ziel: ["S1 spaete Anmeldung: die Einrichtung laeuft genau einmal"], ersetze: [[EINSTIEG, "  await einrichtungNachSchluessel()\n  return true\n", "  return true\n"]] }, // MO-150 N Einrichtung nach spaetem Schluessel weg
   { satz: "spaeterschluessel", ziel: ["S8 nach dem neuen Schluessel laedt das Cloud-Fenster seine Liste neu"], ersetze: [[CLOUD, "if (neu) game.beneos.cloudWindowV2?.releasesNeuLaden?.()", "if (neu) void 0"]] }, // MO-150 L Neuladen der Liste weg
+  // ------------------------------------------------------- update-fenster (MO-177)
+  // Plan MO-177 v4, Abschnitt 8: S1 bis S16, dazu je eine Sabotage fuer jede
+  // Probe, die S1 bis S16 nicht erreichen (Gegenwerte, Einzelfarben, Dokument).
+  { satz: "update-fenster", ziel: ["N1 Server-Name gleich Schluessel: Katalogname auf der Kachel und als data-entry-name", "N2 ohne Katalog: Name aus dem Schluessel"], ersetze: [[WN, "name: displayName(entry, catalogEntry),", "name: entry.name || entry.key,"]] }, // MO-177 S1 Namensregel weg
+  { satz: "update-fenster", ziel: ["N3 Gegenwert: ein echter Server-Name bleibt", "N4 Gegenwert: Battlemap, Kreatur und Loot byte-gleich"], ersetze: [[WN, "  if (server && server !== key) return server\n", ""]] }, // MO-177 S1b Katalog schlaegt jeden Server-Namen
+  { satz: "update-fenster", ziel: ["T2 10 Spells mit Platte: je 800 ms", "T3 24 Spells mit Platte: je 400 ms, keiner darunter", "T3 24 Spells: der Aufbau der Spells dauert 9,6 s"], ersetze: [[WN, "plateCount <= PLATE_BUDGET / PLATE_STEP", "true"]] }, // MO-177 S2 Deckel weg
+  { satz: "update-fenster", ziel: ["T3 24 Spells mit Platte: je 400 ms, keiner darunter", "T3 24 Spells: der Aufbau der Spells dauert 9,6 s"], ersetze: [[WN, "Math.max(PLATE_STEP_FLOOR, Math.round(PLATE_BUDGET / plateCount))", "Math.round(PLATE_BUDGET / plateCount)"]] }, // MO-177 S3 Boden weg
+  { satz: "update-fenster", ziel: ["T1 3 Spells mit Platte: je 1000 ms", "T2 10 Spells mit Platte: je 800 ms"], ersetze: [[WN, "const PLATE_STEP = 1000", "const PLATE_STEP = 500"]] }, // MO-177 S2b Plattentakt wie ein Pop
+  { satz: "update-fenster", ziel: ["T5 Spell ohne Platte zwischen Spells mit Platte: sein Abstand ist 500 ms"], ersetze: [[WN, "item.unit = item.plate ? plateStep : step", "item.unit = item.type === \"spell\" ? plateStep : step"]] }, // MO-177 S13 Spell ohne Platte bekommt den Spell-Takt
+  { satz: "update-fenster", ziel: ["T4 Gegenwert: Kreaturen und Loot behalten 500 ms", "T5 Spell ohne Platte zwischen Spells mit Platte: sein Abstand ist 500 ms"], ersetze: [[WN, "item.unit = item.plate ? plateStep : step", "item.unit = plateStep"]] }, // MO-177 S13b jede Kachel im Plattentakt
+  { satz: "update-fenster", ziel: ["K1p Spell mit Katalogdaten: plate gesetzt, 9 Segmente", "K1p Spell mit Katalogdaten: das SVG ist da", "K1p zwei Platten im Fenster: IDs verschieden"], ersetze: [[WN, "const spec = type === \"spell\" && catalogEntry?.properties ? spellPlateSpec(catalogEntry.properties) : null", "const spec = null"]] }, // MO-177 Platte nie gebaut
+  { satz: "update-fenster", ziel: ["[Struktur] K2p Spell ohne Katalogdaten: plate ist ausdruecklich null"], ersetze: [[WN, "spellPlateSvg(spec, `bwn-sp-${++plateSerial}-`) } : null", "spellPlateSvg(spec, `bwn-sp-${++plateSerial}-`) } : undefined"]] }, // MO-177 ohne Platte undefined statt null
+  { satz: "update-fenster", ziel: ["[Struktur] K2p Spell ohne Katalogdaten: thumbnail gesetzt"], ersetze: [[WN, "thumbnail: this.#thumbnailFor(type, entry.key, entry.thumbnailUrl, catalogFor),", "thumbnail: type === \"spell\" ? \"\" : this.#thumbnailFor(type, entry.key, entry.thumbnailUrl, catalogFor),"]] }, // MO-177 Spell verliert sein Vorschaubild
+  { satz: "update-fenster", ziel: ["K1p zwei Platten im Fenster: IDs verschieden"], ersetze: [[WN, "spellPlateSvg(spec, `bwn-sp-${++plateSerial}-`) } : null", "spellPlateSvg(spec, \"bwn-sp-\") } : null"]] }, // MO-177 S7 ID-Praefix im Fenster fest
+  { satz: "update-fenster", ziel: ["A1 Klick auf freie Flaeche: is-revealed und Ton-Zeitgeber leer"], ersetze: [[WN, "card.classList.add(\"is-revealed\")", "void card"]] }, // MO-177 S8 Abbruch weg
+  { satz: "update-fenster", ziel: ["A1 Klick auf freie Flaeche: is-revealed und Ton-Zeitgeber leer"], ersetze: [[WN, "card.classList.add(\"is-revealed\")\n    this.#clearSpawnSounds()\n", "card.classList.add(\"is-revealed\")\n"]] }, // MO-177 S9 Ton-Zeitgeber beim Abbruch nicht geloescht
+  { satz: "update-fenster", ziel: ["A1 Klick auf eine Kachel: kein Abbruch, Toene bleiben"], ersetze: [[WN, "    if (target.closest(\"button, a, input, label\")) return\n", ""]] }, // MO-177 S8b Klick auf eine Kachel bricht ab
+  { satz: "update-fenster", ziel: ["W1a vor der Aufloesung: render nicht gerufen"], ersetze: [[WN, "needsCatalog ? BeneosWhatsNewWindow.#waitForCatalog() : Promise.resolve(\"not-needed\")", "Promise.resolve(\"not-needed\")"]] }, // MO-177 S12 Warten auf den Katalog weg
+  { satz: "update-fenster", ziel: ["W1c Gegenwert: ohne Spells gerendert, ohne auf den Katalog zu warten"], ersetze: [[WN, "const needsCatalog = hasSpells && !game.beneos?.databaseHolder", "const needsCatalog = !game.beneos?.databaseHolder"]] }, // MO-177 S14 Warten auch ohne Spells
+  { satz: "update-fenster", ziel: ["W2 databaseReady lehnt ab: render gerufen, present liefert true"], ersetze: [[WN, "Promise.resolve(ready).then(() => \"settled\", () => \"failed\")", "Promise.resolve(ready).then(() => \"settled\")"], [WN, "    } catch (_e) {\n      return \"failed\"\n    } finally {", "    } finally {"]] }, // MO-177 S15 Ablehnung von databaseReady nicht abgefangen, beide Schichten
+  { satz: "update-fenster", ziel: ["W1c Gegenwert: ohne Spells gerendert, ohne auf den Katalog zu warten", "W1b nach der Aufloesung: render genau einmal gerufen", "W2 databaseReady lehnt ab: render gerufen, present liefert true"], ersetze: [[WN, "      await win.render({ force: true })\n      return true", "      return true"]] }, // MO-177 present rendert nicht
+  { satz: "update-fenster", ziel: ["W3 mit Spells: die acht Schulsymbole vorgeladen"], ersetze: [[WN, "hasSpells ? BeneosWhatsNewWindow.#preloadSchoolIcons() : Promise.resolve()", "Promise.resolve()"]] }, // MO-177 S16 Vorladen der Schulsymbole weg
+  { satz: "update-fenster", ziel: ["W3b Gegenwert: ohne Spells kein Symbol geladen"], ersetze: [[WN, "hasSpells ? BeneosWhatsNewWindow.#preloadSchoolIcons() : Promise.resolve()", "BeneosWhatsNewWindow.#preloadSchoolIcons()"]] }, // MO-177 S16b Vorladen auch ohne Spells
+  { satz: "update-fenster", ziel: ["P2 leere Schule faellt auf Evocation", "P2 Musclemancy faellt auf Evocation", "P2 Musclemancy nimmt das Evocation-Symbol"], ersetze: [[PLATTE, "const school = Object.hasOwn(SCHOOL_COLOR, key) ? key : \"evocation\"", "const school = key"]] }, // MO-177 S4 Rueckfall Evocation weg
+  { satz: "update-fenster", ziel: [...UF_P6.map((s) => `P6 ${s}: Pfad`), "P7 boese Stufe und Schule erzeugen kein fremdes Markup"], ersetze: [[PLATTE, "glyph: SPELL_SCHOOL_ICONS[school],", "glyph: `modules/beneos-module/icons/spell-schools/${data.school}.webp`,"]] }, // MO-177 S5 Schulliste umgangen
+  { satz: "update-fenster", ziel: UF_P6.flatMap((s) => [`P6 ${s}: Pfad`, `P6 ${s}: Datei im Repo`]), ersetze: [[PLATTE, "`modules/beneos-module/icons/spell-schools/${s}.webp`", "`modules/beneos-module/icons/spell-school/${s}.webp`"]] }, // MO-177 S5b Platte zeigt auf fehlende Symbole
+  { satz: "update-fenster", ziel: ["P5 Stufe 12 wird 9", "P5 Stufe -1 wird 0"], ersetze: [[PLATTE, "const level = Math.min(9, Math.max(0, parsed))", "const level = parsed"]] }, // MO-177 S6 Stufe nicht geklammert
+  { satz: "update-fenster", ziel: ["P5 Stufe x wird 0"], ersetze: [[PLATTE, "const parsed = parseInt(data.level, 10) || 0", "const parsed = parseInt(data.level, 10)"]] }, // MO-177 S6b unlesbare Stufe wird NaN
+  { satz: "update-fenster", ziel: ["P4 zwei Platten: keine ID doppelt, jedes url(#) zeigt in die eigene Platte", "K1p zwei Platten im Fenster: IDs verschieden"], ersetze: [[PLATTE, "const p = String(idPrefix).replace(/[^A-Za-z0-9_-]/g, \"\")", "const p = \"\""]] }, // MO-177 S7 ID-Praefix weg
+  { satz: "update-fenster", ziel: ["P7 boeses Praefix wird nicht durchgereicht"], ersetze: [[PLATTE, "const p = String(idPrefix).replace(/[^A-Za-z0-9_-]/g, \"\")", "const p = String(idPrefix)"]] }, // MO-177 S7b Praefix ungefiltert
+  { satz: "update-fenster", ziel: ["P1 Stufe 0: alle 0,22"], ersetze: [[PLATTE, "segments.push(level === 0 ? 0.22 : (i <= level ? 1 : 0.18))", "segments.push(i <= level ? 1 : 0.18)"]] }, // MO-177 Cantrip wie Stufe
+  { satz: "update-fenster", ziel: ["P1 Stufe 3: drei voll, sechs gedimmt", "P1 Stufe 9: alle voll"], ersetze: [[PLATTE, "(i <= level ? 1 : 0.18)", "(i < level ? 1 : 0.18)"]] }, // MO-177 ein Segment zu wenig voll
+  { satz: "update-fenster", ziel: ["P1 neun Segmente im SVG", "K1p Spell mit Katalogdaten: plate gesetzt, 9 Segmente"], ersetze: [[PLATTE, "for (let i = 1; i <= SEGS; i++)", "for (let i = 1; i < SEGS; i++)"]] }, // MO-177 acht Segmente
+  { satz: "update-fenster", ziel: ["P2 Abjuration", "P2 Conjuration", "P2 Divination", "P2 Enchantment", "P2 Illusion", "P2 Necromancy", "P2 Transmutation"], ersetze: [[PLATTE, "color: SCHOOL_COLOR[school],", "color: SCHOOL_COLOR.evocation,"]] }, // MO-177 eine Farbe fuer alle Schulen
+  { satz: "update-fenster", ziel: ["P2 Evocation", "P2 leere Schule faellt auf Evocation", "P2 Musclemancy faellt auf Evocation"], ersetze: [[PLATTE, "  evocation: \"#E07A4F\",", "  evocation: \"#E07A4E\","]] }, // MO-177 Evocation-Farbe verschoben
+  { satz: "update-fenster", ziel: ["P2 ohne Katalogdaten: null"], ersetze: [[PLATTE, "if (!data || typeof data !== \"object\") return null", "if (false) return null"]] }, // MO-177 ohne Katalogdaten keine Wache
+  { satz: "update-fenster", ziel: ["P3 Verlauf #221810, #150f0a, #0c0806", "P3 das SVG traegt die drei Farben"], ersetze: [[PLATTE, "plateStops: plateStops(ICON_BG)", "plateStops: [\"#221A14\", \"#150f0a\", \"#0B0704\"]"]] }, // MO-177 die toten Plattenfarben aus forge-icon
+  { satz: "update-fenster", ziel: ["[Dokument] Template: Zweig fuer die Platte"], ersetze: [[WN_HBS, "{{#if this.plate}}", "{{#if this.platte}}", 3, 1], [WN_HBS, "{{#if this.plate}}", "{{#if this.platte}}", 2, 1], [WN_HBS, "{{#if this.plate}}", "{{#if this.platte}}"]] }, // MO-177 Template kennt die Platte nicht
+  { satz: "update-fenster", ziel: ["[Dokument] Template: der alte Bildzweig bleibt"], ersetze: [[WN_HBS, "{{else}}{{#if this.thumbnail}}<img src=\"{{this.thumbnail}}\" alt=\"\" decoding=\"async\">{{/if}}{{/if}}", "{{else}}{{/if}}"]] }, // MO-177 Spell ohne Platte ohne Bild
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "  .bwn-sp-glyph, .bwn-sp-seg, .bwn-sp-badge { animation: none; }", "  .bwn-sp-glyph, .bwn-sp-badge { animation: none; }"]] }, // MO-177 S10 Reduced-Motion-Regel weg
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung nennt die Plattenkachel mit beiden Klassen"], ersetze: [[CSS_CLOUD, "  .bwn-pop.bwn-pop--plate,\n  .bwn-sp-glyph", "  .bwn-sp-glyph"]] }, // MO-177 S10b Plattenkachel unter reduzierter Bewegung nicht genannt
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: Leistungsmodus stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "body.beneos-perf-mode .bwn-sp-seg,\n", ""]] }, // MO-177 S11 Leistungsmodus-Regel weg
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed zeigt das fertige Bild"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-pop,\n", ""]] }, // MO-177 is-revealed laesst die Kacheln weiter laufen
+  // Kalt-Review MO-177: jeder Teil der Platte in jeder Mehrfachregel einzeln.
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "  .bwn-sp-glyph, .bwn-sp-seg, .bwn-sp-badge { animation: none; }", "  .bwn-sp-seg, .bwn-sp-badge { animation: none; }"]] }, // MO-177 reduzierte Bewegung ohne Symbol
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "  .bwn-sp-glyph, .bwn-sp-seg, .bwn-sp-badge { animation: none; }", "  .bwn-sp-glyph, .bwn-sp-seg { animation: none; }"]] }, // MO-177 reduzierte Bewegung ohne Stufe
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: Leistungsmodus stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "body.beneos-perf-mode .bwn-sp-glyph,\n", ""]] }, // MO-177 Leistungsmodus ohne Symbol
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: Leistungsmodus stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "body.beneos-perf-mode .bwn-sp-seg,\nbody.beneos-perf-mode .bwn-sp-badge {", "body.beneos-perf-mode .bwn-sp-seg {"]] }, // MO-177 Leistungsmodus ohne Stufe
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed beendet auch die Platten-Animationen"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-sp-glyph,\n", ""]] }, // MO-177 Abbruch laesst das Symbol warten
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed beendet auch die Platten-Animationen"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-sp-seg,\n", ""]] }, // MO-177 Abbruch laesst den Ring warten
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed beendet auch die Platten-Animationen"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-sp-seg,\n.bwn-card.is-revealed .bwn-sp-badge {", ".bwn-card.is-revealed .bwn-sp-seg {"]] }, // MO-177 Abbruch laesst die Stufe warten
+  { satz: "update-fenster", ziel: ["N5 Battlemap mit Server-Namen: ihr Katalog wird nicht gelesen, der Spell-Katalog schon"], ersetze: [[WN, "const needsCatalog = type === \"spell\" || !entry.name || entry.name === entry.key", "const needsCatalog = true"]] }, // MO-177 Katalog fuer jede Art geklont
+  // MO-177 plan-v4: Warten auf den Ausgang des Logins (anmelde-warten.mjs), Fenster und Laenderdialog.
+  { satz: "update-fenster", ziel: ["W9b Uhr springt 200 s: die harte Grenze haelt nicht an, 4 Schritte und der Schlussschritt"], ersetze: [[AW, "const start = performance.now()", "const start = Date.now()"], [AW, "if (performance.now() - start >= hartMs) break", "if (Date.now() - start >= hartMs) break"]] }, // MO-177 harte Grenze nach der Wanduhr
+  { satz: "update-fenster", ziel: ["W9 harte Grenze 300 ms vor 100 Schritten: false nach 300 ms, unter 4 s"], ersetze: [[AW, "    if (performance.now() - start >= hartMs) break\n", ""]] }, // MO-177 harte Grenze weg
+  { satz: "update-fenster", ziel: ["W10 Antwort in der Blockade ueber den letzten Schritt: ein Fenster", "W6 fetch kommt nie zurueck, Uhr springt 16 s: Ende nach 4 Schritten und dem Schlussschritt", "W6 fetch kommt nie zurueck, Uhr echt: Ende nach 4 Schritten und dem Schlussschritt", "W6b verspaeteter Schritt zaehlt als 1: Ende nach 5 Schritten, unter 10 s"], ersetze: [[AW, "  await pause(schrittMs)\n  return ausgang === true || angemeldet()", "  return ausgang === true || angemeldet()"]] }, // MO-177 Schlussschritt weg
+  { satz: "update-fenster", ziel: ["W7 nie begonnen: false ohne einen Schritt", "Z3 nie begonnen: false ohne Schritt und ohne Anfrage"], ersetze: [[AW, "    if (!cloud.anmeldungEntschieden) return false\n  }\n\n  const versuch = cloud.anmeldungEntschieden\n", "  }\n\n  const versuch = cloud.anmeldungEntschieden ?? new Promise(() => {})\n"]] }, // MO-177 nie begonnener Login wartet wie ein offener
+  { satz: "update-fenster", ziel: ["W7b Versuch beginnt im selben Takt nach present(): ein Fenster"], ersetze: [[AW, "    await pause(0)\n", ""]] }, // MO-177 erster Makrotakt nicht abgewartet
+  { satz: "update-fenster", ziel: ["W5 Login scheitert, Uhr springt 16 s: kein Fenster, kein Abruf", "W5 Login scheitert, Uhr echt: kein Fenster, kein Abruf", "W8 Gegenwert: Blockade 1 s, danach gescheitert: kein Fenster", "Z2 Login scheitert, Uhr springt 20 s: keine Laenderanfrage, kein Dialog", "Z2 Login scheitert, Uhr echt: keine Laenderanfrage, kein Dialog"], ersetze: [[AW, "if (erstes !== STEP) return erstes === true || angemeldet()", "if (erstes !== STEP) return true"]] }, // MO-177 gescheiterter Login zaehlt als angemeldet
+  { satz: "update-fenster", ziel: ["W12 serverOffline waehrend des Wartens: false unter 3,5 s"], ersetze: [[AW, "    if (istOffline()) return false\n    if (performance.now()", "    if (performance.now()"]] }, // MO-177 Offline im Warten nicht beachtet
+  { satz: "update-fenster", ziel: ["W4 langsamer Login, Uhr springt 16 s: ein Fenster mit Konto", "W4 langsamer Login, Uhr echt: ein Fenster mit Konto", "W8 Blockade 1 s, danach angemeldet, Uhr springt 15 s: ein Fenster", "W8 Blockade 1 s, danach angemeldet, Uhr echt: ein Fenster"], ersetze: [[WN, "loggedIn = (await game.beneos?.cloud?.warteAufAnmeldung?.({", "loggedIn = (game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Fenster fragt nur einmal isLoggedIn
+  { satz: "update-fenster", ziel: ["Z1 langsamer Login, Uhr springt 20 s: genau eine Laenderanfrage und ein Dialog", "Z1 langsamer Login, Uhr echt: genau eine Laenderanfrage und ein Dialog"], ersetze: [[CP, "const angemeldet = await game.beneos?.cloud?.warteAufAnmeldung?.({", "const angemeldet = game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Laenderdialog fragt nur einmal isLoggedIn
 ];
 
 /*
@@ -4337,10 +4523,22 @@ const EIGENPROBEN = {
       "Vorbedingung des Aufbaus (Kalt-Review stre-T-056, B2): sie stellt fest, dass der Speicher die gemeinsame Datei wirklich unter dem geteilten Schluessel fuehrt. Den Fix bewachen zwei eigene Sabotagen an den Loese-Proben.",
     "Vorbedingung: ohne Manifest von B bildet B einen anderen Schluessel":
       "Vorbedingung des Aufbaus (Kalt-Review stre-T-056, B2): sie stellt die Lage her, in der der alte Vergleich ueber das Sitzungsverzeichnis versagt. Ohne sie waere die Probe auch ohne Fix gruen.",
+    "T-1115 Vorbedingung: ohne Manifest bilden beide Releases verschiedene Schluessel":
+      "Vorbedingung des Aufbaus (stre-T-1115): sie stellt fest, dass die Lage wirklich ohne Manifest ist, sonst waere die Kernprobe auch ohne Fix gruen. Den Fix bewacht T1115b an der Kernprobe.",
+    "T-1119 U1 Vorbedingung: B liest mit Manifest unter der neuen Summe":
+      "Vorbedingung des Aufbaus (stre-T-1119): sie stellt fest, dass B wirklich unter der neuen Summe liest, sonst waere U1 auch ohne Fix gruen. Den Fix bewacht T1119a an U1.",
+    "T-1123 T1 Vorbedingung: in A allein haelt der Abgleich die eigene Karte":
+      "Vorbedingung des Aufbaus (stre-T-1123): sie stellt fest, dass die Karte nach dem Start von A noch gehalten ist, sonst saehe T1 nur eine laengst geloeste Datei. Den Fix bewachen T1123a, T1123e und T1123g an T1.",
+    "T-1123 T9 Vorbedingung: die Zusage in A haelt die Datei":
+      "Vorbedingung des Aufbaus (stre-T-1123): sie stellt fest, dass die Zusage in A die Datei wirklich haelt, sonst waere T9 ohne Eintrag beim Halten gruen. Den Fix bewacht T1123a an T9; Anspruch und Abschluss beim Halten bewachen T1123d an T12 und T1123h an T14.",
+    "T-1123 T12 Vorbedingung: die erste Datei ist vor dem Abbruch gehalten":
+      "Vorbedingung des Aufbaus (stre-T-1123): sie stellt fest, dass der Abbruch erst nach dem ersten Stempel kommt, sonst waere T12 ohne Anspruch gruen. Den Fix bewacht T1123d an T12.",
   },
   pruefsumme: {
     "Holen, Vorbedingung: die Zusage gelingt":
       "Vorbedingung des Abschnitts (Kalt-Review stre-T-056, B1): ohne gelungene Zusage sagen die Holen-Proben nichts. Den Fix bewachen eigene Sabotagen an diesen Proben.",
+    "V11 Zusagen, Vorbedingung: die Zusage gelingt, die geteilte Datei lag schon":
+      "Vorbedingung von V11 (Kalt-Review stre-T-1081, B3): sie stellt fest, dass die Zusage den Zweig der schon liegenden Datei nimmt, sonst sagte V11 nichts ueber ihn. Bewacht ist V11 ueber S11.",
   },
   // stre-T-047, dritte Runde: die Gitverhaltensproben messen git ohne Haken.
   betreffkennung: Object.fromEntries([
@@ -4436,10 +4634,31 @@ try {
   console.log(e.message);
   process.exit(64);
 }
+// `--parallel <n>` (1 bis 32, Vorgabe 4) und `--heapgrenze <mb>` (ab 64,
+// Vorgabe keine), MO-196. Beide werden hier geprueft, bevor eine Kopie
+// entsteht; ohne Wert sind sie "" und scheitern wie jeder schlechte Wert.
+// Die Heapgrenze haengt kindlauf an das NODE_OPTIONS jedes Satzlaufs an, so
+// erreicht sie auch die Enkel, ausser wo ein Elternteil NODE_OPTIONS selbst
+// neu setzt (lesemenge.messen, lesemenge.test). `--alle-saetze` faehrt die Saetze nacheinander
+// und kennt kein `--parallel`.
+const schalter = (name) => (process.argv.includes(name) ? (arg(name) ?? "") : null);
+let parallel;
+let heapMb;
+try {
+  if (process.argv.includes("--alle-saetze") && schalter("--parallel") !== null) {
+    throw new RangeError("--parallel does not apply to --alle-saetze, which runs the sets one after another");
+  }
+  parallel = parallelZahl(schalter("--parallel"));
+  heapMb = heapgrenze(schalter("--heapgrenze"));
+} catch (e) {
+  console.log(e.message);
+  process.exit(64);
+}
+const heapText = heapMb === null ? "keine" : `${heapMb} MB`;
 // Jede Dauer je Satzdatei, fuer die Dauerzeile unter der Satzzeile (MO-132).
 const dauern = new Map();
 async function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
-  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder });
+  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder, heapMb });
   if (!dauern.has(datei)) dauern.set(datei, []);
   dauern.get(datei).push({ ms: r.ms, getoetet: r.getoetet });
   return r;
@@ -4450,6 +4669,10 @@ function kopiere(ziel) {
   for (const teil of ["scripts", "lang", "ui", "tools", "templates", "css"]) {
     cpSync(join(WURZEL, teil), join(ziel, teil), { recursive: true });
   }
+  // Nur die Schulsymbole seit MO-177: spell-plate.test prueft, dass die Platte
+  // auf eine liegende Datei zeigt. Nicht ganz icons/, das sind rund 24 MB je Kopie.
+  const symbole = join("icons", "spell-schools");
+  if (existsSync(join(WURZEL, symbole))) cpSync(join(WURZEL, symbole), join(ziel, symbole), { recursive: true });
   // .gitattributes seit MO-126: der Satz ankerbank zaehlt auch die Anker der
   // Bench-Bank, und die ankert dort.
   for (const datei of ["module.json", "package.json", ".gitattributes"]) {
@@ -4472,6 +4695,7 @@ if (process.argv.includes("--alle-saetze")) {
   let schlecht = 0;
   let getoetet = 0;
   let nichtGemessen = 0;
+  console.log(`Parallel 1 (nacheinander), Heapgrenze ${heapText}`);
   for (const s of saetze) {
     const r = await fahre(WURZEL, s, zeitgrenze);
     // Rueckgabe 2 eines Vertragssatzes heisst nicht gemessen (Nachbarklon
@@ -4514,7 +4738,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
@@ -4541,7 +4765,7 @@ function mitBasis(satz) {
   return basisBekannt.get(satz);
 }
 
-const PARALLEL = 4;
+const PARALLEL = parallel;
 const kopienNeu = [];
 const kopienAlt = [];
 let befund = 0;
@@ -4595,6 +4819,7 @@ lauf: try {
     kopienNeu.push(d);
     kopiere(d);
   }
+  console.log(`Parallel ${kopienNeu.length}, Heapgrenze ${heapText}`);
   if (mitAlt) {
     /*
      * DER ALTE SATZ GEHOERT ZUM ALTEN CODE. Die zwei Naehte aendern Text, den

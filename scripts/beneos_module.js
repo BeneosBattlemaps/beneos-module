@@ -137,7 +137,10 @@ Hooks.once('ready', () => {
   // can use it even if the Search Engine UI hasn't been opened yet. Without
   // this, ZipImporter-driven actor imports crash in the preCreateActor hook
   // because `game.beneos.databaseHolder` is undefined.
-  BeneosDatabaseHolder.loadDatabaseFiles().then(() => {
+  // The whole chain, catch included, is kept as databaseReady: it settles
+  // when loading is over, also when it failed, and never rejects. The
+  // "What's new" window waits on it for its spell plates (MO-177).
+  game.beneos.databaseReady = BeneosDatabaseHolder.loadDatabaseFiles().then(() => {
     game.beneos.databaseHolder = BeneosDatabaseHolder;
     // Load the public Free/Published allowlists right after the catalog so the
     // cloud browser groups free content green and hides drafts even when the

@@ -504,9 +504,40 @@ export function laufGrenze(satz, roh) {
   return millisekunden(roh, "--zeitgrenze")
 }
 
+/**
+ * Raw value of `--parallel` as the number of sabotage copies run at once:
+ * null (option absent) gives the default 4, otherwise a whole number from 1
+ * to 32 (MO-196, orch E2). Anything else is a RangeError naming the option,
+ * so the runner stops before it creates a single copy.
+ */
+export function parallelZahl(roh) {
+  if (roh === null) return 4
+  const n = GANZZAHL.test(String(roh)) ? Number(roh) : NaN
+  if (!Number.isInteger(n) || n < 1 || n > 32) throw new RangeError(`--parallel needs a whole number from 1 to 32, got "${roh}"`)
+  return n
+}
+
+/**
+ * Raw value of `--heapgrenze` as megabytes for --max-old-space-size: null
+ * (option absent) gives null, meaning no limit and an unchanged environment;
+ * otherwise whole megabytes from 64 to HEAP_HOECHST (MO-196, orch E3).
+ */
+export function heapgrenze(roh) {
+  if (roh === null) return null
+  const mb = GANZZAHL.test(String(roh)) ? Number(roh) : NaN
+  if (!Number.isInteger(mb) || mb < 64 || mb > HEAP_HOECHST) throw new RangeError(`--heapgrenze needs whole megabytes from 64 to ${HEAP_HOECHST}, got "${roh}"`)
+  return mb
+}
+
+// Rohtext statt Number(): Number nimmt auch 0x40, 1e3, "4." und 1e21, und
+// node lehnt --max-old-space-size=1e+21 erst im Kind ab (Kalt-Review MO-196).
+const GANZZAHL = /^[1-9][0-9]{0,6}$/
+const HEAP_HOECHST = 1048576
+
 export const ROT_PRAEFIXE = ["  ROT  "]
 export const OK_PRAEFIXE = ["  ok   "]
 const STDERR_ZEILEN = 12
+const HEAP_ZEILE = "heap out of memory"
 
 /**
  * Ein Schluessel geht nie unmaskiert in eine Ausgabe des Laeufers: weder aus
@@ -527,10 +558,37 @@ export function maskiere(text) {
 /**
  * Behaelt bei mehr als `STDERR_ZEILEN` Zeilen die ersten zwei und das Ende:
  * Der Stapel eines Absturzes steht unten, Modulwarnungen stehen oben.
+ * Die erste Zeile mit `heap out of memory` bleibt immer stehen (MO-196): sie
+ * ist die einzige Spur, dass ein Satz an der Heapgrenze starb, und V8 schreibt
+ * danach einen langen nativen Stapel, der sie sonst aus dem Ende schiebt.
+ * Nur eine, damit viele sterbende Enkel die Kappung nicht aufheben.
  */
-function kappe(zeilen) {
+export function kappe(zeilen) {
   if (zeilen.length <= STDERR_ZEILEN) return zeilen
-  return [...zeilen.slice(0, 2), ...zeilen.slice(2 - STDERR_ZEILEN)]
+  const ende = zeilen.length - (STDERR_ZEILEN - 2)
+  const heap = zeilen.slice(2, ende).filter((z) => z.includes(HEAP_ZEILE)).slice(0, 1)
+  return [...zeilen.slice(0, 2), ...heap, ...zeilen.slice(ende)]
+}
+
+/**
+ * Umgebung eines Kindes ohne das eigene Temp: `basis` (im Lauf process.env),
+ * die Kill-Spur des Laeufers, darueber `env`. Mit `heapMb` haengt sie
+ * `--max-old-space-size` hinten an NODE_OPTIONS an, nie ueberschrieben
+ * (MO-196); ohne bleibt NODE_OPTIONS Byte fuer Byte, wie es kam, auch wenn
+ * es fehlt. Eigene Funktion, weil die Lesespur des Hakens jedes execFile
+ * wickelt und dabei NODE_OPTIONS ergaenzt: was im Kind ankommt, sagt dort
+ * nichts ueber diese Zeilen. Unter Windows ist der Name ohne Gross- und
+ * Kleinschreibung: steht dort `Node_Options`, wird daran angehaengt und unter
+ * NODE_OPTIONS geschrieben, sonst behielte node nur einen der beiden.
+ */
+export function kindUmgebung(basis, env, heapMb) {
+  const umgebung = { ...basis, BENEOS_KINDLAUF_SPUR: killSpurDatei(), ...(env ?? {}) }
+  if (heapMb == null) return umgebung
+  const namen = Object.keys(umgebung).filter((n) => n.toUpperCase() === "NODE_OPTIONS")
+  const vorher = namen.map((n) => umgebung[n]).filter(Boolean).join(" ")
+  for (const n of namen) delete umgebung[n]
+  umgebung.NODE_OPTIONS = `${vorher} --max-old-space-size=${heapMb}`.trim()
+  return umgebung
 }
 
 /**
@@ -542,14 +600,20 @@ function kappe(zeilen) {
  * @param {string[]} [args] Argumente hinter dem Skript.
  * @param {object} [env] Zusaetzliche Umgebungsvariablen fuer das Kind, ueber
  *   die eigene Umgebung gelegt (stre-T-019).
+ * @param {number|null} [heapMb] Heapgrenze in MB (MO-196). Wird als
+ *   `--max-old-space-size` hinten an das NODE_OPTIONS des Kindes angehaengt,
+ *   nie ueberschrieben: so erben sie die Enkel, und eine Lesespur vorne
+ *   (`--import=...lesespur.mjs`) bleibt stehen. Hinten gewinnt sie auch gegen
+ *   eine Grenze von aussen. Null laesst die Umgebung unveraendert.
  * @returns {Promise<{rc:number, rot:Set<string>, gruen:Set<string>,
  *   doppelt:Set<string>, ms:number, signal:string|null, getoetet:boolean,
  *   stderr:string[], ausgabe:string[]}>}
  */
 export function fahreKind(verzeichnis, datei, {
   zeitgrenze = ZEITGRENZE_MS, kinder = null, puffer = 16 * 1024 * 1024,
-  rotPraefixe = ROT_PRAEFIXE, okPraefixe = OK_PRAEFIXE, args = [], env = null,
+  rotPraefixe = ROT_PRAEFIXE, okPraefixe = OK_PRAEFIXE, args = [], env = null, heapMb = null,
 } = {}) {
+  const umgebung = kindUmgebung(process.env, env, heapMb)
   // Der Name ist der Rest der Zeile hinter dem ersten passenden Praefix.
   const nach = (z, praefixe) => {
     const p = praefixe.find((x) => z.startsWith(x))
@@ -567,7 +631,7 @@ export function fahreKind(verzeichnis, datei, {
     sichereSignale()
     const kind = execFile(process.execPath, ["--no-warnings", datei, ...args],
       { cwd: verzeichnis, maxBuffer: puffer, detached: process.platform !== "win32",
-        env: { ...process.env, BENEOS_KINDLAUF_SPUR: killSpurDatei(), ...(env ?? {}), TEMP: eigen, TMP: eigen, TMPDIR: eigen } },
+        env: { ...umgebung, TEMP: eigen, TMP: eigen, TMPDIR: eigen } },
       async (fehler, stdout, stderr) => {
         // Die Dauer endet mit dem Kind, nicht mit dem Aufraeumen danach.
         const ms = Date.now() - t0
