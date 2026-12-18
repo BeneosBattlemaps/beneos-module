@@ -615,13 +615,22 @@ if (typeof nachzugRiegelNehmenNachRuecklauf === "function") {
  * steht beim Ruecklauf und wird nach 50 ms frei. Mit dem Abwarten nimmt der
  * Nachzug ihn nach dem ersten Takt von zwei Sekunden, ohne das Abwarten sagt er
  * sofort ab und setzt nie eine eigene Marke.
+ *
+ * DIE PROBE WARTET DEN NACHZUG BIS ZUM ENDE AB (RG-122). Er laeuft ungewartet
+ * weiter und laedt nach dem Riegel erst beneos-asset-path-repair.js. Endete die
+ * Probe nach den festen 2400 ms, hing es an der Last, ob dieser Import noch vor
+ * dem Ende lag, und die gemessene Lesemenge schwankte zwischen 14 und 18
+ * Pfaden. Das Zeitrennen bestand schon auf b4f4ffb5. Fertig ist der Nachzug,
+ * wenn er seine eigene Marke wieder loest; darauf wird mit einer Frist gewartet.
  */
 {
   const { ensureStreamKey } = await import("./stream-settings.mjs")
   const marken = []
+  let geloest = false
   const urSet = game.settings.set
   game.settings.set = async function (modul, name, wert) {
     if (name === SETTING.nachzugRiegel && wert && !String(wert).startsWith("andere|")) marken.push(String(wert))
+    if (name === SETTING.nachzugRiegel && wert === "" && marken.length) geloest = true
     return urSet.call(this, modul, name, wert)
   }
   einstellungen["beneos-cloud-foundry-id"] = "pruef-sitzung"
@@ -635,9 +644,12 @@ if (typeof nachzugRiegelNehmenNachRuecklauf === "function") {
     Object.defineProperty(einstellungen, SETTING.key, { value: SCHLUESSEL, writable: true, configurable: true, enumerable: true })
     await ensureStreamKey()
     await new Promise((weiter) => setTimeout(weiter, 2400))
+    const bis = Date.now() + 8000
+    while (!geloest && Date.now() < bis) await new Promise((weiter) => setTimeout(weiter, 20))
   })
   t.gleich("W7: der Schluesselwechsel startet den Nachzug", einstellungen[SETTING.key], "pk_pruefsatz_neu")
   t.gleich("W7: der Nachzug wartet den Ruecklauf ab und nimmt danach den Riegel", marken.length, 1)
+  t.gleich("W7: der Nachzug laeuft zu Ende und loest seine Marke", geloest, true)
   Object.defineProperty(einstellungen, SETTING.key, schluesselLesen)
   globalThis.fetch = urFetch
   game.settings.set = urSet
