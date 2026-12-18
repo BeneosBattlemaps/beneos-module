@@ -33,7 +33,7 @@ import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, localCacheEnabled,
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
-         deckungDesVorrats, pruefsummeVon, vorratsSchluessel, KEEP_ANTEIL,
+         deckungDesVorrats, pruefsummeVon, KEEP_ANTEIL,
          geteilterEintragsSchluessel, doppelteKartenkopien } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
@@ -806,7 +806,10 @@ async function kreaturenNachziehenJetzt(scene) {
 export function geteilterStand() {
   // Je Vorratsschluessel einmal (Kalt-Review stre-T-175): bei Schalter AN
   // fuehren zwei Karten gleicher Bytes zwei Eintraege fuer EINE Ablage. Bei AUS
-  // hat jeder Eintrag seinen eigenen Schluessel.
+  // hat jeder Eintrag seinen eigenen Schluessel. Der Schluessel kommt aus der
+  // Pruefsumme des Eintrags, wie in `geteiltAustragen` (stre-T-1115); nur ein
+  // Eintrag ohne Pruefsumme nimmt ihn weiter aus dem Sitzungsverzeichnis. Sonst
+  // zaehlt eine Datei zweier Releases beim Weltstart ohne Manifest zweimal.
   return vorratsSumme(false)
 }
 
@@ -825,7 +828,19 @@ function vorratsSumme(kreaturen) {
   for (const [url, e] of Object.entries(liesGeteilt())) {
     if (!e || typeof e !== "object" || e.fehlt) continue
     if (istKreaturDatei(url) !== kreaturen) continue
-    const s = vorratsSchluessel(url)
+    /*
+     * JE PRUEFSUMME EINMAL, WIE DAS TOR RECHNET (stre-T-1115). Eine GRENZE bleibt
+     * bewusst stehen: In einer Welt aus der Zeit mit Schalter AUS koennen
+     * dieselben Bytes zweimal unter Kartenschluesseln im Browser liegen, mit
+     * Pruefsumme im Eintrag. Solange keine geteilte Kopie gehalten ist, raeumt
+     * `doppelteKartenkopien` sie nicht auf, und hier zaehlen sie einmal. Das
+     * unterschaetzt den Platz im Browser, folgt aber dem Kontingent am Tor, das
+     * je Pruefsumme bucht (Entscheid orch 17.12.). DAUERHAFT gilt das fuer
+     * Namen, die `routenName` in stream-fetch.mjs abweist (Leerzeichen,
+     * Nicht-ASCII): sie liegen immer unter Kartenschluesseln, eine geteilte
+     * Kopie entsteht nie, und sie zaehlen hier trotzdem je Pruefsumme einmal.
+     */
+    const s = geteilterEintragsSchluessel(url, e?.sha)
     if (!je.has(s)) je.set(s, e)
   }
   const alle = [...je.values()]

@@ -400,6 +400,63 @@ abschnitt("Geteilte Datei zweier Releases, nur ein Manifest geladen (Kalt-Review
   ablage.clear()
 }
 
+abschnitt("Stand: eine geteilte Datei zweier Releases zaehlt ohne Manifest einmal (stre-T-1115)")
+{
+  // Zwei Releases halten dieselben Bytes unter demselben Namen, die Eintraege
+  // tragen ihre Pruefsumme. Ohne geladenes Manifest bildete vorratsSumme je
+  // Release einen Kartenschluessel und zaehlte die Datei zweimal. Jede Probe
+  // nimmt eigene Releases und Pruefsummen, damit kein frueheres
+  // merkePruefsummen im Satz die Lage "ohne Manifest" verfaelscht.
+  const f = await import("./stream-fetch.mjs")
+  const { geteilterStand, vorratsstand } = await import("./stream-offline.mjs")
+  const kennung = (rel, name) => `${rel}|4k|map_assets/${name}`
+  const adresse = (rel, name) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/map_assets/${name}`
+  const stand = () => JSON.stringify(geteilterStand())
+  const vorrat = (eintraege) => game.settings.set("beneos-module", "beneos-stream-offline-shared", eintraege)
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+
+  const S1 = "1a".repeat(32)
+  await vorrat({
+    [kennung("beneos_bm_0151", "t1115-eins.webp")]: { bytes: 5, karten: ["beneos_bm_0151|4k|k1"], sha: S1 },
+    [kennung("beneos_bm_0152", "t1115-eins.webp")]: { bytes: 5, karten: ["beneos_bm_0152|4k|k1"], sha: S1 },
+  })
+  gleich("T-1115 Vorbedingung: ohne Manifest bilden beide Releases verschiedene Schluessel",
+    f.vorratsSchluessel(adresse("beneos_bm_0151", "t1115-eins.webp")) !== f.vorratsSchluessel(adresse("beneos_bm_0152", "t1115-eins.webp")), true)
+  gleich("T-1115 ohne Manifest: eine geteilte Datei zweier Releases zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+  gleich("T-1115 ohne Manifest: der Vorratsstand nennt die Bytes einmal", vorratsstand().geteiltBytes, 5)
+
+  await vorrat({
+    [kennung("beneos_bm_0153", "t1115-zwei.webp")]: { bytes: 5, karten: ["beneos_bm_0153|4k|k1"], sha: "2b".repeat(32) },
+    [kennung("beneos_bm_0154", "t1115-zwei.webp")]: { bytes: 5, karten: ["beneos_bm_0154|4k|k1"], sha: "3c".repeat(32) },
+  })
+  gleich("T-1115 Gegenwert: zwei Dateien verschiedener Pruefsumme zaehlen zweimal", stand(), JSON.stringify({ dateien: 2, bytes: 10 }))
+
+  const S4 = "4d".repeat(32)
+  f.merkePruefsummen([[adresse("beneos_bm_0155", "t1115-drei.webp"), S4], [adresse("beneos_bm_0156", "t1115-drei.webp"), S4]])
+  await vorrat({
+    // Ohne `sha` im Eintrag: allein die Sitzungspruefsumme fuehrt beide zusammen (Kalt-Review).
+    [kennung("beneos_bm_0155", "t1115-drei.webp")]: { bytes: 5, karten: ["beneos_bm_0155|4k|k1"] },
+    [kennung("beneos_bm_0156", "t1115-drei.webp")]: { bytes: 5, karten: ["beneos_bm_0156|4k|k1"] },
+  })
+  gleich("T-1115 Gegenwert mit Manifest: dieselbe Datei zaehlt weiter einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  await vorrat({
+    [kennung("beneos_bm_0157", "t1115-vier.webp")]: { bytes: 5, karten: ["beneos_bm_0157|4k|k1"] },
+    [kennung("beneos_bm_0158", "t1115-vier.webp")]: { bytes: 5, karten: ["beneos_bm_0158|4k|k1"] },
+  })
+  gleich("T-1115 Bestand ohne Pruefsumme und ohne Manifest: nichts wird geraten, zwei Eintraege", stand(), JSON.stringify({ dateien: 2, bytes: 10 }))
+
+  const S5 = "5e".repeat(32)
+  f.merkePruefsummen([[adresse("beneos_bm_0159", "t1115-fuenf.webp"), S5], [adresse("beneos_bm_0160", "t1115-fuenf.webp"), S5]])
+  await vorrat({
+    [kennung("beneos_bm_0159", "t1115-fuenf.webp")]: { bytes: 5, karten: ["beneos_bm_0159|4k|k1"], sha: S5 },
+    [kennung("beneos_bm_0160", "t1115-fuenf.webp")]: { bytes: 5, karten: ["beneos_bm_0160|4k|k1"] },
+  })
+  gleich("T-1115 gemischt: ein Eintrag mit, einer ohne Pruefsumme, Manifest geladen, zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  await vorrat({})
+}
+
 abschnitt("Fenster und Weltstart melden dieselbe Lage gleich")
 {
   // Kalt-Review stre-T-146, Befunde 1, 2 und 6: der Baustein war geprueft,
