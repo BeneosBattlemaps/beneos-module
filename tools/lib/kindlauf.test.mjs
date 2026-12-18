@@ -485,7 +485,10 @@ try {
   // Grundlauf von lesemenge (rund 90 s) abzuwarten.
   const kennNr = SABOTAGEN.findIndex((s) => s.kennung === "L6") + 1
   const gewaehlt = (out) => [...out.matchAll(/^GEWAEHLT (S\d+ \S+)(?: (L\d+))?: /gm)].map((m) => `${m[1]}${m[2] ? ` ${m[2]}` : ""}`)
-  const k4 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L6", "--grundgrenze", "1", "--parallel", "1")
+  // --zeitgrenze 1 dazu: faellt der Grundlauf auf die Sabotagegrenze zurueck
+  // (Sabotage "two base runs take grundGrenze"), stirbt er trotzdem an 1 ms,
+  // statt den ganzen Satz lesemenge zu fahren und an die Satzgrenze zu laufen.
+  const k4 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L6", "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
   p.gleich("K4 Laeufer: --nur-kennung L6 waehlt genau die Sabotage mit diesem Feld, GEWAEHLT nennt Kopf und Kennung",
     JSON.stringify(gewaehlt(k4.out)), JSON.stringify([`${kopf(kennNr, "lesemenge")} L6`]))
   p.gleich("K4 Laeufer: --nur-kennung L6 ist ein Teillauf von genau einer Sabotage", schluss.test(k4.out), true)
@@ -494,10 +497,10 @@ try {
   const k5 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L999", "--grundgrenze", "1", "--parallel", "1")
   p.gleich("K5 Laeufer: --nur-kennung L999 endet mit 64 und nennt die Kennung",
     k5.rc === 64 && k5.out.includes("L999") && !/^Parallel \d/m.test(k5.out), true)
-  const k6 = await laeufer("--satz", "lesemenge", "--nur-nr", String(kennNr), "--grundgrenze", "1", "--parallel", "1")
+  const k6 = await laeufer("--satz", "lesemenge", "--nur-nr", String(kennNr), "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
   p.gleich("K6 Gegenwert: --nur-nr mit der Laufnummer von L6 waehlt dieselbe Sabotage, die Laufnummern bleiben",
     JSON.stringify(gewaehlt(k6.out)), JSON.stringify(gewaehlt(k4.out)))
-  const k7 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L106-L109", "--grundgrenze", "1", "--parallel", "1")
+  const k7 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L106-L109", "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
   p.gleich("K7 Laeufer: ein Bereich ueber gestrichene Nummern nennt sie in FEHLT-Zeilen",
     /^FEHLT L107: nicht in der Tabelle$/m.test(k7.out) && /^FEHLT L108: nicht in der Tabelle$/m.test(k7.out), true)
   p.gleich("K7 Laeufer: der Bereich waehlt die vorhandenen L106 und L109, Austritt wie ohne Luecke",
@@ -506,7 +509,7 @@ try {
   p.gleich("K8 Laeufer: --nur-kennung mit --alle-saetze endet mit 64 und Meldung, kein Satz laeuft",
     k8.rc === 64 && k8.out.includes("--nur-kennung does not apply to --alle-saetze") && !/^Parallel \d/m.test(k8.out), true)
   const nrL7 = SABOTAGEN.findIndex((s) => s.kennung === "L7") + 1
-  const k9 = await laeufer("--satz", "lesemenge", "--nur-nr", String(nrL7), "--nur-kennung", "L6", "--grundgrenze", "1", "--parallel", "1")
+  const k9 = await laeufer("--satz", "lesemenge", "--nur-nr", String(nrL7), "--nur-kennung", "L6", "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
   p.gleich("K9 Laeufer: --nur-nr und --nur-kennung zusammen waehlen die Vereinigung",
     gewaehlt(k9.out).map((g) => g.split(" ").pop()).join(","), "L6,L7")
 
