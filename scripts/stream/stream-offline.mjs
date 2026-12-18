@@ -31,7 +31,7 @@
 
 import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
-         gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
+         gehalteneAdressen, gehalteneBytes, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
          deckungDesVorrats, pruefsummeVon, groesseVon, KEEP_ANTEIL,
          geteilterEintragsSchluessel, vorratsZaehlSchluessel, doppelteKartenkopien, halterAbgleich } from "./stream-fetch.mjs"
@@ -296,6 +296,11 @@ function mitAdressen(e) {
  * Verbindung und keinen richtigen Zeitpunkt, und eine Welt, die nie schreibt,
  * bleibt trotzdem richtig. Persistent wird die neue Form von selbst, sobald
  * `schreib` das naechste Mal laeuft.
+ *
+ * Anders als `liesGeteilt` braucht es keine tiefe Kopie (MO-194): das aeussere
+ * Objekt ist neu, `mitAdressen` baut je Eintrag eine flache Kopie mit neuen
+ * Listen `dateien` und `urls`, die uebrigen Felder sind Grundwerte. Die
+ * Aufrufer setzen und loeschen nur Schluessel des aeusseren Objekts.
  */
 function lies() {
   let roh
@@ -361,7 +366,12 @@ function liesGeteilt() {
     if (!e || typeof e !== "object") continue
     // Alt: der Schluessel IST eine Adresse. Neu: er ist eine Kennung.
     const url = /^https?:\/\//.test(k) ? k : (adresseVon(k) || k)
-    raus[url] = e
+    // EINE KOPIE, NICHT DER GECACHTE WERT (MO-194). Foundry gibt den Wert der
+    // Einstellung per Referenz zurueck. Wer einen Eintrag aendert und dann
+    // nicht speichern kann, haette sonst die Sitzung geaendert und die Welt
+    // nicht: Besitzvermerke staenden nur bis zum Neustart. Die Eintraege sind
+    // reines JSON (bytes, karten, sha, fehlt).
+    raus[url] = structuredClone(e)
   }
   return raus
 }
@@ -890,6 +900,80 @@ async function kreaturenNachziehenJetzt(scene) {
 }
 
 /**
+ * Gehaltene Kreaturen zugesagter Karten in den Gemeinschaftsvorrat tragen.
+ * Beim Weltstart vor `geteilteWaisen` gerufen, also bevor `verwaisteLoesen`
+ * einer gehaltenen Datei ohne Eintrag den Dauerstempel nimmt (MO-194).
+ *
+ * Konnte `kreaturenNachziehen` den Vorrat nicht speichern, liegt die Kreatur
+ * gehalten, aber ohne Vermerk. Neu versucht wird sonst erst beim naechsten
+ * Token-Ereignis auf derselben Szene. Ohne ein solches verlor sie beim
+ * Weltstart den Dauerstempel, und `pruefeVorrat` meldete nichts, denn es sieht
+ * Kreaturen nur ueber den Vorrat (Probe 4.2, gemessen am 17.12.2026). Der
+ * Abgleich heilt diesen und jeden anderen Weg zu einer solchen Luecke.
+ *
+ * Er holt nichts und fragt kein Tor. Die Groesse eines neuen Eintrags kommt
+ * aus der Ablage (`gehalteneBytes`), denn Kreaturen stehen in keinem Manifest.
+ * Sie zaehlt nicht aufs Kontingent, aber in `kreaturStand` und damit in die
+ * Leiste.
+ *
+ * Wie in `kreaturenNachziehenJetzt`: erst den Speicher fragen, dann den Vorrat
+ * frisch lesen, aendern und schreiben, ohne `await` dazwischen. Geschrieben
+ * wird nur bei einer Aenderung.
+ *
+ * Die Szenen werden einmal je Abgleich gelesen, nicht je Karte wie in
+ * `kreaturenDerKarte`: sonst liefe der Weltstart bei dreissig Zusagen
+ * dreissigmal ueber alle Szenen (Kalt-Review MO-194). Die Regel ist dieselbe,
+ * erste Ebene, und jede Szene, die eine Datei der Karte zeigt, bringt ihre
+ * Kreaturen mit.
+ *
+ * LAESST SICH DER VORRAT NICHT SPEICHERN, gibt er die Eintraege als `deckung`
+ * zurueck. `beimWeltstart` reicht sie an `verwaisteLoesen` weiter, das den
+ * Kreaturen sonst gleich danach den Dauerstempel naehme. Danach saehe sie
+ * `gehalteneBytes` nicht mehr als gehalten, und kein spaeterer Weltstart truege
+ * sie nach (Kalt-Review MO-194, gemessen als Probe (k)).
+ *
+ * @returns {Promise<{eingetragen: number, gespeichert: boolean, deckung: object}>}
+ */
+export async function kreaturenAbgleichen() {
+  const szenen = []
+  for (const szene of game.scenes ?? []) {
+    const kreaturen = [...kreaturAdressenVon(szene)]
+    if (!kreaturen.length) continue
+    const zeigt = new Set((streamAdressenVon(szene, { ersteStufe: true }) || []).map(a => kennungVon(a)).filter(Boolean))
+    szenen.push([zeigt, kreaturen])
+  }
+  const vorher = liesGeteilt()
+  const funde = []
+  for (const e of alleKarten()) {
+    const id = karteId(e.release, e.variant, e.karte)
+    const eigene = [...new Set((e.urls || []).map(u => kennungVon(u)).filter(Boolean))]
+    const adressen = new Set()
+    for (const [zeigt, kreaturen] of szenen) {
+      if (!eigene.some(k => zeigt.has(k))) continue
+      for (const u of kreaturen) adressen.add(u)
+    }
+    for (const u of adressen) {
+      const v = vorher[u]
+      if (v && (v.karten || []).includes(id) && v.bytes) continue
+      const bytes = await gehalteneBytes(u)
+      if (bytes === null) continue          // nicht gehalten: nichts zu schuetzen
+      funde.push([u, id, bytes])
+    }
+  }
+  const vorrat = liesGeteilt()
+  let eingetragen = 0, geaendert = false
+  for (const [u, id, bytes] of funde) {
+    const v = vorrat[u] ??= { bytes: 0, karten: [] }
+    if (!v.bytes && bytes) { v.bytes = bytes; geaendert = true }
+    if (!(v.karten || []).includes(id)) { v.karten = [...(v.karten || []), id]; eingetragen++; geaendert = true }
+  }
+  if (!geaendert) return { eingetragen: 0, gespeichert: true, deckung: {} }
+  const gespeichert = await schreibGeteilt(vorrat)
+  const deckung = gespeichert ? {} : Object.fromEntries(funde.map(([u]) => [u, vorrat[u]]))
+  return { eingetragen, gespeichert, deckung }
+}
+
+/**
  * Was der Gemeinschaftsvorrat wiegt, und wie viele Dateien er fuehrt.
  *
  * Markierte Eintraege zaehlen nicht mit. Ein `fehlt`-Vermerk sagt, dass die
@@ -1272,6 +1356,24 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   // tiefer, und niemand wuerde ihn je wieder los.
   const meineId = karteId(release, variant, karte)
   let geteiltGeholt = 0, geteiltFehlt = 0
+
+  // Der gemeinsame Rueckweg, wenn eine der beiden Buchfuehrungen der Welt die
+  // Zusage nicht speichern kann (MO-163 Verzeichnis, MO-194 Vorrat): die
+  // Besitzvermerke dieser Karte austragen, ihre Dateien freigeben, die Zusage
+  // beim Tor zurueckgeben.
+  const zusageZuruecknehmen = async ({ vorratGespeichert }) => {
+    const aus = await geteiltAustragen([meineId])
+    // Nur wenn der Vorrat dieser Zusage in der Welt stand, kann nach einem
+    // gescheiterten Austragen ein Vermerk dieser Karte dort stehen bleiben.
+    if (vorratGespeichert && !aus.gespeichert) {
+      console.warn("Beneos Stream | Zusage zurueckgenommen, Gemeinschaftsvorrat nicht speicherbar: "
+        + "Besitzvermerke dieser Karte bleiben bis zum naechsten Weltstart stehen")
+    }
+    await offlineFreigeben(liste)
+    await torFragen(kartenWeg(release, variant, karte) + "/release", "POST")
+    return { ok: false, grund: "nicht-gespeichert", ergebnis }
+  }
+
   if (geteiltListe.length) {
     // Zu holen heisst: liegt nicht im Speicher. Obermenge von `geteiltUnbekannt`,
     // denn ein Eintrag ohne Datei ist genau der Zustand, den `geteilteLuecken`
@@ -1329,8 +1431,20 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
       if (!e) continue
       e.karten = [...new Set([...(e.karten || []), meineId])]
     }
-    await schreibGeteilt(vorrat)
+    if (!(await schreibGeteilt(vorrat))) {
+      // DER VORRAT STEHT NICHT IN DER WELT, ALSO IST NICHTS ZUGESAGT (MO-194).
+      //
+      // Ohne Eintrag im Vorrat nimmt `verwaisteLoesen` frisch geholten
+      // geteilten Dateien beim naechsten Weltstart den Dauerstempel, und schon
+      // gehaltene tragen den Vermerk dieser Karte nicht: das Loesen einer
+      // anderen Karte gaebe sie frei. Gemeldet wuerde nichts. Also zuruecknehmen
+      // wie bei einem nicht speicherbaren Verzeichnis. Der Karteneintrag wird
+      // gar nicht erst geschrieben.
+      return await zusageZuruecknehmen({ vorratGespeichert: false })
+    }
     // Was jetzt nachweislich liegt, merkt sich dieser Browser (stre-T-1081).
+    // Erst nach dem gespeicherten Vorrat: eine zurueckgenommene Zusage haelt
+    // nichts, das sich der Browser merken duerfte (MO-194).
     await merkeGehalten([...nunGehalten, ...schonGehalten].map(g => g.url))
   }
 
@@ -1363,15 +1477,18 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
     // unvollstaendigen Holen: die Besitzvermerke dieser Karte im
     // Gemeinschaftsvorrat, ihre Dateien, und die Zusage beim Tor (MO-163).
     //
-    // GRENZE: Ist auch der Gemeinschaftsvorrat nicht schreibbar, stehen die
-    // frisch geholten geteilten Dateien dort nie unter dieser Karte, und
-    // `geteiltAustragen` findet nichts freizugeben. Sie bleiben gehalten,
-    // bis `verwaisteLoesen` sie beim naechsten Weltstart raeumt (Kalt-Review
-    // 55b427a0).
-    await geteiltAustragen([meineId])
-    await offlineFreigeben(liste)
-    await torFragen(kartenWeg(release, variant, karte) + "/release", "POST")
-    return { ok: false, grund: "nicht-gespeichert", ergebnis }
+    // GRENZE: Ist der Gemeinschaftsvorrat nicht speicherbar, bleiben frisch
+    // geholte geteilte Dateien ohne Eintrag gehalten (MO-194, oder hier, wenn
+    // das zweite Schreiben in `geteiltAustragen` scheitert). Ohne Zusage beim
+    // Tor nimmt `verwaisteLoesen` ihnen beim naechsten Weltstart den
+    // Dauerstempel (Kalt-Review 55b427a0). Direkt freigeben hiesse, Dateien zu
+    // loesen, die eine andere Karte unter demselben Schluessel braucht.
+    // Scheitert nur das Kartenverzeichnis, traegt `geteiltAustragen` sie aus
+    // und gibt sie frei.
+    //
+    // Ohne geteilte Dateien hat diese Zusage den Vorrat nie geschrieben, also
+    // kann dort auch kein Vermerk von ihr stehen bleiben.
+    return await zusageZuruecknehmen({ vorratGespeichert: geteiltListe.length > 0 })
   }
   return { ok: true, ergebnis, geteiltGeholt, geteiltFehlt }
 }
@@ -2663,7 +2780,7 @@ function zusagenStreng() {
  * Der Gemeinschaftsvorrat zaehlt als Deckung mit. Seine Dateien gehoeren keiner
  * einzelnen Karte, tragen aber zu Recht den Dauerstempel.
  */
-export async function verwaisteLoesen() {
+export async function verwaisteLoesen({ zusatzVorrat = {} } = {}) {
   const leer = { geprueft: 0, verwaist: 0, bytes: 0, geloest: 0 }
   let gedeckt, vorrat
   try {
@@ -2675,6 +2792,9 @@ export async function verwaisteLoesen() {
     // Mit der Pruefsumme des Eintrags, falls er eine traegt (stre-T-174).
     vorrat = liesGeteilt()
     for (const d of deckungDesVorrats(vorrat)) gedeckt.add(d)
+    // Eintraege, die `kreaturenAbgleichen` in diesem Weltstart nicht speichern
+    // konnte: sie decken wie gespeicherte (Kalt-Review MO-194).
+    for (const d of deckungDesVorrats(zusatzVorrat || {})) gedeckt.add(d)
   } catch (fehler) {
     // Im Zweifel nichts anfassen. Ein uebersehener Block kostet Platz, ein
     // faelschlich geloester Vorrat kostet den Kunden seine Offline-Karten.
@@ -3089,13 +3209,24 @@ export async function beimWeltstart({ berechtigt }) {
   // Der Abgleich steht VOR jedem Abbruch, und das ist der ganze Punkt: eine
   // leere Zusagenliste ist genau die Lage, in der verwaiste Dauerstempel
   // liegenbleiben. Stuende er weiter unten, faende er sie nie.
-  // Drei Abgleiche, und ihre Reihenfolge ist bindend.
+  // Vier Abgleiche, und ihre Reihenfolge ist bindend.
   //
+  // Zuerst die gehaltenen Kreaturen zugesagter Karten, die keinen Eintrag im
+  // Vorrat haben (MO-194). Danach liefe `verwaisteLoesen`, und das naehme
+  // ihnen den Dauerstempel. Ist der Vorrat nicht speicherbar, decken sie dort
+  // ueber `deckung`.
+  const kreaturen = await kreaturenAbgleichen()
+  if (kreaturen.eingetragen && kreaturen.gespeichert) {
+    console.log(`Beneos Stream | Offline-Vorrat: ${kreaturen.eingetragen} gehaltene Kreatur(en) nachgetragen`)
+  } else if (kreaturen.eingetragen) {
+    console.warn(`Beneos Stream | Offline-Vorrat: ${kreaturen.eingetragen} gehaltene Kreatur(en) nicht eingetragen, `
+      + "Gemeinschaftsvorrat nicht speicherbar; sie bleiben gehalten, der naechste Weltstart versucht es wieder")
+  }
   // Zuerst die toten Eintraege des Gemeinschaftsvorrats: sie gelten sonst als
   // Deckung, und der zweite Schritt rechnete mit einer falschen.
   const waisen = await geteilteWaisen()
   // Dann die gehaltenen Dateien ohne Zusage.
-  const verwaist = await verwaisteLoesen()
+  const verwaist = await verwaisteLoesen({ zusatzVorrat: kreaturen.deckung })
   // Zuletzt die Gegenrichtung, Eintrag ohne Datei. Er steht hinten, weil sein
   // Sicherheitsnetz darauf baut, dass der Speicher gerade angefasst wurde und
   // ein Ausfall deshalb bekannt ist. Siehe `geteilteLuecken`.

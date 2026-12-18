@@ -1856,4 +1856,175 @@ abschnitt("MO-164: Ordnerdialog, Offline-Fenster und Zaehler nennen das gescheit
     JSON.stringify([{ r: { gesamt: 2, geloest: 1, nichtGespeichert: 1 }, gezogen: ["k1"] }, { r: { gesamt: 2, geloest: 2, nichtGespeichert: 0 }, gezogen: ["k1", "k2"] }]))
 }
 
+abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
+{
+  // Laesst sich der Gemeinschaftsvorrat nicht speichern, ist die Karte nicht
+  // zugesagt, wie bei MO-163 fuer das Verzeichnis: kein ok, die Zusage geht ans
+  // Tor zurueck, die Kartendatei wird freigegeben. Die Konstanten sind im
+  // MO-163-Block lokal und stehen hier neu. "Welt" ist der Wert des letzten
+  // gelungenen Schreibens, "Sitzung" der Wert von `game.settings.get`; die
+  // Attrappe gibt ihn wie Foundry v13 per Referenz zurueck.
+  const { offlineGehalten, vorratsSchluessel } = await import("./stream-fetch.mjs")
+  const { verwaisteLoesen } = await import("./stream-offline.mjs")
+  const GETEILT = "beneos-stream-offline-shared", HELD = "beneos-stream-offline-held"
+  // Was dieser Browser vom Vorrat gehalten hat (stre-T-1081, `merkeGehalten`).
+  const SEEN = "beneos-stream-offline-seen"
+  const gesehen = () => {
+    try { return Object.keys(game.settings.get("beneos-module", SEEN) || {}).sort() } catch (_) { return [] }
+  }
+  const DATEI = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/k1.webp`
+  const NEU = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/neu.webp`
+  const FREMD = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/fremd.webp`
+  const K_NEU = "beneos_bm_0001|4k|map_assets/neu.webp", K_FREMD = "beneos_bm_0001|4k|map_assets/fremd.webp"
+  const MEINE = "beneos_bm_0001|4k|k1"
+  const ANDERE = "beneos_bm_0001|4k|k9"
+  const fremdVorher = () => ({ [K_FREMD]: { bytes: 5, karten: [ANDERE] } })
+  const mitGeteilt = () => auftrag({ geteilt: [{ url: NEU, bytes: 5 }, { url: FREMD, bytes: 5 }] })
+  const altSet = game.settings.set
+  const welt = {}
+  let schreibZaehler = 0
+  // `sperre` wirft fuer die genannten Einstellungen; `abSchreiben` erst ab dem
+  // n-ten Schreiben des Vorrats (fuer (f)). Gelungenes Schreiben landet in `welt`.
+  const sperre = (namen, abSchreiben = 1) => {
+    schreibZaehler = 0
+    game.settings.set = async function (modul, n, wert) {
+      if (n === GETEILT) schreibZaehler++
+      const gesperrt = namen.includes(n) && (n !== GETEILT || schreibZaehler >= abSchreiben)
+      if (gesperrt) throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      welt[n] = JSON.parse(JSON.stringify(wert ?? null))
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  const offen = () => sperre([])
+  const leeren = async ({ geteilt = {}, held = {} } = {}) => {
+    game.settings.set = altSet
+    ablage.clear()
+    await game.settings.set("beneos-module", HELD, held)
+    await game.settings.set("beneos-module", GETEILT, geteilt)
+    await game.settings.set("beneos-module", SEEN, {})
+    welt[HELD] = JSON.parse(JSON.stringify(held))
+    welt[GETEILT] = JSON.parse(JSON.stringify(geteilt))
+  }
+  const fremdGehalten = () => ablage.set(vorratsSchluessel(FREMD), new Response("fremd", { status: 200, headers: { "x-beneos-keep": "1", "content-length": "5" } }))
+  const sitzung = () => game.settings.get("beneos-module", GETEILT) || {}
+  const torWege = () => torAbrufe().map((a) => `${String(a.optionen?.method || "GET").toUpperCase()} ${a.adresse === ZUSAGE ? "/" : a.adresse === `${ZUSAGE}/release` ? "/release" : a.adresse}`)
+  const mitKonsole = async (fn) => {
+    const zeilen = []
+    const altWarn = console.warn
+    console.warn = (...a) => zeilen.push(a.map(String).join(" "))
+    try { return { wert: await fn(), zeilen } } finally { console.warn = altWarn }
+  }
+  const ZURUECK = "Zusage zurueckgenommen, Gemeinschaftsvorrat nicht speicherbar"
+  // Jede Karte im Verzeichnis fuehrt jede ihrer geteilten Dateien im Vorrat, und
+  // jede davon traegt den Dauerstempel. Mit der Zahl der Karten, denn ueber ein
+  // leeres Verzeichnis ist die Aussage leer wahr (Kalt-Review MO-194).
+  const invariante = async (geteiltUrls) => {
+    const held = game.settings.get("beneos-module", HELD) || {}
+    const vorrat = sitzung()
+    const ids = Object.keys(held)
+    for (const id of ids) {
+      for (const u of geteiltUrls) {
+        const k = u === NEU ? K_NEU : K_FREMD
+        if (!(vorrat[k]?.karten || []).includes(id)) return [ids.length, false]
+        if (!(await offlineGehalten([u]))) return [ids.length, false]
+      }
+    }
+    return [ids.length, true]
+  }
+  try {
+    // Gegenwert: ohne Sperre.
+    torSagtZu()
+    await leeren({ geteilt: fremdVorher() })
+    fremdGehalten()
+    offen()
+    nimmAbrufe()
+    const gut = await versuche(() => karteZusagen(mitGeteilt()))
+    const gutTor = torWege()
+    const gesehenGut = gesehen()
+    game.settings.set = altSet
+    gleich("MO-194 Gegenwert: ohne Sperre ok, ein Eintrag, NEU und FREMD fuehren die Karte, DATEI gehalten, nur POST /",
+      JSON.stringify([gut?.ok, eintraege(), sitzung()[K_NEU]?.karten, sitzung()[K_FREMD]?.karten, await offlineGehalten([DATEI]), gutTor]),
+      JSON.stringify([true, 1, [MEINE], [ANDERE, MEINE], true, ["POST /"]]))
+    // Die Invariante auch dort, wo eine Karte zugesagt ist: Gegenstueck zu (e).
+    await versuche(() => verwaisteLoesen())
+    const invGut = await invariante([NEU, FREMD])
+
+    // (a) bis (e): Vorrat gesperrt, Verzeichnis schreibbar.
+    await leeren({ geteilt: fremdVorher() })
+    fremdGehalten()
+    sperre([GETEILT])
+    nimmAbrufe()
+    const r = await mitKonsole(() => versuche(() => karteZusagen(mitGeteilt())))
+    const tor = torWege()
+    const gesehenGesperrt = gesehen()
+    const sitzungFremd = sitzung()[K_FREMD]?.karten
+    const fuehrtMich = Object.values(welt[GETEILT] || {}).some((e) => (e?.karten || []).includes(MEINE))
+    gleich("MO-194 (a) Vorrat nicht speicherbar: kein ok, grund nicht-gespeichert, kein Eintrag, keine Zeile 'Zusage zurueckgenommen'",
+      JSON.stringify([r.wert?.ok, r.wert?.grund, eintraege(), r.zeilen.some((z) => z.includes(ZURUECK))]),
+      JSON.stringify([false, "nicht-gespeichert", 0, false]))
+    gleich("MO-194 (b) Vorrat nicht speicherbar: die Zusage geht ans Tor zurueck", JSON.stringify(tor), JSON.stringify(["POST /", "POST /release"]))
+    gleich("MO-194 (c) Vorrat nicht speicherbar: die Kartendatei ist nicht gehalten", await offlineGehalten([DATEI]), false)
+    // Merge mit stre-T-1081: `merkeGehalten` steht im Erfolgszweig nach der
+    // Pruefung. Gespeichert merkt sich der Browser das Geholte (NEU) und das
+    // schon Liegende (FREMD), gesperrt nichts, und die Zusage ist zurueckgenommen.
+    gleich("MO-194 (l) merkeGehalten nur bei gespeichertem Vorrat: ohne Sperre NEU und FREMD im Vermerk, gesperrt kein Vermerk und zurueckgenommen",
+      JSON.stringify([gesehenGut, gesehenGesperrt, r.wert?.grund]), JSON.stringify([[K_FREMD, K_NEU].sort(), [], "nicht-gespeichert"]))
+    gleich("MO-194 (d) Vorrat nicht speicherbar: in der Welt fuehrt FREMD nur ANDERE, kein Eintrag fuehrt MEINE",
+      JSON.stringify([welt[GETEILT]?.[K_FREMD]?.karten, fuehrtMich]), JSON.stringify([[ANDERE], false]))
+    gleich("MO-194 (d2) Vorrat nicht speicherbar: auch die Sitzung fuehrt FREMD nur fuer ANDERE", JSON.stringify(sitzungFremd), JSON.stringify([ANDERE]))
+    offen()
+    await versuche(() => verwaisteLoesen())
+    game.settings.set = altSet
+    gleich("MO-194 (e) Invariante nach dem Weltstart-Abgleich: jede zugesagte Karte fuehrt ihre geteilten Dateien im Vorrat, gehalten (gesperrt: keine Karte, ohne Sperre: eine)",
+      JSON.stringify([await invariante([NEU, FREMD]), invGut]), JSON.stringify([[0, true], [1, true]]))
+
+    // (d2) zweiter Teil: das Loesen der anderen Karte gibt FREMD frei, weil die
+    // zurueckgenommene Zusage keinen Vermerk hinterlassen hat.
+    const ANDERE_KARTE = { release: "beneos_bm_0001", variant: "4k", karte: "k9", name: "k9",
+      dateien: ["k9.webp"], bytes: 10, permanent: false, seit: 1 }
+    await leeren({ geteilt: fremdVorher(), held: { [ANDERE]: ANDERE_KARTE } })
+    fremdGehalten()
+    sperre([GETEILT])
+    await versuche(() => karteZusagen(mitGeteilt()))
+    offen()
+    netz((adresse) => adresse.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+    await versuche(() => karteLoesen("beneos_bm_0001", "4k", "k9"))
+    game.settings.set = altSet
+    gleich("MO-194 (d2) Loesen der anderen Karte gibt FREMD frei, kein Rest der zurueckgenommenen Zusage haelt sie",
+      await offlineGehalten([FREMD]), false)
+
+    // (f): Verzeichnis gesperrt, Vorrat ab dem zweiten Schreiben. Das Schreiben
+    // in `karteZusagen` gelingt, das in `geteiltAustragen` scheitert.
+    torSagtZu()
+    await leeren({ geteilt: fremdVorher() })
+    fremdGehalten()
+    sperre([HELD, GETEILT], 2)
+    nimmAbrufe()
+    const f = await mitKonsole(() => versuche(() => karteZusagen(mitGeteilt())))
+    const fTor = torWege()
+    game.settings.set = altSet
+    gleich("MO-194 (f) Verzeichnis und zweites Vorratsschreiben scheitern: kein ok, /release, DATEI frei, NEU gehalten, Warnzeile 'Besitzvermerke dieser Karte bleiben'",
+      JSON.stringify([f.wert?.ok, fTor, await offlineGehalten([DATEI]), await offlineGehalten([NEU]), f.zeilen.some((z) => z.includes("Besitzvermerke dieser Karte bleiben"))]),
+      JSON.stringify([false, ["POST /", "POST /release"], false, true, true]))
+
+    // (h): `geteiltAustragen` ueber `karteLoesen`, Vorrat gesperrt. Die Sitzung
+    // bleibt beim Weltstand, statt den Vermerk schon vor dem Speichern zu streichen.
+    await leeren({ geteilt: { [K_FREMD]: { bytes: 5, karten: [ANDERE, MEINE] } },
+      held: { [MEINE]: { ...KARTE, name: "Probe", dateien: ["k1.webp"], bytes: 10, permanent: false, seit: 1 } } })
+    fremdGehalten()
+    sperre([GETEILT])
+    netz((adresse) => adresse.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+    await versuche(() => karteLoesen("beneos_bm_0001", "4k", "k1"))
+    game.settings.set = altSet
+    gleich("MO-194 (h) Austragen bei gesperrtem Vorrat: die Sitzung fuehrt FREMD weiter fuer ANDERE und MEINE, FREMD gehalten",
+      JSON.stringify([sitzung()[K_FREMD]?.karten, await offlineGehalten([FREMD])]), JSON.stringify([[ANDERE, MEINE], true]))
+  } finally {
+    game.settings.set = altSet
+    ablage.clear()
+    await game.settings.set("beneos-module", HELD, {})
+    await game.settings.set("beneos-module", GETEILT, {})
+    await game.settings.set("beneos-module", SEEN, {})
+  }
+}
+
 ende()
