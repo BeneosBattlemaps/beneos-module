@@ -51,6 +51,9 @@
  *     readdir, `new Function` aus einer gelesenen Datei und `git show :pfad`;
  *     die Spur nennt jeden Pfad. Ohne `syncBuiltinESMExports` fehlt der
  *     benannte Import (Kalt-Review MO-086: 8 statt 135 Pfade bei stream-geteilt).
+ *   NODE_OPTIONS (MO-199). messen() und die Helfer behalten ein aeusseres
+ *     NODE_OPTIONS (Heapgrenze, Preload) und ersetzen nur eine Lesespur; ein
+ *     Kind mit eigener Heapgrenze behaelt seine, eines ohne bekommt die aeussere.
  *   G10. Der commit-msg-Haken lehnt einen Merge in stream-beta ab, der eine
  *     neue Testdatei ohne `G10: <pfad> <URTEIL>` bringt, und laesst ihn mit
  *     der Zeile durch. Fehlt das Werkzeug, sperrt er den Merge laut, ein
@@ -62,12 +65,13 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { pruefstand } from "../lib/foundry-attrappe.mjs"
 import { programmierordner } from "../lib/programmierordner.mjs"
+import { messen as messenLm, mitEigenerSpur } from "./lesemenge.mjs"
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // Der Hub liegt neben diesem Klon im Programmierordner (MO-101, Regel in
@@ -103,9 +107,13 @@ const wegwerf = (name) => { const o = mkdtempSync(path.join(tmpdir(), `lm-test-$
 //   tools/u.test.mjs   startet `git status` mit GIT_DIR=VORHAKEN_GIT_DIR (die Indexkopie
 //                      traegt kein .git, MO-136): unbestimmt, alter Ausloeser daten/u.txt
 //   tools/z.test.mjs   Austritt 2: unbestimmt
+//                      MO-199 P-K: mit MO199_PK liest x daten/c.txt nur, wenn eine
+//                      Heapgrenze unter 1792 MB bei ihm ankommt
 const X_SATZ = `import { existsSync, readFileSync } from "node:fs"
+import v8 from "node:v8"
 readFileSync("daten/a.txt", "utf8")
 if (existsSync("lokal.txt")) readFileSync("lokal.txt", "utf8")
+if (process.env.MO199_PK && v8.getHeapStatistics().heap_size_limit < 1792 * 1048576) readFileSync("daten/c.txt", "utf8")
 `
 const WACHE = `if waehle "tools/x.test.mjs"; then
   fahre "tools/x.test.mjs" "satz-x"
@@ -153,15 +161,17 @@ function karteSchreiben(r, basis = env) {
   // ueberschreiben (sonst bliebe jede Lesemenge leer).
   const s = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--schreiben"], {
     cwd: r, encoding: "utf8",
-    env: { ...basis, NODE_OPTIONS: `--import="${pathToFileURL(path.join(r, "tools/haken/lesespur.mjs")).href}"`, LESESPUR_AUS: path.join(r, "..", `${path.basename(r)}-aussen.jsonl`) },
+    env: { ...basis, NODE_OPTIONS: mitEigenerSpur(basis.NODE_OPTIONS, pathToFileURL(path.join(r, "tools/haken/lesespur.mjs")).href), LESESPUR_AUS: path.join(r, "..", `${path.basename(r)}-aussen.jsonl`) },
   })
   rmSync(path.join(r, "..", `${path.basename(r)}-aussen.jsonl`), { force: true })
   // Verweigert --schreiben die Karte (ein Satz rot), gibt es nichts vorzumerken.
   // Ohne diese Weiche warf git add, und der Block endete in seiner Sammelprobe
   // statt in der Probe, die den Austritt prueft (K1 MO-136, L143 bis L146).
+  // --allow-empty: misst P-K (MO-199) zweimal dieselbe Karte, ist das ein
+  // Ergebnis und kein Fehler; ohne warf git commit und der Abschnitt brach ab.
   if (existsSync(path.join(r, "tools/haken/lesemenge.json"))) {
     git(r, "add", "--", "tools/haken/lesemenge.json")
-    git(r, "commit", "-q", "--no-verify", "-m", "karte")
+    git(r, "commit", "-q", "--no-verify", "--allow-empty", "-m", "karte")
   }
   return { schreibRc: s.status, schreibAus: `${s.stdout}${s.stderr}` }
 }
@@ -798,9 +808,10 @@ fs.rmSync(ziel, { recursive: true, force: true })
     mkdirSync(path.dirname(datei), { recursive: true })
     writeFileSync(datei, spurText)
     const aus = path.join(o, `aus-${kopie}.jsonl`)
+    const e = { ...env, ...extra }
     const p = spawnSync(process.execPath, ["probe.mjs"], {
       cwd: o, encoding: "utf8",
-      env: { ...env, ...extra, NODE_OPTIONS: `--import="${pathToFileURL(datei).href}"`, LESESPUR_AUS: aus },
+      env: { ...e, NODE_OPTIONS: mitEigenerSpur(e.NODE_OPTIONS, pathToFileURL(datei).href), LESESPUR_AUS: aus },
     })
     const eintraege = existsSync(aus) ? readFileSync(aus, "utf8").split("\n").filter(Boolean).map((z) => JSON.parse(z)) : []
     return { rc: p.status, eintraege }
@@ -1075,6 +1086,111 @@ execFileSync("git", ["ls-files"], { cwd: F, env: { ...process.env, GIT_DIR: ${JS
   t.gleich("Gegenwert: Nachmessung aus einer Indexkopie mit unserem GIT_DIR: neu.txt ist Wachstum", n2.rc === 1 && n2.aus.includes("neu.txt"), true)
 } catch (e) {
   t.gleich("Fremdes GIT_DIR: Ende zu Ende laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// ----------------------------------------------- NODE_OPTIONS (MO-199) --
+// messen() und die Helfer karteSchreiben/spurMit setzen die eigene Lesespur
+// zu dem NODE_OPTIONS, das sie vorfinden, statt es zu ueberschreiben. Eine
+// eigene Heapgrenze eines Kindes gewinnt gegen die aeussere (mitSpur).
+t.abschnitt("NODE_OPTIONS von aussen bleibt (MO-199)")
+try {
+  const U = "file:///s/lesespur.mjs"
+  const spur = `--import="${U}"`
+  const m = mitEigenerSpur
+  t.gleich("MO-199 mitEigenerSpur: leer ergibt nur die eigene Spur", m("", U), spur)
+  t.gleich("MO-199 mitEigenerSpur: undefined ergibt nur die eigene Spur", m(undefined, U), spur)
+  t.gleich("MO-199 mitEigenerSpur: eine Spur in Anfuehrungszeichen wird ersetzt", m(`--import="file:///h/lesespur.mjs" --max-old-space-size=1536`, U), `--max-old-space-size=1536 ${spur}`)
+  t.gleich("MO-199 mitEigenerSpur: eine Spur ohne Anfuehrungszeichen wird ersetzt", m("--x --import=file:///h/lesespur.mjs", U), `--x ${spur}`)
+  t.gleich("MO-199 mitEigenerSpur: die Leerzeichenform --import <wert> wird ersetzt", m(`--import "file:///h/lesespur.mjs" --x`, U), `--x ${spur}`)
+  t.gleich("MO-199 mitEigenerSpur: zwei vorhandene Spuren ergeben eine", m(`--import="file:///a/lesespur.mjs" --import=file:///b/lesespur.mjs`, U), spur)
+  t.gleich("MO-199 mitEigenerSpur: ein Pfad mit Leerzeichen in Anfuehrungszeichen wird ersetzt", m(`--import="file:///C:/mit leer/lesespur.mjs"`, U), spur)
+  t.gleich("MO-199 mitEigenerSpur: data-Preload und fremdes --import bleiben", m(`--import=data:text/javascript,1 --import="file:///f/andere.mjs"`, U), `--import=data:text/javascript,1 --import="file:///f/andere.mjs" ${spur}`)
+  t.gleich("MO-199 mitEigenerSpur: die eigene Spur steht hinten, --a --b bleiben davor (F7)", m("--a --b", U), `--a --b ${spur}`)
+
+  // spurAnhang ohne LESESPUR_AUS geladen: nur die Exporte, keine zweite Spur
+  // in diesem Prozess (laeuft der Satz selbst unter der Spur des Hakens).
+  const vorherAus = process.env.LESESPUR_AUS
+  delete process.env.LESESPUR_AUS
+  let ls
+  try {
+    ls = await import(`${pathToFileURL(path.join(WURZEL, "tools/haken/lesespur.mjs")).href}?mo199`)
+  } finally {
+    if (vorherAus !== undefined) process.env.LESESPUR_AUS = vorherAus
+  }
+  const aussen = `--max-old-space-size=1536 ${spur}`
+  t.gleich("MO-199 spurAnhang: eigene Grenze im Kind, die aeussere faellt weg", ls.spurAnhang("--max-old-space-size=256", aussen), spur)
+  t.gleich("MO-199 spurAnhang: Unterstrich und Leerzeichen werden erkannt", ls.spurAnhang("--max_old_space_size 256", `--max_old_space_size 1536 ${spur}`), spur)
+  t.gleich("MO-199 spurAnhang: ein Preload bleibt bei eigener Grenze", ls.spurAnhang("--max-old-space-size=256", `--import=data:text/javascript,1 ${aussen}`), `--import=data:text/javascript,1 ${spur}`)
+  t.gleich("MO-199 spurAnhang: Leerraum in einem Wert in Anfuehrungszeichen bleibt", ls.spurAnhang("--max-old-space-size=256", `--import="file:///C:/a  b/x.mjs" ${aussen}`), `--import="file:///C:/a  b/x.mjs" ${spur}`)
+  t.gleich("MO-199 spurAnhang: ohne eigene Grenze byte-gleich (Kind mit Preload)", ls.spurAnhang("--import=data:text/javascript,1", aussen), aussen)
+  t.gleich("MO-199 spurAnhang: ohne eigene Grenze byte-gleich (Kind ohne NODE_OPTIONS)", ls.spurAnhang(undefined, aussen), aussen)
+
+  // messen() durch einen Satz mit drei Enkeln: erbend, eigene env mit Grenze
+  // 256, eigene env ohne NODE_OPTIONS (Plantest MO-199, F1 bis F9).
+  const o = realpathSync(wegwerf("mo199"))
+  const zeige = path.join(o, "zeige.mjs")
+  writeFileSync(zeige, `import v8 from "node:v8"
+import { execFileSync } from "node:child_process"
+const werte = (wer) => ({ wer, opt: process.env.NODE_OPTIONS ?? null, heap: Math.round(v8.getHeapStatistics().heap_size_limit / 1048576), p: globalThis.__p === 1, andere: globalThis.__andere === true })
+const ich = process.argv[2] ?? "kind"
+console.log("MO199 " + JSON.stringify(werte(ich)))
+if (ich === "kind") {
+  process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(zeige)}, "enkel"], { encoding: "utf8" }))
+  process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(zeige)}, "enkel-eigen"], { encoding: "utf8", env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_OPTIONS: "--max-old-space-size=256" } }))
+  process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(zeige)}, "enkel-leer"], { encoding: "utf8", env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } }))
+}
+`)
+  const andere = path.join(o, "andere", "lesespur.mjs")
+  mkdirSync(path.dirname(andere), { recursive: true })
+  writeFileSync(andere, "globalThis.__andere = true\n")
+  const eigeneSpur = path.join(WURZEL, "tools/haken/lesespur.mjs")
+  const PRELOAD = `--import=data:text/javascript;base64,${Buffer.from("globalThis.__p=1").toString("base64")}`
+  const lauf = (aussenOpt, umgebung = {}) => {
+    const vorher = process.env.NODE_OPTIONS
+    if (aussenOpt === undefined) delete process.env.NODE_OPTIONS
+    else process.env.NODE_OPTIONS = aussenOpt
+    try {
+      const r = messenLm(o, zeige, { spur: eigeneSpur, zeit: 60000, umgebung })
+      const werte = r.aus.split(/\r?\n/).filter((z) => z.startsWith("MO199 ")).map((z) => JSON.parse(z.slice(6)))
+      const geladen = r.eintraege.some((e) => e.art === "lade" && path.resolve(e.pfad ?? "") === zeige)
+      return { rc: r.rc, werte, geladen, roh: r.aus.slice(0, 300) }
+    } finally {
+      if (vorher === undefined) delete process.env.NODE_OPTIONS
+      else process.env.NODE_OPTIONS = vorher
+    }
+  }
+  const spurZahl = (opt) => (String(opt ?? "").match(/lesespur\.mjs/g) ?? []).length
+  const heapNahe = (h, mb) => h >= mb && h < mb + 256
+  const wer = (l, w) => l.werte.find((x) => x.wer === w)
+  const erbend = (l, f) => l.rc === 0 && ["kind", "enkel"].every((w) => wer(l, w) && f(wer(l, w)))
+  const zeigeWerte = (l) => l.werte.map((w) => `${w.wer} heap ${w.heap} p ${w.p} andere ${w.andere} opt ${w.opt}`).join(" | ") || `keine Werte, rc ${l.rc}: ${l.roh}`
+  const a = lauf(`--import="${pathToFileURL(andere).href}" --max-old-space-size=1536`)
+  const b = lauf(undefined, { NODE_OPTIONS: PRELOAD })
+  const c = lauf(undefined)
+  const SPUR_URL = pathToFileURL(eigeneSpur).href
+  const pruef = (ok, l) => (ok ? true : zeigeWerte(l))
+  t.gleich("MO-199 messen: die aeussere Heapgrenze kommt in Kind und Enkel an (F1)", pruef(erbend(a, (w) => heapNahe(w.heap, 1536) && spurZahl(w.opt) === 1), a), true)
+  t.gleich("MO-199 messen: ein Preload aus umgebung bleibt in Kind und Enkel (F2)", pruef(erbend(b, (w) => w.p && spurZahl(w.opt) === 1), b), true)
+  t.gleich("MO-199 messen: eine fremde Spur wird ersetzt, die eigene zeichnet auf (F3)", pruef(a.geladen && erbend(a, (w) => !w.andere && w.opt.includes(SPUR_URL)), a), true)
+  t.gleich("MO-199 messen: ohne NODE_OPTIONS genau die eigene Spur wie bisher (F4)", pruef(erbend(c, (w) => w.opt === `--import="${SPUR_URL}"`), c), true)
+  const eigen = wer(a, "enkel-eigen")
+  const grenzen = (String(eigen?.opt ?? "").match(/--max[-_]old[-_]space[-_]size/g) ?? []).length
+  t.gleich("MO-199 mitSpur: ein Enkel mit eigener Grenze 256 behaelt seine (F8)", pruef(!!eigen && heapNahe(eigen.heap, 256) && grenzen === 1 && spurZahl(eigen.opt) === 1, a), true)
+  const leer = wer(a, "enkel-leer")
+  t.gleich("MO-199 mitSpur: ein Enkel mit eigener env ohne Grenze bekommt die aeussere (F9)", pruef(!!leer && heapNahe(leer.heap, 1536) && spurZahl(leer.opt) === 1, a), true)
+
+  // P-K: karteSchreiben gibt basis.NODE_OPTIONS bis in den gemessenen Satz
+  // weiter. x liest mit MO199_PK daten/c.txt nur unter einer Grenze < 1792 MB.
+  const pk = bauRepo()
+  karteSchreiben(pk.r, { ...env, MO199_PK: "1", NODE_OPTIONS: "--max-old-space-size=1536" })
+  const mitGrenze = JSON.parse(lies(pk.r, "tools/haken/lesemenge.json")).saetze["tools/x.test.mjs"]?.lesemenge ?? []
+  karteSchreiben(pk.r, { ...env, MO199_PK: "1", NODE_OPTIONS: "" })
+  const ohneGrenze = JSON.parse(lies(pk.r, "tools/haken/lesemenge.json")).saetze["tools/x.test.mjs"]?.lesemenge ?? []
+  t.gleich("MO-199 karteSchreiben: die Heapgrenze aus basis kommt im gemessenen Satz an (P-K)", mitGrenze.includes("daten/c.txt"), true)
+  t.gleich("MO-199 karteSchreiben: Gegenwert ohne Grenze liest x daten/c.txt nicht (P-K)", ohneGrenze.includes("daten/c.txt"), false)
+  t.struktur("MO-199 spurMit setzt die Kopie der Spur mit mitEigenerSpur(e.NODE_OPTIONS, ...)", /NODE_OPTIONS:\s*mitEigenerSpur\(\s*e\.NODE_OPTIONS\s*,/.test(ausIndex("tools/haken/lesemenge.test.mjs")), true)
+} catch (e) {
+  t.gleich("MO-199: der Abschnitt laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
 }
 
 // -------------------------------------------------------------------- G10 --

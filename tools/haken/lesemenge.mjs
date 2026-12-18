@@ -457,6 +457,20 @@ export function decktLesen(menge, p, verfolgt) {
 // ---------------------------------------------------------------- Messen
 
 /**
+ * NODE_OPTIONS mit genau einer, der eigenen Lesespur, und zwar hinten (MO-199).
+ * Alles andere bleibt in seiner Reihenfolge stehen: eine Heapgrenze, der
+ * Deckel aus MO-187, ein Preload. Bis MO-199 setzten messen() und zwei
+ * Testhelfer NODE_OPTIONS auf die Spur allein, und das aeussere ging verloren.
+ * Eine vorhandene Lesespur (die des Hakens, pre-commit) wird entfernt, sonst
+ * schrieben zwei Spuren. Erkannt wird `--import=<wert>` und `--import <wert>`,
+ * mit oder ohne Anfuehrungszeichen, wenn der Wert auf `lesespur.mjs` endet.
+ */
+export function mitEigenerSpur(alt, spurUrl) {
+  const rest = String(alt ?? "").replace(/(^|\s)--import(?:=|\s+)("[^"]*lesespur\.mjs"|[^\s"]*lesespur\.mjs)(?=\s|$)/g, " ").trim()
+  return `${rest} --import="${spurUrl}"`.trim()
+}
+
+/**
  * Faehrt einen Satz unter der Spur. Liefert Austritt, Ausgabe und Eintraege.
  * `zeit` (ms) hat keine Vorgabe: der Aufrufer nennt sie, aus kindlauf.mjs
  * (stre-T-798) oder `GRENZE_MESSEN` (stre-T-1126), und ohne Wert setzte
@@ -467,7 +481,8 @@ export function messen(wurzel, satz, { spur = path.join(HIER, "lesespur.mjs"), z
   const ordner = mkdtempSync(path.join(tmpdir(), "lesespur-"))
   const aus = path.join(ordner, "spur.jsonl")
   try {
-    const env = { ...ohneGit(), ...umgebung, NODE_OPTIONS: `--import="${pathToFileURL(spur).href}"`, LESESPUR_AUS: aus }
+    const basis = { ...ohneGit(), ...umgebung }
+    const env = { ...basis, NODE_OPTIONS: mitEigenerSpur(basis.NODE_OPTIONS, pathToFileURL(spur).href), LESESPUR_AUS: aus }
     const r = spawnSync(process.execPath, [satz], { cwd: wurzel, env, encoding: "utf8", timeout: zeit, maxBuffer: 64 * 1024 * 1024 })
     return { rc: r.status ?? (r.signal ? 128 : 1), aus: `${r.stdout ?? ""}${r.stderr ?? ""}`, eintraege: spurLesen(aus) }
   } finally {
