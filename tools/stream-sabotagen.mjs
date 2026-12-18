@@ -236,11 +236,16 @@
  *
  * Alles laeuft in Wegwerfkopien unter dem Temp-Verzeichnis. Kein Netz.
  *
- * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>]
- *           node tools/stream-sabotagen.mjs --alle-saetze
+ * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>] [--parallel <n>] [--heapgrenze <mb>]
+ *           node tools/stream-sabotagen.mjs --alle-saetze [--heapgrenze <mb>]
  * Rueckgabe 0 alles belegt, 1 ein Befund, 2 nicht pruefbar.
  * --grundgrenze gilt ohne --satz fuer den Grundlauf JEDES Satzes, auch fuer
  * Saetze mit hoeherem Tabellenwert; darum zusammen mit --satz setzen.
+ * --parallel: Kopien zugleich, 1 bis 32, Vorgabe 4; nicht mit --alle-saetze.
+ * --heapgrenze: --max-old-space-size jedes Satzlaufs und seiner Enkel, 64 bis
+ * 1048576, Vorgabe keine; angehaengt an NODE_OPTIONS, nie ersetzt (MO-196).
+ * Enkel, deren Eltern NODE_OPTIONS selbst neu setzen (etwa lesemenge.messen
+ * und lesemenge.test), erben die Grenze nicht.
  * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
@@ -250,7 +255,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs";
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete, parallelZahl, heapgrenze } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 import { sabotageKopf } from "./lib/bankkopf.mjs";
 
@@ -4536,10 +4541,31 @@ try {
   console.log(e.message);
   process.exit(64);
 }
+// `--parallel <n>` (1 bis 32, Vorgabe 4) und `--heapgrenze <mb>` (ab 64,
+// Vorgabe keine), MO-196. Beide werden hier geprueft, bevor eine Kopie
+// entsteht; ohne Wert sind sie "" und scheitern wie jeder schlechte Wert.
+// Die Heapgrenze haengt kindlauf an das NODE_OPTIONS jedes Satzlaufs an, so
+// erreicht sie auch die Enkel, ausser wo ein Elternteil NODE_OPTIONS selbst
+// neu setzt (lesemenge.messen, lesemenge.test). `--alle-saetze` faehrt die Saetze nacheinander
+// und kennt kein `--parallel`.
+const schalter = (name) => (process.argv.includes(name) ? (arg(name) ?? "") : null);
+let parallel;
+let heapMb;
+try {
+  if (process.argv.includes("--alle-saetze") && schalter("--parallel") !== null) {
+    throw new RangeError("--parallel does not apply to --alle-saetze, which runs the sets one after another");
+  }
+  parallel = parallelZahl(schalter("--parallel"));
+  heapMb = heapgrenze(schalter("--heapgrenze"));
+} catch (e) {
+  console.log(e.message);
+  process.exit(64);
+}
+const heapText = heapMb === null ? "keine" : `${heapMb} MB`;
 // Jede Dauer je Satzdatei, fuer die Dauerzeile unter der Satzzeile (MO-132).
 const dauern = new Map();
 async function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
-  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder });
+  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder, heapMb });
   if (!dauern.has(datei)) dauern.set(datei, []);
   dauern.get(datei).push({ ms: r.ms, getoetet: r.getoetet });
   return r;
@@ -4576,6 +4602,7 @@ if (process.argv.includes("--alle-saetze")) {
   let schlecht = 0;
   let getoetet = 0;
   let nichtGemessen = 0;
+  console.log(`Parallel 1 (nacheinander), Heapgrenze ${heapText}`);
   for (const s of saetze) {
     const r = await fahre(WURZEL, s, zeitgrenze);
     // Rueckgabe 2 eines Vertragssatzes heisst nicht gemessen (Nachbarklon
@@ -4645,7 +4672,7 @@ function mitBasis(satz) {
   return basisBekannt.get(satz);
 }
 
-const PARALLEL = 4;
+const PARALLEL = parallel;
 const kopienNeu = [];
 const kopienAlt = [];
 let befund = 0;
@@ -4699,6 +4726,7 @@ lauf: try {
     kopienNeu.push(d);
     kopiere(d);
   }
+  console.log(`Parallel ${kopienNeu.length}, Heapgrenze ${heapText}`);
   if (mitAlt) {
     /*
      * DER ALTE SATZ GEHOERT ZUM ALTEN CODE. Die zwei Naehte aendern Text, den
