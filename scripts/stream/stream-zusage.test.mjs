@@ -1394,6 +1394,117 @@ abschnitt("Kontingent: kleinerer Wert aus 7 GB und 0,7 x Browserspeicher (stre-T
 }
 
 /**
+ * stre-T-1121: was eine Zusage an geteilten Dateien kostet, zaehlt je gueltiger
+ * Pruefsumme einmal, wie `geteilterStand` (stre-T-1120) und das Tor. Was unter
+ * derselben Summe schon liegt, kostet nichts. Gelesen wird `braucht` im Weg mit
+ * bindendem Browser (stre-T-878), dort nennt die Ablehnung die Schaetzung.
+ * Releases 0229 bis 0231 und Namen je Probe eigen. Die Summen e4 bis e6 stehen
+ * auch weiter oben im Satz; das ist unschaedlich, weil jede Probe den Vorrat
+ * neu setzt und die Namen hier eigen sind.
+ */
+abschnitt("Zusage: geteilte Dateien kosten je Pruefsumme einmal (stre-T-1121)")
+{
+  const f = await import("./stream-fetch.mjs")
+  const { kontingentMessen, kontingentVergessenFuerPruefsatz } = await import("./stream-offline.mjs")
+  const GIB = 1024 * 1024 * 1024
+  const KARTE_BYTES = 5 * GIB
+  const vorherNav = Object.getOwnPropertyDescriptor(globalThis, "navigator")
+  const adr = (rel, name) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/map_assets/${name}`
+  const ken = (rel, name) => `${rel}|4k|map_assets/${name}`
+  const KARTEN = ["beneos_bm_0229|4k|k9"]
+  const vorrat = (e) => game.settings.set("beneos-module", "beneos-stream-offline-shared", e)
+  // Die geteilten Kosten der Zusage: `braucht` ohne die Kartenbytes.
+  const kostet = async (geteilt) => {
+    const r = await versuche(() => karteZusagen(auftrag({ bytes: KARTE_BYTES, geteilt })))
+    return r?.grund === "kontingent" ? r.braucht - KARTE_BYTES : JSON.stringify(r)
+  }
+  try {
+    kontingentVergessenFuerPruefsatz?.()
+    Object.defineProperty(globalThis, "navigator", { configurable: true,
+      value: { storage: { estimate: async () => ({ quota: 6 * GIB, usage: 0 }) } } })
+    await kontingentMessen()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+
+    const A1 = "e1".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121-a.webp"), A1], [adr("beneos_bm_0229", "t1121-b.webp"), A1]])
+    await vorrat({})
+    gleich("T-1121 N1: zwei Namen gleicher Pruefsumme in einer Zusage kosten einmal",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121-a.webp"), bytes: 5 }, { url: adr("beneos_bm_0229", "t1121-b.webp"), bytes: 5 }]), 5)
+
+    // Ein Name, den `routenName` abweist, bekommt nie einen geteilten Schluessel.
+    // Die Summe kommt dann allein aus der Sitzung.
+    const A8 = "e8".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121+p.webp"), A8], [adr("beneos_bm_0229", "t1121+q.webp"), A8]])
+    await vorrat({})
+    gleich("T-1121 N5: zwei Namen ohne geteilten Schluessel, gleiche Pruefsumme der Sitzung, kosten einmal",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121+p.webp"), bytes: 5 }, { url: adr("beneos_bm_0229", "t1121+q.webp"), bytes: 5 }]), 5)
+
+    const A2 = "e2".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121-c.webp"), A2], [adr("beneos_bm_0229", "t1121-d.webp"), A2]])
+    await vorrat({ [ken("beneos_bm_0229", "t1121-c.webp")]: { bytes: 5, karten: KARTEN, sha: A2 } })
+    gleich("T-1121 N2: gleiche Pruefsumme unter anderem Namen schon gehalten, kostet nichts",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121-d.webp"), bytes: 5 }]), 0)
+
+    // Das gehaltene Release hat kein geladenes Manifest, seine Summe steht nur im Eintrag.
+    const A3 = "e3".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-e.webp"), A3]])
+    await vorrat({ [ken("beneos_bm_0231", "t1121-e.webp")]: { bytes: 5, karten: KARTEN, sha: A3 } })
+    gleich("T-1121 N4: gleiche Pruefsumme in einem anderen Release gehalten, kostet nichts",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-e.webp"), bytes: 5 }]), 0)
+
+    const A4 = "e4".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-f.webp"), A4], [adr("beneos_bm_0230", "t1121-g.webp"), A4]])
+    await vorrat({ [ken("beneos_bm_0230", "t1121-f.webp")]: { bytes: 5, karten: KARTEN, sha: A4, fehlt: true } })
+    gleich("T-1121 N3: gleiche Pruefsumme nur mit Fehlvermerk gehalten, kostet ihre Bytes",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-g.webp"), bytes: 5 }]), 5)
+
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-h.webp"), "e5".repeat(32)], [adr("beneos_bm_0230", "t1121-i.webp"), "e6".repeat(32)]])
+    await vorrat({})
+    gleich("T-1121 G1 Gegenwert: zwei Namen mit zwei Pruefsummen kosten zweimal",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-h.webp"), bytes: 5 }, { url: adr("beneos_bm_0230", "t1121-i.webp"), bytes: 5 }]), 10)
+
+    gleich("T-1121 G2 Gegenwert: zwei Namen ohne Pruefsumme kosten zweimal",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-j.webp"), bytes: 5 }, { url: adr("beneos_bm_0230", "t1121-k.webp"), bytes: 5 }]), 10)
+
+    // Je Summe der groessere Wert, eine 0 heisst "unbekannt" (stre-T-1117 F1).
+    const A9 = "e9".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121-r.webp"), A9], [adr("beneos_bm_0229", "t1121-s.webp"), A9]])
+    await vorrat({})
+    gleich("T-1121 N6: zwei Namen gleicher Pruefsumme, der erste ohne Groesse, kosten die Bytes des zweiten",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121-r.webp"), bytes: 0 }, { url: adr("beneos_bm_0229", "t1121-s.webp"), bytes: 70 }]), 70)
+
+    const AA = "ea".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-t.webp"), AA], [adr("beneos_bm_0230", "t1121-u.webp"), AA]])
+    await vorrat({ [ken("beneos_bm_0230", "t1121-t.webp")]: { bytes: 0, karten: KARTEN, sha: AA } })
+    gleich("T-1121 N7: gleiche Pruefsumme gehalten ohne Groesse, die neue Adresse kostet ihre Bytes",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-u.webp"), bytes: 70 }]), 70)
+
+    // Zwei gehaltene Namen derselben Summe: der groessere Wert gilt, auch wenn
+    // der Eintrag ohne Groesse spaeter steht.
+    const AB = "eb".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0231", "t1121-v.webp"), AB], [adr("beneos_bm_0231", "t1121-w.webp"), AB], [adr("beneos_bm_0231", "t1121-x.webp"), AB]])
+    await vorrat({
+      [ken("beneos_bm_0231", "t1121-v.webp")]: { bytes: 70, karten: KARTEN, sha: AB },
+      [ken("beneos_bm_0231", "t1121-w.webp")]: { bytes: 0, karten: KARTEN, sha: AB },
+    })
+    gleich("T-1121 N8: gleiche Pruefsumme zweimal gehalten, einmal ohne Groesse, die neue Adresse kostet nichts",
+      await kostet([{ url: adr("beneos_bm_0231", "t1121-x.webp"), bytes: 70 }]), 0)
+
+    // Kreaturen halten nichts frei, sie zaehlen nicht aufs Kontingent (stre-T-844).
+    const A7 = "e7".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-m.webp"), A7]])
+    await vorrat({ [`${BASIS}/c/${SCHLUESSEL}/beneos_ct_t1121/t1121-1-token.webp`]: { bytes: 5, karten: KARTEN, sha: A7 } })
+    gleich("T-1121 G4 Gegenwert: gleiche Pruefsumme nur als Kreatur gehalten, kostet ihre Bytes",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-m.webp"), bytes: 5 }]), 5)
+  } finally {
+    kontingentVergessenFuerPruefsatz?.()
+    if (vorherNav) Object.defineProperty(globalThis, "navigator", vorherNav)
+    else delete globalThis.navigator
+    await vorrat({})
+  }
+}
+
+/**
  * stre-T-056 Teil D, Betreiberentscheid 17.12.2026 "Sperren mit Hinweis": in
  * einer Download-Welt liest der Abruf nicht aus dem Speicher, eine Zusage
  * buchte also Kontingent fuer Dateien, die offline nie gelesen werden. Die
@@ -1743,6 +1854,177 @@ abschnitt("MO-164: Ordnerdialog, Offline-Fenster und Zaehler nennen das gescheit
   gleich("(m) szenenLoesen zaehlt nichtGespeichert und zieht nur die geloeste nach (beide geloest: null, beide nachgezogen)",
     JSON.stringify([await fahreSzenen({ k1: { ok: true }, k2: { ok: false, grund: "nicht-gespeichert" } }), await fahreSzenen({ k1: { ok: true }, k2: { ok: true } })]),
     JSON.stringify([{ r: { gesamt: 2, geloest: 1, nichtGespeichert: 1 }, gezogen: ["k1"] }, { r: { gesamt: 2, geloest: 2, nichtGespeichert: 0 }, gezogen: ["k1", "k2"] }]))
+}
+
+abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
+{
+  // Laesst sich der Gemeinschaftsvorrat nicht speichern, ist die Karte nicht
+  // zugesagt, wie bei MO-163 fuer das Verzeichnis: kein ok, die Zusage geht ans
+  // Tor zurueck, die Kartendatei wird freigegeben. Die Konstanten sind im
+  // MO-163-Block lokal und stehen hier neu. "Welt" ist der Wert des letzten
+  // gelungenen Schreibens, "Sitzung" der Wert von `game.settings.get`; die
+  // Attrappe gibt ihn wie Foundry v13 per Referenz zurueck.
+  const { offlineGehalten, vorratsSchluessel } = await import("./stream-fetch.mjs")
+  const { verwaisteLoesen } = await import("./stream-offline.mjs")
+  const GETEILT = "beneos-stream-offline-shared", HELD = "beneos-stream-offline-held"
+  // Was dieser Browser vom Vorrat gehalten hat (stre-T-1081, `merkeGehalten`).
+  const SEEN = "beneos-stream-offline-seen"
+  const gesehen = () => {
+    try { return Object.keys(game.settings.get("beneos-module", SEEN) || {}).sort() } catch (_) { return [] }
+  }
+  const DATEI = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/k1.webp`
+  const NEU = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/neu.webp`
+  const FREMD = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/fremd.webp`
+  const K_NEU = "beneos_bm_0001|4k|map_assets/neu.webp", K_FREMD = "beneos_bm_0001|4k|map_assets/fremd.webp"
+  const MEINE = "beneos_bm_0001|4k|k1"
+  const ANDERE = "beneos_bm_0001|4k|k9"
+  const fremdVorher = () => ({ [K_FREMD]: { bytes: 5, karten: [ANDERE] } })
+  const mitGeteilt = () => auftrag({ geteilt: [{ url: NEU, bytes: 5 }, { url: FREMD, bytes: 5 }] })
+  const altSet = game.settings.set
+  const welt = {}
+  let schreibZaehler = 0
+  // `sperre` wirft fuer die genannten Einstellungen; `abSchreiben` erst ab dem
+  // n-ten Schreiben des Vorrats (fuer (f)). Gelungenes Schreiben landet in `welt`.
+  const sperre = (namen, abSchreiben = 1) => {
+    schreibZaehler = 0
+    game.settings.set = async function (modul, n, wert) {
+      if (n === GETEILT) schreibZaehler++
+      const gesperrt = namen.includes(n) && (n !== GETEILT || schreibZaehler >= abSchreiben)
+      if (gesperrt) throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      welt[n] = JSON.parse(JSON.stringify(wert ?? null))
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  const offen = () => sperre([])
+  const leeren = async ({ geteilt = {}, held = {} } = {}) => {
+    game.settings.set = altSet
+    ablage.clear()
+    await game.settings.set("beneos-module", HELD, held)
+    await game.settings.set("beneos-module", GETEILT, geteilt)
+    await game.settings.set("beneos-module", SEEN, {})
+    welt[HELD] = JSON.parse(JSON.stringify(held))
+    welt[GETEILT] = JSON.parse(JSON.stringify(geteilt))
+  }
+  const fremdGehalten = () => ablage.set(vorratsSchluessel(FREMD), new Response("fremd", { status: 200, headers: { "x-beneos-keep": "1", "content-length": "5" } }))
+  const sitzung = () => game.settings.get("beneos-module", GETEILT) || {}
+  const torWege = () => torAbrufe().map((a) => `${String(a.optionen?.method || "GET").toUpperCase()} ${a.adresse === ZUSAGE ? "/" : a.adresse === `${ZUSAGE}/release` ? "/release" : a.adresse}`)
+  const mitKonsole = async (fn) => {
+    const zeilen = []
+    const altWarn = console.warn
+    console.warn = (...a) => zeilen.push(a.map(String).join(" "))
+    try { return { wert: await fn(), zeilen } } finally { console.warn = altWarn }
+  }
+  const ZURUECK = "Zusage zurueckgenommen, Gemeinschaftsvorrat nicht speicherbar"
+  // Jede Karte im Verzeichnis fuehrt jede ihrer geteilten Dateien im Vorrat, und
+  // jede davon traegt den Dauerstempel. Mit der Zahl der Karten, denn ueber ein
+  // leeres Verzeichnis ist die Aussage leer wahr (Kalt-Review MO-194).
+  const invariante = async (geteiltUrls) => {
+    const held = game.settings.get("beneos-module", HELD) || {}
+    const vorrat = sitzung()
+    const ids = Object.keys(held)
+    for (const id of ids) {
+      for (const u of geteiltUrls) {
+        const k = u === NEU ? K_NEU : K_FREMD
+        if (!(vorrat[k]?.karten || []).includes(id)) return [ids.length, false]
+        if (!(await offlineGehalten([u]))) return [ids.length, false]
+      }
+    }
+    return [ids.length, true]
+  }
+  try {
+    // Gegenwert: ohne Sperre.
+    torSagtZu()
+    await leeren({ geteilt: fremdVorher() })
+    fremdGehalten()
+    offen()
+    nimmAbrufe()
+    const gut = await versuche(() => karteZusagen(mitGeteilt()))
+    const gutTor = torWege()
+    const gesehenGut = gesehen()
+    game.settings.set = altSet
+    gleich("MO-194 Gegenwert: ohne Sperre ok, ein Eintrag, NEU und FREMD fuehren die Karte, DATEI gehalten, nur POST /",
+      JSON.stringify([gut?.ok, eintraege(), sitzung()[K_NEU]?.karten, sitzung()[K_FREMD]?.karten, await offlineGehalten([DATEI]), gutTor]),
+      JSON.stringify([true, 1, [MEINE], [ANDERE, MEINE], true, ["POST /"]]))
+    // Die Invariante auch dort, wo eine Karte zugesagt ist: Gegenstueck zu (e).
+    await versuche(() => verwaisteLoesen())
+    const invGut = await invariante([NEU, FREMD])
+
+    // (a) bis (e): Vorrat gesperrt, Verzeichnis schreibbar.
+    await leeren({ geteilt: fremdVorher() })
+    fremdGehalten()
+    sperre([GETEILT])
+    nimmAbrufe()
+    const r = await mitKonsole(() => versuche(() => karteZusagen(mitGeteilt())))
+    const tor = torWege()
+    const gesehenGesperrt = gesehen()
+    const sitzungFremd = sitzung()[K_FREMD]?.karten
+    const fuehrtMich = Object.values(welt[GETEILT] || {}).some((e) => (e?.karten || []).includes(MEINE))
+    gleich("MO-194 (a) Vorrat nicht speicherbar: kein ok, grund nicht-gespeichert, kein Eintrag, keine Zeile 'Zusage zurueckgenommen'",
+      JSON.stringify([r.wert?.ok, r.wert?.grund, eintraege(), r.zeilen.some((z) => z.includes(ZURUECK))]),
+      JSON.stringify([false, "nicht-gespeichert", 0, false]))
+    gleich("MO-194 (b) Vorrat nicht speicherbar: die Zusage geht ans Tor zurueck", JSON.stringify(tor), JSON.stringify(["POST /", "POST /release"]))
+    gleich("MO-194 (c) Vorrat nicht speicherbar: die Kartendatei ist nicht gehalten", await offlineGehalten([DATEI]), false)
+    // Merge mit stre-T-1081: `merkeGehalten` steht im Erfolgszweig nach der
+    // Pruefung. Gespeichert merkt sich der Browser das Geholte (NEU) und das
+    // schon Liegende (FREMD), gesperrt nichts, und die Zusage ist zurueckgenommen.
+    gleich("MO-194 (l) merkeGehalten nur bei gespeichertem Vorrat: ohne Sperre NEU und FREMD im Vermerk, gesperrt kein Vermerk und zurueckgenommen",
+      JSON.stringify([gesehenGut, gesehenGesperrt, r.wert?.grund]), JSON.stringify([[K_FREMD, K_NEU].sort(), [], "nicht-gespeichert"]))
+    gleich("MO-194 (d) Vorrat nicht speicherbar: in der Welt fuehrt FREMD nur ANDERE, kein Eintrag fuehrt MEINE",
+      JSON.stringify([welt[GETEILT]?.[K_FREMD]?.karten, fuehrtMich]), JSON.stringify([[ANDERE], false]))
+    gleich("MO-194 (d2) Vorrat nicht speicherbar: auch die Sitzung fuehrt FREMD nur fuer ANDERE", JSON.stringify(sitzungFremd), JSON.stringify([ANDERE]))
+    offen()
+    await versuche(() => verwaisteLoesen())
+    game.settings.set = altSet
+    gleich("MO-194 (e) Invariante nach dem Weltstart-Abgleich: jede zugesagte Karte fuehrt ihre geteilten Dateien im Vorrat, gehalten (gesperrt: keine Karte, ohne Sperre: eine)",
+      JSON.stringify([await invariante([NEU, FREMD]), invGut]), JSON.stringify([[0, true], [1, true]]))
+
+    // (d2) zweiter Teil: das Loesen der anderen Karte gibt FREMD frei, weil die
+    // zurueckgenommene Zusage keinen Vermerk hinterlassen hat.
+    const ANDERE_KARTE = { release: "beneos_bm_0001", variant: "4k", karte: "k9", name: "k9",
+      dateien: ["k9.webp"], bytes: 10, permanent: false, seit: 1 }
+    await leeren({ geteilt: fremdVorher(), held: { [ANDERE]: ANDERE_KARTE } })
+    fremdGehalten()
+    sperre([GETEILT])
+    await versuche(() => karteZusagen(mitGeteilt()))
+    offen()
+    netz((adresse) => adresse.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+    await versuche(() => karteLoesen("beneos_bm_0001", "4k", "k9"))
+    game.settings.set = altSet
+    gleich("MO-194 (d2) Loesen der anderen Karte gibt FREMD frei, kein Rest der zurueckgenommenen Zusage haelt sie",
+      await offlineGehalten([FREMD]), false)
+
+    // (f): Verzeichnis gesperrt, Vorrat ab dem zweiten Schreiben. Das Schreiben
+    // in `karteZusagen` gelingt, das in `geteiltAustragen` scheitert.
+    torSagtZu()
+    await leeren({ geteilt: fremdVorher() })
+    fremdGehalten()
+    sperre([HELD, GETEILT], 2)
+    nimmAbrufe()
+    const f = await mitKonsole(() => versuche(() => karteZusagen(mitGeteilt())))
+    const fTor = torWege()
+    game.settings.set = altSet
+    gleich("MO-194 (f) Verzeichnis und zweites Vorratsschreiben scheitern: kein ok, /release, DATEI frei, NEU gehalten, Warnzeile 'Besitzvermerke dieser Karte bleiben'",
+      JSON.stringify([f.wert?.ok, fTor, await offlineGehalten([DATEI]), await offlineGehalten([NEU]), f.zeilen.some((z) => z.includes("Besitzvermerke dieser Karte bleiben"))]),
+      JSON.stringify([false, ["POST /", "POST /release"], false, true, true]))
+
+    // (h): `geteiltAustragen` ueber `karteLoesen`, Vorrat gesperrt. Die Sitzung
+    // bleibt beim Weltstand, statt den Vermerk schon vor dem Speichern zu streichen.
+    await leeren({ geteilt: { [K_FREMD]: { bytes: 5, karten: [ANDERE, MEINE] } },
+      held: { [MEINE]: { ...KARTE, name: "Probe", dateien: ["k1.webp"], bytes: 10, permanent: false, seit: 1 } } })
+    fremdGehalten()
+    sperre([GETEILT])
+    netz((adresse) => adresse.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+    await versuche(() => karteLoesen("beneos_bm_0001", "4k", "k1"))
+    game.settings.set = altSet
+    gleich("MO-194 (h) Austragen bei gesperrtem Vorrat: die Sitzung fuehrt FREMD weiter fuer ANDERE und MEINE, FREMD gehalten",
+      JSON.stringify([sitzung()[K_FREMD]?.karten, await offlineGehalten([FREMD])]), JSON.stringify([[ANDERE, MEINE], true]))
+  } finally {
+    game.settings.set = altSet
+    ablage.clear()
+    await game.settings.set("beneos-module", HELD, {})
+    await game.settings.set("beneos-module", GETEILT, {})
+    await game.settings.set("beneos-module", SEEN, {})
+  }
 }
 
 ende()

@@ -17,7 +17,8 @@
  *                 Ein neuer Satz muss dafuer vorgemerkt sein.
  *   --pruefen     misst neu, rot wenn ein Satz mehr liest als eingetragen
  *                 Beide nehmen `--zeitgrenze <ms>` (stre-T-798); ohne gilt die
- *                 Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs.
+ *                 Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs, fuer
+ *                 die Saetze in `GRENZE_MESSEN` deren eigene (stre-T-1126).
  *   --auswahl     fuer den Haken: welche Saetze dieser Commit startet
  *   --nachmessen <datei>  fuer den Haken: Spuren der gefahrenen Saetze gegen
  *                 die Eintraege; rot, wenn eine Lesemenge gewachsen ist
@@ -457,8 +458,9 @@ export function decktLesen(menge, p, verfolgt) {
 
 /**
  * Faehrt einen Satz unter der Spur. Liefert Austritt, Ausgabe und Eintraege.
- * `zeit` (ms) hat keine Vorgabe: die Grenze steht einmal in kindlauf.mjs
- * (stre-T-798), und ohne Wert setzte spawnSync gar keine.
+ * `zeit` (ms) hat keine Vorgabe: der Aufrufer nennt sie, aus kindlauf.mjs
+ * (stre-T-798) oder `GRENZE_MESSEN` (stre-T-1126), und ohne Wert setzte
+ * spawnSync gar keine.
  */
 export function messen(wurzel, satz, { spur = path.join(HIER, "lesespur.mjs"), zeit, umgebung = {} } = {}) {
   if (!Number.isInteger(zeit) || zeit < 1) throw new RangeError(`messen needs a limit in whole milliseconds from 1, got "${zeit}"`)
@@ -530,7 +532,8 @@ export const AUSLOESER = {
     // wachen/stre.sh, als Inhalt. tools/haken/** deckt auch lesemenge.json,
     // aus der vorhaken.test Proben baut.
     hinweis: ["tools/haken/**", "tools/doppelnamen-bench/**", "tools/v15-globale-bench/**", "tools/lib/foundry-attrappe.mjs", "tools/lib/quelltext.mjs", "tools/foundry-orte.mjs", ...SABOTAGE_BIBLIOTHEK],
-    grund: "faehrt den ganzen Haken in Wegwerfkopien, 145 bis 235 s je Lauf",
+    // Laufzeit gemessen 17./18.12.2026 unter Last: 489 bis 801 s (stre-T-1126).
+    grund: "faehrt den ganzen Haken in Wegwerfkopien, unter Last bis rund 800 s je Lauf",
   },
   "tools/haken/lesemenge.test.mjs": {
     nachts: true,
@@ -661,12 +664,38 @@ function wurzelVon(cwd) {
  * mit dem Schalter dessen Wert in Millisekunden; ein ungueltiger Wert wirft
  * dort (RangeError), bevor ein Satz laeuft. Geladen wird kindlauf nur hier:
  * der Haken faehrt dieses Werkzeug fuer --auswahl und --nachmessen aus einer
- * Indexkopie unter $TMP, in der tools/lib fehlt.
+ * Indexkopie unter $TMP, in der tools/lib fehlt. Ohne Schalter weichen die
+ * Saetze in `GRENZE_MESSEN` davon ab (stre-T-1126).
  */
 async function grenzeAus(argv) {
   const { laufGrenze } = await import(new URL("../lib/kindlauf.mjs", import.meta.url).href)
   const i = argv.indexOf("--zeitgrenze")
   return laufGrenze("lesemenge", i < 0 ? null : (argv[i + 1] ?? ""))
+}
+
+/**
+ * AUSNAHMEN VON DER VORGABE, JE GEMESSENEM SATZ (stre-T-1126). Die Vorgabe aus
+ * kindlauf.mjs ist mit dem Sabotagesatz lesemenge begruendet (119 bis 158 s) und
+ * traegt die schnellen Saetze. Wer den ganzen Haken mehrfach faehrt, traegt sie
+ * nicht: vorhaken.test lief unter Last 489 bis 801 s (Protokolle 17./18.12.2026),
+ * und 600000 schnitt ihn bei 600,1 s mit Austritt 128 ab, der Commit brach ab.
+ * 1500000 wie doppelwache in kindlauf.mjs, die dieselbe Arbeit macht. Ein
+ * ausdrueckliches --zeitgrenze gilt fuer alle Saetze, auch fuer diese.
+ *
+ * WARUM HIER UND NICHT IN kindlauf.mjs. Dort sind die Schluessel Satznamen des
+ * Sabotagelaeufers (`GRENZE_SATZ`), hier Pfade gemessener Saetze; das sind zwei
+ * Arten von Grenzen. kindlauf.mjs blieb fuer diesen Auftrag unberuehrt (Entscheid
+ * orch-stre-1, 18.12.2026). tools/regression.mjs misst mit eigener Grenze
+ * (ZEIT_SATZ, 1200000) und liest diese Tabelle nicht.
+ */
+export const GRENZE_MESSEN = Object.freeze({
+  "tools/haken/vorhaken.test.mjs": { ms: 1500000, grund: "faehrt den Haken mehrfach, unter Last bis rund 800 s" },
+})
+
+/** Die Grenze eines gemessenen Satzes: die Ausnahme, ausser `--zeitgrenze` steht da. */
+export function messGrenze(satz, vorgabe, ausdruecklich) {
+  if (ausdruecklich) return vorgabe
+  return Object.hasOwn(GRENZE_MESSEN, satz) ? GRENZE_MESSEN[satz].ms : vorgabe
 }
 
 /**
@@ -706,28 +735,41 @@ export async function satzUmgebung(wurzel) {
   return u
 }
 
-function alleMessen(wurzel, melde, zeit, nur = null, umgebung = {}) {
+function alleMessen(wurzel, melde, zeit, nur = null, umgebung = {}, ausdruecklich = false) {
   const verfolgt = new Set(liste(wurzel, "index"))
   const orte = gitOrte(wurzel)
   const karte = {}
   const fehler = []
   melde(`lesemenge: Grenze je Satz ${zeit} ms`)
+  if (!ausdruecklich) {
+    for (const [satz, a] of Object.entries(GRENZE_MESSEN)) melde(`lesemenge: Ausnahme ${satz} ${a.ms} ms (${a.grund})`)
+  }
+  const vorgabe = zeit
   const kopie = indexKopie(wurzel)
   try {
     melde(`lesemenge: gemessen in einer Kopie des Index, ${verfolgt.size} Dateien`)
     for (const { satz } of saetze(wurzel, "index")) {
       if (nur && !nur.includes(satz)) continue
+      // Je Satz die eigene Grenze (stre-T-1126). Dieselbe Bindung `zeit`, damit
+      // die Messzeile darunter unveraendert bleibt (Sabotageanker L42, L48).
+      const zeit = messGrenze(satz, vorgabe, ausdruecklich)
       const t0 = Date.now()
       const lauf = messen(kopie, satz, { zeit, umgebung })
       const s = ((Date.now() - t0) / 1000).toFixed(1)
+      // Weicht die angewandte Grenze von der Vorgabe ab, steht sie in der Zeile:
+      // so zeigt die Ausgabe, dass die Ausnahme beim Messen ankam (stre-T-1126).
+      const eigen = zeit === vorgabe ? "" : `, Grenze ${zeit} ms`
       if (lauf.rc !== 0 && lauf.rc !== 2) {
         fehler.push(`${satz}: Austritt ${lauf.rc}`)
-        melde(`ROT       ${satz} (${s} s, Austritt ${lauf.rc})\n${lauf.aus.trim().split("\n").slice(-12).join("\n")}`)
+        melde(`ROT       ${satz} (${s} s${eigen}, Austritt ${lauf.rc})\n${lauf.aus.trim().split("\n").slice(-12).join("\n")}`)
         continue
       }
       karte[satz] = eintrag(kopie, satz, lauf, verfolgt, orte)
       const e = karte[satz]
-      melde(`${e.unbestimmt ? "unbestimmt" : "gemessen  "} ${satz} (${s} s${e.lesemenge ? `, ${e.lesemenge.length} Pfade` : ""}${e.sabotage ? ", Sabotagelaeufer" : ""})`)
+      // Bei unbestimmt der Grund in Kurzform: unbestimmt ist eine Einstufung der
+      // Lesespur, kein Zeitbefund; eine Toetung an der Grenze ist ROT (stre-T-1126).
+      const grund = e.unbestimmt ? `, ${String(e.unbestimmt).slice(0, 120)}` : ""
+      melde(`${e.unbestimmt ? "unbestimmt" : "gemessen  "} ${satz} (${s} s${eigen}${grund}${e.lesemenge ? `, ${e.lesemenge.length} Pfade` : ""}${e.sabotage ? ", Sabotagelaeufer" : ""})`)
     }
   } finally {
     rmSync(kopie, { recursive: true, force: true })
@@ -790,7 +832,7 @@ async function hauptprogramm(argv) {
       if (!k?.saetze) { console.error(`lesemenge: --nur braucht eine lesbare ${DATEI}; ohne --nur neu schreiben`); return 1 }
       alt = k.saetze
     }
-    const { karte: gemessen, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit, nur, umgebung)
+    const { karte: gemessen, fehler } = alleMessen(wurzel, (z) => console.error(z), zeit, nur, umgebung, argv.includes("--zeitgrenze"))
     if (fehler.length) {
       console.error(`\nlesemenge: ${fehler.length} Satz/Saetze rot, ${DATEI} bleibt unveraendert. Eine Lesemenge eines roten Satzes ist keine.`)
       return 1
@@ -809,7 +851,7 @@ async function hauptprogramm(argv) {
   if (was === "--pruefen") {
     const eingetragen = karteLesen(readFileSync(path.join(wurzel, DATEI), "utf8"))
     if (!eingetragen) { console.log(`ROT ${DATEI} nicht lesbar`); return 1 }
-    const { karte, fehler, verfolgt } = alleMessen(wurzel, (z) => console.error(z), zeit, null, umgebung)
+    const { karte, fehler, verfolgt } = alleMessen(wurzel, (z) => console.error(z), zeit, null, umgebung, argv.includes("--zeitgrenze"))
     const befunde = [...fehler]
     for (const [satz, neu] of Object.entries(karte)) befunde.push(...abgleich(satz, eingetragen.saetze?.[satz], neu, verfolgt))
     for (const b of befunde) console.log(`ROT ${b}`)

@@ -493,6 +493,45 @@ abschnitt("Vorschau: ein geteilter Eintrag mit Fehlvermerk kostet seine Bytes (s
   }
 }
 
+/*
+ * stre-T-1121: Szene und Ordner rechnen die geteilten Dateien wie die Zusage,
+ * je gueltiger Pruefsumme einmal (`geteiltKostet`). Ein Symbol, dessen Bytes
+ * unter anderem Namen schon liegen, kostet nichts, und zwei Karten mit
+ * demselben Symbol unter zwei Namen kosten es einmal. Sonst graut das Menue
+ * eine Karte aus, deren Zusage durchginge. Eigene Releases 0231 und 0232.
+ */
+abschnitt("Vorschau: geteilte Dateien kosten je Pruefsumme einmal (stre-T-1121)")
+{
+  const RA = "beneos_bm_0231", RB = "beneos_bm_0232"
+  const SUMME = "f1".repeat(32)
+  MANIFESTE[RA] = { entries: [{ key: "ka-bm.webm", bytes: 500 }, { key: "map_assets/t1121-o1.webp", bytes: 70, sha256: SUMME }],
+    places: [{ id: "ka", name: "KA", files: ["ka-bm.webm"] }] }
+  MANIFESTE[RB] = { entries: [{ key: "kb-bm.webm", bytes: 600 }, { key: "map_assets/t1121-o2.webp", bytes: 70, sha256: SUMME }],
+    places: [{ id: "kb", name: "KB", files: ["kb-bm.webm"] }] }
+  const SA = szene("s1121a", kartenDatei(RA, "ka-bm.webm"), [])
+  SA.tiles = [{ texture: { src: kartenDatei(RA, "map_assets/t1121-o1.webp") } }]
+  const SB = szene("s1121b", kartenDatei(RB, "kb-bm.webm"), [])
+  SB.tiles = [{ texture: { src: kartenDatei(RB, "map_assets/t1121-o2.webp") } }]
+  game.scenes.push(SA, SB)
+  const SHARED = "beneos-stream-offline-shared"
+  const vorherGeteilt = game.settings.get("beneos-module", SHARED)
+  try {
+    indexVergessen()
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt })
+    const ordner = await versuche(() => o.szenenVorschau([SA, SB]))
+    gleich("T-1121 O1 Ordner: zwei Karten, ein Symbol unter zwei Namen, kostet einmal", ordner?.bytes, 1170)
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt,
+      [`${RA}|4k|map_assets/t1121-o1.webp`]: { bytes: 70, karten: [`${RA}|4k|ka`], sha: SUMME } })
+    const zb = await versuche(() => o.szenenzustand(SB))
+    gleich("T-1121 S1 Szene: gleiche Pruefsumme unter anderem Namen gehalten, kostet nichts", zb?.geteiltBytes, 0)
+  } finally {
+    await game.settings.set("beneos-module", SHARED, vorherGeteilt)
+    game.scenes.splice(game.scenes.indexOf(SA), 1)
+    game.scenes.splice(game.scenes.indexOf(SB), 1)
+    indexVergessen()
+  }
+}
+
 abschnitt("Wer nachzieht: der setzende Spielleiter, beim Spieler der aktive")
 {
   const { sollNachziehen } = o
@@ -724,6 +763,80 @@ abschnitt("MO-164: Speichern scheitert beim Loesen einer Szene und beim Verfall"
     delete szenen.get
     await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", 0)
     await zuruecksetzen()
+  }
+}
+
+abschnitt("MO-194: nachgezogene Kreatur bei nicht speicherbarem Vorrat bleibt ueber den Weltstart geschuetzt")
+{
+  // Probe 4.2 aus dem Plan. Karte k6 zusagen, danach den Marder auf ihre Szene
+  // setzen und nachziehen, waehrend der Gemeinschaftsvorrat nicht speicherbar
+  // ist. Ohne weiteres Token-Ereignis folgt der Weltstart. Ohne Abgleich
+  // nimmt `verwaisteLoesen` dem Marder dort den Dauerstempel, und niemand
+  // meldet es. `berechtigt: true` setzt die Frist frisch, damit nichts verfaellt.
+  const { vorratsSchluessel } = await import("./stream-fetch.mjs")
+  const R6 = "beneos_bm_0006"
+  MANIFESTE[R6] = platz("k6", [["k6-bm.webm", 600]])
+  const BM6 = kartenDatei(R6, "k6-bm.webm")
+  const S6 = szene("s6", BM6, [kreatur("dachs", "token")])
+  const ID6 = `${R6}|4k|k6`
+  const MARDER = kennung("marder", "token")
+  const szenen = game.scenes
+  const altSet = game.settings.set
+  const sperre = () => {
+    game.settings.set = async function (modul, n, wert) {
+      if (n === "beneos-stream-offline-shared") throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  // Die Ablage unter demselben Schluessel lesen, unter dem das Modul ablegt (Auflage 2 aus plan-v2).
+  const liegtInAblage = (u) => [...ablage.keys()].some((s) => s.split("?")[0] === vorratsSchluessel(u).split("?")[0])
+  try {
+    game.settings.set = altSet
+    ablage.clear()
+    indexVergessen()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", Date.now())
+    szenen.push(S6)
+    const zu = await versuche(() => karteZusagen({ release: R6, variant: "4k", karte: "k6", name: "K6", urls: [BM6], bytes: 10, geteilt: [] }))
+    S6.tokens.push({ texture: { src: kreatur("marder", "token") } })
+    indexVergessen()
+    sperre()
+    await versuche(() => kreaturenNachziehen(S6))
+    game.settings.set = altSet
+    gleich("MO-194 Vorbedingung: Zusage gelingt, der Marder ist nach dem Nachziehen gehalten, steht aber nicht im Vorrat",
+      JSON.stringify([zu?.ok, await gehalten("marder", "token"), geteilt()[MARDER] ?? null]), JSON.stringify([true, true, null]))
+
+    // (k): erster Weltstart bei weiter gesperrtem Vorrat. Der Abgleich kann den
+    // Marder nicht eintragen; `verwaisteLoesen` darf ihm den Dauerstempel trotzdem
+    // nicht nehmen, sonst traegt ihn kein spaeterer Weltstart mehr nach (Kalt-Review MO-194).
+    const warnK = []
+    const altWarn = console.warn
+    console.warn = (...a) => warnK.push(a.map(String).join(" "))
+    sperre()
+    let wk
+    try { wk = await versuche(() => o.beimWeltstart({ berechtigt: true })) } finally { game.settings.set = altSet; console.warn = altWarn }
+    gleich("MO-194 (k) Weltstart bei gesperrtem Vorrat: der Marder behaelt den Dauerstempel, kein Eintrag, Warnzeile 'nicht eingetragen'",
+      JSON.stringify([await gehalten("marder", "token"), geteilt()[MARDER] ?? null, warnK.some((z) => z.includes("nicht eingetragen")), wk?.wurf ?? null]),
+      JSON.stringify([true, null, true, null]))
+
+    const w =await versuche(() => o.beimWeltstart({ berechtigt: true }))
+    const nachher = geteilt()[MARDER] ?? null
+    gleich("MO-194 (j) nach dem Weltstart behaelt der Marder den Dauerstempel und steht mit der Karte im Vorrat",
+      JSON.stringify([await gehalten("marder", "token"), nachher?.karten ?? null, w?.wurf ?? null]), JSON.stringify([true, [ID6], null]))
+    gleich("MO-194 (i) der neue Vorrat-Eintrag des Marders traegt die Groesse aus der Ablage, nicht 0",
+      nachher?.bytes ?? null, 80)
+    gleich("MO-194 Messzeile: die Bytes des Marders liegen nach dem Weltstart in der Ablage",
+      liegtInAblage(torAdresse("marder", "token")), true)
+  } finally {
+    game.settings.set = altSet
+    const i = szenen.indexOf(S6)
+    if (i >= 0) szenen.splice(i, 1)
+    delete MANIFESTE[R6]
+    ablage.clear()
+    indexVergessen()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
   }
 }
 
