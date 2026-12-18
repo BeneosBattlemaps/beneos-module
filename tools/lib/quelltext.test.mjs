@@ -42,6 +42,8 @@ p.gleich("Z12 Code nach einer Zeichenkette in derselben Zeile", imCode('const a 
 // das ' als Beginn einer Zeichenkette, und der Aufruf danach verschwand.
 p.gleich("Q7 Regex mit Anfuehrungszeichen direkt nach einem Kommentar",
   imCode("// k\n/'/.test(x); grenzeFuer(y); const z = 'a'\nfoo()\n", "grenzeFuer"), true)
+p.gleich("Q8 Regex mit Anfuehrungszeichen direkt nach einem Blockkommentar",
+  imCode("/* k */\n/'/.test(x); grenzeFuer(y); const z = 'a'\nfoo()\n", "grenzeFuer"), true)
 
 p.abschnitt("laeuferReste findet jede Form im Code")
 const worte = (text) => laeuferReste(text).map((r) => r.wort).join(",")
