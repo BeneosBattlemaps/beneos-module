@@ -493,6 +493,45 @@ abschnitt("Vorschau: ein geteilter Eintrag mit Fehlvermerk kostet seine Bytes (s
   }
 }
 
+/*
+ * stre-T-1121: Szene und Ordner rechnen die geteilten Dateien wie die Zusage,
+ * je gueltiger Pruefsumme einmal (`geteiltKostet`). Ein Symbol, dessen Bytes
+ * unter anderem Namen schon liegen, kostet nichts, und zwei Karten mit
+ * demselben Symbol unter zwei Namen kosten es einmal. Sonst graut das Menue
+ * eine Karte aus, deren Zusage durchginge. Eigene Releases 0231 und 0232.
+ */
+abschnitt("Vorschau: geteilte Dateien kosten je Pruefsumme einmal (stre-T-1121)")
+{
+  const RA = "beneos_bm_0231", RB = "beneos_bm_0232"
+  const SUMME = "f1".repeat(32)
+  MANIFESTE[RA] = { entries: [{ key: "ka-bm.webm", bytes: 500 }, { key: "map_assets/t1121-o1.webp", bytes: 70, sha256: SUMME }],
+    places: [{ id: "ka", name: "KA", files: ["ka-bm.webm"] }] }
+  MANIFESTE[RB] = { entries: [{ key: "kb-bm.webm", bytes: 600 }, { key: "map_assets/t1121-o2.webp", bytes: 70, sha256: SUMME }],
+    places: [{ id: "kb", name: "KB", files: ["kb-bm.webm"] }] }
+  const SA = szene("s1121a", kartenDatei(RA, "ka-bm.webm"), [])
+  SA.tiles = [{ texture: { src: kartenDatei(RA, "map_assets/t1121-o1.webp") } }]
+  const SB = szene("s1121b", kartenDatei(RB, "kb-bm.webm"), [])
+  SB.tiles = [{ texture: { src: kartenDatei(RB, "map_assets/t1121-o2.webp") } }]
+  game.scenes.push(SA, SB)
+  const SHARED = "beneos-stream-offline-shared"
+  const vorherGeteilt = game.settings.get("beneos-module", SHARED)
+  try {
+    indexVergessen()
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt })
+    const ordner = await versuche(() => o.szenenVorschau([SA, SB]))
+    gleich("T-1121 O1 Ordner: zwei Karten, ein Symbol unter zwei Namen, kostet einmal", ordner?.bytes, 1170)
+    await game.settings.set("beneos-module", SHARED, { ...vorherGeteilt,
+      [`${RA}|4k|map_assets/t1121-o1.webp`]: { bytes: 70, karten: [`${RA}|4k|ka`], sha: SUMME } })
+    const zb = await versuche(() => o.szenenzustand(SB))
+    gleich("T-1121 S1 Szene: gleiche Pruefsumme unter anderem Namen gehalten, kostet nichts", zb?.geteiltBytes, 0)
+  } finally {
+    await game.settings.set("beneos-module", SHARED, vorherGeteilt)
+    game.scenes.splice(game.scenes.indexOf(SA), 1)
+    game.scenes.splice(game.scenes.indexOf(SB), 1)
+    indexVergessen()
+  }
+}
+
 abschnitt("Wer nachzieht: der setzende Spielleiter, beim Spieler der aktive")
 {
   const { sollNachziehen } = o
