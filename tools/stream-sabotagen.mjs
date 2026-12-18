@@ -319,6 +319,9 @@ const SATZ_AUSSERHALB = {
   spaeterschluessel: "scripts/stream/stream-spaeter-schluessel.test.mjs",
   // Zwei Pruefsaetze in einem Lauf, Fenster und Platte (MO-177).
   "update-fenster": "tools/update-fenster-satz.mjs",
+  // MO-206: ts beim Einreihen, Suchmeldung des Cloud-Fensters.
+  zeitstempel: "scripts/analytics-zeitstempel.test.mjs",
+  suchmeldung: "scripts/cloud-v2/such-meldung.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -433,6 +436,9 @@ const CSS_CLOUD = "css/beneos-cloud.css";
 const AW = "scripts/cloud-v2/anmelde-warten.mjs";
 const CP = "scripts/cloud-v2/country-prompt.mjs";
 const UF_P6 = ["Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy", "Transmutation"];
+// ts beim Einreihen und die Suchmeldung des Cloud-Fensters (MO-206, Saetze zeitstempel und suchmeldung).
+const ANALYTICS = "scripts/beneos_analytics.js";
+const SUCHMELDUNG = "scripts/cloud-v2/such-meldung.mjs";
 
 // vertrag-manifest (stre-T-021): die Probennamen tragen die Vorlage vorn. Die
 // Namen der /2-Manifeste stehen in der Vorlage von beneos-stream-beta; aendert
@@ -4208,6 +4214,36 @@ const SABOTAGEN = [
   { satz: "update-fenster", ziel: ["W12 serverOffline waehrend des Wartens: false unter 3,5 s"], ersetze: [[AW, "    if (istOffline()) return false\n    if (performance.now()", "    if (performance.now()"]] }, // MO-177 Offline im Warten nicht beachtet
   { satz: "update-fenster", ziel: ["W4 langsamer Login, Uhr springt 16 s: ein Fenster mit Konto", "W4 langsamer Login, Uhr echt: ein Fenster mit Konto", "W8 Blockade 1 s, danach angemeldet, Uhr springt 15 s: ein Fenster", "W8 Blockade 1 s, danach angemeldet, Uhr echt: ein Fenster"], ersetze: [[WN, "loggedIn = (await game.beneos?.cloud?.warteAufAnmeldung?.({", "loggedIn = (game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Fenster fragt nur einmal isLoggedIn
   { satz: "update-fenster", ziel: ["Z1 langsamer Login, Uhr springt 20 s: genau eine Laenderanfrage und ein Dialog", "Z1 langsamer Login, Uhr echt: genau eine Laenderanfrage und ein Dialog"], ersetze: [[CP, "const angemeldet = await game.beneos?.cloud?.warteAufAnmeldung?.({", "const angemeldet = game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Laenderdialog fragt nur einmal isLoggedIn
+  // MO-206 Satz zeitstempel: ts entsteht beim Einreihen und reist unveraendert bis zum Senden.
+  { satz: "zeitstempel", ziel: ["Z1 flush einen Takt spaeter sendet ts T1"], ersetze: [[ANALYTICS, "const body = JSON.stringify({ foundryId, events: batch })", "const body = JSON.stringify({ foundryId, events: batch.map(e => ({ ...e, ts: Date.now() })) })"]] }, // MO-206 S1 flush setzt ts beim Senden
+  { satz: "zeitstempel", ziel: ["Z2 Abschlussweg (keepalive) sendet ts T1"], ersetze: [[ANALYTICS, "let sendBody = JSON.stringify({ foundryId, events: batch })", "let sendBody = JSON.stringify({ foundryId, events: batch.map(e => ({ ...e, ts: Date.now() })) })"]] }, // MO-206 S2 Abschlussweg setzt ts beim Senden
+  { satz: "zeitstempel", ziel: ["Z3 Rueckstand aus der Sicherung geht beim Weltstart mit ts T1 hinaus"], ersetze: [[ANALYTICS, "if (Array.isArray(arr) && arr.length) this.queue.unshift(...arr)", "if (Array.isArray(arr) && arr.length) this.queue.unshift(...arr.map(e => ({ ...e, ts: Date.now() })))"]] }, // MO-206 S3 Rueckweg der Sicherung setzt ts neu
+  { satz: "zeitstempel", ziel: ["Z0 ts ist beim Einreihen T1, ganze Zahl, auf Ereignisebene und nicht in payload"], ersetze: [[ANALYTICS, "      ts: Date.now(),\n      asset_id:", "      ts: String(Date.now()),\n      asset_id:"]] }, // MO-206 S4 ts als Zeichenkette
+  { satz: "zeitstempel", ziel: ["Z0 ts ist beim Einreihen T1, ganze Zahl, auf Ereignisebene und nicht in payload"], ersetze: [[ANALYTICS, "      payload: data,", "      payload: { ...data, ts: Date.now() },"]] }, // MO-206 S5 ts zusaetzlich in payload
+  // MO-206 Satz suchmeldung: die Regel in such-meldung.mjs.
+  { satz: "suchmeldung", ziel: ["M1 a ohne Enter: nicht melden", "M2 ab ohne Enter: nicht melden"], ersetze: [[SUCHMELDUNG, "export const SUCHE_MIN_ZEICHEN = 3", "export const SUCHE_MIN_ZEICHEN = 1"]] }, // MO-206 S6 Schwelle 1
+  { satz: "suchmeldung", ziel: ["M4 ab mit Enter: melden"], ersetze: [[SUCHMELDUNG, "(perEnter || t.length >= SUCHE_MIN_ZEICHEN)", "(t.length >= SUCHE_MIN_ZEICHEN)"]] }, // MO-206 S7 Enter zaehlt nicht
+  { satz: "suchmeldung", ziel: ["M6 ab mit Leerraum ohne Enter: nicht melden"], ersetze: [[SUCHMELDUNG, "const t = String(text ?? \"\").trim()", "const t = String(text ?? \"\")"]] }, // MO-206 S8 Leerraum zaehlt mit
+  { satz: "suchmeldung", ziel: ["M7a goblin nach goblin: nicht melden"], ersetze: [[SUCHMELDUNG, "t !== \"\" && t !== zuletzt && (perEnter", "t !== \"\" && (perEnter"]] }, // MO-206 S9 dieselbe Suche erneut
+  { satz: "suchmeldung", ziel: ["M7b goblin nach goblin: nicht vergessen"], ersetze: [[SUCHMELDUNG, "const vergessen = t !== zuletzt && !melden", "const vergessen = !melden"]] }, // MO-206 S9b dieselbe Suche verfaellt
+  { satz: "suchmeldung", ziel: ["M5 leer mit Enter nach goblin: nicht melden, vergessen", "M9 go nach goblin: vergessen"], ersetze: [[SUCHMELDUNG, "const vergessen = t !== zuletzt && !melden", "const vergessen = false"]] }, // MO-206 S10 nie vergessen
+  { satz: "suchmeldung", ziel: ["M5 leer mit Enter nach goblin: nicht melden, vergessen"], ersetze: [[SUCHMELDUNG, "const melden = t !== \"\" && ", "const melden = "]] }, // MO-206 S11 leere Suche gemeldet
+  { satz: "suchmeldung", ziel: ["M3 abc: melden"], ersetze: [[SUCHMELDUNG, "export const SUCHE_MIN_ZEICHEN = 3", "export const SUCHE_MIN_ZEICHEN = 4"]] }, // MO-206 S12 Schwelle 4
+  { satz: "suchmeldung", ziel: ["M8 gob nach goblin: melden"], ersetze: [[SUCHMELDUNG, "t !== \"\" && t !== zuletzt && (perEnter", "t !== \"\" && !zuletzt && (perEnter"]] }, // MO-206 S13 nach einer Meldung nie wieder
+  // MO-206 Satz suchmeldung: der echte Listener und #cleanFilters im Cloud-Fenster.
+  { satz: "suchmeldung", ziel: ["L1 a nach 300 ms: kein search_query", "L2 goblin, dann Pfeiltaste ohne Textaenderung: genau ein search_query"], ersetze: [[FENSTER, "const { melden, vergessen, text } = suchmeldung({", "const melden = true; const { vergessen, text } = suchmeldung({"]] }, // MO-206 S14 jede Eingabe gemeldet
+  { satz: "suchmeldung", ziel: ["L3 go und Enter vor dem Ablauf: ein search_query sofort"], ersetze: [[FENSTER, "          event.preventDefault()\n          // Liste steht schon zum Text", "          event.preventDefault()\n          return\n          // Liste steht schon zum Text"]] }, // MO-206 S15 Enter tut nichts
+  { satz: "suchmeldung", ziel: ["L4 goblin gemeldet, Feld geleert: alte Suchkennung verfallen"], ersetze: [[FENSTER, "if (vergessen) this.#analyticsSucheVergessen()", "if (false) this.#analyticsSucheVergessen()"]] }, // MO-206 S16 Suchkennung verfaellt nie
+  { satz: "suchmeldung", ziel: ["L1r a nach 300 ms: einmal gefiltert und gezeichnet"], ersetze: [[FENSTER, "        await this.#renderResults(leftBundles ? [\"sidebar\", \"results\"] : [\"results\"])\n        melde(perEnter)", "        melde(perEnter)"]] }, // MO-206 S17 kurze Eingabe nicht gezeichnet
+  { satz: "suchmeldung", ziel: ["L5a goblin gemeldet, Enter ohne Textaenderung: nicht neu gezeichnet"], ersetze: [[FENSTER, "if ((textInput.value || \"\") !== this._textFilter) this._sucheLauf = lauf(true)", "if (true) this._sucheLauf = lauf(true)"]] }, // MO-206 S18 Enter zeichnet immer neu
+  { satz: "suchmeldung", ziel: ["L6b Reset-Knopf (#cleanFilters) leert Suchkennung und letzte Meldung"], ersetze: [[FENSTER, "    this._textFilter = \"\"\n    this.#analyticsSucheVergessen()\n", "    this._textFilter = \"\"\n"]] }, // MO-206 S19 Reset vergisst die Suche nicht
+  { satz: "suchmeldung", ziel: ["L6a #analyticsSucheVergessen leert Suchkennung und letzte Meldung"], ersetze: [[FENSTER, "  #analyticsSucheVergessen() {\n    this._analyticsSearch = null\n", "  #analyticsSucheVergessen() {\n"]] }, // MO-206 S20 Suchkennung bleibt stehen
+  { satz: "suchmeldung", ziel: ["L7 go, 300 ms, dann Enter: erst Enter meldet go, genau einmal, nicht neu gezeichnet"], ersetze: [[FENSTER, "          else Promise.resolve(this._sucheLauf).then(() => melde(true))\n", ""]] }, // MO-206 S21 Enter nach dem Takt meldet nicht
+  { satz: "suchmeldung", ziel: ["L5b goblin gemeldet, Enter ohne Textaenderung: kein zweites search_query"], ersetze: [[FENSTER, "zuletzt: this.#analyticsZuletzt()", "zuletzt: \"\""]] }, // MO-206 S22 letzte Meldung vergessen
+  // Kalt-Review MO-206: Zaehlung bei doppeltem Listener, Reiterwechsel, Ablauf der Kennung.
+  { satz: "suchmeldung", ziel: ["L9 goblin gemeldet, Reiter gewechselt, Enter: zweites search_query im neuen Reiter"], ersetze: [[FENSTER, "if (!this.#analyticsSearchId() || this._analyticsGemeldetTab !== this.searchMode) return \"\"", "if (!this.#analyticsSearchId()) return \"\""]] }, // MO-206 S23 Sperre ueber den Reiter hinweg
+  { satz: "suchmeldung", ziel: ["L10 goblin gemeldet, Kennung abgelaufen, Enter: zweites search_query"], ersetze: [[FENSTER, "if (!this.#analyticsSearchId() || this._analyticsGemeldetTab !== this.searchMode) return \"\"", "if (this._analyticsGemeldetTab !== this.searchMode) return \"\""]] }, // MO-206 S24 Sperre ueber den Ablauf der Kennung hinweg
+  { satz: "suchmeldung", ziel: ["L8 zweimal verdrahtet, goblin und Enter vor dem Ablauf: ein search_query mit der Zaehlung von goblin"], ersetze: [[FENSTER, "else Promise.resolve(this._sucheLauf).then(() => melde(true))", "else melde(true)"]] }, // MO-206 S25 Enter meldet vor dem Zeichnen
 ];
 
 /*
@@ -4771,7 +4807,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster", "zeitstempel", "suchmeldung"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
