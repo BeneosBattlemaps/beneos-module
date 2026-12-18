@@ -500,6 +500,81 @@ abschnitt("Stand: eine geteilte Datei zweier Releases zaehlt ohne Manifest einma
   })
   gleich("T-1119 B2: Alteintrag in Adressform mit altem Schluessel und alter Summe, Manifest geladen, zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
 
+  // stre-T-1120: dieselben Bytes unter zwei Namen (F2). Das Tor bucht je
+  // Pruefsumme allein (stream-worker src/offline.js, belegteBytes), also zaehlt
+  // auch der Stand sie einmal. Gemessen: 39 solche sha in map_assets, 35 davon
+  // im selben Pack. Eigene Releases 0240 bis 0252, eigene Summen.
+  const T1 = "c4".repeat(32)
+  await vorrat({
+    [kennung("beneos_bm_0240", "t1120-a.webp")]: { bytes: 5, karten: ["beneos_bm_0240|4k|k1"], sha: T1 },
+    [kennung("beneos_bm_0240", "t1120-b.webp")]: { bytes: 5, karten: ["beneos_bm_0240|4k|k1"], sha: T1 },
+  })
+  gleich("T-1120 R1: gleiche Pruefsumme unter zwei Namen im selben Release zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+  gleich("T-1120 R8: die Leiste nennt die Bytes zweier Namen gleicher Pruefsumme einmal", vorratsstand().geteiltBytes, 5)
+
+  const T2 = "c5".repeat(32)
+  await vorrat({
+    [kennung("beneos_bm_0241", "t1120-c.webp")]: { bytes: 5, karten: ["beneos_bm_0241|4k|k1"], sha: T2 },
+    [kennung("beneos_bm_0242", "t1120-d.webp")]: { bytes: 5, karten: ["beneos_bm_0242|4k|k1"], sha: T2 },
+  })
+  gleich("T-1120 R2: gleiche Pruefsumme unter zwei Namen zweier Releases zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  const T3 = "c6".repeat(32)
+  f.merkePruefsummen([[adresse("beneos_bm_0243", "t1120-e1.webp"), T3], [adresse("beneos_bm_0244", "t1120-e2.webp"), T3]])
+  await vorrat({
+    [kennung("beneos_bm_0243", "t1120-e1.webp")]: { bytes: 5, karten: ["beneos_bm_0243|4k|k1"] },
+    [kennung("beneos_bm_0244", "t1120-e2.webp")]: { bytes: 5, karten: ["beneos_bm_0244|4k|k1"] },
+  })
+  gleich("T-1120 R3: zwei Namen, Pruefsumme nur aus dem Manifest, zaehlen einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  await vorrat({
+    [kennung("beneos_bm_0245", "t1120-f.webp")]: { bytes: 5, karten: ["beneos_bm_0245|4k|k1"], sha: "c7".repeat(32) },
+    [kennung("beneos_bm_0246", "t1120-f.webp")]: { bytes: 5, karten: ["beneos_bm_0246|4k|k1"], sha: "c8".repeat(32) },
+  })
+  gleich("T-1120 R4 Gegenwert: gleicher Name, zwei Pruefsummen, zaehlt zweimal", stand(), JSON.stringify({ dateien: 2, bytes: 10 }))
+
+  await vorrat({
+    [kennung("beneos_bm_0247", "t1120-g.webp")]: { bytes: 5, karten: ["beneos_bm_0247|4k|k1"] },
+    [kennung("beneos_bm_0247", "t1120-h.webp")]: { bytes: 5, karten: ["beneos_bm_0247|4k|k1"] },
+  })
+  gleich("T-1120 R5 Gegenwert: zwei Namen ohne Pruefsumme und ohne Manifest zaehlen zweimal", stand(), JSON.stringify({ dateien: 2, bytes: 10 }))
+
+  const T6 = "c9".repeat(32)
+  await vorrat({
+    [kennung("beneos_bm_0248", "t1120-i.webp")]: { bytes: 5, karten: ["beneos_bm_0248|4k|k1"], sha: T6 },
+    [kennung("beneos_bm_0248", "t1120-j.webp")]: { bytes: 5, karten: ["beneos_bm_0248|4k|k1"], sha: T6 },
+    [kennung("beneos_bm_0249", "t1120-k.webp")]: { bytes: 5, karten: ["beneos_bm_0249|4k|k1"] },
+  })
+  gleich("T-1120 R6: ein Paar gleicher Pruefsumme einmal, ein Eintrag ohne Pruefsumme einmal", stand(), JSON.stringify({ dateien: 2, bytes: 10 }))
+
+  // Der fehlende Name traegt die groessere Zahl: zaehlte er mit, gewaenne sie.
+  const T7 = "ca".repeat(32)
+  await vorrat({
+    [kennung("beneos_bm_0250", "t1120-l.webp")]: { bytes: 9, karten: ["beneos_bm_0250|4k|k1"], sha: T7, fehlt: true },
+    [kennung("beneos_bm_0250", "t1120-m.webp")]: { bytes: 5, karten: ["beneos_bm_0250|4k|k1"], sha: T7 },
+  })
+  gleich("T-1120 R7: von zwei Namen gleicher Pruefsumme fehlt einer, die Datei zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  // R9: eine geteilte Kennung traegt die Summe nur im Schluessel, kein Feld
+  // sha. Neben einer Karte gleicher Summe ist sie dieselbe Datei (Kalt-Review).
+  const T9 = "cc".repeat(32)
+  await vorrat({
+    [`shared|${T9}|t1120-n.webp`]: { bytes: 5, karten: ["beneos_bm_0252|4k|k1"] },
+    [kennung("beneos_bm_0252", "t1120-o.webp")]: { bytes: 5, karten: ["beneos_bm_0252|4k|k1"], sha: T9 },
+  })
+  gleich("T-1120 R9: geteilte Kennung ohne Feld sha und Karte gleicher Summe zaehlen einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  // K1: Kreaturen zaehlen nicht aufs Kontingent, nur auf die Platte, und dort
+  // liegen zwei Adressen gleicher Bytes zweimal (stre-T-844). Sie bleiben je Ablage.
+  const { kreaturStand } = await import("./stream-offline.mjs")
+  const TK = "cb".repeat(32)
+  await vorrat({
+    [`${BASIS}/c/${SCHLUESSEL}/beneos_ct_t1120/t1120-1-token.webp`]: { bytes: 5, karten: ["beneos_bm_0251|4k|k1"], sha: TK },
+    [`${BASIS}/c/${SCHLUESSEL}/beneos_ct_t1120/t1120-2-token.webp`]: { bytes: 5, karten: ["beneos_bm_0251|4k|k1"], sha: TK },
+  })
+  gleich("T-1120 K1: zwei Kreaturdateien gleicher Pruefsumme zaehlen auf der Platte zweimal, nicht im Kontingent",
+    JSON.stringify([kreaturStand(), geteilterStand()]), JSON.stringify([{ dateien: 2, bytes: 10 }, { dateien: 0, bytes: 0 }]))
+
   await vorrat({})
 }
 
