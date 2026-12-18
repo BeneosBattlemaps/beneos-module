@@ -1886,6 +1886,7 @@ const SABOTAGEN = [
   { satz: "fremdflaggen", ziel: ["T-859 Gegenwert: uebernimmt ein fremder Nachzug waehrend des Wartens, sagt der Nachzug ab"], ersetze: [[SETTINGS, "solange: (marke) => riegelZweck(marke) === RUECKLAUF_ZWECK", "solange: () => true"]] }, // stre-T-859 Kalt-Review W2; stre-T-867 Anker nachgezogen
   { satz: "fremdflaggen", ziel: ["W7: der Nachzug wartet den Ruecklauf ab und nimmt danach den Riegel"], ersetze: [[SETTINGS, "  const marke = await nachzugRiegelNehmenNachRuecklauf()\n", "  const marke = await nachzugRiegelNehmen()\n"]] },
   { satz: "fremdflaggen", ziel: ["W7: der Schluesselwechsel startet den Nachzug"], ersetze: [[SETTINGS, "await game.settings.set(MODULE_ID, SETTING.key, String(daten.stream_key))", "void 0"]] },
+  { satz: "fremdflaggen", ziel: ["W7: der Nachzug laeuft zu Ende und loest seine Marke"], ersetze: [[SETTINGS, "    anzeige.schliesse()\n    await nachzugRiegelLoesen(marke)\n", "    anzeige.schliesse()\n"]] }, // RG-122: der Nachzug gibt seinen Riegel nie frei
   // stre-T-801: der billige Vorabtest beim Start, ohne den Schutz zu schwaechen.
   { satz: "fremdflaggen", ziel: ["T-801 ohne Fund: kein Klon an Dokument und Kind"], ersetze: [[FREMD, "  rohZaehlen(doc._source ?? doc.toObject(), zahl, ohne)\n", "  rohZaehlen(doc.toObject(), zahl, ohne)\n"]] }, // V1 Vorabtest klont wieder
   { satz: "fremdflaggen", ziel: ["T-801 ohne Doppelpunkt: kein URL gebaut"], ersetze: [[FREMD, "  if (!wert.includes(\":\")) return wert\n", ""]] }, // V2 ohne Doppelpunkt-Vorbedingung
