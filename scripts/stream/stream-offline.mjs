@@ -807,9 +807,12 @@ export function geteilterStand() {
   // Je Vorratsschluessel einmal (Kalt-Review stre-T-175): bei Schalter AN
   // fuehren zwei Karten gleicher Bytes zwei Eintraege fuer EINE Ablage. Bei AUS
   // hat jeder Eintrag seinen eigenen Schluessel. Der Schluessel kommt aus der
-  // Pruefsumme des Eintrags, wie in `geteiltAustragen` (stre-T-1115); nur ein
-  // Eintrag ohne Pruefsumme nimmt ihn weiter aus dem Sitzungsverzeichnis. Sonst
-  // zaehlt eine Datei zweier Releases beim Weltstart ohne Manifest zweimal.
+  // Pruefsumme, die Sitzung vor dem Eintrag, wie in `schreibGeteilt`
+  // (stre-T-1115, stre-T-1117). `geteiltAustragen` nimmt bewusst nur die
+  // gespeicherte (stre-T-056, B2), denn es gibt Ablagen frei; gezaehlt wird,
+  // was das Tor bucht. Ohne jede Pruefsumme kommt der Schluessel weiter aus dem
+  // Sitzungsverzeichnis. Sonst zaehlt eine Datei zweier Releases beim Weltstart
+  // ohne Manifest zweimal.
   return vorratsSumme(false)
 }
 
@@ -839,9 +842,20 @@ function vorratsSumme(kreaturen) {
      * Namen, die `routenName` in stream-fetch.mjs abweist (Leerzeichen,
      * Nicht-ASCII): sie liegen immer unter Kartenschluesseln, eine geteilte
      * Kopie entsteht nie, und sie zaehlen hier trotzdem je Pruefsumme einmal.
+     *
+     * DIE SITZUNG GEHT VOR, WIE IN `schreibGeteilt` (stre-T-1117, F3). Die neue
+     * Summe nach einem Update steht nur in Eintraegen, die mit geladenem
+     * Manifest geschrieben wurden; ein anderer traegt noch die alte. Ohne
+     * Manifest bleibt die gespeicherte das einzige Wissen.
+     *
+     * JE SCHLUESSEL DER GROESSERE BYTES-WERT (stre-T-1117, F1). Gleiche Summe
+     * heisst gleiche Bytes, und eine 0 heisst "unbekannt": Heilen und die Zusage
+     * einer schon liegenden Datei schreiben sie, wenn kein Manifest die Groesse
+     * nennt.
      */
-    const s = geteilterEintragsSchluessel(url, e?.sha)
-    if (!je.has(s)) je.set(s, e)
+    const s = geteilterEintragsSchluessel(url, pruefsummeVon(url) || e?.sha)
+    const alt = je.get(s)
+    if (!alt || (Number(e.bytes) || 0) > (Number(alt.bytes) || 0)) je.set(s, e)
   }
   const alle = [...je.values()]
   return { dateien: alle.length, bytes: alle.reduce((s, e) => s + (Number(e.bytes) || 0), 0) }

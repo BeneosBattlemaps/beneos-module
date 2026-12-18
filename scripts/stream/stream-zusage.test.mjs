@@ -454,6 +454,41 @@ abschnitt("Stand: eine geteilte Datei zweier Releases zaehlt ohne Manifest einma
   })
   gleich("T-1115 gemischt: ein Eintrag mit, einer ohne Pruefsumme, Manifest geladen, zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
 
+  // stre-T-1117, F1: eine 0 heisst "Groesse unbekannt" (Heilen ohne Manifest,
+  // Zusage einer schon liegenden Datei). Gleiche Pruefsumme heisst gleiche Bytes,
+  // also zaehlt der bekannte Wert, gleich in welcher Reihenfolge.
+  const S6 = "6f".repeat(32)
+  await vorrat({
+    [kennung("beneos_bm_0161", "t1117-eins.webp")]: { bytes: 0, karten: ["beneos_bm_0161|4k|k1"], sha: S6 },
+    [kennung("beneos_bm_0162", "t1117-eins.webp")]: { bytes: 5, karten: ["beneos_bm_0162|4k|k1"], sha: S6 },
+  })
+  gleich("T-1117 F1: erster Eintrag ohne Groesse, die Bytes des zweiten zaehlen", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  await vorrat({
+    [kennung("beneos_bm_0163", "t1117-eins.webp")]: { bytes: 5, karten: ["beneos_bm_0163|4k|k1"], sha: S6 },
+    [kennung("beneos_bm_0164", "t1117-eins.webp")]: { bytes: 0, karten: ["beneos_bm_0164|4k|k1"], sha: S6 },
+  })
+  gleich("T-1117 F1 Gegenwert: zweiter Eintrag ohne Groesse, die Bytes des ersten bleiben", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  // stre-T-1117, F3: ein Update gab der Datei neue Bytes. Ein Eintrag wurde mit
+  // geladenem Manifest neu geschrieben, der andere traegt noch die alte Summe.
+  // Kennt die Sitzung die Summe beider Adressen, geht sie vor, wie in schreibGeteilt.
+  const ALT = "7a".repeat(32), NEU = "8b".repeat(32)
+  f.merkePruefsummen([[adresse("beneos_bm_0165", "t1117-zwei.webp"), NEU], [adresse("beneos_bm_0166", "t1117-zwei.webp"), NEU]])
+  await vorrat({
+    [kennung("beneos_bm_0165", "t1117-zwei.webp")]: { bytes: 5, karten: ["beneos_bm_0165|4k|k1"], sha: NEU },
+    [kennung("beneos_bm_0166", "t1117-zwei.webp")]: { bytes: 5, karten: ["beneos_bm_0166|4k|k1"], sha: ALT },
+  })
+  gleich("T-1117 F3: alte und neue gespeicherte Summe, Manifest geladen, zaehlt einmal", stand(), JSON.stringify({ dateien: 1, bytes: 5 }))
+
+  // Gegenwert: ohne Manifest ist die gespeicherte Summe das einzige Wissen.
+  // Eigene Summen, damit F3 hier nichts vorbelegt (Kalt-Review).
+  await vorrat({
+    [kennung("beneos_bm_0167", "t1117-drei.webp")]: { bytes: 5, karten: ["beneos_bm_0167|4k|k1"], sha: "9c".repeat(32) },
+    [kennung("beneos_bm_0168", "t1117-drei.webp")]: { bytes: 5, karten: ["beneos_bm_0168|4k|k1"], sha: "ad".repeat(32) },
+  })
+  gleich("T-1117 F3 Gegenwert: alte und neue Summe ohne Manifest, nichts wird geraten, zwei Eintraege", stand(), JSON.stringify({ dateien: 2, bytes: 10 }))
+
   await vorrat({})
 }
 
