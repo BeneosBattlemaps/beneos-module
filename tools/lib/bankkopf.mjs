@@ -15,6 +15,36 @@ export function sabotageKopf(nr, satz) {
   return `S${String(nr).padStart(3, "0")} ${satz}`
 }
 
+/**
+ * `--nur-nr` der Stream-Bank (stre-T-1144): die Laufnummern aus einer
+ * Komma-Liste mit Bereichen, etwa "175,S176,180-182". Praefix S und
+ * fuehrende Nullen wie im Kopf sind erlaubt, doppelte Nummern zaehlen einmal.
+ * Ohne Schalter (null) null. Leer, Unsinn, 0, ein umgekehrter Bereich oder
+ * eine Nummer ueber `anzahl` werfen einen RangeError mit Meldung.
+ */
+export function nurNrAus(roh, anzahl) {
+  if (roh === null || roh === undefined) return null
+  const fehler = (warum) => new RangeError(`--nur-nr ${JSON.stringify(roh)}: ${warum}; expected run numbers like 175,S176,180-182 between 1 and ${anzahl}`)
+  const nr = (t) => {
+    const m = /^[Ss]?(\d+)$/.exec(t)
+    if (!m) throw fehler(`"${t}" is not a run number`)
+    const n = Number(m[1])
+    if (n < 1 || n > anzahl) throw fehler(`${n} is out of range`)
+    return n
+  }
+  const raus = new Set()
+  for (const teil of String(roh).split(",")) {
+    const t = teil.trim()
+    const b = /^([^-]+)-(.*)$/.exec(t)
+    if (!b) { raus.add(nr(t)); continue }
+    const von = nr(b[1].trim())
+    const bis = nr(b[2].trim())
+    if (bis < von) throw fehler(`range ${von}-${bis} runs backwards`)
+    for (let n = von; n <= bis; n++) raus.add(n)
+  }
+  return raus
+}
+
 /** Bench-Bank: B mit der Nummer und dem Bench, etwa "B12 paket-grenze". */
 export function benchKopf(nr, bench) {
   return `B${nr} ${bench}`

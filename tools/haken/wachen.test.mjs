@@ -386,7 +386,7 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
   const ankerZeile = (kopf, fehler) => `  NICHT PRUEFBAR ${kopf}: ${fehler}\n12.0 s, Befunde 0, nicht pruefbar 1`
   // stre-T-880: Die Koepfe kommen aus tools/lib/bankkopf.mjs, wie in den
   // Baenken; eine neue Kopfform dort macht diese Proben rot.
-  const { sabotageKopf: sKopf, benchKopf: bKopf, aufrufKopf: aKopf } = await import(pathToFileURL(join(HIER, "..", "lib", "bankkopf.mjs")).href)
+  const { sabotageKopf: sKopf, benchKopf: bKopf, aufrufKopf: aKopf, nurNrAus } = await import(pathToFileURL(join(HIER, "..", "lib", "bankkopf.mjs")).href)
   p.gleich("eine Stream-Bank mit einem Anker 0x statt 1x ist rot, nicht ungemessen",
     rg.urteil("bank", 2, ankerZeile(sKopf(71, "geteilt"), fehl0)), "rot")
   p.gleich("eine Bench-Bank mit einem Anker 2x statt 1x ist rot",
@@ -403,6 +403,13 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
     rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 2, ankerZeile("S071 geteilt", fehl0)).includes("S071 geteilt: scripts/stream/stream-offline.mjs: Anker 0x statt 1x"), true)
   p.gleich("Gegenwert: ohne Ankerfehler traegt der Eintrag nur die Zaehlzeile",
     rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 1, "5.0 s, Befunde 1, nicht pruefbar 0"), "tools/stream-sabotagen.mjs: Austritt 1 (Befunde 1, nicht pruefbar 0)")
+  // stre-T-1144: --nur-nr waehlt nach der Laufnummer S###, mit Bereichen.
+  const nurNr = (roh, anzahl) => { try { const s = nurNrAus?.(roh, anzahl); return s === null ? null : [...s].sort((a, b) => a - b).join(",") } catch (e) { return e instanceof RangeError ? `wirft: ${e.message}` : `kein RangeError: ${e}` } }
+  p.gleich("P1 --nur-nr: Liste, Praefix S, fuehrende Nullen und Bereich", nurNr("175,S176,180-182,s0177,175", 3000), "175,176,177,180,181,182")
+  p.gleich("P1 --nur-nr: ohne Schalter null", nurNr(null, 3000), null)
+  const wirftNr = (roh) => String(nurNr(roh, 200)).startsWith("wirft: --nur-nr")
+  p.gleich("P2 --nur-nr: leer, Unsinn, 0, umgekehrter Bereich und zu grosse Nummer werfen mit Meldung",
+    ["", "x", "0", "5-3", "201", "1,,2", "3-", "S"].map(wirftNr).join(","), "true,true,true,true,true,true,true,true")
   // stre-T-880: Eine Zieldatei, die im Baum fehlt, ist ein Ankerfehler wie
   // eine falsche Trefferzahl, kein Werkzeugfehler (bis hierher in der
   // Bench-Bank "Werkzeugfehler: ENOENT" und damit nicht gemessen).

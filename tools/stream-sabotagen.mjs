@@ -236,9 +236,14 @@
  *
  * Alles laeuft in Wegwerfkopien unter dem Temp-Verzeichnis. Kein Netz.
  *
- * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>] [--parallel <n>] [--heapgrenze <mb>]
+ * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>] [--parallel <n>] [--heapgrenze <mb>] [--nur-nr <liste>]
  *           node tools/stream-sabotagen.mjs --alle-saetze [--heapgrenze <mb>]
- * Rueckgabe 0 alles belegt, 1 ein Befund, 2 nicht pruefbar.
+ * Rueckgabe 0 alles belegt (im Teillauf: die gewaehlten), 1 ein Befund, 2 nicht pruefbar.
+ * --nur-nr: nur diese Laufnummern S###, Komma-Liste mit Bereichen a-b,
+ * Praefix S erlaubt (stre-T-1144). Teillauf OHNE Deckungspruefung: 0 heisst
+ * dann nur, die gewaehlten Sabotagen sind belegt. Die Schlusszeile traegt
+ * ", TEILLAUF n von N". Nicht mit --alle-saetze; eine Nummer eines Zuruf-
+ * Satzes braucht --satz, eine Nummer ausserhalb von --satz ist ein Fehler (64).
  * --grundgrenze gilt ohne --satz fuer den Grundlauf JEDES Satzes, auch fuer
  * Saetze mit hoeherem Tabellenwert; darum zusammen mit --satz setzen.
  * --parallel: Kopien zugleich, 1 bis 32, Vorgabe 4; nicht mit --alle-saetze.
@@ -257,7 +262,7 @@ import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
 import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete, parallelZahl, heapgrenze } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
-import { sabotageKopf } from "./lib/bankkopf.mjs";
+import { sabotageKopf, nurNrAus } from "./lib/bankkopf.mjs";
 
 // Jede Ausgabe dieses Laeufers geht durch die Maske (stre-T-126). Proben- und
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -2958,6 +2963,10 @@ const SABOTAGEN = [
   { satz: "wachen", ziel: ["eine Stelle nr 0 ist ein Befund"], ersetze: [[ERSETZE_LIB, " || nr < 1 || ", " || "]] }, // W78 (stre-T-880)
   { satz: "wachen", ziel: ["eine Stelle nr, die keine ganze Zahl ist, ist ein Befund"], ersetze: [[ERSETZE_LIB, "!Number.isInteger(nr) || ", ""]] }, // W79 (stre-T-880)
   { satz: "wachen", ziel: ["die Marke einer fehlenden Datei nennt (Datei fehlt)"], ersetze: [[REGRESSION, "(?: \\(Datei fehlt\\))?", ""]] }, // W80 (stre-T-880)
+  { satz: "wachen", ziel: ["P1 --nur-nr: Liste, Praefix S, fuehrende Nullen und Bereich"], ersetze: [[BANKKOPF, "    for (let n = von; n <= bis; n++) raus.add(n)\n", "    raus.add(von)\n"]] }, // W81 (stre-T-1144 N-e) Bereich ohne Ende
+  { satz: "wachen", ziel: ["P2 --nur-nr: leer, Unsinn, 0, umgekehrter Bereich und zu grosse Nummer werfen mit Meldung"], ersetze: [[BANKKOPF, "    if (bis < von) throw fehler(", "    if (false) throw fehler("]] }, // W82 (stre-T-1144) umgekehrter Bereich still leer
+  { satz: "wachen", ziel: ["P2 --nur-nr: leer, Unsinn, 0, umgekehrter Bereich und zu grosse Nummer werfen mit Meldung"], ersetze: [[BANKKOPF, "    if (n < 1 || n > anzahl) throw fehler(`${n} is out of range`)\n", ""]] }, // W83 (stre-T-1144) Nummer ausserhalb still angenommen
+  { satz: "wachen", ziel: ["P1 --nur-nr: ohne Schalter null"], ersetze: [[BANKKOPF, "  if (roh === null || roh === undefined) return null\n", ""]] }, // W84 (stre-T-1144) ohne Schalter kein null
   { satz: "wachen", ziel: ["das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende"], ersetze: [[REGRESSION, "  if (art !== \"bank\") return zeilen.slice(-12)\n", "  return zeilen.slice(-12)\n"]] }, // W41
   { satz: "wachen", ziel: ["mit --nachtlauf liegt die Marke im gemeinsamen git-Ordner"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return false\n"]] }, // W42 (MO-090)
   { satz: "wachen", ziel: ["Gegenwert: ohne --nachtlauf liegt die Marke im eigenen Baum, auch im Hauptklon unter anderem Namen"], ersetze: [[REGRESSION, "  return argv.includes(\"--nachtlauf\")\n", "  return true\n"]] }, // W43 (MO-090)
@@ -4646,6 +4655,21 @@ try {
   console.log(e.message);
   process.exit(64);
 }
+// `--nur-nr <liste>` (stre-T-1144) faehrt nur die Sabotagen mit diesen
+// Laufnummern S###, etwa "175,180-182". Die Nummern bleiben die des vollen
+// Laufs. Ein Teillauf prueft die Deckung nicht und sagt das in einer
+// TEILLAUF-Zeile und in der Schlusszeile, damit kein Beleg ihn als vollen Lauf
+// ausgibt. Ein ungueltiger Wert ist ein Aufruffehler (64) vor jedem Satz.
+let nurNr;
+try {
+  if (process.argv.includes("--alle-saetze") && schalter("--nur-nr") !== null) {
+    throw new RangeError("--nur-nr does not apply to --alle-saetze, which runs no sabotage");
+  }
+  nurNr = nurNrAus(schalter("--nur-nr"), SABOTAGEN.length);
+} catch (e) {
+  console.log(e.message);
+  process.exit(64);
+}
 const heapText = heapMb === null ? "keine" : `${heapMb} MB`;
 // Jede Dauer je Satzdatei, fuer die Dauerzeile unter der Satzzeile (MO-132).
 const dauern = new Map();
@@ -4731,7 +4755,21 @@ if (process.argv.includes("--alle-saetze")) {
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
 const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster"]
-  .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
+  .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)))
+  .filter((s) => !nurNr || [...nurNr].some((nr) => SABOTAGEN[nr - 1].satz === s));
+// Eine gewaehlte Nummer, die dieser Lauf nicht faehrt, fiele sonst still heraus.
+for (const nr of nurNr ?? []) {
+  const satz = SABOTAGEN[nr - 1].satz;
+  const kopf = sabotageKopf(nr, satz);
+  if (nurSatz && satz !== nurSatz) {
+    console.log(`--nur-nr: ${kopf} does not belong to --satz ${nurSatz}`);
+    process.exit(64);
+  }
+  if (!nurSatz && NUR_AUF_ZURUF.includes(satz)) {
+    console.log(`--nur-nr: ${kopf} belongs to a set that runs only on request; add --satz ${satz}`);
+    process.exit(64);
+  }
+}
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
   console.log(`unbekannter Satz: ${nurSatz}`);
@@ -4867,7 +4905,11 @@ lauf: try {
   if (nichtPruefbar > 0) break lauf;
 
   // 2. Die Sabotagen, verteilt auf die Kopien.
-  const auftraege = SABOTAGEN.map((s, nr) => ({ ...s, nr: nr + 1 })).filter((s) => SAETZE.includes(s.satz));
+  // Der Filter auf --nur-nr steht NACH der Nummernvergabe: so bleibt S### die
+  // Nummer des vollen Laufs.
+  const auftraege = SABOTAGEN.map((s, nr) => ({ ...s, nr: nr + 1 })).filter((s) => SAETZE.includes(s.satz))
+    .filter((s) => !nurNr || nurNr.has(s.nr));
+  for (const s of nurNr ? auftraege : []) console.log(`GEWAEHLT ${sabotageKopf(s.nr, s.satz)}: ${s.ziel[0]}`);
   const ergebnisse = [];
   let naechster = 0;
   const lies = (datei) => readFileSync(join(WURZEL, datei), "utf8");
@@ -4983,19 +5025,22 @@ lauf: try {
     const alt = mitAlt ? `, alt gruen ${altGruen[satz]} von ${luecken[satz]} Luecken` : "";
     console.log(`${satz}: ${alle.length} Proben (Struktur ${art("[Struktur] ")}, Dokument ${art("[Dokument] ")}), `
       + `${bewacht[satz].size} per Sabotage rot belegt, ${Object.keys(eigen).length} Eigenprobe(n), `
-      + `${unbewacht.length} unbewacht, ${zahlSab} Sabotagen${alt}`);
+      + `${nurNr ? "Deckung nicht geprueft" : `${unbewacht.length} unbewacht`}, ${zahlSab} Sabotagen${alt}`);
     const dauer = dauerZeile(dauern.get(SATZDATEI(satz)));
     if (dauer) console.log(`  ${dauer}`);
     for (const n of ungemessen) console.log(`  NICHT PRUEFBAR ${n}: Ziel einer getoeteten Sabotage`);
+    // Im Teillauf ist fast jede Probe ohne gewaehlte Sabotage: keine Deckung.
+    if (nurNr) continue;
     for (const n of unbewacht) {
       befund += 1;
       console.log(`  UNBEWACHT ${n}`);
     }
   }
+  if (nurNr) console.log(`\nTEILLAUF: ${auftraege.length} von ${SABOTAGEN.length} Sabotagen gewaehlt, Deckung nicht geprueft`);
 } finally {
   raeumeAb();
 }
 
-console.log(`\n${((Date.now() - t0) / 1000).toFixed(1)} s, Befunde ${befund}, nicht pruefbar ${nichtPruefbar}`);
+console.log(`\n${((Date.now() - t0) / 1000).toFixed(1)} s, Befunde ${befund}, nicht pruefbar ${nichtPruefbar}${nurNr ? `, TEILLAUF ${nurNr.size} von ${SABOTAGEN.length}` : ""}`);
 process.exit(nichtPruefbar > 0 ? 2 : (befund > 0 ? 1 : 0));
 }

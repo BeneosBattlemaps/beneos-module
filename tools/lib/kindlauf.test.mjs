@@ -435,6 +435,44 @@ try {
   p.gleich("Laeufer: --grundgrenze 300000 mit --zeitgrenze 1 toetet die Sabotagen an 1 ms",
     /NICHT PRUEFBAR S\d+ heilung: Zeitgrenze 1 ms/.test(g4.out), true)
 
+  // stre-T-1144: --nur-nr waehlt Sabotagen nach ihrer Laufnummer S###. Die
+  // Nummern liest die Probe aus der Bank, damit eine neue Sabotage weiter oben
+  // sie nicht verschiebt.
+  const { SABOTAGEN } = await import(pathToFileURL(join(WURZEL, "tools", "stream-sabotagen.mjs")).href)
+  const nrVon = (satz) => SABOTAGEN.findIndex((s) => s.satz === satz) + 1
+  const heilNr = nrVon("heilung")
+  const zurufNr = nrVon("doppelwache")
+  const kopf = (nr, satz) => `S${String(nr).padStart(3, "0")} ${satz}`
+  const n3 = await laeufer("--nur-nr", "abc")
+  p.gleich("P3 Laeufer: --nur-nr abc endet mit 64 und Meldung", n3.rc === 64 && n3.out.includes("--nur-nr"), true)
+  // "Parallel n" schreibt jeder Lauf, sobald seine Kopien stehen.
+  p.gleich("P3 Laeufer: --nur-nr abc faehrt keinen Satz", n3.out.includes("ohne Sabotage") || /^Parallel \d/m.test(n3.out), false)
+  const n4 = await laeufer("--nur-nr", String(zurufNr))
+  p.gleich("P4 Laeufer: eine Nummer eines Zuruf-Satzes ohne --satz endet mit 64 und nennt den Satz",
+    n4.rc === 64 && n4.out.includes("doppelwache") && n4.out.includes("--satz"), true)
+  const n4b = await laeufer("--satz", "leinwand", "--nur-nr", String(heilNr))
+  p.gleich("P4 Laeufer: eine Nummer ausserhalb von --satz endet mit 64", n4b.rc, 64)
+  const n5 = await laeufer("--nur-nr", `S${String(heilNr).padStart(4, "0")}`, "--zeitgrenze", "1", "--parallel", "1")
+  const nichtPruefbarS = [...n5.out.matchAll(/NICHT PRUEFBAR (S\d+ \S+): Zeitgrenze 1 ms/g)].map((m) => m[1])
+  p.gleich("P5 Laeufer: genau die gewaehlte Sabotage laeuft, unter ihrer vollen Laufnummer",
+    JSON.stringify(nichtPruefbarS), JSON.stringify([kopf(heilNr, "heilung")]))
+  p.gleich("P5 Laeufer: GEWAEHLT-Zeile mit Kopf und erstem Ziel",
+    n5.out.includes(`GEWAEHLT ${kopf(heilNr, "heilung")}: ${SABOTAGEN[heilNr - 1].ziel[0]}`), true)
+  p.gleich("P5 Laeufer: TEILLAUF-Zeile statt Deckungspruefung, kein UNBEWACHT",
+    /TEILLAUF: 1 von \d+ Sabotagen gewaehlt, Deckung nicht geprueft/.test(n5.out) && !n5.out.includes("UNBEWACHT"), true)
+  p.gleich("P5 Laeufer: nur der Satz der gewaehlten Sabotage laeuft im Grundlauf",
+    /^heilung: /m.test(n5.out) && !/^(leinwand|maske|geteilt): /m.test(n5.out), true)
+  p.gleich("P5 Laeufer: Austritt wie bisher, Toetung ist 2", n5.rc, 2)
+  // Die Schlusszeile ist die Teillauf-Marke, die jeder gekuerzte Beleg traegt;
+  // bricht der Grundlauf ab, ist sie die einzige.
+  const schluss = /Befunde \d+, nicht pruefbar \d+, TEILLAUF 1 von \d+\s*$/
+  p.gleich("P5 Laeufer: die Schlusszeile traegt TEILLAUF 1 von N", schluss.test(n5.out), true)
+  const n5g = await laeufer("--nur-nr", String(heilNr), "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("P5 Laeufer: auch nach abgebrochenem Grundlauf traegt die Schlusszeile TEILLAUF",
+    n5g.rc === 2 && n5g.out.includes("ohne Sabotage nicht gruen") && schluss.test(n5g.out), true)
+  p.gleich("P6 Gegenwert: ohne --nur-nr keine GEWAEHLT- und keine TEILLAUF-Zeile",
+    l1.out.includes("GEWAEHLT") || l1.out.includes("TEILLAUF"), false)
+
   // stre-T-015: die Benches melden mit anderen Praefixen und brauchen
   // Argumente. Die Vorgabe bleibt der Stand davor.
   p.abschnitt("eigene Praefixe, Argumente und Ausgabe")
