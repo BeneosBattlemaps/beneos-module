@@ -1895,8 +1895,12 @@
   },
   "scripts/stream/stream-fremdflaggen.test.mjs": {
    "lesemenge": [
+    "scripts/beneos-asset-path-repair.js",
+    "scripts/beneos-html-media.mjs",
     "scripts/beneos-scene-levels.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
+    "scripts/kompendium-riegel.mjs",
+    "scripts/kompendium-wartehinweis.mjs",
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-fremdflaggen.mjs",
