@@ -514,6 +514,17 @@ export function pruefsummeVon(url) {
 }
 
 /**
+ * Die Groesse in Bytes, die das Manifest fuer diese Adresse nennt, sonst 0.
+ * Sie stammt aus demselben Eintrag wie `pruefsummeVon`: der Server erhebt
+ * `bytes` und `sha256` an derselben Datei (pm_file_entry). Fuer
+ * `schreibGeteilt`, das nach einem Update die Groesse der neuen Datei braucht
+ * (stre-T-1122).
+ */
+export function groesseVon(url) {
+  return groesseZuAdresse.get(ohneAbfrage(String(url || ""))) || 0
+}
+
+/**
  * Der Gemeinschaftsvorrat, wie `liesGeteilt` ihn liefert (Adresse oder
  * Kennung auf Eintrag), als Deckung fuer `ohneDeckung` und
  * `gehaltenePruefung` (stre-T-174).
@@ -1751,6 +1762,10 @@ function mitStandAbfrage(leitung, url) {
  */
 const shaZuAdresse = new Map()   // Adresse ohne Abfrageteil -> sha256
 const adressenZuSha = new Map()  // sha256 -> Set der Adressen
+// Adresse ohne Abfrageteil -> Bytes, aus demselben Manifesteintrag wie die sha
+// (stre-T-1122). Nur Adressen, die auch in `shaZuAdresse` stehen, also unter
+// demselben Deckel.
+const groesseZuAdresse = new Map()
 // `release|variant` jedes Manifests, das in dieser Sitzung geladen wurde, auch
 // jenseits des Deckels. Fuer den Manifestvorrang im Rueckfall (stre-T-175).
 const manifestGeladen = new Set()
@@ -1832,7 +1847,8 @@ function ohneAbfrage(url) {
 /**
  * Adressen und ihre Pruefsummen melden. Wird von `loadStreamManifest` gerufen.
  *
- * @param {Array<[string, string]>} paare Adresse und sha256, je Manifesteintrag.
+ * @param {Array<[string, string, number?]>} paare Adresse, sha256 und, wenn
+ *   bekannt, die Bytes desselben Manifesteintrags (stre-T-1122).
  */
 export function merkePruefsummen(paare) {
   if (!Array.isArray(paare)) return 0
@@ -1851,7 +1867,14 @@ export function merkePruefsummen(paare) {
     // wuerde sonst alle Dateien ohne Pruefsumme zu einer einzigen Klasse
     // zusammenfassen, und der Nachschlag lieferte fremde Bytes aus.
     if (!adresse || !/^[a-f0-9]{64}$/.test(sha)) continue
-    if (shaZuAdresse.get(adresse) === sha) continue
+    // DIE GROESSE GEHOERT ZUR SHA (stre-T-1122). Eine neue sha ohne Groesse
+    // loescht die alte: die gehoerte zu einer anderen Datei.
+    const groesse = Number(paar[2])
+    const mitGroesse = Number.isInteger(groesse) && groesse > 0
+    if (shaZuAdresse.get(adresse) === sha) {
+      if (mitGroesse) groesseZuAdresse.set(adresse, groesse)
+      continue
+    }
     if (shaZuAdresse.size >= VERZEICHNIS_DECKEL) {
       if (!deckelGemeldet) {
         deckelGemeldet = true
@@ -1860,6 +1883,8 @@ export function merkePruefsummen(paare) {
       break
     }
     shaZuAdresse.set(adresse, sha)
+    if (mitGroesse) groesseZuAdresse.set(adresse, groesse)
+    else groesseZuAdresse.delete(adresse)
     let liste = adressenZuSha.get(sha)
     if (!liste) { liste = new Set(); adressenZuSha.set(sha, liste) }
     liste.add(adresse)
@@ -2875,6 +2900,19 @@ export async function offlineHalten(urls, onProgress) {
   }
 
   let fertig = 0
+  // DAS HALTEREGISTER (stre-T-1123): die Welt beansprucht jede Datei VOR dem
+  // ersten Stempel. Ein Stempel ohne Anspruch verliert die Datei beim
+  // naechsten Weltstart einer anderen Welt, ein Anspruch ohne Stempel richtet
+  // nichts an; bricht der Lauf ab (Neuladen, Weltwechsel), bleibt also nur die
+  // harmlose Seite liegen (Kalt-Review stre-T-1123, B3). Am Ende gleicht
+  // `halterAbschliessen` ab: der Schluessel jeder gelungenen Datei wird
+  // nachgetragen, gebildet direkt nach ihrer Ablage, denn ein waehrenddessen
+  // geladenes Manifest kann ihn aendern. Ein Anspruch, den erst dieser Aufruf
+  // gestellt hat und dessen Datei nicht gelang, wird zurueckgenommen.
+  // Liegt eine Datei schon mit Stempel, ohne dass das Register sie kannte, ist
+  // sie Altbestand und bekommt die Altbestandsmarke (`altGefunden`).
+  const vorab = await halterVorab(liste)
+  const eingetragen = [], altGefunden = []
   for (const url of liste) {
     try {
       let hit = await vMatch(store, url, { ignoreSearch: true })
@@ -2889,10 +2927,14 @@ export async function offlineHalten(urls, onProgress) {
       if (hit) {
         // Schon da, nur noch nicht zugesagt. Der Rumpf wird dabei nicht neu
         // geholt; `toStore` legt denselben Inhalt mit Stempel wieder ab.
-        if (!hit.headers.get(KEEP_HEADER)) await toStore(store, url, hit.clone(), true)
+        const hatteStempel = Boolean(hit.headers.get(KEEP_HEADER))
+        if (!hatteStempel) await toStore(store, url, hit.clone(), true)
         ergebnis.gehalten++
         ergebnis.jeDatei[url] = Number(hit.headers.get("content-length") || 0)
         ergebnis.bytes += ergebnis.jeDatei[url]
+        const k = halterSchluessel(url)
+        eingetragen.push(k)
+        if (hatteStempel && vorab.ohneEintrag.has(k)) altGefunden.push(k)
       } else {
         // `toStore` weist Ablehnungen und Ersatzantworten selbst ab und
         // schafft bei vollem Speicher Platz, indem es Wegwerfware raeumt.
@@ -2932,6 +2974,7 @@ export async function offlineHalten(urls, onProgress) {
           ergebnis.geholt++
           ergebnis.jeDatei[url] = Number(antwort.headers.get("content-length") || 0)
           ergebnis.bytes += ergebnis.jeDatei[url]
+          eingetragen.push(halterSchluessel(url))
         } else {
           ergebnis.fehlgeschlagen++
           zaehlGrund(befund.grund)
@@ -2943,6 +2986,7 @@ export async function offlineHalten(urls, onProgress) {
     } catch (_) { ergebnis.fehlgeschlagen++; zaehlGrund("abruf") }
     onProgress?.(++fertig, liste.length)
   }
+  await halterAbschliessen(eingetragen, vorab.neu, altGefunden)
   return ergebnis
 }
 
@@ -2974,14 +3018,302 @@ async function kartenkopieLoesen(store, url, an = GETEILTER_VORRAT_AN) {
   } catch (_) { return false }
 }
 
-export async function offlineFreigeben(urls) {
-  const liste = eigeneEingaben(urls)
-  if (!liste.length) return { geloest: 0 }
-  const store = await openStore()
-  if (!store) return { geloest: 0 }
+/*
+ * DAS HALTEREGISTER: WELCHE WELT DIESES BROWSERS HAELT WELCHE DATEI (stre-T-1123).
+ *
+ * Der Speicher gilt je Ursprung, also fuer alle Welten eines Foundry-Servers,
+ * und sein Schluessel traegt mit Absicht keine Welt (inhaltsadressiert, siehe
+ * `vorratsSchluessel`). Zusagenliste und Gemeinschaftsvorrat sind dagegen
+ * Einstellungen der Welt, und eine Welt kann die einer anderen nicht lesen.
+ * Bis stre-T-1123 loeste deshalb der Weltstart von B jede Datei, die A offline
+ * hielt (`verwaisteLoesen`), und das Loesen einer Karte in B nahm A dieselbe
+ * Datei, bei jedem Weltwechsel. Belegt mit den Rotproben T1 bis T3 und T8 in
+ * stream-zusage.test.mjs.
+ *
+ * Form `{ <vorratsschluessel>: { <weltId>: <ms> } }` in einer client-Einstellung,
+ * also im localStorage desselben Ursprungs, gebaut wie `offlineGesehen` in
+ * stream-offline.mjs. Eingetragen wird beim Halten (`offlineHalten`) und beim
+ * Weltstart fuer alles, was die Welt deckt (`halterAbgleich`). Den
+ * Dauerstempel nimmt nur noch die letzte Welt, die eine Datei haelt.
+ *
+ * NICHT LESBAR heisst leer, wie bei `offlineGesehen`: dann gilt das Verhalten
+ * von vor stre-T-1123. Ein Ausfall des Registers verliert keine Freigabe.
+ *
+ * GRENZE: Leert der Kunde die Websitedaten, sind Register und Speicher
+ * zusammen weg. Wird nur der localStorage geleert, gilt fuer die liegenden
+ * Dateien die Altbestandsregel unten.
+ *
+ * Ein Halteeintrag verfaellt (stre-T-1125, siehe `HALTER_FRIST_MS`): startet
+ * eine Welt nie mehr (geloescht, vergessen), haelt ihr Eintrag die Datei nur
+ * noch bis zum Ende der Frist.
+ */
 
-  let geloest = 0
+/**
+ * DER VERFALL EINES HALTEEINTRAGS (stre-T-1125, Kalt-Review stre-T-1123 B2).
+ *
+ * Ein Eintrag traegt den Zeitpunkt, zu dem seine Welt die Datei zuletzt
+ * beansprucht hat: beim Halten und bei jedem Weltstart. Ist er aelter als diese
+ * Frist, haelt er nichts mehr, und die Datei folgt den uebrigen Welten. Haelt
+ * keine sie, loest der naechste Weltstart einer anderen Welt sie.
+ *
+ * Betreiberentscheid 18.12.2026 (Auftrag orch-stre-1 AN-09:56:03): 30 Tage
+ * ohne Weltstart, dieselbe Frist wie `ALTBESTAND_SCHONFRIST_MS`. Eine eigene
+ * Konstante, denn die beiden Regeln sind verschieden begruendet und duerfen
+ * getrennt wandern.
+ */
+const HALTER_FRIST_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * Haelt der Eintrag `v` einer Welt zum Zeitpunkt `jetzt` noch? `1` ist die Form
+ * aus stre-T-1123, vor dem Verfall, ohne Zeitpunkt: sie haelt, bis der naechste
+ * Weltstart ihr den Zeitpunkt dieses Starts gibt (`halterAbgleich`).
+ */
+function eintragHaelt(v, jetzt = Date.now()) {
+  if (v === 1) return true
+  const seit = Number(v)
+  return Number.isFinite(seit) && seit > 1 && jetzt - seit < HALTER_FRIST_MS
+}
+
+/**
+ * DIE ALTBESTANDSMARKE. Ein Schluessel, den das Register zum ersten Mal sieht,
+ * waehrend die Datei schon mit Stempel liegt, ist Altbestand: gehalten vor dem
+ * Register, oder von einer Welt, die seitdem nicht gestartet ist. Die Marke
+ * traegt den Zeitpunkt dieses ersten Blicks. Sie steht NEBEN dem ersten
+ * Anspruch einer Welt und bleibt dort, denn dieser Anspruch beweist nicht, dass
+ * keine andere Welt dieselbe Datei aus der Zeit davor haelt (Kalt-Review
+ * stre-T-1123 B4). Sie ist keine Welt: `weltHaeltNoch` ueberspringt sie
+ * ausdruecklich, denn ihr Wert ist ein Zeitpunkt wie der eines Halteeintrags.
+ */
+const ALTBESTAND_SEIT = "~seit"
+
+/**
+ * DIE ALTBESTANDSREGEL, an genau dieser einen Stelle (stre-T-1123).
+ *
+ * Solange die Marke juenger ist als diese Frist, loest keine Welt die Datei;
+ * eine Welt, die sie loslaesst, streicht nur sich selbst. Danach gilt die Marke
+ * nicht mehr, und die Datei folgt allein den eingetragenen Welten. 0 hiesse
+ * sofort loesen (Stand vor stre-T-1123), `Infinity` nie.
+ *
+ * Betreiberentscheid 18.12.2026 (Auftrag orch-stre-1 AN-09:48:52): 30 Tage.
+ * In der Frist startet jede Welt, die der Kunde noch nutzt, mindestens einmal
+ * und traegt ihren Anspruch ein.
+ */
+const ALTBESTAND_SCHONFRIST_MS = 30 * 24 * 60 * 60 * 1000
+
+/** Schuetzt die Altbestandsmarke den Eintrag `w` zum Zeitpunkt `jetzt` noch? */
+export function altbestandSchuetzt(w, jetzt = Date.now()) {
+  const seit = Number(w?.[ALTBESTAND_SEIT] || 0)
+  return seit > 0 && jetzt - seit < ALTBESTAND_SCHONFRIST_MS
+}
+
+const halterWelt = () => String(globalThis.game?.world?.id || "")
+const halterSchluessel = url => ohneAbfrage(vorratsSchluessel(url))
+
+/**
+ * `null` heisst: das Register ist nicht lesbar. Dann gilt das Verhalten von
+ * vor stre-T-1123, ohne Schonfrist und ohne Schreiben. Ein leeres Objekt an
+ * seiner Stelle machte jede gehaltene Datei zu Altbestand, und jeder Weltstart
+ * setzte die Marke neu: geloest wuerde nie mehr etwas.
+ */
+function liesHalter() {
+  try {
+    const roh = game.settings.get(MODULE_ID, SETTING.offlineHalter)
+    return roh && typeof roh === "object" ? { ...roh } : {}
+  } catch (_) { return null }
+}
+
+async function schreibHalter(alle) {
+  try { await game.settings.set(MODULE_ID, SETTING.offlineHalter, alle) }
+  catch (e) { console.warn("Beneos Stream | Halteregister dieses Browsers nicht schreibbar", e) }
+}
+
+/** Haelt eine ANDERE Welt dieses Browsers den Schluessel, mit einem Eintrag in der Frist? */
+export function weltHaeltNoch(alle, schluessel, welt = halterWelt(), jetzt = Date.now()) {
+  const w = alle?.[schluessel]
+  if (!w || typeof w !== "object") return false
+  return Object.entries(w).some(([id, v]) => id !== welt && id !== ALTBESTAND_SEIT && eintragHaelt(v, jetzt))
+}
+
+/**
+ * Diese Welt haelt den Schluessel, ab `jetzt` (stre-T-1125: jeder Anspruch
+ * frischt den Eintrag auf). `neu` sagt, ob die Welt ihn vorher nicht hielt,
+ * auch nicht mit einem verfallenen Eintrag; `geaendert`, ob geschrieben werden
+ * muss. Die Altbestandsmarke bleibt stehen (B4). Mit `alt` setzt der erste
+ * Anspruch auf einen Schluessel ohne jeden Eintrag die Marke mit.
+ */
+function halterSetzen(alle, k, welt, jetzt = Date.now(), alt = false) {
+  const da = alle[k] && typeof alle[k] === "object"
+  const w = da ? alle[k] : {}
+  const neu = !(da && eintragHaelt(w[welt], jetzt))
+  if (da && w[welt] === jetzt) return { neu, geaendert: false }
+  const e = { ...w, [welt]: jetzt }
+  if (alt && !da) e[ALTBESTAND_SEIT] = jetzt
+  alle[k] = e
+  return { neu, geaendert: true }
+}
+
+/** Diese Welt haelt den Schluessel nicht mehr. Gibt zurueck, ob sich etwas geaendert hat. */
+function halterStreichen(alle, k, welt) {
+  const w = alle[k]
+  if (!w || typeof w !== "object" || !(welt in w)) return false
+  const rest = { ...w }
+  delete rest[welt]
+  if (Object.keys(rest).length) alle[k] = rest
+  else delete alle[k]
+  return true
+}
+
+/*
+ * Lesen, Aendern und Schreiben des Registers stehen in jeder Funktion hier ohne
+ * `await` dazwischen. Sonst schreibt ein Schnappschuss den Eintrag eines
+ * gleichzeitigen Laufs derselben Welt weg (Hausregel stre-T-839, Kalt-Review
+ * stre-T-1123 B1).
+ */
+
+/**
+ * Anspruch vor dem Halten. Gibt zurueck, welche Schluessel erst jetzt dazukamen
+ * (`neu`) und welche das Register vorher gar nicht kannte (`ohneEintrag`).
+ */
+async function halterVorab(urls, jetzt = Date.now()) {
+  const alle = liesHalter()
+  const welt = halterWelt()
+  const neu = new Set(), ohneEintrag = new Set()
+  if (!alle) return { neu, ohneEintrag }
+  let geaendert = false
+  for (const url of urls) {
+    try {
+      const k = halterSchluessel(url)
+      if (!(k in alle)) ohneEintrag.add(k)
+      const r = halterSetzen(alle, k, welt, jetzt)
+      if (r.neu) neu.add(k)
+      if (r.geaendert) geaendert = true
+    } catch (_) { /* eine unlesbare Adresse haelt `offlineHalten` ohnehin nicht */ }
+  }
+  if (geaendert) await schreibHalter(alle)
+  return { neu, ohneEintrag }
+}
+
+/**
+ * Abgleich nach dem Halten: gelungene Schluessel eintragen, neue Ansprueche
+ * ohne Datei zuruecknehmen, gefundenen Altbestand markieren.
+ */
+async function halterAbschliessen(gelungen, neuBeansprucht, altGefunden = [], jetzt = Date.now()) {
+  const alle = liesHalter()
+  if (!alle) return
+  const welt = halterWelt()
+  const da = new Set(gelungen)
+  let geaendert = false
+  for (const k of da) if (halterSetzen(alle, k, welt, jetzt).geaendert) geaendert = true
+  for (const k of neuBeansprucht) if (!da.has(k) && halterStreichen(alle, k, welt)) geaendert = true
+  for (const k of altGefunden) {
+    if (alle[k] && !(ALTBESTAND_SEIT in alle[k])) { alle[k] = { ...alle[k], [ALTBESTAND_SEIT]: jetzt }; geaendert = true }
+  }
+  if (geaendert) await schreibHalter(alle)
+}
+
+/**
+ * Welche der verwaisten Dateien diese Welt beim Weltstart loesen darf
+ * (stre-T-1123). `gehalten` und `verwaist` sind die Listen aus
+ * `verwaisteLoesen`.
+ *
+ * Zuerst der Anspruch: jede gehaltene Datei, die diese Welt deckt, traegt sie
+ * mit dem Zeitpunkt dieses Starts ein, ein bestehender Eintrag wird damit
+ * aufgefrischt (stre-T-1125). Kennt das Register den Schluessel noch nicht,
+ * ist die Datei Altbestand und bekommt die Marke neben den Anspruch.
+ * Dann je verwaister Datei: kennt das Register sie nicht, bekommt sie die
+ * Marke. Haelt eine andere Welt sie oder schuetzt die Marke sie noch, bleibt
+ * sie und diese Welt streicht nur sich selbst. Sonst wird sie geloest.
+ *
+ * `doppelt` sind Kartenkopien, deren Bytes diese Welt schon unter dem
+ * geteilten Schluessel haelt (`doppelteKartenkopien`). Fuer sie gilt keine
+ * Schonfrist: sie zaehlten sonst 30 Tage doppelt gegen das Kontingent. Haelt
+ * eine andere Welt sie ausdruecklich, bleiben sie.
+ */
+export async function halterAbgleich(gehalten, verwaist, { jetzt = Date.now(), doppelt = [] } = {}) {
+  const alle = liesHalter()
+  if (!alle) return { loesen: [...(verwaist || [])], fremd: 0 }
+  const welt = halterWelt()
+  const schl = g => ohneAbfrage(g.schluessel || vorratsSchluessel(g.url))
+  const verwaistS = new Set((verwaist || []).map(schl))
+  const doppeltS = new Set(doppelt.map(schl))
+  let geaendert = false
+  // Eintraege der Form 1 (stre-T-1123, vor dem Verfall) bekommen den Zeitpunkt
+  // dieses Starts. Von da an verfallen sie wie jeder andere (stre-T-1125).
+  for (const [k, w] of Object.entries(alle)) {
+    if (!w || typeof w !== "object") continue
+    const ohneZeit = Object.keys(w).filter(id => id !== ALTBESTAND_SEIT && w[id] === 1)
+    if (!ohneZeit.length) continue
+    alle[k] = { ...w, ...Object.fromEntries(ohneZeit.map(id => [id, jetzt])) }
+    geaendert = true
+  }
+  for (const g of gehalten || []) {
+    const k = schl(g)
+    if (!verwaistS.has(k) && halterSetzen(alle, k, welt, jetzt, true).geaendert) geaendert = true
+  }
+  const loesen = []
+  let fremd = 0
+  for (const v of verwaist || []) {
+    const k = schl(v)
+    const schonfrist = !doppeltS.has(k)
+    if (schonfrist && (!alle[k] || typeof alle[k] !== "object")) { alle[k] = { [ALTBESTAND_SEIT]: jetzt }; geaendert = true }
+    if (weltHaeltNoch(alle, k, welt, jetzt) || (schonfrist && altbestandSchuetzt(alle[k], jetzt))) {
+      if (halterStreichen(alle, k, welt)) geaendert = true
+      fremd++
+      continue
+    }
+    loesen.push(v)
+  }
+  if (geaendert) await schreibHalter(alle)
+  return { loesen, fremd }
+}
+
+/**
+ * `alleWelten` nimmt den Dauerstempel ohne Blick ins Halteregister. Das ist der
+ * Verfall beim Ende der Berechtigung (`alleZusagenLoesen`): die Berechtigung
+ * gilt fuer das Konto, nicht fuer eine Welt (stre-T-1123).
+ *
+ * `ohneSchonfrist` nennt Adressen, fuer die die Altbestandsmarke nicht
+ * schuetzt: die doppelten Kartenkopien aus `verwaisteLoesen`. Ihre Bytes haelt
+ * diese Welt schon unter dem geteilten Schluessel; eine Marke aus der Zeit
+ * davor hielte sie sonst 30 Tage doppelt gegen das Kontingent (stre-T-1143).
+ * Haelt eine andere Welt sie ausdruecklich, bleiben sie trotzdem.
+ */
+export async function offlineFreigeben(urls, { alleWelten = false, ohneSchonfrist = [] } = {}) {
+  const liste = eigeneEingaben(urls)
+  if (!liste.length) return { geloest: 0, andereWelt: 0 }
+  const store = await openStore()
+  if (!store) return { geloest: 0, andereWelt: 0 }
+
+  const ohneFrist = new Set()
+  for (const u of ohneSchonfrist) {
+    try { ohneFrist.add(halterSchluessel(u)) } catch (_) { /* unlesbar: die Marke gilt wie sonst */ }
+  }
+  // Erst das Register, ohne `await` zwischen Lesen und Schreiben (B1), dann
+  // die Stempel nur fuer die Dateien, die diese Welt wirklich loest.
+  const gelesen = liesHalter()
+  const halter = gelesen || {}
+  const welt = halterWelt()
+  let halterGeaendert = false
+  let geloest = 0, andereWelt = 0
+  const freigeben = []
   for (const url of liste) {
+    try {
+      const k = halterSchluessel(url)
+      // EINE ANDERE WELT HAELT DIE DATEI, ODER SIE IST ALTBESTAND IN DER
+      // SCHONFRIST (stre-T-1123): diese Welt streicht nur sich selbst, der
+      // Dauerstempel bleibt.
+      const schonfrist = !ohneFrist.has(k) && altbestandSchuetzt(halter[k])
+      if (!alleWelten && (weltHaeltNoch(halter, k, welt) || schonfrist)) {
+        if (halterStreichen(halter, k, welt)) halterGeaendert = true
+        andereWelt++
+        continue
+      }
+      if (k in halter) { delete halter[k]; halterGeaendert = true }
+    } catch (_) { /* ohne lesbaren Schluessel entscheidet der Stempel allein, wie vorher */ }
+    freigeben.push(url)
+  }
+  if (gelesen && halterGeaendert) await schreibHalter(halter)
+  for (const url of freigeben) {
     try {
       const hit = await vMatch(store, url, { ignoreSearch: true })
       if (!hit || !hit.headers.get(KEEP_HEADER)) continue
@@ -2993,7 +3325,7 @@ export async function offlineFreigeben(urls) {
       geloest++
     } catch (_) { /* ein kaputter Eintrag darf den Rest nicht aufhalten */ }
   }
-  return { geloest }
+  return { geloest, andereWelt }
 }
 
 /** Sind ALLE diese Adressen dauerhaft gehalten? Eine fehlende genuegt fuer Nein. */
@@ -3094,7 +3426,7 @@ export async function alleZusagenLoesen() {
       if (hit?.headers.get(KEEP_HEADER)) adressen.push(adresseAusSchluessel(anfrage.url))
     }
   } catch (_) { return { geloest: 0 } }
-  return offlineFreigeben(adressen)
+  return offlineFreigeben(adressen, { alleWelten: true })
 }
 
 /**
