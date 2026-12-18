@@ -241,22 +241,32 @@ function sitzungsGroesse(url) {
 }
 
 /*
- * NEUE PRUEFSUMME, NEUE GROESSE (stre-T-1122). Ersetzt die Sitzung eine
- * gueltige gespeicherte Summe durch eine andere, ist es eine andere Datei, und
- * die gespeicherten Bytes gehoeren nicht mehr zu ihr. Dann gilt die Groesse aus
- * demselben Manifesteintrag wie die neue Summe, ohne sie 0 ("unbekannt").
- * Sonst `null`: bei gleicher Summe, ohne Sitzung und bei einem Eintrag ohne
- * gueltige Summe ist keine Aenderung belegt, und die Bytes bleiben.
+ * DIE GROESSE DER SITZUNG GILT (stre-T-1124, vorher stre-T-1122). Kennt die
+ * Sitzung Summe und Groesse eines Eintrags, steht die Groesse der Datei fest:
+ * beide kommen aus demselben Manifesteintrag, und der Server erhebt sie an
+ * derselben Datei. Gemessen am 18.12.2026 ueber alle 310 ausgelieferten
+ * Manifeste: jede Groesse > 0, zu jeder Summe genau eine, gleich der
+ * Dateigroesse auf der Platte. Das gilt auch bei gleicher Summe und bei einem
+ * Eintrag ohne Summe. Sonst blieben die falschen Bytes stehen, die
+ * 14.5.0-beta.12 und .13 nach einem Update geschrieben haben ({neue Summe,
+ * alte Bytes}), und die eines Eintrags aus beta.5 bis .11 ohne Summe.
+ *
+ * Kennt die Sitzung nur die Summe (ein Manifest ohne bytes, im Bestand nicht
+ * vorhanden), bleibt die Sicherung aus stre-T-1122: Wechselt eine gueltige
+ * gespeicherte Summe, gehoeren die alten Bytes zu einer anderen Datei, also 0
+ * ("unbekannt"). Sonst und ohne Sitzung `null`, die Bytes bleiben.
  *
  * Eine Regel fuer den Schreiber `schreibGeteilt` und den Leser `vorratsSumme`
  * (Kalt-Review stre-T-1122, W1): sonst zeigte der Stand bis zum naechsten
  * Schreiben die alte Groesse und sprang dann ohne Datenaenderung.
  */
 function groesseNachUpdate(url, e) {
-  const alt = String(e?.sha || "")
-  if (!/^[a-f0-9]{64}$/.test(alt)) return null
   const neu = sitzungsSumme(url)
-  return neu && neu !== alt ? (sitzungsGroesse(url) || 0) : null
+  if (!neu) return null
+  const groesse = sitzungsGroesse(url)
+  if (groesse > 0) return groesse
+  const alt = String(e?.sha || "")
+  return /^[a-f0-9]{64}$/.test(alt) && neu !== alt ? 0 : null
 }
 
 /**
@@ -356,6 +366,33 @@ function liesGeteilt() {
   return raus
 }
 
+/*
+ * ZWEI EINTRAEGE, EINE KENNUNG (stre-T-1124, b). Ein Alteintrag in Adressform
+ * mit dem Streamschluessel seiner Zeit und ein Eintrag unter der heutigen
+ * Adresse derselben Datei bilden dieselbe Kennung. Frueher gewann der spaetere,
+ * und die Karten des frueheren waren weg: Loeste der Kunde danach die letzte
+ * verbliebene Karte, gab der Vorrat die Datei frei, die die verlorenen noch
+ * brauchten. Jetzt bleiben alle Karten.
+ *
+ * Sonst gilt der spaetere Eintrag, er ist das neuere Wissen: die Eintraege, die
+ * eine Sitzung im Speicher anlegt, stehen hinter den gelesenen. Das gilt fuer
+ * den `fehlt`-Vermerk (Kalt-Review stre-T-1124, W1) und fuer die Summe; eine
+ * Summe fehlt dem Eintrag nur, wenn es keine gibt, dann bleibt die fruehere
+ * (`schreibGeteilt` legt `sha` nur mit Wert an). Die Bytes nehmen den
+ * groesseren Wert nur bei gleicher oder fehlender Summe, wie `vorratsSumme` je
+ * Schluessel; bei zwei verschiedenen Summen gehoeren die Bytes zu der Summe,
+ * die bleibt (W3), sonst entstuende das Paar {Summe, fremde Bytes}.
+ */
+function zusammenlegen(frueher, spaeter) {
+  const raus = { ...frueher, ...spaeter }
+  raus.karten = [...new Set([...(frueher.karten || []), ...(spaeter.karten || [])])]
+  const andereSumme = frueher.sha && spaeter.sha && frueher.sha !== spaeter.sha
+  raus.bytes = andereSumme ? (Number(spaeter.bytes) || 0)
+    : Math.max(Number(frueher.bytes) || 0, Number(spaeter.bytes) || 0)
+  if (!spaeter.fehlt) delete raus.fehlt
+  return raus
+}
+
 async function schreibGeteilt(alle) {
   const sauber = {}
   for (const [url, e] of Object.entries(alle || {})) {
@@ -373,11 +410,18 @@ async function schreibGeteilt(alle) {
     // Heilen traegt bei vorhandenen Eintraegen keine nach, und seit stre-T-1117
     // gewinnt in `vorratsSumme` der groessere Wert. Eine geschrumpfte Datei
     // hielte den Stand sonst dauerhaft zu hoch.
+    //
+    // GRENZE (stre-T-1124, c): Eine Sitzung, die ihr Manifest vor einer
+    // Neuveroeffentlichung geladen hat, schreibt die aeltere Summe zurueck. Das
+    // Paar bleibt stimmig, weil Summe und Groesse aus einem Manifesteintrag
+    // stammen, und das naechste Schreiben mit frischem Manifest setzt die neue.
     const { sha: alt, ...rest } = e
     const sha = sitzungsSumme(url) || (/^[a-f0-9]{64}$/.test(String(alt || "")) ? String(alt) : "")
     const nachUpdate = groesseNachUpdate(url, e)
     if (nachUpdate !== null) rest.bytes = nachUpdate
-    sauber[kennungVon(url) || url] = sha ? { ...rest, sha } : rest
+    const k = kennungVon(url) || url
+    const neu = sha ? { ...rest, sha } : rest
+    sauber[k] = sauber[k] ? zusammenlegen(sauber[k], neu) : neu
   }
   // Wie `schreib`: die Rueckgabe sagt, ob der Vorrat jetzt in der Welt steht.
   // `geteiltAustragen` gibt nur frei, was danach auch ausgetragen ist (MO-164).
