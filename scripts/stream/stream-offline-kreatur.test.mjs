@@ -721,7 +721,20 @@ abschnitt("MO-194: nachgezogene Kreatur bei nicht speicherbarem Vorrat bleibt ue
     gleich("MO-194 Vorbedingung: Zusage gelingt, der Marder ist nach dem Nachziehen gehalten, steht aber nicht im Vorrat",
       JSON.stringify([zu?.ok, await gehalten("marder", "token"), geteilt()[MARDER] ?? null]), JSON.stringify([true, true, null]))
 
-    const w = await versuche(() => o.beimWeltstart({ berechtigt: true }))
+    // (k): erster Weltstart bei weiter gesperrtem Vorrat. Der Abgleich kann den
+    // Marder nicht eintragen; `verwaisteLoesen` darf ihm den Dauerstempel trotzdem
+    // nicht nehmen, sonst traegt ihn kein spaeterer Weltstart mehr nach (Kalt-Review MO-194).
+    const warnK = []
+    const altWarn = console.warn
+    console.warn = (...a) => warnK.push(a.map(String).join(" "))
+    sperre()
+    let wk
+    try { wk = await versuche(() => o.beimWeltstart({ berechtigt: true })) } finally { game.settings.set = altSet; console.warn = altWarn }
+    gleich("MO-194 (k) Weltstart bei gesperrtem Vorrat: der Marder behaelt den Dauerstempel, kein Eintrag, Warnzeile 'nicht eingetragen'",
+      JSON.stringify([await gehalten("marder", "token"), geteilt()[MARDER] ?? null, warnK.some((z) => z.includes("nicht eingetragen")), wk?.wurf ?? null]),
+      JSON.stringify([true, null, true, null]))
+
+    const w =await versuche(() => o.beimWeltstart({ berechtigt: true }))
     const nachher = geteilt()[MARDER] ?? null
     gleich("MO-194 (j) nach dem Weltstart behaelt der Marder den Dauerstempel und steht mit der Karte im Vorrat",
       JSON.stringify([await gehalten("marder", "token"), nachher?.karten ?? null, w?.wurf ?? null]), JSON.stringify([true, [ID6], null]))

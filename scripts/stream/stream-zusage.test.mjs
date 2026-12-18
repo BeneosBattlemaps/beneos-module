@@ -989,18 +989,21 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     try { return { wert: await fn(), zeilen } } finally { console.warn = altWarn }
   }
   const ZURUECK = "Zusage zurueckgenommen, Gemeinschaftsvorrat nicht speicherbar"
-  // Jede Karte im Verzeichnis fuehrt jede ihrer geteilten Dateien im Vorrat, und jede davon traegt den Dauerstempel.
+  // Jede Karte im Verzeichnis fuehrt jede ihrer geteilten Dateien im Vorrat, und
+  // jede davon traegt den Dauerstempel. Mit der Zahl der Karten, denn ueber ein
+  // leeres Verzeichnis ist die Aussage leer wahr (Kalt-Review MO-194).
   const invariante = async (geteiltUrls) => {
     const held = game.settings.get("beneos-module", HELD) || {}
     const vorrat = sitzung()
-    for (const id of Object.keys(held)) {
+    const ids = Object.keys(held)
+    for (const id of ids) {
       for (const u of geteiltUrls) {
         const k = u === NEU ? K_NEU : K_FREMD
-        if (!(vorrat[k]?.karten || []).includes(id)) return false
-        if (!(await offlineGehalten([u]))) return false
+        if (!(vorrat[k]?.karten || []).includes(id)) return [ids.length, false]
+        if (!(await offlineGehalten([u]))) return [ids.length, false]
       }
     }
-    return true
+    return [ids.length, true]
   }
   try {
     // Gegenwert: ohne Sperre.
@@ -1015,6 +1018,9 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     gleich("MO-194 Gegenwert: ohne Sperre ok, ein Eintrag, NEU und FREMD fuehren die Karte, DATEI gehalten, nur POST /",
       JSON.stringify([gut?.ok, eintraege(), sitzung()[K_NEU]?.karten, sitzung()[K_FREMD]?.karten, await offlineGehalten([DATEI]), gutTor]),
       JSON.stringify([true, 1, [MEINE], [ANDERE, MEINE], true, ["POST /"]]))
+    // Die Invariante auch dort, wo eine Karte zugesagt ist: Gegenstueck zu (e).
+    await versuche(() => verwaisteLoesen())
+    const invGut = await invariante([NEU, FREMD])
 
     // (a) bis (e): Vorrat gesperrt, Verzeichnis schreibbar.
     await leeren({ geteilt: fremdVorher() })
@@ -1036,8 +1042,8 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     offen()
     await versuche(() => verwaisteLoesen())
     game.settings.set = altSet
-    gleich("MO-194 (e) Invariante nach dem Weltstart-Abgleich: jede zugesagte Karte fuehrt ihre geteilten Dateien im Vorrat, gehalten",
-      await invariante([NEU, FREMD]), true)
+    gleich("MO-194 (e) Invariante nach dem Weltstart-Abgleich: jede zugesagte Karte fuehrt ihre geteilten Dateien im Vorrat, gehalten (gesperrt: keine Karte, ohne Sperre: eine)",
+      JSON.stringify([await invariante([NEU, FREMD]), invGut]), JSON.stringify([[0, true], [1, true]]))
 
     // (d2) zweiter Teil: das Loesen der anderen Karte gibt FREMD frei, weil die
     // zurueckgenommene Zusage keinen Vermerk hinterlassen hat.

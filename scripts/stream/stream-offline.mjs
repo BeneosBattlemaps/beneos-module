@@ -740,14 +740,39 @@ async function kreaturenNachziehenJetzt(scene) {
  * frisch lesen, aendern und schreiben, ohne `await` dazwischen. Geschrieben
  * wird nur bei einer Aenderung.
  *
- * @returns {Promise<{eingetragen: number, gespeichert: boolean}>}
+ * Die Szenen werden einmal je Abgleich gelesen, nicht je Karte wie in
+ * `kreaturenDerKarte`: sonst liefe der Weltstart bei dreissig Zusagen
+ * dreissigmal ueber alle Szenen (Kalt-Review MO-194). Die Regel ist dieselbe,
+ * erste Ebene, und jede Szene, die eine Datei der Karte zeigt, bringt ihre
+ * Kreaturen mit.
+ *
+ * LAESST SICH DER VORRAT NICHT SPEICHERN, gibt er die Eintraege als `deckung`
+ * zurueck. `beimWeltstart` reicht sie an `verwaisteLoesen` weiter, das den
+ * Kreaturen sonst gleich danach den Dauerstempel naehme. Danach saehe sie
+ * `gehalteneBytes` nicht mehr als gehalten, und kein spaeterer Weltstart truege
+ * sie nach (Kalt-Review MO-194, gemessen als Probe (k)).
+ *
+ * @returns {Promise<{eingetragen: number, gespeichert: boolean, deckung: object}>}
  */
 export async function kreaturenAbgleichen() {
+  const szenen = []
+  for (const szene of game.scenes ?? []) {
+    const kreaturen = [...kreaturAdressenVon(szene)]
+    if (!kreaturen.length) continue
+    const zeigt = new Set((streamAdressenVon(szene, { ersteStufe: true }) || []).map(a => kennungVon(a)).filter(Boolean))
+    szenen.push([zeigt, kreaturen])
+  }
   const vorher = liesGeteilt()
   const funde = []
   for (const e of alleKarten()) {
     const id = karteId(e.release, e.variant, e.karte)
-    for (const u of kreaturenDerKarte(e.urls)) {
+    const eigene = [...new Set((e.urls || []).map(u => kennungVon(u)).filter(Boolean))]
+    const adressen = new Set()
+    for (const [zeigt, kreaturen] of szenen) {
+      if (!eigene.some(k => zeigt.has(k))) continue
+      for (const u of kreaturen) adressen.add(u)
+    }
+    for (const u of adressen) {
       const v = vorher[u]
       if (v && (v.karten || []).includes(id) && v.bytes) continue
       const bytes = await gehalteneBytes(u)
@@ -762,8 +787,10 @@ export async function kreaturenAbgleichen() {
     if (!v.bytes && bytes) { v.bytes = bytes; geaendert = true }
     if (!(v.karten || []).includes(id)) { v.karten = [...(v.karten || []), id]; eingetragen++; geaendert = true }
   }
-  if (!geaendert) return { eingetragen: 0, gespeichert: true }
-  return { eingetragen, gespeichert: await schreibGeteilt(vorrat) }
+  if (!geaendert) return { eingetragen: 0, gespeichert: true, deckung: {} }
+  const gespeichert = await schreibGeteilt(vorrat)
+  const deckung = gespeichert ? {} : Object.fromEntries(funde.map(([u]) => [u, vorrat[u]]))
+  return { eingetragen, gespeichert, deckung }
 }
 
 /**
@@ -2456,7 +2483,7 @@ function zusagenStreng() {
  * Der Gemeinschaftsvorrat zaehlt als Deckung mit. Seine Dateien gehoeren keiner
  * einzelnen Karte, tragen aber zu Recht den Dauerstempel.
  */
-export async function verwaisteLoesen() {
+export async function verwaisteLoesen({ zusatzVorrat = {} } = {}) {
   const leer = { geprueft: 0, verwaist: 0, bytes: 0, geloest: 0 }
   let gedeckt, vorrat
   try {
@@ -2468,6 +2495,9 @@ export async function verwaisteLoesen() {
     // Mit der Pruefsumme des Eintrags, falls er eine traegt (stre-T-174).
     vorrat = liesGeteilt()
     for (const d of deckungDesVorrats(vorrat)) gedeckt.add(d)
+    // Eintraege, die `kreaturenAbgleichen` in diesem Weltstart nicht speichern
+    // konnte: sie decken wie gespeicherte (Kalt-Review MO-194).
+    for (const d of deckungDesVorrats(zusatzVorrat || {})) gedeckt.add(d)
   } catch (fehler) {
     // Im Zweifel nichts anfassen. Ein uebersehener Block kostet Platz, ein
     // faelschlich geloester Vorrat kostet den Kunden seine Offline-Karten.
@@ -2837,21 +2867,24 @@ export async function beimWeltstart({ berechtigt }) {
   // Der Abgleich steht VOR jedem Abbruch, und das ist der ganze Punkt: eine
   // leere Zusagenliste ist genau die Lage, in der verwaiste Dauerstempel
   // liegenbleiben. Stuende er weiter unten, faende er sie nie.
-  // Drei Abgleiche, und ihre Reihenfolge ist bindend.
+  // Vier Abgleiche, und ihre Reihenfolge ist bindend.
   //
-  // Davor die gehaltenen Kreaturen zugesagter Karten, die keinen Eintrag im
+  // Zuerst die gehaltenen Kreaturen zugesagter Karten, die keinen Eintrag im
   // Vorrat haben (MO-194). Danach liefe `verwaisteLoesen`, und das naehme
-  // ihnen den Dauerstempel.
+  // ihnen den Dauerstempel. Ist der Vorrat nicht speicherbar, decken sie dort
+  // ueber `deckung`.
   const kreaturen = await kreaturenAbgleichen()
-  if (kreaturen.eingetragen) {
-    console.log(`Beneos Stream | Offline-Vorrat: ${kreaturen.eingetragen} gehaltene Kreatur(en) nachgetragen`
-      + (kreaturen.gespeichert ? "" : ", nicht speicherbar"))
+  if (kreaturen.eingetragen && kreaturen.gespeichert) {
+    console.log(`Beneos Stream | Offline-Vorrat: ${kreaturen.eingetragen} gehaltene Kreatur(en) nachgetragen`)
+  } else if (kreaturen.eingetragen) {
+    console.warn(`Beneos Stream | Offline-Vorrat: ${kreaturen.eingetragen} gehaltene Kreatur(en) nicht eingetragen, `
+      + "Gemeinschaftsvorrat nicht speicherbar; sie bleiben gehalten, der naechste Weltstart versucht es wieder")
   }
   // Zuerst die toten Eintraege des Gemeinschaftsvorrats: sie gelten sonst als
   // Deckung, und der zweite Schritt rechnete mit einer falschen.
   const waisen = await geteilteWaisen()
   // Dann die gehaltenen Dateien ohne Zusage.
-  const verwaist = await verwaisteLoesen()
+  const verwaist = await verwaisteLoesen({ zusatzVorrat: kreaturen.deckung })
   // Zuletzt die Gegenrichtung, Eintrag ohne Datei. Er steht hinten, weil sein
   // Sicherheitsnetz darauf baut, dass der Speicher gerade angefasst wurde und
   // ein Ausfall deshalb bekannt ist. Siehe `geteilteLuecken`.
