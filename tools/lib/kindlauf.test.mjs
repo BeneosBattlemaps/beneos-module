@@ -523,8 +523,9 @@ try {
   p.gleich("runner: five messages explain a run", meldungen, 5)
   p.gleich("runner: two base run messages name grundGrenze", grundMeldungen, 2)
   p.gleich("runner: three sabotage run messages name laufGrenze", laufMeldungen, 3)
-  p.gleich("runner: no local limit table and no grenzeFuer left",
-    /const GRENZE_SATZ\b|grenzeFuer/.test(quelle), false)
+  // Ob eine lokale Grenzentabelle zurueckkehrt, prueft seit MO-203 R1 in
+  // tools/lib/quelltext.test.mjs, und zwar nur im Code: die Probe hier las den
+  // ganzen Text und schlug bei jedem Kommentar und jedem Sabotage-Anker an.
 
   // MO-196: Parallelitaet und Heapgrenze als Schalter. Die Grenze haengt am
   // NODE_OPTIONS des Kindes an, nie ueberschrieben: so erben sie die Enkel, und

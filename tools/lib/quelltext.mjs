@@ -5,7 +5,10 @@
  * Ein Kommentar, der den Namen erklaert, oder ein Sabotage-Anker, der ihn als
  * Zeichenkette traegt, ist kein Verweis. Der Zerleger stand bis MO-203 in
  * `tools/v15-globale-bench/bench.mjs` und zog von dort hierher; die Bench
- * importiert ihn. Proben: `tools/lib/quelltext.test.mjs`.
+ * importiert ihn. `laeuferReste` sucht damit im Sabotagenlaeufer nach der
+ * Grenzentabelle, die MO-099 entfernt hat; die Probe stand bis MO-203 in
+ * `tools/lib/kindlauf.test.mjs` und las dort den ganzen Text, Anker und
+ * Kommentare eingeschlossen. Proben: `tools/lib/quelltext.test.mjs`.
  */
 
 // ------------------------------------------- Teil 2: Code von Text trennen
@@ -85,4 +88,23 @@ export function nurCode(q) {
     i++
   }
   return aus.join("")
+}
+
+// ------------------------------------------- Teil 3: Reste im Sabotagenlaeufer
+// MO-099 hat die Grenzentabelle des Laeufers nach tools/lib/kindlauf.mjs
+// gezogen. Kehrt sie als Code zurueck (eine lokale Tabelle GRENZE_SATZ oder
+// ein Verweis auf grenzeFuer), haette die Nachtregression zwei Quellen fuer
+// dieselbe Grenze. Gesucht wird nur im Code: ein Sabotage-Anker oder ein
+// Kommentar, der den Namen nennt, ist kein Rest.
+const RESTE = [/\bgrenzeFuer\b/g, /\b(?:const|let|var)\s+GRENZE_SATZ\b/g]
+
+export function laeuferReste(text) {
+  const code = nurCode(text)
+  const reste = []
+  for (const muster of RESTE) {
+    for (const m of code.matchAll(muster)) {
+      reste.push({ zeile: code.slice(0, m.index).split("\n").length, wort: m[0].replace(/\s+/g, " ") })
+    }
+  }
+  return reste.sort((a, b) => a.zeile - b.zeile)
 }

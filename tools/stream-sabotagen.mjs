@@ -319,6 +319,8 @@ const SATZ_AUSSERHALB = {
   spaeterschluessel: "scripts/stream/stream-spaeter-schluessel.test.mjs",
   // Zwei Pruefsaetze in einem Lauf, Fenster und Platte (MO-177).
   "update-fenster": "tools/update-fenster-satz.mjs",
+  // Zerleger und Laeuferprobe R1, ohne Kindprozess (MO-203).
+  quelltext: "tools/lib/quelltext.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -4173,6 +4175,26 @@ const SABOTAGEN = [
   { satz: "update-fenster", ziel: ["W12 serverOffline waehrend des Wartens: false unter 3,5 s"], ersetze: [[AW, "    if (istOffline()) return false\n    if (performance.now()", "    if (performance.now()"]] }, // MO-177 Offline im Warten nicht beachtet
   { satz: "update-fenster", ziel: ["W4 langsamer Login, Uhr springt 16 s: ein Fenster mit Konto", "W4 langsamer Login, Uhr echt: ein Fenster mit Konto", "W8 Blockade 1 s, danach angemeldet, Uhr springt 15 s: ein Fenster", "W8 Blockade 1 s, danach angemeldet, Uhr echt: ein Fenster"], ersetze: [[WN, "loggedIn = (await game.beneos?.cloud?.warteAufAnmeldung?.({", "loggedIn = (game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Fenster fragt nur einmal isLoggedIn
   { satz: "update-fenster", ziel: ["Z1 langsamer Login, Uhr springt 20 s: genau eine Laenderanfrage und ein Dialog", "Z1 langsamer Login, Uhr echt: genau eine Laenderanfrage und ein Dialog"], ersetze: [[CP, "const angemeldet = await game.beneos?.cloud?.warteAufAnmeldung?.({", "const angemeldet = game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Laenderdialog fragt nur einmal isLoggedIn
+  // MO-203 Satz quelltext: nurCode und laeuferReste in tools/lib/quelltext.mjs. R1 liest
+  // diesen Laeufer; die Anker unten tragen grenzeFuer und GRENZE_SATZ als Zeichenkette, und
+  // dass R1 dabei gruen bleibt, ist die gruene Seite. Der Anker von Q-a und Q-b steht
+  // fuenfmal hier: einmal Code (vor dieser Liste), je zweimal in Q-a und Q-b.
+  { satz: "quelltext", ziel: ["R1 keine lokale Grenzentabelle und kein grenzeFuer im Laeufer"], ersetze: [[BANK_SELBST, "const SATZDATEI = (satz) =>", "grenzeFuer;\nconst SATZDATEI = (satz) =>", 5, 1]] }, // MO-203 Q-a ein echter Verweis kehrt zurueck
+  { satz: "quelltext", ziel: ["R1 keine lokale Grenzentabelle und kein grenzeFuer im Laeufer"], ersetze: [[BANK_SELBST, "const SATZDATEI = (satz) =>", "const GRENZE_SATZ = {};\nconst SATZDATEI = (satz) =>", 5, 1]] }, // MO-203 Q-b eine lokale Tabelle kehrt zurueck
+  { satz: "quelltext", ziel: ["Z1 Zeilenkommentar"], ersetze: [["tools/lib/quelltext.mjs", "if (c === \"/\" && n === \"/\")", "if (false)"]] }, // MO-203 Q-c Zeilenkommentar gilt als Code
+  { satz: "quelltext", ziel: ["Z2 Blockkommentar"], ersetze: [["tools/lib/quelltext.mjs", "if (c === \"/\" && n === \"*\")", "if (false)"]] }, // MO-203 Q-c2 Blockkommentar gilt als Code
+  { satz: "quelltext", ziel: ["Z3 Zeichenkette in doppelten Anfuehrungszeichen", "Z4 Zeichenkette in einfachen Anfuehrungszeichen", "Z5 Zeichenkette mit maskiertem Anfuehrungszeichen", "R1 keine lokale Grenzentabelle und kein grenzeFuer im Laeufer"], ersetze: [["tools/lib/quelltext.mjs", "if (c === '\"' || c === \"'\")", "if (false)"]] }, // MO-203 Q-d Zeichenketten gelten als Code, die Anker hier melden sich
+  { satz: "quelltext", ziel: ["Z10 Aufruf in einer Einsetzung"], ersetze: [["tools/lib/quelltext.mjs", "const innen = nurCode(q.slice(start, j))", "const innen = \" \".repeat(j - start)"]] }, // MO-203 Q-e Einsetzung wird wie Template-Text geleert
+  { satz: "quelltext", ziel: ["Z6 Template-Text"], ersetze: [["tools/lib/quelltext.mjs", "        aus[i] = q[i] === \"\\n\" ? \"\\n\" : \" \"\n        i++", "        aus[i] = q[i]\n        i++"]] }, // MO-203 Q-e2 Template-Text bleibt stehen
+  { satz: "quelltext", ziel: ["Z7 Regex-Literal", "Z8 Regex nach return"], ersetze: [["tools/lib/quelltext.mjs", "if (c === \"/\" && (nachWort ||", "if (false && (nachWort ||"]] }, // MO-203 Q-f keine Regex-Erkennung
+  { satz: "quelltext", ziel: ["Z11 Division, kein Regex"], ersetze: [["tools/lib/quelltext.mjs", "if (c === \"/\" && (nachWort ||", "if (c === \"/\" && (true ||"]] }, // MO-203 Q-f2 jeder Schraegstrich beginnt einen Regex
+  { satz: "quelltext", ziel: ["Z9 Bezeichner im Code", "Z12 Code nach einer Zeichenkette in derselben Zeile"], ersetze: [["tools/lib/quelltext.mjs", "    aus[i] = c\n", "    aus[i] = \" \"\n"]] }, // MO-203 Q-l auch Code wird geleert
+  { satz: "quelltext", ziel: ["Q7 Regex mit Anfuehrungszeichen direkt nach einem Kommentar"], ersetze: [["tools/lib/quelltext.mjs", "leer(e < 0 ? q.length : e); continue }", "leer(e < 0 ? q.length : e); zuletzt = \"x\"; continue }"]] }, // MO-203 Q-k B10 zurueck, nach einem Kommentar gilt wieder ein Wert
+  { satz: "quelltext", ziel: ["N1 Laenge und Zeilenzahl des Laeufers bleiben"], ersetze: [["tools/lib/quelltext.mjs", "{ aus[i] = q[i] === \"\\n\" ? \"\\n\" : \" \"; i++ }", "{ aus[i] = \" \"; i++ }"]] }, // MO-203 Q-h leer() schluckt Zeilenenden
+  { satz: "quelltext", ziel: ["Q2a Import", "Q2b Uebergabe ohne Aufruf"], ersetze: [["tools/lib/quelltext.mjs", "/\\bgrenzeFuer\\b/g", "/\\bgrenzeFuer\\(/g"]] }, // MO-203 Q-g nur noch der Aufruf zaehlt
+  { satz: "quelltext", ziel: ["Q1 Aufruf"], ersetze: [["tools/lib/quelltext.mjs", "/\\bgrenzeFuer\\b/g, ", ""]] }, // MO-203 Q-g2 das grenzeFuer-Muster fehlt
+  { satz: "quelltext", ziel: ["Q3b lokale Tabelle mit let"], ersetze: [["tools/lib/quelltext.mjs", "(?:const|let|var)", "(?:const)"]] }, // MO-203 Q-i nur const zaehlt
+  { satz: "quelltext", ziel: ["Q3a lokale Tabelle mit const"], ersetze: [["tools/lib/quelltext.mjs", ", /\\b(?:const|let|var)\\s+GRENZE_SATZ\\b/g", ""]] }, // MO-203 Q-i2 das GRENZE_SATZ-Muster fehlt
 ];
 
 /*
@@ -4730,7 +4752,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster", "quelltext"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

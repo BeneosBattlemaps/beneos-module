@@ -4057,6 +4057,7 @@
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
     "tools/lib/programmierordner.mjs",
+    "tools/lib/quelltext.mjs",
     "tools/paket-grenze-bench/bench.mjs",
     "tools/pruefe-beta-zip.mjs",
     "tools/regression-planen.ps1",
