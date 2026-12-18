@@ -23,8 +23,10 @@ export function nurCode(q) {
   while (i < q.length) {
     const c = q[i]
     const n = q[i + 1]
-    if (c === "/" && n === "/") { const e = q.indexOf("\n", i); leer(e < 0 ? q.length : e); zuletzt = "x"; continue }
-    if (c === "/" && n === "*") { const e = q.indexOf("*/", i + 2); leer(e < 0 ? q.length : e + 2); zuletzt = "x"; continue }
+    // Ein Kommentar ist kein Wert: `zuletzt` bleibt, was vor ihm stand, sonst
+    // gilt ein Regex am Anfang der naechsten Zeile als Division (B10, MO-203).
+    if (c === "/" && n === "/") { const e = q.indexOf("\n", i); leer(e < 0 ? q.length : e); continue }
+    if (c === "/" && n === "*") { const e = q.indexOf("*/", i + 2); leer(e < 0 ? q.length : e + 2); continue }
     if (c === '"' || c === "'") {
       let j = i + 1
       while (j < q.length && q[j] !== c) { if (q[j] === "\\") j++; j++ }

@@ -34,6 +34,11 @@ p.gleich("Z9 Bezeichner im Code", imCode("const a = grenzeFuer\n", "grenzeFuer")
 p.gleich("Z10 Aufruf in einer Einsetzung", imCode("const a = `Wert ${grenzeFuer(x)}`\n", "grenzeFuer"), true)
 p.gleich("Z11 Division, kein Regex", imCode("const a = b / grenzeFuer(c) / d\n", "grenzeFuer"), true)
 p.gleich("Z12 Code nach einer Zeichenkette in derselben Zeile", imCode('const a = "x"; grenzeFuer(y)\n', "grenzeFuer"), true)
+// B10: ein Kommentar sagt nichts darueber, ob danach ein Regex oder eine
+// Division folgt. Galt er als Ausdruck, las der Zerleger /'/ als Division,
+// das ' als Beginn einer Zeichenkette, und der Aufruf danach verschwand.
+p.gleich("Q7 Regex mit Anfuehrungszeichen direkt nach einem Kommentar",
+  imCode("// k\n/'/.test(x); grenzeFuer(y); const z = 'a'\nfoo()\n", "grenzeFuer"), true)
 
 p.abschnitt("Laenge und Zeilen")
 const laeufer = readFileSync(join(HIER, "..", "stream-sabotagen.mjs"), "utf8")
