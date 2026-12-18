@@ -244,8 +244,9 @@
  * --parallel: Kopien zugleich, 1 bis 32, Vorgabe 4; nicht mit --alle-saetze.
  * --heapgrenze: --max-old-space-size jedes Satzlaufs und seiner Enkel, 64 bis
  * 1048576, Vorgabe keine; angehaengt an NODE_OPTIONS, nie ersetzt (MO-196).
- * Enkel, deren Eltern NODE_OPTIONS selbst neu setzen (etwa lesemenge.messen
- * und lesemenge.test), erben die Grenze nicht.
+ * Seit MO-199 behalten lesemenge.messen und die Helfer in lesemenge.test ein
+ * aeusseres NODE_OPTIONS; nur ein Enkel mit eigener Heapgrenze behaelt seine
+ * (lesespur.mjs, spurAnhang).
  * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
@@ -393,6 +394,7 @@ const WACHEN_TEST = "tools/haken/wachen.test.mjs";
 const REGRESSION = "tools/regression.mjs";
 const LESEMENGE = "tools/haken/lesemenge.mjs";
 const LESESPUR = "tools/haken/lesespur.mjs";
+const LESEMENGE_TEST = "tools/haken/lesemenge.test.mjs";
 const PAKET_BENCH = "tools/paket-grenze-bench/bench.mjs";
 const COMMITMSG = "tools/haken/commit-msg";
 const HINWEIS = "scripts/stream/stream-hinweis.mjs";
@@ -3192,6 +3194,20 @@ const SABOTAGEN = [
   // L154, L155 (K1 MO-136): die Ziele der gestrichenen L5.
   { satz: "lesemenge", ziel: ["x hat die gemessene Lesemenge daten/a.txt und lokal.txt", "die bisher unverfolgte lokal.txt vorgemerkt: x laeuft und der Haken ist gruen"], ersetze: [[LESEMENGE, "    if (rel === \".\" || rel === \".git\" || rel.startsWith(\".git/\")) return\n    menge.add(rel)", "    if (rel === \".\" || rel === \".git\" || rel.startsWith(\".git/\")) return\n    if (verfolgt && !verfolgt.has(rel)) return\n    menge.add(rel)"]] }, // L154 Lesemenge ohne unverfolgte Pfade: die Abwesenheitsprobe fehlt
   { satz: "lesemenge", ziel: ["lokal.txt fehlt beim Nachmessen: x lief, kein Wachstum, der Haken ist gruen"], ersetze: [[LESEMENGE, "    const neuPfade = (neu.lesemenge ?? []).filter((p) => !decktLesen(alt.lesemenge ?? [], p, verfolgt))", "    const neuPfade = (neu.lesemenge ?? []).filter((p) => !decktLesen((alt.lesemenge ?? []).filter((q) => !verfolgt || verfolgt.has(q)), p, verfolgt))"]] }, // L155 eine eingetragene Abwesenheitsprobe deckt nicht mehr
+  // MO-199: NODE_OPTIONS von aussen bleibt in messen(), karteSchreiben() und spurMit(); mitSpur() laesst eine eigene Grenze des Kindes stehen.
+  { satz: "lesemenge", ziel: ["MO-199 messen: die aeussere Heapgrenze kommt in Kind und Enkel an (F1)", "MO-199 messen: ein Preload aus umgebung bleibt in Kind und Enkel (F2)", "MO-199 mitSpur: ein Enkel mit eigener env ohne Grenze bekommt die aeussere (F9)"], ersetze: [[LESEMENGE, "NODE_OPTIONS: mitEigenerSpur(basis.NODE_OPTIONS, pathToFileURL(spur).href)", "NODE_OPTIONS: `--import=\"${pathToFileURL(spur).href}\"`"]] }, // MO-199 S1 messen ueberschreibt wieder
+  { satz: "lesemenge", ziel: ["MO-199 mitEigenerSpur: eine Spur in Anfuehrungszeichen wird ersetzt", "MO-199 mitEigenerSpur: eine Spur ohne Anfuehrungszeichen wird ersetzt", "MO-199 mitEigenerSpur: die Leerzeichenform --import <wert> wird ersetzt", "MO-199 mitEigenerSpur: zwei vorhandene Spuren ergeben eine", "MO-199 mitEigenerSpur: ein Pfad mit Leerzeichen in Anfuehrungszeichen wird ersetzt", "MO-199 messen: eine fremde Spur wird ersetzt, die eigene zeichnet auf (F3)"], ersetze: [[LESEMENGE, ".replace(/(^|\\s)--import(?:=|\\s+)(", ".replace(/(?!)(^|\\s)--import(?:=|\\s+)("]] }, // MO-199 S2 anhaengen, ohne die vorhandene Spur zu entfernen
+  { satz: "lesemenge", ziel: ["MO-199 mitEigenerSpur: data-Preload und fremdes --import bleiben", "MO-199 messen: ein Preload aus umgebung bleibt in Kind und Enkel (F2)"], ersetze: [[LESEMENGE, "(\"[^\"]*lesespur\\.mjs\"|[^\\s\"]*lesespur\\.mjs)", "(\"[^\"]*\"|[^\\s\"]*)"]] }, // MO-199 S3 das Entfernen nimmt jedes --import
+  { satz: "lesemenge", ziel: ["MO-199 messen: ein Preload aus umgebung bleibt in Kind und Enkel (F2)"], ersetze: [[LESEMENGE, "NODE_OPTIONS: mitEigenerSpur(basis.NODE_OPTIONS, pathToFileURL(spur).href)", "NODE_OPTIONS: mitEigenerSpur(ohneGit().NODE_OPTIONS, pathToFileURL(spur).href)"]] }, // MO-199 S4 messen uebergeht umgebung.NODE_OPTIONS
+  { satz: "lesemenge", ziel: ["[Struktur] MO-199 spurMit setzt die Kopie der Spur mit mitEigenerSpur(e.NODE_OPTIONS, ...)"], ersetze: [[LESEMENGE_TEST, "NODE_OPTIONS: mitEigenerSpur(e.NODE_OPTIONS, pathToFileURL(datei).href)", "NODE_OPTIONS: `--import=\"${pathToFileURL(datei).href}\"`"]] }, // MO-199 S5 spurMit bleibt ueberschreibend
+  { satz: "lesemenge", ziel: ["MO-199 mitEigenerSpur: die eigene Spur steht hinten, --a --b bleiben davor (F7)"], ersetze: [[LESEMENGE, "  return `${rest} --import=\"${spurUrl}\"`.trim()", "  return `--import=\"${spurUrl}\" ${rest}`.trim()"]] }, // MO-199 S6 eigene Spur vorn statt hinten
+  { satz: "lesemenge", ziel: ["MO-199 karteSchreiben: die Heapgrenze aus basis kommt im gemessenen Satz an (P-K)"], ersetze: [[LESEMENGE_TEST, "mitEigenerSpur(basis.NODE_OPTIONS, pathToFileURL(path.join(r, ", "mitEigenerSpur(undefined, pathToFileURL(path.join(r, "]] }, // MO-199 S7 karteSchreiben uebergibt undefined
+  { satz: "lesemenge", ziel: ["MO-199 mitSpur: ein Enkel mit eigener Grenze 256 behaelt seine (F8)"], ersetze: [[LESESPUR, "${spurAnhang(e.NODE_OPTIONS, SPUR_OPTION)}", "${SPUR_OPTION}"]] }, // MO-199 S8 mitSpur haengt SPUR_OPTION unveraendert an
+  { satz: "lesemenge", ziel: ["MO-199 spurAnhang: ohne eigene Grenze byte-gleich (Kind mit Preload)", "MO-199 spurAnhang: ohne eigene Grenze byte-gleich (Kind ohne NODE_OPTIONS)", "MO-199 mitSpur: ein Enkel mit eigener env ohne Grenze bekommt die aeussere (F9)"], ersetze: [[LESESPUR, "  return eigeneGrenze ? ", "  return true ? "]] }, // MO-199 S9 mitSpur entfernt die aeussere Grenze immer
+  { satz: "lesemenge", ziel: ["MO-199 karteSchreiben: Gegenwert ohne Grenze liest x daten/c.txt nicht (P-K)"], ersetze: [[LESEMENGE_TEST, "heap_size_limit < 1792 * 1048576) readFileSync", "heap_size_limit > 0) readFileSync"]] }, // MO-199 S10 x liest c.txt auch ohne Grenze
+  { satz: "lesemenge", ziel: ["MO-199 mitEigenerSpur: leer ergibt nur die eigene Spur", "MO-199 mitEigenerSpur: undefined ergibt nur die eigene Spur", "MO-199 messen: ohne NODE_OPTIONS genau die eigene Spur wie bisher (F4)"], ersetze: [[LESEMENGE, "  return `${rest} --import=\"${spurUrl}\"`.trim()", "  return `${rest} --import=\"${spurUrl}\"`"]] }, // MO-199 S11 fuehrendes Leerzeichen ohne aeusseres NODE_OPTIONS
+  { satz: "lesemenge", ziel: ["MO-199 spurAnhang: eigene Grenze im Kind, die aeussere faellt weg", "MO-199 spurAnhang: Unterstrich und Leerzeichen werden erkannt", "MO-199 spurAnhang: ein Preload bleibt bei eigener Grenze", "MO-199 mitSpur: ein Enkel mit eigener Grenze 256 behaelt seine (F8)"], ersetze: [[LESESPUR, "  return eigeneGrenze ? ", "  return false ? "]] }, // MO-199 S12 die eigene Grenze wird nie erkannt
+  { satz: "lesemenge", ziel: ["MO-199 spurAnhang: Leerraum in einem Wert in Anfuehrungszeichen bleibt"], ersetze: [[LESESPUR, ".replace(HEAP_GRENZE, \"\").trim()", ".replace(HEAP_GRENZE, \" \").replace(/\\s+/g, \" \").trim()"]] }, // MO-199 S13 Leerraum wird ueber Werte hinweg zusammengezogen (Kalt-Review W4)
   // ---------------------------------------------------------------- hinweis
   // stre-T-165/T-166: Meldestelle, Kartenschild, Anschlussstellen und Sprachen.
   { satz: "hinweis", ziel: ["zweite Abweisung derselben Sitzung: keine weitere","zweimal offline: keine weitere"], ersetze: [[HINWEIS, "  if (gemeldet.has(grund)) return false\n", "\n"]] },
@@ -4630,8 +4646,8 @@ try {
 // Vorgabe keine), MO-196. Beide werden hier geprueft, bevor eine Kopie
 // entsteht; ohne Wert sind sie "" und scheitern wie jeder schlechte Wert.
 // Die Heapgrenze haengt kindlauf an das NODE_OPTIONS jedes Satzlaufs an, so
-// erreicht sie auch die Enkel, ausser wo ein Elternteil NODE_OPTIONS selbst
-// neu setzt (lesemenge.messen, lesemenge.test). `--alle-saetze` faehrt die Saetze nacheinander
+// erreicht sie auch die Enkel, ausser einen Enkel mit eigener Heapgrenze
+// (MO-199). `--alle-saetze` faehrt die Saetze nacheinander
 // und kennt kein `--parallel`.
 const schalter = (name) => (process.argv.includes(name) ? (arg(name) ?? "") : null);
 let parallel;

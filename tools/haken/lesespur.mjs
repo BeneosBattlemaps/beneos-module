@@ -53,6 +53,24 @@ import workerThreads from "node:worker_threads"
 
 const AUS = process.env.LESESPUR_AUS
 
+// Nimmt den fuehrenden Leerraum mit; sonst bliebe nichts zusammenzuziehen,
+// und Leerraum innerhalb eines Werts in Anfuehrungszeichen bleibt unberuehrt.
+const HEAP_GRENZE = /(^|\s+)--max[-_]old[-_]space[-_]size(?:=|\s+)\S+/g
+/**
+ * Was ein Kind ohne Spur an sein NODE_OPTIONS angehaengt bekommt (MO-199).
+ * `spurOption` ist das NODE_OPTIONS des gemessenen Satzes, samt Heapgrenze,
+ * Deckel und Preload von aussen. Setzt das Kind selbst eine Heapgrenze,
+ * gewinnt seine: sie ist die genauere Absicht, oft ein Test, der eine kleine
+ * Grenze erzwingt. Die aeussere entfaellt dann. Ohne eigene Grenze ist der
+ * Anhang byte-gleich `spurOption`, und die aeussere gilt (E1 aus MO-196).
+ * Erkannt werden Bindestrich und Unterstrich, `=` und Leerzeichen; der Test
+ * auf die eigene Grenze ist nicht global, damit kein lastIndex stehen bleibt.
+ */
+export function spurAnhang(kindOptionen, spurOption) {
+  const eigeneGrenze = /(^|\s)--max[-_]old[-_]space[-_]size(?:=|\s)/.test(String(kindOptionen ?? ""))
+  return eigeneGrenze ? String(spurOption ?? "").replace(HEAP_GRENZE, "").trim() : String(spurOption ?? "")
+}
+
 if (AUS) {
   const anhaengen = fs.appendFileSync.bind(fs)
   const gesehen = new Set()
@@ -130,7 +148,7 @@ if (AUS) {
   const SPUR_OPTION = process.env.NODE_OPTIONS ?? ""
   const mitSpur = (env) => {
     const e = { ...(env ?? process.env) }
-    if (!String(e.NODE_OPTIONS ?? "").includes("lesespur.mjs")) e.NODE_OPTIONS = `${e.NODE_OPTIONS ?? ""} ${SPUR_OPTION}`.trim()
+    if (!String(e.NODE_OPTIONS ?? "").includes("lesespur.mjs")) e.NODE_OPTIONS = `${e.NODE_OPTIONS ?? ""} ${spurAnhang(e.NODE_OPTIONS, SPUR_OPTION)}`.trim()
     // Setzt der Satz selbst eine Spurdatei, misst er selbst (lesemenge.mjs,
     // lesemenge.test). Die eigene Datei gilt dann; sonst schriebe sein Kind in
     // die Spur des Hakens, und seine eigene Messung bliebe leer.
