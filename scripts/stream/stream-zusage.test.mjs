@@ -1007,7 +1007,7 @@ abschnitt("Neue Pruefsumme, neue Groesse: schreibGeteilt nach einem Update (stre
   })
   // W1 aus dem Kalt-Review: der Leser rechnet schon vor dem naechsten Schreiben
   // mit der neuen Groesse, sonst spraenge der Stand spaeter ohne Datenaenderung.
-  gleich("T-1122 W1: der Stand nennt die neue Groesse schon vor dem Schreiben", JSON.stringify(geteilterStand()), JSON.stringify({ dateien: 6, bytes: 37 }))
+  gleich("T-1122 W1: der Stand nennt die neue Groesse schon vor dem Schreiben", JSON.stringify(geteilterStand()), JSON.stringify({ dateien: 6, bytes: 25 }))
   await versuche(() => karteLoesen("beneos_bm_0211", "4k", "k1"))
   const v = game.settings.get("beneos-module", "beneos-stream-offline-shared") || {}
   const e = (rel, name) => JSON.stringify({ sha: v[kennung(rel, name)]?.sha, bytes: v[kennung(rel, name)]?.bytes })
@@ -1016,15 +1016,17 @@ abschnitt("Neue Pruefsumme, neue Groesse: schreibGeteilt nach einem Update (stre
     e("beneos_bm_0212", "t1122-eins.webp"), JSON.stringify({ sha: R1NEU, bytes: 4 }))
   gleich("T-1122 R2: neue Summe ohne bekannte Groesse, die alte Groesse faellt auf 0",
     e("beneos_bm_0213", "t1122-zwei.webp"), JSON.stringify({ sha: R2NEU, bytes: 0 }))
-  gleich("T-1122 G1 Gegenwert: gleiche Summe, die Groesse bleibt",
-    e("beneos_bm_0214", "t1122-drei.webp"), JSON.stringify({ sha: G1, bytes: 10 }))
+  // G1 und G3 seit stre-T-1124 umgekehrt: kennt die Sitzung Summe und Groesse,
+  // gilt die Groesse auch bei gleicher Summe und bei einem Eintrag ohne Summe.
+  gleich("T-1124 G1: gleiche Summe, die Groesse der Sitzung gilt",
+    e("beneos_bm_0214", "t1122-drei.webp"), JSON.stringify({ sha: G1, bytes: 4 }))
   gleich("T-1122 G2 Gegenwert: ohne Sitzung bleiben Summe und Groesse",
     e("beneos_bm_0215", "t1122-vier.webp"), JSON.stringify({ sha: G2ALT, bytes: 10 }))
-  gleich("T-1122 G3 Gegenwert: Eintrag ohne Summe bekommt sie, die Groesse bleibt",
-    e("beneos_bm_0216", "t1122-fuenf.webp"), JSON.stringify({ sha: G3NEU, bytes: 10 }))
+  gleich("T-1124 G3: Eintrag ohne Summe bekommt Summe und Groesse der Sitzung",
+    e("beneos_bm_0216", "t1122-fuenf.webp"), JSON.stringify({ sha: G3NEU, bytes: 4 }))
   gleich("T-1122 R3: Alteintrag in Adressform bekommt die Groesse ueber die Kennung",
     e("beneos_bm_0213", "t1122-alt.webp"), JSON.stringify({ sha: R3NEU, bytes: 3 }))
-  gleich("T-1122 R1 Stand: die alte Groesse zaehlt nicht mehr", JSON.stringify(geteilterStand()), JSON.stringify({ dateien: 6, bytes: 37 }))
+  gleich("T-1122 R1 Stand: die alte Groesse zaehlt nicht mehr", JSON.stringify(geteilterStand()), JSON.stringify({ dateien: 6, bytes: 25 }))
 
   // F1: das Verzeichnis. Eine neue Summe ohne Groesse loescht die alte, denn
   // die gehoerte zu einer anderen Datei.
@@ -1056,6 +1058,77 @@ abschnitt("Neue Pruefsumme, neue Groesse: schreibGeteilt nach einem Update (stre
   gleich("T-1122 M1: loadStreamManifest meldet die Bytes des Eintrags", groesse(assetUrl("beneos_bm_0211", "4k", MKEY)), 7)
 
   netz((a) => a.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+  ablage.clear()
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+}
+
+abschnitt("Groesse der Sitzung und Zusammenlegen gleicher Kennungen (stre-T-1124)")
+{
+  // schreibGeteilt laeuft wie in stre-T-1122 ueber das Loesen einer Karte ohne
+  // geteilten Eintrag (0228); die Eintraege 0225 bis 0227 werden neu geschrieben.
+  const f = await import("./stream-fetch.mjs")
+  const kennung = (rel, name) => `${rel}|4k|map_assets/${name}`
+  const adresse = (rel, name) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/map_assets/${name}`
+  const alteAdresse = (rel, name) => `${BASIS}/a/k-alt-0010/${rel}/4k/map_assets/${name}`
+  netz((a) => a.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+
+  // S1 und S2: die Sitzung kennt nur die Summe (Manifest ohne bytes). Die
+  // Sicherung aus stre-T-1122 laesst die Bytes stehen, wenn keine Aenderung
+  // belegt ist: Eintrag ohne Summe (S1) und gleiche Summe (S2).
+  const S1 = "a1".repeat(32), S2 = "b2".repeat(32)
+  f.merkePruefsummen([
+    [adresse("beneos_bm_0225", "t1124-eins.webp"), S1],
+    [adresse("beneos_bm_0226", "t1124-zwei.webp"), S2],
+  ])
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {
+    "beneos_bm_0228|4k|k1": { release: "beneos_bm_0228", variant: "4k", karte: "k1", name: "t1124",
+      urls: [`${BASIS}/a/${SCHLUESSEL}/beneos_bm_0228/4k/k1.webp`], bytes: 10 },
+  })
+  // B1 bis B3: je ein Alteintrag in Adressform (Streamschluessel seiner Zeit)
+  // VOR dem Eintrag derselben Datei unter der Kennung. Beide bilden dieselbe
+  // Kennung; ohne Zusammenlegen gewinnt der spaetere.
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", {
+    [kennung("beneos_bm_0225", "t1124-eins.webp")]: { bytes: 10, karten: ["beneos_bm_0225|4k|k1"] },
+    [kennung("beneos_bm_0226", "t1124-zwei.webp")]: { bytes: 10, karten: ["beneos_bm_0226|4k|k1"], sha: S2 },
+    [alteAdresse("beneos_bm_0227", "t1124-b1.webp")]: { bytes: 7, karten: ["beneos_bm_0227|4k|kc"] },
+    [kennung("beneos_bm_0227", "t1124-b1.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|ka"] },
+    [alteAdresse("beneos_bm_0227", "t1124-b2.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|kc"], fehlt: true },
+    [kennung("beneos_bm_0227", "t1124-b2.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|ka"] },
+    [alteAdresse("beneos_bm_0227", "t1124-b3.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|kc"], fehlt: true },
+    [kennung("beneos_bm_0227", "t1124-b3.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|ka"], fehlt: true },
+    // B4 bis B6 aus dem Kalt-Review (W1 bis W3): der spaetere Eintrag gilt fuer
+    // Vermerk und Summe, die Bytes gehoeren bei zwei Summen zu der, die bleibt.
+    [alteAdresse("beneos_bm_0227", "t1124-b4.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|kc"] },
+    [kennung("beneos_bm_0227", "t1124-b4.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|ka"], fehlt: true },
+    [alteAdresse("beneos_bm_0227", "t1124-b5.webp")]: { bytes: 10, karten: ["beneos_bm_0227|4k|kc"], sha: "c5".repeat(32) },
+    [kennung("beneos_bm_0227", "t1124-b5.webp")]: { bytes: 4, karten: ["beneos_bm_0227|4k|ka"], sha: "d5".repeat(32) },
+    [alteAdresse("beneos_bm_0227", "t1124-b6.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|kc"], sha: "e6".repeat(32) },
+    [kennung("beneos_bm_0227", "t1124-b6.webp")]: { bytes: 5, karten: ["beneos_bm_0227|4k|ka"] },
+  })
+  await versuche(() => karteLoesen("beneos_bm_0228", "4k", "k1"))
+  const v = game.settings.get("beneos-module", "beneos-stream-offline-shared") || {}
+  const e = (rel, name) => JSON.stringify({ sha: v[kennung(rel, name)]?.sha, bytes: v[kennung(rel, name)]?.bytes })
+
+  gleich("T-1124 S1: Eintrag ohne Summe, Sitzung ohne Groesse, die Bytes bleiben",
+    e("beneos_bm_0225", "t1124-eins.webp"), JSON.stringify({ sha: S1, bytes: 10 }))
+  gleich("T-1124 S2: gleiche Summe, Sitzung ohne Groesse, die Bytes bleiben",
+    e("beneos_bm_0226", "t1124-zwei.webp"), JSON.stringify({ sha: S2, bytes: 10 }))
+  const b1 = v[kennung("beneos_bm_0227", "t1124-b1.webp")]
+  gleich("T-1124 B1: gleiche Kennung, die Karten beider Eintraege bleiben",
+    JSON.stringify([...(b1?.karten || [])].sort()), JSON.stringify(["beneos_bm_0227|4k|ka", "beneos_bm_0227|4k|kc"]))
+  gleich("T-1124 B1: gleiche Kennung, die groessere Groesse bleibt", b1?.bytes, 7)
+  gleich("T-1124 B2: fehlt nur im Alteintrag, der Vermerk faellt",
+    v[kennung("beneos_bm_0227", "t1124-b2.webp")]?.fehlt === true, false)
+  gleich("T-1124 B3: fehlt in beiden, der Vermerk bleibt",
+    v[kennung("beneos_bm_0227", "t1124-b3.webp")]?.fehlt === true, true)
+  gleich("T-1124 B4: fehlt nur im spaeteren Eintrag, der Vermerk bleibt",
+    v[kennung("beneos_bm_0227", "t1124-b4.webp")]?.fehlt === true, true)
+  gleich("T-1124 B5: zwei verschiedene Summen, die Bytes gehoeren zur bleibenden",
+    e("beneos_bm_0227", "t1124-b5.webp"), JSON.stringify({ sha: "d5".repeat(32), bytes: 4 }))
+  gleich("T-1124 B6: der spaetere Eintrag ohne Summe, die fruehere bleibt",
+    e("beneos_bm_0227", "t1124-b6.webp"), JSON.stringify({ sha: "e6".repeat(32), bytes: 5 }))
+
   ablage.clear()
   await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
   await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
