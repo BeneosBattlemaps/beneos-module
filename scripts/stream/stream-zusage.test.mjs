@@ -872,6 +872,101 @@ abschnitt("Zwei Welten im selben Browser: eine Welt loest nicht den Vorrat der a
   await game.settings.set("beneos-module", "beneos-stream-offline-seen", {})
 }
 
+abschnitt("Neue Pruefsumme, neue Groesse: schreibGeteilt nach einem Update (stre-T-1122)")
+{
+  // Ein Update gibt einer geteilten Datei neue, hier weniger Bytes. Die Sitzung
+  // kennt Summe und Groesse aus demselben Manifesteintrag. schreibGeteilt laeuft
+  // ueber das Loesen der Karte 0211, die keinen geteilten Eintrag hat; die
+  // Eintraege 0212 bis 0216 bleiben und werden neu geschrieben.
+  const f = await import("./stream-fetch.mjs")
+  const { geteilterStand } = await import("./stream-offline.mjs")
+  const { assetUrl } = await import("./stream-settings.mjs")
+  const kennung = (rel, name) => `${rel}|4k|map_assets/${name}`
+  const adresse = (rel, name) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/map_assets/${name}`
+  const eintrag = (rel, extra) => ({ bytes: 10, karten: [`${rel}|4k|k1`], ...extra })
+  netz((a) => a.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+
+  const R1ALT = "1b".repeat(32), R1NEU = "2c".repeat(32)
+  const R2ALT = "3d".repeat(32), R2NEU = "4e".repeat(32)
+  const G1 = "5f".repeat(32), G2ALT = "6a".repeat(32), G3NEU = "7b".repeat(32)
+  const R3ALT = "c1".repeat(32), R3NEU = "d2".repeat(32)
+  f.merkePruefsummen([
+    [adresse("beneos_bm_0212", "t1122-eins.webp"), R1NEU, 4],
+    [adresse("beneos_bm_0213", "t1122-zwei.webp"), R2NEU],
+    [adresse("beneos_bm_0214", "t1122-drei.webp"), G1, 4],
+    [adresse("beneos_bm_0216", "t1122-fuenf.webp"), G3NEU, 4],
+    [adresse("beneos_bm_0213", "t1122-alt.webp"), R3NEU, 3],
+  ])
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {
+    "beneos_bm_0211|4k|k1": { release: "beneos_bm_0211", variant: "4k", karte: "k1", name: "t1122",
+      urls: [`${BASIS}/a/${SCHLUESSEL}/beneos_bm_0211/4k/k1.webp`], bytes: 10 },
+  })
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", {
+    [kennung("beneos_bm_0212", "t1122-eins.webp")]: eintrag("beneos_bm_0212", { sha: R1ALT }),
+    [kennung("beneos_bm_0213", "t1122-zwei.webp")]: eintrag("beneos_bm_0213", { sha: R2ALT }),
+    [kennung("beneos_bm_0214", "t1122-drei.webp")]: eintrag("beneos_bm_0214", { sha: G1 }),
+    [kennung("beneos_bm_0215", "t1122-vier.webp")]: eintrag("beneos_bm_0215", { sha: G2ALT }),
+    [kennung("beneos_bm_0216", "t1122-fuenf.webp")]: eintrag("beneos_bm_0216", {}),
+    // R3: Alteintrag in Adressform mit dem Streamschluessel seiner Zeit; Summe
+    // und Groesse findet die Sitzung nur ueber die Kennung (wie T-1119 B2).
+    [`${BASIS}/a/k-alt-0009/beneos_bm_0213/4k/map_assets/t1122-alt.webp`]: eintrag("beneos_bm_0213", { sha: R3ALT }),
+  })
+  // W1 aus dem Kalt-Review: der Leser rechnet schon vor dem naechsten Schreiben
+  // mit der neuen Groesse, sonst spraenge der Stand spaeter ohne Datenaenderung.
+  gleich("T-1122 W1: der Stand nennt die neue Groesse schon vor dem Schreiben", JSON.stringify(geteilterStand()), JSON.stringify({ dateien: 6, bytes: 37 }))
+  await versuche(() => karteLoesen("beneos_bm_0211", "4k", "k1"))
+  const v = game.settings.get("beneos-module", "beneos-stream-offline-shared") || {}
+  const e = (rel, name) => JSON.stringify({ sha: v[kennung(rel, name)]?.sha, bytes: v[kennung(rel, name)]?.bytes })
+
+  gleich("T-1122 R1: geschrumpfte Datei, neue Summe mit der Groesse aus dem Manifest",
+    e("beneos_bm_0212", "t1122-eins.webp"), JSON.stringify({ sha: R1NEU, bytes: 4 }))
+  gleich("T-1122 R2: neue Summe ohne bekannte Groesse, die alte Groesse faellt auf 0",
+    e("beneos_bm_0213", "t1122-zwei.webp"), JSON.stringify({ sha: R2NEU, bytes: 0 }))
+  gleich("T-1122 G1 Gegenwert: gleiche Summe, die Groesse bleibt",
+    e("beneos_bm_0214", "t1122-drei.webp"), JSON.stringify({ sha: G1, bytes: 10 }))
+  gleich("T-1122 G2 Gegenwert: ohne Sitzung bleiben Summe und Groesse",
+    e("beneos_bm_0215", "t1122-vier.webp"), JSON.stringify({ sha: G2ALT, bytes: 10 }))
+  gleich("T-1122 G3 Gegenwert: Eintrag ohne Summe bekommt sie, die Groesse bleibt",
+    e("beneos_bm_0216", "t1122-fuenf.webp"), JSON.stringify({ sha: G3NEU, bytes: 10 }))
+  gleich("T-1122 R3: Alteintrag in Adressform bekommt die Groesse ueber die Kennung",
+    e("beneos_bm_0213", "t1122-alt.webp"), JSON.stringify({ sha: R3NEU, bytes: 3 }))
+  gleich("T-1122 R1 Stand: die alte Groesse zaehlt nicht mehr", JSON.stringify(geteilterStand()), JSON.stringify({ dateien: 6, bytes: 37 }))
+
+  // F1: das Verzeichnis. Eine neue Summe ohne Groesse loescht die alte, denn
+  // die gehoerte zu einer anderen Datei.
+  const groesse = (u) => typeof f.groesseVon === "function" ? f.groesseVon(u) : "groesseVon fehlt"
+  const F1 = adresse("beneos_bm_0211", "t1122-verzeichnis.webp")
+  f.merkePruefsummen([[F1, "8c".repeat(32), 4]])
+  gleich("T-1122 F1: das Verzeichnis nennt die Groesse zur Summe", groesse(F1), 4)
+  f.merkePruefsummen([[F1, "9d".repeat(32)]])
+  gleich("T-1122 F1: neue Summe ohne Groesse, die alte Groesse ist weg", groesse(F1), 0)
+
+  // F2 aus dem Kalt-Review (W3): gleiche Summe, die Groesse kommt nach und bleibt.
+  const F2 = adresse("beneos_bm_0211", "t1122-nachtrag.webp")
+  const F2S = "f2".repeat(32)
+  f.merkePruefsummen([[F2, F2S]])
+  f.merkePruefsummen([[F2, F2S, 5]])
+  gleich("T-1122 F2: gleiche Summe mit Groesse traegt die Groesse nach", groesse(F2), 5)
+  f.merkePruefsummen([[F2, F2S]])
+  gleich("T-1122 F2: gleiche Summe ohne Groesse behaelt sie", groesse(F2), 5)
+
+  // M1: das Manifest meldet die Groesse mit (stream-install.mjs, Paarzeile).
+  const { loadStreamManifest } = await import("./stream-install.mjs")
+  const MKEY = "map_assets/t1122-manifest.webp"
+  const soll = assetUrl("beneos_bm_0211", "4k", "stream-manifest.json")
+  netz((a) => a.split("?")[0] === soll
+    ? json(200, { schema: "beneos-stream-manifest/4", release: "beneos_bm_0211", variant: "4k",
+        entries: [{ key: MKEY, role: "edge", bytes: 7, sha256: "ae".repeat(32), pin: false }] })
+    : undefined)
+  await versuche(() => loadStreamManifest("beneos_bm_0211", "4k"))
+  gleich("T-1122 M1: loadStreamManifest meldet die Bytes des Eintrags", groesse(assetUrl("beneos_bm_0211", "4k", MKEY)), 7)
+
+  netz((a) => a.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true }) : undefined)
+  ablage.clear()
+  await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+}
+
 abschnitt("Fenster und Weltstart melden dieselbe Lage gleich")
 {
   // Kalt-Review stre-T-146, Befunde 1, 2 und 6: der Baustein war geprueft,

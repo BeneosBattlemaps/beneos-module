@@ -207,6 +207,11 @@ abschnitt("Mit Manifest: das Manifest hat Vorrang")
 abschnitt("Manifest geladen, Verzeichnis am Deckel: das Manifest gilt trotzdem")
 {
   // Das Verzeichnis bis zum Deckel fuellen, danach das Manifest der Karte.
+  // Vorher eine Adresse mit Groesse (stre-T-1122, Kalt-Review W3): am Deckel
+  // bleibt ihre Groesse bei der alten Summe.
+  const KARTE_GROESSE = `${BASIS}/a/${SCHLUESSEL}/${R_DECKEL}/4k/map_assets/groesse.webp`
+  const SHA_GROESSE_ALT = "4".repeat(64), SHA_GROESSE_NEU = "5".repeat(64)
+  f.merkePruefsummen([[KARTE_GROESSE, SHA_GROESSE_ALT, 5]])
   const { deckel } = f.pruefsummenStand()
   const fuell = []
   for (let i = f.pruefsummenStand().adressen; i < deckel; i++) {
@@ -217,6 +222,10 @@ abschnitt("Manifest geladen, Verzeichnis am Deckel: das Manifest gilt trotzdem")
   gleich("das Verzeichnis steht am Deckel", f.pruefsummenStand().adressen, deckel)
   gleich("die Adresse hat keinen Platz mehr bekommen", f.pruefsummeVon(KARTE_DECKEL), "")
   gleich("Manifest geladen, Deckel erreicht: keine alten Bytes", await lies(KARTE_DECKEL), null)
+  f.merkePruefsummen([[KARTE_GROESSE, SHA_GROESSE_NEU, 9]])
+  const groesse = typeof f.groesseVon === "function" ? f.groesseVon(KARTE_GROESSE) : "groesseVon fehlt"
+  gleich("T-1122 W3 Deckel: Summe und Groesse bleiben beim alten Paar",
+    JSON.stringify([f.pruefsummeVon(KARTE_GROESSE), groesse]), JSON.stringify([SHA_GROESSE_ALT, 5]))
 }
 
 ende()

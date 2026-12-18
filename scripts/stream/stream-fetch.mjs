@@ -514,6 +514,17 @@ export function pruefsummeVon(url) {
 }
 
 /**
+ * Die Groesse in Bytes, die das Manifest fuer diese Adresse nennt, sonst 0.
+ * Sie stammt aus demselben Eintrag wie `pruefsummeVon`: der Server erhebt
+ * `bytes` und `sha256` an derselben Datei (pm_file_entry). Fuer
+ * `schreibGeteilt`, das nach einem Update die Groesse der neuen Datei braucht
+ * (stre-T-1122).
+ */
+export function groesseVon(url) {
+  return groesseZuAdresse.get(ohneAbfrage(String(url || ""))) || 0
+}
+
+/**
  * Der Gemeinschaftsvorrat, wie `liesGeteilt` ihn liefert (Adresse oder
  * Kennung auf Eintrag), als Deckung fuer `ohneDeckung` und
  * `gehaltenePruefung` (stre-T-174).
@@ -1751,6 +1762,10 @@ function mitStandAbfrage(leitung, url) {
  */
 const shaZuAdresse = new Map()   // Adresse ohne Abfrageteil -> sha256
 const adressenZuSha = new Map()  // sha256 -> Set der Adressen
+// Adresse ohne Abfrageteil -> Bytes, aus demselben Manifesteintrag wie die sha
+// (stre-T-1122). Nur Adressen, die auch in `shaZuAdresse` stehen, also unter
+// demselben Deckel.
+const groesseZuAdresse = new Map()
 // `release|variant` jedes Manifests, das in dieser Sitzung geladen wurde, auch
 // jenseits des Deckels. Fuer den Manifestvorrang im Rueckfall (stre-T-175).
 const manifestGeladen = new Set()
@@ -1832,7 +1847,8 @@ function ohneAbfrage(url) {
 /**
  * Adressen und ihre Pruefsummen melden. Wird von `loadStreamManifest` gerufen.
  *
- * @param {Array<[string, string]>} paare Adresse und sha256, je Manifesteintrag.
+ * @param {Array<[string, string, number?]>} paare Adresse, sha256 und, wenn
+ *   bekannt, die Bytes desselben Manifesteintrags (stre-T-1122).
  */
 export function merkePruefsummen(paare) {
   if (!Array.isArray(paare)) return 0
@@ -1851,7 +1867,14 @@ export function merkePruefsummen(paare) {
     // wuerde sonst alle Dateien ohne Pruefsumme zu einer einzigen Klasse
     // zusammenfassen, und der Nachschlag lieferte fremde Bytes aus.
     if (!adresse || !/^[a-f0-9]{64}$/.test(sha)) continue
-    if (shaZuAdresse.get(adresse) === sha) continue
+    // DIE GROESSE GEHOERT ZUR SHA (stre-T-1122). Eine neue sha ohne Groesse
+    // loescht die alte: die gehoerte zu einer anderen Datei.
+    const groesse = Number(paar[2])
+    const mitGroesse = Number.isInteger(groesse) && groesse > 0
+    if (shaZuAdresse.get(adresse) === sha) {
+      if (mitGroesse) groesseZuAdresse.set(adresse, groesse)
+      continue
+    }
     if (shaZuAdresse.size >= VERZEICHNIS_DECKEL) {
       if (!deckelGemeldet) {
         deckelGemeldet = true
@@ -1860,6 +1883,8 @@ export function merkePruefsummen(paare) {
       break
     }
     shaZuAdresse.set(adresse, sha)
+    if (mitGroesse) groesseZuAdresse.set(adresse, groesse)
+    else groesseZuAdresse.delete(adresse)
     let liste = adressenZuSha.get(sha)
     if (!liste) { liste = new Set(); adressenZuSha.set(sha, liste) }
     liste.add(adresse)
