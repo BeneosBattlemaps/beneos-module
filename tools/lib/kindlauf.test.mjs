@@ -62,14 +62,21 @@ const TEMPSAUBER = skript("tempsauber.mjs", TEMPKIND('console.log("  ok   eins")
 // ihm (Job-Objekt von libuv), das Programm lebt als Waise weiter und haelt das
 // Kind-Temp als Arbeitsverzeichnis. Ein Node-Enkel taugt dafuer nicht: er
 // stirbt ueber das Job-Objekt mit, die Probe waere auch ohne Baumkill gruen.
-const HALTER_ZEICHEN = "-w 1327"
+// Das Zeichen traegt die PID dieses Laufs (stre-T-1147): unter PARALLEL 4 laufen
+// mehrere Kopien des Satzes zugleich, und ein festes Zeichen liess jeden Lauf die
+// Halter der anderen als eigene zaehlen und beenden. Gezeigt mit fremden
+// `ping -w 1327` neben einem Lauf: "der Halter lebt nach der Frist nicht mehr" rot.
+// Die PID allein als Frist von ping: 1327 davor sprengte bei siebenstelliger PID
+// den Wertebereich von -w (DWORD), und ohne Halter waere die Probe stumpf.
+const HALTER_ZEICHEN = `-n 40 -w ${process.pid}`
 const ENKEL = skript("enkel.mjs", 'import { spawn } from "node:child_process"\nimport { writeFileSync } from "node:fs"\nimport { tmpdir } from "node:os"\n' +
-  `const e = spawn("cmd.exe", ["/c", "ping -n 40 ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
+  `const e = spawn("cmd.exe", ["/c", "ping ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
   '  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))) })\n' +
   'writeFileSync(process.argv[2], JSON.stringify({ shell: e.pid, tmp: tmpdir() }))\nsetInterval(() => {}, 1000)\n')
-// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile.
+// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile. Das
+// Leerzeichen nach dem Zeichen trennt `-w 1234` von `-w 12345`.
 const halter = () => String(spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
-  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN}*' } | ForEach-Object { $_.ProcessId }`],
+  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN} *' } | ForEach-Object { $_.ProcessId }`],
   { cwd: tmpdir(), env: baustein?.ohneGit?.() ?? process.env, encoding: "utf8", windowsHide: true }).stdout).split(/\s+/).filter(Boolean).map(Number)
 
 const fahre = (datei, zeitgrenze) => baustein
@@ -435,6 +442,74 @@ try {
   p.gleich("Laeufer: --grundgrenze 300000 mit --zeitgrenze 1 toetet die Sabotagen an 1 ms",
     /NICHT PRUEFBAR S\d+ heilung: Zeitgrenze 1 ms/.test(g4.out), true)
 
+  // stre-T-1144: --nur-nr waehlt Sabotagen nach ihrer Laufnummer S###. Die
+  // Nummern liest die Probe aus der Bank, damit eine neue Sabotage weiter oben
+  // sie nicht verschiebt.
+  const { SABOTAGEN } = await import(pathToFileURL(join(WURZEL, "tools", "stream-sabotagen.mjs")).href)
+  const nrVon = (satz) => SABOTAGEN.findIndex((s) => s.satz === satz) + 1
+  const heilNr = nrVon("heilung")
+  const zurufNr = nrVon("doppelwache")
+  const kopf = (nr, satz) => `S${String(nr).padStart(3, "0")} ${satz}`
+  const n3 = await laeufer("--nur-nr", "abc")
+  p.gleich("P3 Laeufer: --nur-nr abc endet mit 64 und Meldung", n3.rc === 64 && n3.out.includes("--nur-nr"), true)
+  // "Parallel n" schreibt jeder Lauf, sobald seine Kopien stehen.
+  p.gleich("P3 Laeufer: --nur-nr abc faehrt keinen Satz", n3.out.includes("ohne Sabotage") || /^Parallel \d/m.test(n3.out), false)
+  const n4 = await laeufer("--nur-nr", String(zurufNr))
+  p.gleich("P4 Laeufer: eine Nummer eines Zuruf-Satzes ohne --satz endet mit 64 und nennt den Satz",
+    n4.rc === 64 && n4.out.includes("doppelwache") && n4.out.includes("--satz"), true)
+  const n4b = await laeufer("--satz", "leinwand", "--nur-nr", String(heilNr))
+  p.gleich("P4 Laeufer: eine Nummer ausserhalb von --satz endet mit 64", n4b.rc, 64)
+  const n5 = await laeufer("--nur-nr", `S${String(heilNr).padStart(4, "0")}`, "--zeitgrenze", "1", "--parallel", "1")
+  const nichtPruefbarS = [...n5.out.matchAll(/NICHT PRUEFBAR (S\d+ \S+): Zeitgrenze 1 ms/g)].map((m) => m[1])
+  p.gleich("P5 Laeufer: genau die gewaehlte Sabotage laeuft, unter ihrer vollen Laufnummer",
+    JSON.stringify(nichtPruefbarS), JSON.stringify([kopf(heilNr, "heilung")]))
+  p.gleich("P5 Laeufer: GEWAEHLT-Zeile mit Kopf und erstem Ziel",
+    n5.out.includes(`GEWAEHLT ${kopf(heilNr, "heilung")}: ${SABOTAGEN[heilNr - 1].ziel[0]}`), true)
+  p.gleich("P5 Laeufer: TEILLAUF-Zeile statt Deckungspruefung, kein UNBEWACHT",
+    /TEILLAUF: 1 von \d+ Sabotagen gewaehlt, Deckung nicht geprueft/.test(n5.out) && !n5.out.includes("UNBEWACHT"), true)
+  p.gleich("P5 Laeufer: nur der Satz der gewaehlten Sabotage laeuft im Grundlauf",
+    /^heilung: /m.test(n5.out) && !/^(leinwand|maske|geteilt): /m.test(n5.out), true)
+  p.gleich("P5 Laeufer: Austritt wie bisher, Toetung ist 2", n5.rc, 2)
+  // Die Schlusszeile ist die Teillauf-Marke, die jeder gekuerzte Beleg traegt;
+  // bricht der Grundlauf ab, ist sie die einzige.
+  const schluss = /Befunde \d+, nicht pruefbar \d+, TEILLAUF 1 von \d+\s*$/
+  p.gleich("P5 Laeufer: die Schlusszeile traegt TEILLAUF 1 von N", schluss.test(n5.out), true)
+  const n5g = await laeufer("--nur-nr", String(heilNr), "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("P5 Laeufer: auch nach abgebrochenem Grundlauf traegt die Schlusszeile TEILLAUF",
+    n5g.rc === 2 && n5g.out.includes("ohne Sabotage nicht gruen") && schluss.test(n5g.out), true)
+  p.gleich("P6 Gegenwert: ohne --nur-nr keine GEWAEHLT- und keine TEILLAUF-Zeile",
+    l1.out.includes("GEWAEHLT") || l1.out.includes("TEILLAUF"), false)
+
+  // stre-T-1145: --nur-kennung waehlt nach dem Feld kennung. Die GEWAEHLT-Zeile
+  // steht vor dem Grundlauf, darum misst --grundgrenze 1 die Wahl, ohne den
+  // Grundlauf von lesemenge (rund 90 s) abzuwarten.
+  const kennNr = SABOTAGEN.findIndex((s) => s.kennung === "L6") + 1
+  const gewaehlt = (out) => [...out.matchAll(/^GEWAEHLT (S\d+ \S+)(?: (L\d+))?: /gm)].map((m) => `${m[1]}${m[2] ? ` ${m[2]}` : ""}`)
+  const k4 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L6", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K4 Laeufer: --nur-kennung L6 waehlt genau die Sabotage mit diesem Feld, GEWAEHLT nennt Kopf und Kennung",
+    JSON.stringify(gewaehlt(k4.out)), JSON.stringify([`${kopf(kennNr, "lesemenge")} L6`]))
+  p.gleich("K4 Laeufer: --nur-kennung L6 ist ein Teillauf von genau einer Sabotage", schluss.test(k4.out), true)
+  // --grundgrenze 1, damit ein Laeufer, der den Schalter still uebergeht, nicht
+  // den ganzen Satz faehrt.
+  const k5 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L999", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K5 Laeufer: --nur-kennung L999 endet mit 64 und nennt die Kennung",
+    k5.rc === 64 && k5.out.includes("L999") && !/^Parallel \d/m.test(k5.out), true)
+  const k6 = await laeufer("--satz", "lesemenge", "--nur-nr", String(kennNr), "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K6 Gegenwert: --nur-nr mit der Laufnummer von L6 waehlt dieselbe Sabotage, die Laufnummern bleiben",
+    JSON.stringify(gewaehlt(k6.out)), JSON.stringify(gewaehlt(k4.out)))
+  const k7 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L106-L109", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K7 Laeufer: ein Bereich ueber gestrichene Nummern nennt sie in FEHLT-Zeilen",
+    /^FEHLT L107: nicht in der Tabelle$/m.test(k7.out) && /^FEHLT L108: nicht in der Tabelle$/m.test(k7.out), true)
+  p.gleich("K7 Laeufer: der Bereich waehlt die vorhandenen L106 und L109, Austritt wie ohne Luecke",
+    gewaehlt(k7.out).map((g) => g.split(" ").pop()).join(",") === "L106,L109" && k7.rc === k4.rc, true)
+  const k8 = await laeufer("--alle-saetze", "--nur-kennung", "L6", "--zeitgrenze", "1")
+  p.gleich("K8 Laeufer: --nur-kennung mit --alle-saetze endet mit 64 und Meldung, kein Satz laeuft",
+    k8.rc === 64 && k8.out.includes("--nur-kennung does not apply to --alle-saetze") && !/^Parallel \d/m.test(k8.out), true)
+  const nrL7 = SABOTAGEN.findIndex((s) => s.kennung === "L7") + 1
+  const k9 = await laeufer("--satz", "lesemenge", "--nur-nr", String(nrL7), "--nur-kennung", "L6", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K9 Laeufer: --nur-nr und --nur-kennung zusammen waehlen die Vereinigung",
+    gewaehlt(k9.out).map((g) => g.split(" ").pop()).join(","), "L6,L7")
+
   // stre-T-015: die Benches melden mit anderen Praefixen und brauchen
   // Argumente. Die Vorgabe bleibt der Stand davor.
   p.abschnitt("eigene Praefixe, Argumente und Ausgabe")
@@ -480,6 +555,7 @@ try {
   p.gleich("base run: doppelwache keeps 1500000", grund("doppelwache"), 1500000)
   p.gleich("base run: vorpush keeps 600000", grund("vorpush"), 600000)
   p.gleich("base run: lesemenge gets 600000 (MO-101)", grund("lesemenge"), 600000)
+  p.gleich("base run: kindlauf gets 600000 (stre-T-1147)", grund("kindlauf"), 600000)
   p.gleich("base run: a prototype name is no set and gets 120000", grund("constructor"), 120000)
   p.gleich("sabotage run without --zeitgrenze: heilung keeps 120000", lauf("heilung", null), 120000)
   p.gleich("sabotage run: an explicit --zeitgrenze 1 wins for heilung", lauf("heilung", "1"), 1)
@@ -590,6 +666,11 @@ try {
   p.gleich("P7a ohne heapMb: kindUmgebung reicht NODE_OPTIONS genau durch", u7a.NODE_OPTIONS === HAKEN_FORM, true)
   const u7b = umg({ PATH: "x" }, null, null)
   p.gleich("P7b ohne heapMb und ohne NODE_OPTIONS: kindUmgebung setzt die Variable nicht", u7b.fehlt !== true && !("NODE_OPTIONS" in u7b), true)
+  // MO-173 an der Quelle: dieser Test setzt BENEOS_KINDLAUF_SPUR selbst, ein Kind
+  // erbt sie also auch ohne kindUmgebung. Erst eine Basis ohne sie zeigt, ob
+  // kindUmgebung den Spurpfad des Laeufers mitgibt.
+  p.gleich("Spur: kindUmgebung gibt den Spurpfad des Laeufers mit, auch wenn die Basis ihn nicht traegt (MO-173)",
+    u7b.BENEOS_KINDLAUF_SPUR, SPUR_GESAMT)
   p.gleich("P7c heapMb 128 ohne NODE_OPTIONS: kindUmgebung setzt genau die Grenze",
     umg({ PATH: "x" }, null, 128).NODE_OPTIONS, "--max-old-space-size=128")
   const u7d = umg({ Node_Options: "--trace-warnings", PATH: "x" }, null, 128)
