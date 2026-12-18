@@ -1394,6 +1394,117 @@ abschnitt("Kontingent: kleinerer Wert aus 7 GB und 0,7 x Browserspeicher (stre-T
 }
 
 /**
+ * stre-T-1121: was eine Zusage an geteilten Dateien kostet, zaehlt je gueltiger
+ * Pruefsumme einmal, wie `geteilterStand` (stre-T-1120) und das Tor. Was unter
+ * derselben Summe schon liegt, kostet nichts. Gelesen wird `braucht` im Weg mit
+ * bindendem Browser (stre-T-878), dort nennt die Ablehnung die Schaetzung.
+ * Releases 0229 bis 0231 und Namen je Probe eigen. Die Summen e4 bis e6 stehen
+ * auch weiter oben im Satz; das ist unschaedlich, weil jede Probe den Vorrat
+ * neu setzt und die Namen hier eigen sind.
+ */
+abschnitt("Zusage: geteilte Dateien kosten je Pruefsumme einmal (stre-T-1121)")
+{
+  const f = await import("./stream-fetch.mjs")
+  const { kontingentMessen, kontingentVergessenFuerPruefsatz } = await import("./stream-offline.mjs")
+  const GIB = 1024 * 1024 * 1024
+  const KARTE_BYTES = 5 * GIB
+  const vorherNav = Object.getOwnPropertyDescriptor(globalThis, "navigator")
+  const adr = (rel, name) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/map_assets/${name}`
+  const ken = (rel, name) => `${rel}|4k|map_assets/${name}`
+  const KARTEN = ["beneos_bm_0229|4k|k9"]
+  const vorrat = (e) => game.settings.set("beneos-module", "beneos-stream-offline-shared", e)
+  // Die geteilten Kosten der Zusage: `braucht` ohne die Kartenbytes.
+  const kostet = async (geteilt) => {
+    const r = await versuche(() => karteZusagen(auftrag({ bytes: KARTE_BYTES, geteilt })))
+    return r?.grund === "kontingent" ? r.braucht - KARTE_BYTES : JSON.stringify(r)
+  }
+  try {
+    kontingentVergessenFuerPruefsatz?.()
+    Object.defineProperty(globalThis, "navigator", { configurable: true,
+      value: { storage: { estimate: async () => ({ quota: 6 * GIB, usage: 0 }) } } })
+    await kontingentMessen()
+    await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
+
+    const A1 = "e1".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121-a.webp"), A1], [adr("beneos_bm_0229", "t1121-b.webp"), A1]])
+    await vorrat({})
+    gleich("T-1121 N1: zwei Namen gleicher Pruefsumme in einer Zusage kosten einmal",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121-a.webp"), bytes: 5 }, { url: adr("beneos_bm_0229", "t1121-b.webp"), bytes: 5 }]), 5)
+
+    // Ein Name, den `routenName` abweist, bekommt nie einen geteilten Schluessel.
+    // Die Summe kommt dann allein aus der Sitzung.
+    const A8 = "e8".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121+p.webp"), A8], [adr("beneos_bm_0229", "t1121+q.webp"), A8]])
+    await vorrat({})
+    gleich("T-1121 N5: zwei Namen ohne geteilten Schluessel, gleiche Pruefsumme der Sitzung, kosten einmal",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121+p.webp"), bytes: 5 }, { url: adr("beneos_bm_0229", "t1121+q.webp"), bytes: 5 }]), 5)
+
+    const A2 = "e2".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121-c.webp"), A2], [adr("beneos_bm_0229", "t1121-d.webp"), A2]])
+    await vorrat({ [ken("beneos_bm_0229", "t1121-c.webp")]: { bytes: 5, karten: KARTEN, sha: A2 } })
+    gleich("T-1121 N2: gleiche Pruefsumme unter anderem Namen schon gehalten, kostet nichts",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121-d.webp"), bytes: 5 }]), 0)
+
+    // Das gehaltene Release hat kein geladenes Manifest, seine Summe steht nur im Eintrag.
+    const A3 = "e3".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-e.webp"), A3]])
+    await vorrat({ [ken("beneos_bm_0231", "t1121-e.webp")]: { bytes: 5, karten: KARTEN, sha: A3 } })
+    gleich("T-1121 N4: gleiche Pruefsumme in einem anderen Release gehalten, kostet nichts",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-e.webp"), bytes: 5 }]), 0)
+
+    const A4 = "e4".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-f.webp"), A4], [adr("beneos_bm_0230", "t1121-g.webp"), A4]])
+    await vorrat({ [ken("beneos_bm_0230", "t1121-f.webp")]: { bytes: 5, karten: KARTEN, sha: A4, fehlt: true } })
+    gleich("T-1121 N3: gleiche Pruefsumme nur mit Fehlvermerk gehalten, kostet ihre Bytes",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-g.webp"), bytes: 5 }]), 5)
+
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-h.webp"), "e5".repeat(32)], [adr("beneos_bm_0230", "t1121-i.webp"), "e6".repeat(32)]])
+    await vorrat({})
+    gleich("T-1121 G1 Gegenwert: zwei Namen mit zwei Pruefsummen kosten zweimal",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-h.webp"), bytes: 5 }, { url: adr("beneos_bm_0230", "t1121-i.webp"), bytes: 5 }]), 10)
+
+    gleich("T-1121 G2 Gegenwert: zwei Namen ohne Pruefsumme kosten zweimal",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-j.webp"), bytes: 5 }, { url: adr("beneos_bm_0230", "t1121-k.webp"), bytes: 5 }]), 10)
+
+    // Je Summe der groessere Wert, eine 0 heisst "unbekannt" (stre-T-1117 F1).
+    const A9 = "e9".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0229", "t1121-r.webp"), A9], [adr("beneos_bm_0229", "t1121-s.webp"), A9]])
+    await vorrat({})
+    gleich("T-1121 N6: zwei Namen gleicher Pruefsumme, der erste ohne Groesse, kosten die Bytes des zweiten",
+      await kostet([{ url: adr("beneos_bm_0229", "t1121-r.webp"), bytes: 0 }, { url: adr("beneos_bm_0229", "t1121-s.webp"), bytes: 70 }]), 70)
+
+    const AA = "ea".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-t.webp"), AA], [adr("beneos_bm_0230", "t1121-u.webp"), AA]])
+    await vorrat({ [ken("beneos_bm_0230", "t1121-t.webp")]: { bytes: 0, karten: KARTEN, sha: AA } })
+    gleich("T-1121 N7: gleiche Pruefsumme gehalten ohne Groesse, die neue Adresse kostet ihre Bytes",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-u.webp"), bytes: 70 }]), 70)
+
+    // Zwei gehaltene Namen derselben Summe: der groessere Wert gilt, auch wenn
+    // der Eintrag ohne Groesse spaeter steht.
+    const AB = "eb".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0231", "t1121-v.webp"), AB], [adr("beneos_bm_0231", "t1121-w.webp"), AB], [adr("beneos_bm_0231", "t1121-x.webp"), AB]])
+    await vorrat({
+      [ken("beneos_bm_0231", "t1121-v.webp")]: { bytes: 70, karten: KARTEN, sha: AB },
+      [ken("beneos_bm_0231", "t1121-w.webp")]: { bytes: 0, karten: KARTEN, sha: AB },
+    })
+    gleich("T-1121 N8: gleiche Pruefsumme zweimal gehalten, einmal ohne Groesse, die neue Adresse kostet nichts",
+      await kostet([{ url: adr("beneos_bm_0231", "t1121-x.webp"), bytes: 70 }]), 0)
+
+    // Kreaturen halten nichts frei, sie zaehlen nicht aufs Kontingent (stre-T-844).
+    const A7 = "e7".repeat(32)
+    f.merkePruefsummen([[adr("beneos_bm_0230", "t1121-m.webp"), A7]])
+    await vorrat({ [`${BASIS}/c/${SCHLUESSEL}/beneos_ct_t1121/t1121-1-token.webp`]: { bytes: 5, karten: KARTEN, sha: A7 } })
+    gleich("T-1121 G4 Gegenwert: gleiche Pruefsumme nur als Kreatur gehalten, kostet ihre Bytes",
+      await kostet([{ url: adr("beneos_bm_0230", "t1121-m.webp"), bytes: 5 }]), 5)
+  } finally {
+    kontingentVergessenFuerPruefsatz?.()
+    if (vorherNav) Object.defineProperty(globalThis, "navigator", vorherNav)
+    else delete globalThis.navigator
+    await vorrat({})
+  }
+}
+
+/**
  * stre-T-056 Teil D, Betreiberentscheid 17.12.2026 "Sperren mit Hinweis": in
  * einer Download-Welt liest der Abruf nicht aus dem Speicher, eine Zusage
  * buchte also Kontingent fuer Dateien, die offline nie gelesen werden. Die

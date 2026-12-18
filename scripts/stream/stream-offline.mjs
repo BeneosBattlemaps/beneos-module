@@ -970,6 +970,60 @@ function vorratsSumme(kreaturen) {
 }
 
 /**
+ * Welche geteilten Dateien einer Zusage Kontingent kosten (stre-T-1121). Eine
+ * Regel fuer `karteZusagen`, `szenenzustand` und `szenenVorschau`, damit Menue
+ * und Zusage dasselbe sagen.
+ *
+ * Je Zaehlschluessel einmal, wie `vorratsSumme` den Stand zaehlt
+ * (`vorratsZaehlSchluessel`, stre-T-1120) und wie das Tor bucht. Ohne gueltige
+ * Pruefsumme ist der Schluessel die Ablage, dann wird nicht geraten. Ein
+ * Fehlvermerk zaehlt als nicht gehalten (stre-T-1081). Gehaltene Kreaturen
+ * halten nichts frei, sie stehen nicht im Stand (stre-T-844). Kreaturen in der
+ * Liste kosten ohnehin 0 Bytes (`karteZusagen`).
+ *
+ * JE SCHLUESSEL DER GROESSERE BYTES-WERT, WIE IM STAND (stre-T-1117 F1,
+ * Kalt-Review stre-T-1121). Eine 0 heisst "unbekannt". Kosten ist, was der
+ * Stand nach der Zusage mehr zaehlt: der groesste Wert der Liste ueber dem
+ * gehaltenen. Liegt die Summe schon mit gleichen oder mehr Bytes, kostet sie
+ * nichts; liegt sie mit 0, kostet sie ihre Bytes. Von zwei Adressen derselben
+ * Summe in der Liste zaehlt die groessere, nicht die erste.
+ *
+ * Ohne Speicherzugriff: das kostet die Liste "liegt nicht im Speicher", und
+ * die entsteht erst nach der Kontingentpruefung.
+ *
+ * @param {{url: string, bytes?: number}[]} liste
+ * @param {Object<string, object>} vorrat aus `liesGeteilt`
+ * @returns {{url: string, bytes?: number}[]} je Schluessel die Datei, die
+ *   kostet, mit den Bytes, die sie kostet
+ */
+function geteiltKostet(liste, vorrat) {
+  const zaehl = (url, e) => vorratsZaehlSchluessel(url, sitzungsSumme(url) || e?.sha)
+  const gehalten = new Map()
+  for (const [u, e] of Object.entries(vorrat)) {
+    if (!e || typeof e !== "object" || e.fehlt || istKreaturDatei(u)) continue
+    const z = zaehl(u, e)
+    const bytes = groesseNachUpdate(u, e) ?? (Number(e.bytes) || 0)
+    if (!(gehalten.get(z) >= bytes)) gehalten.set(z, bytes)
+  }
+  const je = new Map()
+  for (const g of liste) {
+    if (!g?.url) continue
+    const eintrag = vorrat[g.url]
+    if (eintrag && !eintrag.fehlt) continue
+    const z = zaehl(g.url, eintrag)
+    const alt = je.get(z)
+    if (!alt || (Number(g.bytes) || 0) > (Number(alt.bytes) || 0)) je.set(z, g)
+  }
+  const aus = []
+  for (const [z, g] of je) {
+    if (!gehalten.has(z)) { aus.push(g); continue }
+    const mehr = (Number(g.bytes) || 0) - gehalten.get(z)
+    if (mehr > 0) aus.push({ ...g, bytes: mehr })
+  }
+  return aus
+}
+
+/**
  * Was die zugesagten Karten zusammen wiegen, und wie viele es sind.
  *
  * Der Gemeinschaftsvorrat zaehlt MIT, aber nur einmal. Er liegt genauso im
@@ -1093,8 +1147,9 @@ export async function karteZusagen({ release, variant, karte, name, urls, bytes,
   // Unbekannt heisst: das Verzeichnis kennt sie nicht, oder es fuehrt sie als
   // fehlend. Nur das kostet Kontingent, denn was das Verzeichnis ungemarkt
   // fuehrt, zaehlt `geteilterStand` bereits mit; beides zu zaehlen hiesse,
-  // dieselbe Datei doppelt zu berechnen.
-  const geteiltUnbekannt = geteiltListe.filter(g => !geteiltVorrat[g.url] || geteiltVorrat[g.url].fehlt)
+  // dieselbe Datei doppelt zu berechnen. Je Pruefsumme einmal, und Gehaltenes
+  // gleicher Summe kostet nichts (`geteiltKostet`, stre-T-1121).
+  const geteiltUnbekannt = geteiltKostet(geteiltListe, geteiltVorrat)
   const geteiltNeuBytes = geteiltUnbekannt.reduce((s, g) => s + (Number(g.bytes) || 0), 0)
   // Die zweite Liste, "liegt nicht im Speicher", entsteht erst weiter unten.
   // Sie kostet einen Speicherzugriff je Datei, und den soll niemand bezahlen,
@@ -1700,9 +1755,9 @@ export async function szenenzustand(scene) {
   const schonGeteilt = liesGeteilt()
   // Ein Eintrag mit Fehlvermerk liegt nicht und kostet beim Zusagen wieder
   // (`braucht` in `karteZusagen`); `frei` oben rechnet ihn ueber
-  // `vorratsstand` schon heraus (stre-T-1081, Nebenbefund).
-  const geteiltBytes = (karte.geteilt || [])
-    .filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))
+  // `vorratsstand` schon heraus (stre-T-1081, Nebenbefund). Je Pruefsumme
+  // einmal wie die Zusage (`geteiltKostet`, stre-T-1121).
+  const geteiltBytes = geteiltKostet(karte.geteilt || [], schonGeteilt)
     .reduce((s, g) => s + (Number(g.bytes) || 0), 0)
   const kostet = (Number(karte.bytes) || 0) + geteiltBytes
   // Die Kreaturen, die mit dieser Karte offline gingen (stre-T-844). Dieselbe
@@ -1813,18 +1868,13 @@ export async function szenenVorschau(szenen) {
   // der Grenze "geht noch" und laesst die Zusage danach am Kontingent
   // scheitern.
   //
-  // Gezaehlt wird nur, was noch NICHT liegt, und jede Adresse nur einmal, auch
-  // wenn mehrere Karten des Ordners sie brauchen.
+  // Gezaehlt wird nur, was noch NICHT liegt, und jede Datei nur einmal, auch
+  // wenn mehrere Karten des Ordners sie brauchen, je Pruefsumme wie die Zusage
+  // (`geteiltKostet`, stre-T-1121). Ein Fehlvermerk zaehlt als nicht liegend,
+  // wie in `szenenzustand` (stre-T-1081).
   const schonGeteilt = liesGeteilt()
-  const neueGeteilte = new Map()
-  for (const k of offen) {
-    for (const g of k.geteilt || []) {
-      // Ein Fehlvermerk zaehlt als nicht liegend, wie in `szenenzustand` (stre-T-1081).
-      if (!g?.url || (schonGeteilt[g.url] && !schonGeteilt[g.url].fehlt) || neueGeteilte.has(g.url)) continue
-      neueGeteilte.set(g.url, Number(g.bytes) || 0)
-    }
-  }
-  const geteiltBytes = [...neueGeteilte.values()].reduce((s, n) => s + n, 0)
+  const geteiltNeu = geteiltKostet(offen.flatMap(k => k.geteilt || []), schonGeteilt)
+  const geteiltBytes = geteiltNeu.reduce((s, g) => s + (Number(g.bytes) || 0), 0)
 
   const bytes = offen.reduce((s, k) => s + (Number(k.bytes) || 0), 0) + geteiltBytes
 
@@ -1856,7 +1906,7 @@ export async function szenenVorschau(szenen) {
     // Getrennt ausgewiesen, damit eine Oberflaeche sagen kann, warum die Summe
     // groesser ist als die Summe der Karten.
     geteiltBytes,
-    geteiltDateien: neueGeteilte.size,
+    geteiltDateien: geteiltNeu.length,
     frei,
     passt: bytes <= frei,
   }
