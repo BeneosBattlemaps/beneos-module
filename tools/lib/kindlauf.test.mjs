@@ -62,14 +62,21 @@ const TEMPSAUBER = skript("tempsauber.mjs", TEMPKIND('console.log("  ok   eins")
 // ihm (Job-Objekt von libuv), das Programm lebt als Waise weiter und haelt das
 // Kind-Temp als Arbeitsverzeichnis. Ein Node-Enkel taugt dafuer nicht: er
 // stirbt ueber das Job-Objekt mit, die Probe waere auch ohne Baumkill gruen.
-const HALTER_ZEICHEN = "-w 1327"
+// Das Zeichen traegt die PID dieses Laufs (stre-T-1147): unter PARALLEL 4 laufen
+// mehrere Kopien des Satzes zugleich, und ein festes Zeichen liess jeden Lauf die
+// Halter der anderen als eigene zaehlen und beenden. Gezeigt mit fremden
+// `ping -w 1327` neben einem Lauf: "der Halter lebt nach der Frist nicht mehr" rot.
+// Die PID allein als Frist von ping: 1327 davor sprengte bei siebenstelliger PID
+// den Wertebereich von -w (DWORD), und ohne Halter waere die Probe stumpf.
+const HALTER_ZEICHEN = `-n 40 -w ${process.pid}`
 const ENKEL = skript("enkel.mjs", 'import { spawn } from "node:child_process"\nimport { writeFileSync } from "node:fs"\nimport { tmpdir } from "node:os"\n' +
-  `const e = spawn("cmd.exe", ["/c", "ping -n 40 ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
+  `const e = spawn("cmd.exe", ["/c", "ping ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
   '  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))) })\n' +
   'writeFileSync(process.argv[2], JSON.stringify({ shell: e.pid, tmp: tmpdir() }))\nsetInterval(() => {}, 1000)\n')
-// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile.
+// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile. Das
+// Leerzeichen nach dem Zeichen trennt `-w 1234` von `-w 12345`.
 const halter = () => String(spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
-  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN}*' } | ForEach-Object { $_.ProcessId }`],
+  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN} *' } | ForEach-Object { $_.ProcessId }`],
   { cwd: tmpdir(), env: baustein?.ohneGit?.() ?? process.env, encoding: "utf8", windowsHide: true }).stdout).split(/\s+/).filter(Boolean).map(Number)
 
 const fahre = (datei, zeitgrenze) => baustein
@@ -518,6 +525,7 @@ try {
   p.gleich("base run: doppelwache keeps 1500000", grund("doppelwache"), 1500000)
   p.gleich("base run: vorpush keeps 600000", grund("vorpush"), 600000)
   p.gleich("base run: lesemenge gets 600000 (MO-101)", grund("lesemenge"), 600000)
+  p.gleich("base run: kindlauf gets 600000 (stre-T-1147)", grund("kindlauf"), 600000)
   p.gleich("base run: a prototype name is no set and gets 120000", grund("constructor"), 120000)
   p.gleich("sabotage run without --zeitgrenze: heilung keeps 120000", lauf("heilung", null), 120000)
   p.gleich("sabotage run: an explicit --zeitgrenze 1 wins for heilung", lauf("heilung", "1"), 1)
@@ -628,6 +636,11 @@ try {
   p.gleich("P7a ohne heapMb: kindUmgebung reicht NODE_OPTIONS genau durch", u7a.NODE_OPTIONS === HAKEN_FORM, true)
   const u7b = umg({ PATH: "x" }, null, null)
   p.gleich("P7b ohne heapMb und ohne NODE_OPTIONS: kindUmgebung setzt die Variable nicht", u7b.fehlt !== true && !("NODE_OPTIONS" in u7b), true)
+  // MO-173 an der Quelle: dieser Test setzt BENEOS_KINDLAUF_SPUR selbst, ein Kind
+  // erbt sie also auch ohne kindUmgebung. Erst eine Basis ohne sie zeigt, ob
+  // kindUmgebung den Spurpfad des Laeufers mitgibt.
+  p.gleich("Spur: kindUmgebung gibt den Spurpfad des Laeufers mit, auch wenn die Basis ihn nicht traegt (MO-173)",
+    u7b.BENEOS_KINDLAUF_SPUR, SPUR_GESAMT)
   p.gleich("P7c heapMb 128 ohne NODE_OPTIONS: kindUmgebung setzt genau die Grenze",
     umg({ PATH: "x" }, null, 128).NODE_OPTIONS, "--max-old-space-size=128")
   const u7d = umg({ Node_Options: "--trace-warnings", PATH: "x" }, null, 128)
