@@ -486,6 +486,8 @@ rmSync(ziel, { recursive: true, force: true })
   const pw = spawnSync(process.execPath, ["tools/haken/lesemenge.mjs", "--pruefen", "--zeitgrenze", "60000"], { cwd: r, env, encoding: "utf8", timeout: 300000 })
   git(r, "reset", "-q", "--hard", "HEAD")
   t.gleich("--pruefen nach D des ganzen Ordners opt: kein Befund", pw.status === 0 ? 0 : `${pw.stdout ?? ""}${pw.stderr ?? ""}`.slice(-400), 0)
+  // stre-T-1126 P7: --pruefen reicht ein ausdrueckliches --zeitgrenze durch (Kalt-Review W1).
+  t.gleich("T-1126 P7 --pruefen mit --zeitgrenze: keine Ausnahmezeile", `${pw.stdout ?? ""}${pw.stderr ?? ""}`.includes("lesemenge: Ausnahme "), false)
 
   // Kalt-Review W2: ein Typwechsel (T) kommt in die Auswahl.
   const blob = git(r, "hash-object", "-w", "--", "daten/eigen.txt").trim()
@@ -678,15 +680,24 @@ try {
 // ------------------------------------------------------- Zeitgrenze --
 // stre-T-798: `--schreiben` misst jeden Satz unter einer Grenze. Ohne Angabe
 // gilt die Grenze des Satzes lesemenge aus tools/lib/kindlauf.mjs (600000 ms),
-// `--zeitgrenze <ms>` setzt sie, ein ungueltiger Wert bricht vor dem ersten
-// Satz ab. Gemessen an einem Satz, der 6 s schlaeft.
+// fuer die Saetze in GRENZE_MESSEN von lesemenge.mjs deren eigene (stre-T-1126);
+// `--zeitgrenze <ms>` setzt sie fuer alle, ein ungueltiger Wert bricht vor dem
+// ersten Satz ab. Gemessen an einem Satz, der 6 s schlaeft.
 t.abschnitt("Zeitgrenze von --schreiben")
 try {
   const r = wegwerf("zeit")
   git(r, "init", "-q", "-b", "stream-beta")
   for (const p of ["tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/lib/kindlauf.mjs", "tools/lib/programmierordner.mjs"]) schreib(r, p, ausIndex(p))
-  schreib(r, "tools/haken/wachen/probe.sh", `if waehle "tools/langsam.test.mjs"; then\n  fahre "tools/langsam.test.mjs" "satz-langsam"\nfi\n`)
+  schreib(r, "tools/haken/wachen/probe.sh", `if waehle "tools/langsam.test.mjs"; then\n  fahre "tools/langsam.test.mjs" "satz-langsam"\nfi\n`
+    + `if waehle "tools/zwei.test.mjs"; then\n  fahre "tools/zwei.test.mjs" "satz-zwei"\nfi\n`
+    + `if waehle "tools/haken/vorhaken.test.mjs"; then\n  fahre "tools/haken/vorhaken.test.mjs" "satz-vorhaken"\nfi\n`)
+  // stre-T-1126: ein schneller Satz unter dem Pfad der Ausnahme. Seine Messzeile
+  // zeigt, ob die Ausnahme beim Messen ankommt, nicht nur in der Kopfzeile.
+  schreib(r, "tools/haken/vorhaken.test.mjs", `console.log("ok")\n`)
   schreib(r, "tools/langsam.test.mjs", `await new Promise((ok) => setTimeout(ok, 6000))\n`)
+  // stre-T-1126: ein Satz, der beim Messen mit 2 endet, ist unbestimmt; die
+  // Messzeile nennt den Grund, damit niemand "unbestimmt" als Zeitbefund liest.
+  schreib(r, "tools/zwei.test.mjs", `console.log("NICHT MESSBAR: zz-probe")\nprocess.exit(2)\n`)
   git(r, "add", "--", "tools")
   git(r, "commit", "-q", "--no-verify", "-m", "basis")
   const karte = path.join(r, "tools/haken/lesemenge.json")
@@ -699,6 +710,15 @@ try {
   const ohne = schreiben()
   t.gleich("ohne Angabe: die Grenze ist 600000 ms", ohne.aus.includes("Grenze je Satz 600000 ms"), true)
   t.gleich("ohne Angabe: der 6-s-Satz ist gruen und die Karte steht", ohne.rc === 0 && ohne.karte ? 0 : `${ohne.rc}: ${ohne.aus.slice(-300)}`, 0)
+  // stre-T-1126 P4: die Ausnahme steht mit Grund in der Ausgabe.
+  t.gleich("T-1126 P4 ohne Angabe: die Ausgabe nennt vorhaken.test mit 1500000 ms und Grund",
+    /lesemenge: Ausnahme tools\/haken\/vorhaken\.test\.mjs 1500000 ms \([^)]+\)/.test(ohne.aus), true)
+  // stre-T-1126 P5: die Messzeile eines unbestimmten Satzes nennt den Grund.
+  t.gleich("T-1126 P5 unbestimmt: die Messzeile nennt den Grund",
+    /unbestimmt tools\/zwei\.test\.mjs \(\d+\.\d s, Austritt 2 beim Messen: NICHT MESSBAR: zz-probe\)/.test(ohne.aus), true)
+  // stre-T-1126 P6: die Ausnahme kommt beim Messen an (Kalt-Review W1).
+  const MESSZEILE_VORHAKEN = /(gemessen|unbestimmt) +tools\/haken\/vorhaken\.test\.mjs \(\d+\.\d s, Grenze 1500000 ms/
+  t.gleich("T-1126 P6 ohne Angabe: vorhaken.test wird mit 1500000 ms gemessen", MESSZEILE_VORHAKEN.test(ohne.aus), true)
 
   const kurz = schreiben("--zeitgrenze", "2000")
   t.gleich("--zeitgrenze 2000: die Grenze ist 2000 ms", kurz.aus.includes("Grenze je Satz 2000 ms"), true)
@@ -708,6 +728,8 @@ try {
   const lang = schreiben("--zeitgrenze", "30000")
   t.gleich("--zeitgrenze 30000: die Grenze ist 30000 ms", lang.aus.includes("Grenze je Satz 30000 ms"), true)
   t.gleich("--zeitgrenze 30000: der 6-s-Satz ist gruen und die Karte steht", lang.rc === 0 && lang.karte, true)
+  t.gleich("T-1126 P4 Gegenwert: mit --zeitgrenze keine Ausnahmezeile", lang.aus.includes("Ausnahme "), false)
+  t.gleich("T-1126 P6 Gegenwert: mit --zeitgrenze misst vorhaken.test unter 30000 ms", /vorhaken\.test\.mjs \(\d+\.\d s, Grenze /.test(lang.aus), false)
 
   for (const [name, extra] of [["abc", ["abc"]], ["0", ["0"]], ["1.5", ["1.5"]], ["ohne Wert", []]]) {
     const u = schreiben("--zeitgrenze", ...extra)
@@ -716,6 +738,21 @@ try {
   }
 } catch (e) {
   t.gleich("Zeitgrenze: Wegwerf-Repo laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
+}
+
+// stre-T-1126: vorhaken.test faehrt den Haken mehrfach und lief unter Last bis
+// 801 s; die Vorgabe 600000 schnitt ihn bei 600,1 s ab (Austritt 128). Er
+// bekommt ohne --zeitgrenze eine eigene Grenze, ein ausdrueckliches
+// --zeitgrenze gilt fuer alle Saetze.
+t.abschnitt("Grenze je gemessenem Satz (stre-T-1126)")
+try {
+  const lm = await import(pathToFileURL(path.join(WURZEL, "tools/haken/lesemenge.mjs")).href)
+  const fuer = typeof lm.messGrenze === "function" ? lm.messGrenze : () => "messGrenze fehlt"
+  t.gleich("T-1126 P1 ohne Schalter: vorhaken.test bekommt 1500000", fuer("tools/haken/vorhaken.test.mjs", 600000, false), 1500000)
+  t.gleich("T-1126 P2 Gegenwert: ein anderer Satz behaelt die Vorgabe", fuer("tools/haken/wachen.test.mjs", 600000, false), 600000)
+  t.gleich("T-1126 P3 Gegenwert: ein ausdrueckliches --zeitgrenze gilt auch fuer vorhaken.test", fuer("tools/haken/vorhaken.test.mjs", 30000, true), 30000)
+} catch (e) {
+  t.gleich("Grenze je Satz: Import laeuft ohne Ausnahme", String(e?.stack ?? e).slice(0, 400), "")
 }
 
 // ------------------------------------------------------------------- Spur --
