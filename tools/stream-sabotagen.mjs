@@ -247,6 +247,10 @@
  * Enkel, deren Eltern NODE_OPTIONS selbst neu setzen (etwa lesemenge.messen
  * und lesemenge.test), erben die Grenze nicht.
  * Ungueltiger oder fehlender Wert: Austritt 64.
+ * BENEOS_SPEICHER_MIN_MB (Umgebung, MO-198): Speicherwache in MB, 1 bis
+ * 9999999, Vorgabe 3072. Faellt der freie Speicher darunter, beendet kindlauf
+ * den laufenden Satz samt Baum, und kein weiterer Satzlauf startet; jeder
+ * meldet sich NICHT PRUEFBAR (Austritt 2). Ungueltiger Wert: Austritt 64.
  */
 
 import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync, readdirSync, existsSync, realpathSync } from "node:fs";
@@ -255,7 +259,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete, parallelZahl, heapgrenze } from "./lib/kindlauf.mjs";
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete, parallelZahl, heapgrenze, speicherSchwelle } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 import { sabotageKopf } from "./lib/bankkopf.mjs";
 
@@ -4677,12 +4681,15 @@ try {
 const schalter = (name) => (process.argv.includes(name) ? (arg(name) ?? "") : null);
 let parallel;
 let heapMb;
+// Speicherwache (MO-198): einmal hier gelesen und an jeden Satzlauf gereicht.
+let speicherMb;
 try {
   if (process.argv.includes("--alle-saetze") && schalter("--parallel") !== null) {
     throw new RangeError("--parallel does not apply to --alle-saetze, which runs the sets one after another");
   }
   parallel = parallelZahl(schalter("--parallel"));
   heapMb = heapgrenze(schalter("--heapgrenze"));
+  speicherMb = speicherSchwelle(process.env.BENEOS_SPEICHER_MIN_MB ?? null);
 } catch (e) {
   console.log(e.message);
   process.exit(64);
@@ -4691,9 +4698,10 @@ const heapText = heapMb === null ? "keine" : `${heapMb} MB`;
 // Jede Dauer je Satzdatei, fuer die Dauerzeile unter der Satzzeile (MO-132).
 const dauern = new Map();
 async function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
-  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder, heapMb });
+  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder, heapMb, speicherMb });
   if (!dauern.has(datei)) dauern.set(datei, []);
-  dauern.get(datei).push({ ms: r.ms, getoetet: r.getoetet });
+  // Nicht gestartet (Speicherwache, MO-198) ist kein gemessener Lauf.
+  if (r.gestartet !== false) dauern.get(datei).push({ ms: r.ms, getoetet: r.getoetet });
   return r;
 }
 
@@ -4728,7 +4736,7 @@ if (process.argv.includes("--alle-saetze")) {
   let schlecht = 0;
   let getoetet = 0;
   let nichtGemessen = 0;
-  console.log(`Parallel 1 (nacheinander), Heapgrenze ${heapText}`);
+  console.log(`Parallel 1 (nacheinander), Heapgrenze ${heapText}, Speichergrenze ${speicherMb} MB`);
   for (const s of saetze) {
     const r = await fahre(WURZEL, s, zeitgrenze);
     // Rueckgabe 2 eines Vertragssatzes heisst nicht gemessen (Nachbarklon
@@ -4852,7 +4860,7 @@ lauf: try {
     kopienNeu.push(d);
     kopiere(d);
   }
-  console.log(`Parallel ${kopienNeu.length}, Heapgrenze ${heapText}`);
+  console.log(`Parallel ${kopienNeu.length}, Heapgrenze ${heapText}, Speichergrenze ${speicherMb} MB`);
   if (mitAlt) {
     /*
      * DER ALTE SATZ GEHOERT ZUM ALTEN CODE. Die zwei Naehte aendern Text, den
