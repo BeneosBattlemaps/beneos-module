@@ -68,18 +68,6 @@ function isOffline() {
   return game.beneos?.cloud?.serverOffline === true
 }
 
-// The login round trip is still in flight when the ready hook runs; same
-// bounded wait as BeneosWhatsNewWindow.
-async function waitForCloudLogin(timeoutMs = 15000, stepMs = 500) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (game.beneos?.cloud?.isLoggedIn?.()) return true
-    if (isOffline()) return false
-    await new Promise(resolve => setTimeout(resolve, stepMs))
-  }
-  return false
-}
-
 // MO-064: always a POST with the world ID in the body, never in the address.
 // Without `body` the server reads the state (a POST without action), with
 // body {action, country} it writes it.
@@ -146,14 +134,25 @@ async function ask(suggested) {
 /**
  * Ask if the server says so. Returns true when the window was shown, so the
  * startup chain in beneos_tours.js keeps its one-window-per-load rule.
+ *
+ * MO-177: waits for the outcome of the world-start sign-in, like the What's
+ * New window, never on a wall clock. A failed, expired or never started
+ * sign-in asks nothing. `optionen` ({ loginSchritte, schrittMs, hartMs }) are
+ * for tests; beneos_tours.js passes none.
  */
-export async function presentCountryPrompt() {
+export async function presentCountryPrompt(optionen = {}) {
   try {
     if (!game.user?.isGM) return false
     if (snoozed() || isOffline()) return false
     const id = storedFoundryId()
     if (!id) return false
-    if (!(await waitForCloudLogin())) return false
+    const angemeldet = await game.beneos?.cloud?.warteAufAnmeldung?.({
+      schritte: optionen.loginSchritte,
+      schrittMs: optionen.schrittMs,
+      hartMs: optionen.hartMs,
+      istOffline: isOffline
+    })
+    if (angemeldet !== true) return false
     const state = await request(id)
     if (state?.ask !== true) return false
 
