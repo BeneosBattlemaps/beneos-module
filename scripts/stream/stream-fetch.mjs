@@ -3030,7 +3030,7 @@ async function kartenkopieLoesen(store, url, an = GETEILTER_VORRAT_AN) {
  * Datei, bei jedem Weltwechsel. Belegt mit den Rotproben T1 bis T3 und T8 in
  * stream-zusage.test.mjs.
  *
- * Form `{ <vorratsschluessel>: { <weltId>: 1 } }` in einer client-Einstellung,
+ * Form `{ <vorratsschluessel>: { <weltId>: <ms> } }` in einer client-Einstellung,
  * also im localStorage desselben Ursprungs, gebaut wie `offlineGesehen` in
  * stream-offline.mjs. Eingetragen wird beim Halten (`offlineHalten`) und beim
  * Weltstart fuer alles, was die Welt deckt (`halterAbgleich`). Den
@@ -3043,11 +3043,36 @@ async function kartenkopieLoesen(store, url, an = GETEILTER_VORRAT_AN) {
  * zusammen weg. Wird nur der localStorage geleert, gilt fuer die liegenden
  * Dateien die Altbestandsregel unten.
  *
- * GRENZE: Ein Halteeintrag altert nicht. Startet eine Welt nie mehr (geloescht,
- * vergessen), haelt ihr Eintrag die Datei weiter, bis das Ende der Berechtigung
- * alles loest. Den Verfall solcher Eintraege baut stre-T-1125 (Kalt-Review
- * stre-T-1123 B2, Betreiberentscheid 18.12.2026).
+ * Ein Halteeintrag verfaellt (stre-T-1125, siehe `HALTER_FRIST_MS`): startet
+ * eine Welt nie mehr (geloescht, vergessen), haelt ihr Eintrag die Datei nur
+ * noch bis zum Ende der Frist.
  */
+
+/**
+ * DER VERFALL EINES HALTEEINTRAGS (stre-T-1125, Kalt-Review stre-T-1123 B2).
+ *
+ * Ein Eintrag traegt den Zeitpunkt, zu dem seine Welt die Datei zuletzt
+ * beansprucht hat: beim Halten und bei jedem Weltstart. Ist er aelter als diese
+ * Frist, haelt er nichts mehr, und die Datei folgt den uebrigen Welten. Haelt
+ * keine sie, loest der naechste Weltstart einer anderen Welt sie.
+ *
+ * Betreiberentscheid 18.12.2026 (Auftrag orch-stre-1 AN-09:56:03): 30 Tage
+ * ohne Weltstart, dieselbe Frist wie `ALTBESTAND_SCHONFRIST_MS`. Eine eigene
+ * Konstante, denn die beiden Regeln sind verschieden begruendet und duerfen
+ * getrennt wandern.
+ */
+const HALTER_FRIST_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * Haelt der Eintrag `v` einer Welt zum Zeitpunkt `jetzt` noch? `1` ist die Form
+ * aus stre-T-1123, vor dem Verfall, ohne Zeitpunkt: sie haelt, bis der naechste
+ * Weltstart ihr den Zeitpunkt dieses Starts gibt (`halterAbgleich`).
+ */
+function eintragHaelt(v, jetzt = Date.now()) {
+  if (v === 1) return true
+  const seit = Number(v)
+  return Number.isFinite(seit) && seit > 1 && jetzt - seit < HALTER_FRIST_MS
+}
 
 /**
  * DIE ALTBESTANDSMARKE. Ein Schluessel, den das Register zum ersten Mal sieht,
@@ -3056,8 +3081,8 @@ async function kartenkopieLoesen(store, url, an = GETEILTER_VORRAT_AN) {
  * traegt den Zeitpunkt dieses ersten Blicks. Sie steht NEBEN dem ersten
  * Anspruch einer Welt und bleibt dort, denn dieser Anspruch beweist nicht, dass
  * keine andere Welt dieselbe Datei aus der Zeit davor haelt (Kalt-Review
- * stre-T-1123 B4). Ihr Wert ist ein Zeitpunkt, nie 1, also zaehlt sie in
- * `weltHaeltNoch` nicht als Welt.
+ * stre-T-1123 B4). Sie ist keine Welt: `weltHaeltNoch` ueberspringt sie
+ * ausdruecklich, denn ihr Wert ist ein Zeitpunkt wie der eines Halteeintrags.
  */
 const ALTBESTAND_SEIT = "~seit"
 
@@ -3102,26 +3127,29 @@ async function schreibHalter(alle) {
   catch (e) { console.warn("Beneos Stream | Halteregister dieses Browsers nicht schreibbar", e) }
 }
 
-/** Haelt eine ANDERE Welt dieses Browsers den Schluessel? */
-export function weltHaeltNoch(alle, schluessel, welt = halterWelt()) {
+/** Haelt eine ANDERE Welt dieses Browsers den Schluessel, mit einem Eintrag in der Frist? */
+export function weltHaeltNoch(alle, schluessel, welt = halterWelt(), jetzt = Date.now()) {
   const w = alle?.[schluessel]
   if (!w || typeof w !== "object") return false
-  return Object.entries(w).some(([id, v]) => id !== welt && v === 1)
+  return Object.entries(w).some(([id, v]) => id !== welt && id !== ALTBESTAND_SEIT && eintragHaelt(v, jetzt))
 }
 
 /**
- * Diese Welt haelt den Schluessel. Gibt zurueck, ob sich etwas geaendert hat.
- * Die Altbestandsmarke bleibt stehen (B4). Mit `alt` setzt der erste Anspruch
- * auf einen Schluessel ohne jeden Eintrag die Marke mit.
+ * Diese Welt haelt den Schluessel, ab `jetzt` (stre-T-1125: jeder Anspruch
+ * frischt den Eintrag auf). `neu` sagt, ob die Welt ihn vorher nicht hielt,
+ * auch nicht mit einem verfallenen Eintrag; `geaendert`, ob geschrieben werden
+ * muss. Die Altbestandsmarke bleibt stehen (B4). Mit `alt` setzt der erste
+ * Anspruch auf einen Schluessel ohne jeden Eintrag die Marke mit.
  */
-function halterSetzen(alle, k, welt, alt = 0) {
+function halterSetzen(alle, k, welt, jetzt = Date.now(), alt = false) {
   const da = alle[k] && typeof alle[k] === "object"
   const w = da ? alle[k] : {}
-  const neu = { ...w, [welt]: 1 }
-  if (alt && !da) neu[ALTBESTAND_SEIT] = alt
-  if (da && w[welt] === 1) return false
-  alle[k] = neu
-  return true
+  const neu = !(da && eintragHaelt(w[welt], jetzt))
+  if (da && w[welt] === jetzt) return { neu, geaendert: false }
+  const e = { ...w, [welt]: jetzt }
+  if (alt && !da) e[ALTBESTAND_SEIT] = jetzt
+  alle[k] = e
+  return { neu, geaendert: true }
 }
 
 /** Diese Welt haelt den Schluessel nicht mehr. Gibt zurueck, ob sich etwas geaendert hat. */
@@ -3146,19 +3174,22 @@ function halterStreichen(alle, k, welt) {
  * Anspruch vor dem Halten. Gibt zurueck, welche Schluessel erst jetzt dazukamen
  * (`neu`) und welche das Register vorher gar nicht kannte (`ohneEintrag`).
  */
-async function halterVorab(urls) {
+async function halterVorab(urls, jetzt = Date.now()) {
   const alle = liesHalter()
   const welt = halterWelt()
   const neu = new Set(), ohneEintrag = new Set()
   if (!alle) return { neu, ohneEintrag }
+  let geaendert = false
   for (const url of urls) {
     try {
       const k = halterSchluessel(url)
       if (!(k in alle)) ohneEintrag.add(k)
-      if (halterSetzen(alle, k, welt)) neu.add(k)
+      const r = halterSetzen(alle, k, welt, jetzt)
+      if (r.neu) neu.add(k)
+      if (r.geaendert) geaendert = true
     } catch (_) { /* eine unlesbare Adresse haelt `offlineHalten` ohnehin nicht */ }
   }
-  if (neu.size) await schreibHalter(alle)
+  if (geaendert) await schreibHalter(alle)
   return { neu, ohneEintrag }
 }
 
@@ -3172,7 +3203,7 @@ async function halterAbschliessen(gelungen, neuBeansprucht, altGefunden = [], je
   const welt = halterWelt()
   const da = new Set(gelungen)
   let geaendert = false
-  for (const k of da) if (halterSetzen(alle, k, welt)) geaendert = true
+  for (const k of da) if (halterSetzen(alle, k, welt, jetzt).geaendert) geaendert = true
   for (const k of neuBeansprucht) if (!da.has(k) && halterStreichen(alle, k, welt)) geaendert = true
   for (const k of altGefunden) {
     if (alle[k] && !(ALTBESTAND_SEIT in alle[k])) { alle[k] = { ...alle[k], [ALTBESTAND_SEIT]: jetzt }; geaendert = true }
@@ -3186,8 +3217,9 @@ async function halterAbschliessen(gelungen, neuBeansprucht, altGefunden = [], je
  * `verwaisteLoesen`.
  *
  * Zuerst der Anspruch: jede gehaltene Datei, die diese Welt deckt, traegt sie
- * ein. Kennt das Register den Schluessel noch nicht, ist die Datei Altbestand
- * und bekommt die Marke neben den Anspruch.
+ * mit dem Zeitpunkt dieses Starts ein, ein bestehender Eintrag wird damit
+ * aufgefrischt (stre-T-1125). Kennt das Register den Schluessel noch nicht,
+ * ist die Datei Altbestand und bekommt die Marke neben den Anspruch.
  * Dann je verwaister Datei: kennt das Register sie nicht, bekommt sie die
  * Marke. Haelt eine andere Welt sie oder schuetzt die Marke sie noch, bleibt
  * sie und diese Welt streicht nur sich selbst. Sonst wird sie geloest.
@@ -3205,9 +3237,18 @@ export async function halterAbgleich(gehalten, verwaist, { jetzt = Date.now(), d
   const verwaistS = new Set((verwaist || []).map(schl))
   const doppeltS = new Set(doppelt.map(schl))
   let geaendert = false
+  // Eintraege der Form 1 (stre-T-1123, vor dem Verfall) bekommen den Zeitpunkt
+  // dieses Starts. Von da an verfallen sie wie jeder andere (stre-T-1125).
+  for (const [k, w] of Object.entries(alle)) {
+    if (!w || typeof w !== "object") continue
+    const ohneZeit = Object.keys(w).filter(id => id !== ALTBESTAND_SEIT && w[id] === 1)
+    if (!ohneZeit.length) continue
+    alle[k] = { ...w, ...Object.fromEntries(ohneZeit.map(id => [id, jetzt])) }
+    geaendert = true
+  }
   for (const g of gehalten || []) {
     const k = schl(g)
-    if (!verwaistS.has(k) && halterSetzen(alle, k, welt, jetzt)) geaendert = true
+    if (!verwaistS.has(k) && halterSetzen(alle, k, welt, jetzt, true).geaendert) geaendert = true
   }
   const loesen = []
   let fremd = 0
@@ -3215,7 +3256,7 @@ export async function halterAbgleich(gehalten, verwaist, { jetzt = Date.now(), d
     const k = schl(v)
     const schonfrist = !doppeltS.has(k)
     if (schonfrist && (!alle[k] || typeof alle[k] !== "object")) { alle[k] = { [ALTBESTAND_SEIT]: jetzt }; geaendert = true }
-    if (weltHaeltNoch(alle, k, welt) || (schonfrist && altbestandSchuetzt(alle[k], jetzt))) {
+    if (weltHaeltNoch(alle, k, welt, jetzt) || (schonfrist && altbestandSchuetzt(alle[k], jetzt))) {
       if (halterStreichen(alle, k, welt)) geaendert = true
       fremd++
       continue

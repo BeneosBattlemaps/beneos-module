@@ -760,7 +760,7 @@ abschnitt("Zwei Welten im selben Browser: eine Welt loest nicht den Vorrat der a
   const reg12 = register()[K12]
   await starte("welt-b", { held: {}, shared: {} })
   gleich("T-1123 T12: was A vor einem Abbruch gestempelt hat, traegt A ein, und der Weltstart von B loest es nicht",
-    JSON.stringify([reg12?.["welt-a"] === 1, gehalten(K12)]), "[true,true]")
+    JSON.stringify([Number(reg12?.["welt-a"]) > 1, gehalten(K12)]), "[true,true]")
   await neu()
 
   // T13 (B3): misslingt das Halten, nimmt A den eben gestellten Anspruch
@@ -786,7 +786,7 @@ abschnitt("Zwei Welten im selben Browser: eine Welt loest nicht den Vorrat der a
   }))
   const reg14 = register()
   gleich("T-1123 T14: nach einem Manifest mitten im Halten traegt das Register den geteilten Schluessel",
-    JSON.stringify([r14?.gehalten + r14?.geholt, gehalten(geteilt(S14, N14)), reg14[geteilt(S14, N14)]?.["welt-a"] === 1, K14b in reg14]),
+    JSON.stringify([r14?.gehalten + r14?.geholt, gehalten(geteilt(S14, N14)), Number(reg14[geteilt(S14, N14)]?.["welt-a"]) > 1, K14b in reg14]),
     "[2,true,true,false]")
   await neu()
 
@@ -853,6 +853,82 @@ abschnitt("Zwei Welten im selben Browser: eine Welt loest nicht den Vorrat der a
   try { await starte("welt-a", { held: {}, shared: {} }) } finally { game.settings.get = holen }
   gleich("T-1123 T18: bei unlesbarem Register loest der Weltstart wie vorher", gehalten(K18), false)
   await neu()
+
+  // T-1125, Verfall der Halteeintraege (Kalt-Review stre-T-1123 B2,
+  // Betreiberentscheid 18.12.: 30 Tage ohne Weltstart). Welt C ist eine Welt,
+  // die nicht mehr startet. Eigene Releases 0217 bis 0222.
+  const vorTagen = (n) => Date.now() - n * TAG
+  const mitHaltern = async (k, halter) => {
+    halte(k)
+    await game.settings.set("beneos-module", HALTER, { ...register(), [k]: halter })
+  }
+
+  // V1: C haelt die Datei allein und startet seit 31 Tagen nicht. Der Weltstart
+  // von A loest sie.
+  const KV1 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0217"))
+  await mitHaltern(KV1, { "welt-c": vorTagen(31) })
+  await starte("welt-a", { held: {}, shared: {} })
+  gleich("T-1125 V1: eine Welt ohne Start seit mehr als 30 Tagen verliert ihren Anspruch, die Datei wird geloest",
+    gehalten(KV1), false)
+  await neu()
+
+  // V2 Gegenwert: C startete vor 29 Tagen, der Anspruch haelt noch.
+  const KV2 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0218"))
+  await mitHaltern(KV2, { "welt-c": vorTagen(29) })
+  await starte("welt-a", { held: {}, shared: {} })
+  gleich("T-1125 V2 Gegenwert: ein Anspruch innerhalb der Frist haelt die Datei", gehalten(KV2), true)
+  await neu()
+
+  // V3 Gegenwert: C ist verfallen, B haelt dieselbe Datei. Sie bleibt.
+  const KV3 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0219"))
+  await mitHaltern(KV3, { "welt-c": vorTagen(31), "welt-b": vorTagen(1) })
+  await starte("welt-a", { held: {}, shared: {} })
+  gleich("T-1125 V3 Gegenwert: haelt eine andere Welt dieselbe Datei, behaelt sie sie", gehalten(KV3), true)
+  await neu()
+
+  // V4: jeder Weltstart frischt den Anspruch auf. A hielt die Datei zuletzt vor
+  // 29 Tagen und startet jetzt; zwei Tage spaeter haelt der Eintrag noch.
+  const KV4 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0220"))
+  await mitHaltern(KV4, { "welt-a": vorTagen(29) })
+  await starte("welt-a", { held: zusagen(["beneos_bm_0220"]), shared: {} })
+  await welt("welt-b", { held: {}, shared: {} })
+  const rV4 = await f.halterAbgleich([], [{ schluessel: KV4 }], { jetzt: Date.now() + 2 * TAG })
+  gleich("T-1125 V4: der Weltstart frischt den Anspruch auf, zwei Tage spaeter haelt er noch",
+    JSON.stringify([Number(register()[KV4]?.["welt-a"]) > vorTagen(1), rV4.loesen.length]), "[true,0]")
+  await neu()
+
+  // V5: die Grenze. Der Eintrag haelt nach 29 Tagen und nicht mehr nach 30.
+  await welt("welt-a", { held: {}, shared: {} })
+  const KV5 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0221")), tV5 = vorTagen(0)
+  await game.settings.set("beneos-module", HALTER, { [KV5]: { "welt-c": tV5 } })
+  const rV5a = await f.halterAbgleich([], [{ schluessel: KV5 }], { jetzt: tV5 + 29 * TAG })
+  await game.settings.set("beneos-module", HALTER, { [KV5]: { "welt-c": tV5 } })
+  const rV5b = await f.halterAbgleich([], [{ schluessel: KV5 }], { jetzt: tV5 + 30 * TAG })
+  gleich("T-1125 V5 Frist: nach 29 Tagen haelt der Eintrag, nach 30 Tagen nicht mehr",
+    JSON.stringify([rV5a.loesen.length, rV5b.loesen.length]), "[0,1]")
+  await neu()
+
+  // V6: ein Eintrag der Form 1 aus stre-T-1123 haelt und bekommt beim
+  // Weltstart den Zeitpunkt dieses Starts.
+  const KV6 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0222"))
+  await mitHaltern(KV6, { "welt-c": 1 })
+  await starte("welt-a", { held: {}, shared: {} })
+  gleich("T-1125 V6: ein Eintrag ohne Zeitpunkt haelt und bekommt beim Weltstart einen",
+    JSON.stringify([gehalten(KV6), Number(register()[KV6]?.["welt-c"]) > vorTagen(1)]), "[true,true]")
+  await neu()
+
+  // V7: ohne Weltstart dazwischen haelt der Eintrag der Form 1 auch beim Loesen.
+  const KV7 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0222"))
+  await welt("welt-a", { held: zusagen(["beneos_bm_0222"]), shared: {} })
+  await mitHaltern(KV7, { "welt-c": 1, "welt-a": Date.now() })
+  await versuche(() => karteLoesen("beneos_bm_0222", "4k", "k1"))
+  gleich("T-1125 V7: ein Eintrag ohne Zeitpunkt haelt die Datei auch beim Loesen einer anderen Welt", gehalten(KV7), true)
+  await neu()
+
+  // V8: die Altbestandsmarke zaehlt nicht als Welt, auch wenn ihr Zeitpunkt
+  // in der Frist liegt.
+  gleich("T-1125 V8: die Altbestandsmarke zaehlt nicht als haltende Welt",
+    f.weltHaeltNoch({ k: { "~seit": Date.now() } }, "k", "welt-a"), false)
 
   // T8, Kundensicht A nach B nach A: zurueck in A fehlt keine Karte.
   const K8 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0195"))
