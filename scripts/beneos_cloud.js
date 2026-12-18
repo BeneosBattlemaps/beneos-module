@@ -7,6 +7,7 @@ import { pactFelder, pactSchritt } from "./pact-wahl.mjs"
 import { anmeldenMitKennung, mitFaehig } from "./cloud-login-kennung.mjs"
 import { anfrageAbruf, anfrageStufe, anmeldenMitKontoadresse, ausgangNachPruefung, htmlSicher, pruefAbruf, pruefenMitRueckfrage } from "./cloud-login-code.mjs"
 import { anmeldeAnfrage, foundryManagerAnfrage } from "./cloud-v2/anmelde-anfrage.mjs"
+import { warteAufAnmeldung } from "./cloud-v2/anmelde-warten.mjs"
 import { normalizeEmbeddedItems } from "./cloud-v2/beneos-ability-icons.mjs"
 import { packNeedsV14Migration, migrateActorForV14 } from "./cloud-v2/beneos-v14-scene-migration.mjs"
 import {
@@ -1323,6 +1324,8 @@ export class BeneosCloudLogin extends FormApplication {
             // battlemap_patron / campaigns in the same session.
             game.beneos.cloud.lastLoginPayload = data
             game.beneos.cloud.setLoginStatus(true)
+            // MO-177: a sign-in by hand also ends a world-start attempt that is still open.
+            game.beneos.cloud._anmeldungEntscheiden?.(true)
             // F7: re-point the ScenePacker session + drop stale caches so the
             // re-render below shows unlocked install buttons without a reload.
             game.beneos.cloud.refreshCloudBrowseSession()
@@ -1948,19 +1951,56 @@ export class BeneosCloud {
   // world Item and creates an embedded copy on each registered actor.
   pendingItemDrops = new Map()
 
-  loginAttempt() {
-    this.setLoginStatus(false)
-    // Stage 9: fire up the periodic re-probe loop on first attempt.
-    // It only actually probes while serverOffline is true, so it's a
-    // no-op cost when the server is reachable.
-    this.startServerProbeLoop()
-    let userId = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-foundry-id")
-    if (!userId || userId == '') {
-      return;
-    }
+  /**
+   * MO-177: settles the promise of the running sign-in attempt, at most once.
+   * Without a running attempt (pollForAccess outside a world start) it does
+   * nothing; isLoggedIn() carries that sign-in. A plain method, not #private:
+   * test doubles build this class with Object.create and carry no brand.
+   * @param {boolean} wert  true only for a confirmed sign-in
+   */
+  _anmeldungEntscheiden(wert) {
+    const aufloesen = this._anmeldungAufloesen
+    this._anmeldungAufloesen = null
+    aufloesen?.(wert === true)
+  }
 
-    // Check login validity
-    const { url, init } = foundryManagerAnfrage(BeneosUtility.cloudBase(), { check: 1 }, userId, { init: { credentials: 'same-origin' } })
+  /**
+   * MO-177: waits for the outcome of the world-start sign-in instead of a wall
+   * clock. See cloud-v2/anmelde-warten.mjs; options are for tests only.
+   * @returns {Promise<boolean>} true only for a confirmed sign-in
+   */
+  warteAufAnmeldung(optionen = {}) {
+    return warteAufAnmeldung(this, optionen)
+  }
+
+  loginAttempt() {
+    // MO-177: one promise per attempt, created before anything else, so a
+    // caller can wait for the OUTCOME (true or false, never a rejection)
+    // instead of polling isLoggedIn() against a clock. A previous attempt
+    // that is still open takes over the outcome of this one.
+    const vorher = this._anmeldungAufloesen
+    this.anmeldungEntschieden = new Promise((resolve) => { this._anmeldungAufloesen = resolve })
+    vorher?.(this.anmeldungEntschieden)
+    let userId, url, init
+    try {
+      this.setLoginStatus(false)
+      // Stage 9: fire up the periodic re-probe loop on first attempt.
+      // It only actually probes while serverOffline is true, so it's a
+      // no-op cost when the server is reachable.
+      this.startServerProbeLoop()
+      userId = game.settings.get(BeneosUtility.moduleID(), "beneos-cloud-foundry-id")
+      if (!userId || userId == '') {
+        this._anmeldungEntscheiden(false)
+        return;
+      }
+
+      // Check login validity
+      ({ url, init } = foundryManagerAnfrage(BeneosUtility.cloudBase(), { check: 1 }, userId, { init: { credentials: 'same-origin' } }))
+    } catch (err) {
+      // A throw before the request would leave the attempt open forever.
+      this._anmeldungEntscheiden(false)
+      throw err
+    }
     // Wave B-5d-Hotfix: silent init-time check; on network failure we don't
     // bother the user with a notification (they haven't asked for anything
     // yet), we just log so devs can see why the cloud chip is not green.
@@ -1979,6 +2019,7 @@ export class BeneosCloud {
         BeneosUtility.debugMessage("BENEOS Cloud login data", data)
         if (data.result == 'OK') {
           game.beneos.cloud.setLoginStatus(true)
+          this._anmeldungEntscheiden(true)
           // F7: re-point the ScenePacker session + drop stale browse caches so
           // the storefront reflects the new entitlement without a reload.
           game.beneos.cloud.refreshCloudBrowseSession()
@@ -2009,10 +2050,14 @@ export class BeneosCloud {
           // Only an ANSWERED request lands here. Network failures and HTTP
           // errors are thrown above and handled in .catch, so being offline
           // never wipes a valid entitlement.
+          // MO-177: decided before the settings are written; nobody waits for those.
+          this._anmeldungEntscheiden(false)
           await game.beneos.cloud.clearStaleEntitlement(data?.information || "")
         }
       })
       .catch(err => {
+        // MO-177: HTTP errors and network failures both end the attempt.
+        this._anmeldungEntscheiden(false)
         if (err && String(err.message).startsWith("HTTP ")) return
         // Stage 9: only mark offline on TRUE network errors (no
         // response object at all). A "HTTP <n>" error was already
