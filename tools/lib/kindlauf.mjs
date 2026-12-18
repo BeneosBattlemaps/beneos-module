@@ -463,11 +463,16 @@ export function nachlese(wurzel = tmpdir()) {
  *                   (hub not found after the move from J: to C:), 158 s with
  *                   the G10 part back and the missing-tool cases (MO-101),
  *                   both on a machine with slow process start (about 1 s).
+ *   kindlauf        starts the sabotage runner itself, several times per run.
+ *                   Measured on the notebook with parallel 4 and --zeitgrenze
+ *                   400000: median 100.5 s, maximum 337.9 s over 130 runs
+ *                   (stre-T-1147, job 20261218-164158-e91c); 120 s would kill
+ *                   most of them.
  * Without `--zeitgrenze` the sabotage runs of a set keep the same limit, they
  * do the same work as its base run. Read only through `grundGrenze` and
  * `laufGrenze`.
  */
-const GRENZE_SATZ = Object.freeze({ doppelwache: 1500000, vorpush: 600000, betreffkennung: 600000, lesemenge: 600000 })
+const GRENZE_SATZ = Object.freeze({ doppelwache: 1500000, vorpush: 600000, betreffkennung: 600000, lesemenge: 600000, kindlauf: 600000 })
 
 /**
  * A raw option value as whole milliseconds from 1, or a RangeError naming the
