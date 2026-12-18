@@ -2459,7 +2459,7 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "«{name}» no se guardó: tu navegador no tiene más espacio de almacenamiento. Libera espacio en el disco e inténtalo de nuevo.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "«{name}» no se guardó: tu cuenta no tiene derecho a todos sus archivos.",
   "BENEOS.Stream.Offline.DownloadWorld": "Este mundo instala las escenas como archivos, así que aquí no se pueden guardar mapas sin conexión. Reinstala las escenas en streaming en este mundo para tenerlas en tu ordenador.",
-  "BENEOS.Stream.Offline.KeepFailedNotSaved": "«{name}» no se guardó: no se pudo guardar la lista de mapas sin conexión de este mundo. Inténtalo de nuevo.",
+  "BENEOS.Stream.Offline.KeepFailedNotSaved": "«{name}» no se guardó: no se pudieron guardar los ajustes sin conexión de este mundo. Inténtalo de nuevo o pídeselo a un DJ que pueda modificar los ajustes de configuración.",
   "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "«{name}» no se pudo quitar del uso sin conexión: no se pudo guardar la lista de mapas sin conexión de este mundo. El mapa sigue disponible sin conexión.",
   "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "{n} mapas no se pudieron quitar: no se pudo guardar la lista de mapas sin conexión de este mundo. Siguen disponibles sin conexión.",
   "BENEOS.Stream.Offline.QuotaExceeded": "«{name}» necesita {needs} MB, pero solo {free} MB de tu cuota sin conexión están libres. Elimina primero otro mapa.",

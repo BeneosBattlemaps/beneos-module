@@ -564,6 +564,7 @@ abschnitt("MO-163: Speichern scheitert beim Offline-Schalten einer Szene")
   const szenen = game.scenes
   szenen.get = (id) => szenen.find((s) => s.id === id)
   const altSet = game.settings.set
+  const altFormat = game.i18n.format
   const zuruecksetzen = async () => {
     ablage.clear()
     indexVergessen?.()
@@ -588,8 +589,37 @@ abschnitt("MO-163: Speichern scheitert beim Offline-Schalten einer Szene")
     gleich("(e) Speichern scheitert: KeepFailedNotSaved statt Kept (ohne Wurf: Kept)",
       JSON.stringify([r?.ok, schluessel(meldungen), gut?.ok, gutMeldung]),
       JSON.stringify([false, ["BENEOS.Stream.Offline.KeepFailedNotSaved"], true, ["BENEOS.Stream.Offline.Kept"]]))
+
+    // (e2) MO-201: Derselbe Satz erscheint, wenn das Kartenverzeichnis scheitert
+    // und wenn der Gemeinschaftsvorrat scheitert. Er darf darum keines von
+    // beiden nennen. Fuer einen Assistenten ohne das Recht "Modify
+    // Configuration Settings" scheitert jeder neue Versuch, also nennt er
+    // auch den zweiten Rat. Der Satz steht dreimal: in en.json, im
+    // Rueckfalltext von `schalteKarte` und im Rueckfalltext des Ordnerdialogs.
+    // Den von `schalteKarte` zeigt ein echter Aufruf, bei dem `format` nichts
+    // liefert, die beiden anderen stehen in ihren Dateien.
+    const SOLL = "\"{name}\" was not kept: this world's offline settings could not be saved. Try again, or ask a Gamemaster who can modify configuration settings."
+    const { readFileSync } = await import("node:fs")
+    const en = JSON.parse(readFileSync(new URL("../../lang/en.json", import.meta.url), "utf8"))["BENEOS.Stream.Offline.KeepFailedNotSaved"] ?? null
+    await zuruecksetzen()
+    meldungen.length = 0
+    game.i18n.format = () => ""
+    game.settings.set = async function (modul, n, wert) {
+      if (n === "beneos-stream-offline-held") throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+    await versuche(() => o.schalteKarte("s5"))
+    game.settings.set = altSet
+    game.i18n.format = altFormat
+    const rueckKarte = meldungen.map((m) => m.text).find((t) => t.includes(" was not kept: "))?.replace(/^"[^"]*"/, "\"{name}\"") ?? null
+    const ordner = readFileSync(new URL("./stream-scene-ui.mjs", import.meta.url), "utf8")
+      .match(/"BENEOS\.Stream\.Offline\.KeepFailedNotSaved",\s*\{[^}]*\},\s*("(?:[^"\\]|\\.)*")\)/)
+    const rueckOrdner = ordner ? JSON.parse(ordner[1]) : null
+    gleich("(e2) KeepFailedNotSaved stimmt fuer Vorrat und Verzeichnis: en.json und beide Rueckfalltexte gleich, mit dem Rat an einen Gamemaster",
+      JSON.stringify([en, rueckKarte, rueckOrdner]), JSON.stringify([SOLL, SOLL, SOLL]))
   } finally {
     game.settings.set = altSet
+    game.i18n.format = altFormat
     delete szenen.get
     await zuruecksetzen()
   }

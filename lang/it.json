@@ -2459,7 +2459,7 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "«{name}» non è stata mantenuta: il browser non ha più spazio di archiviazione. Libera spazio sul disco e riprova.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "«{name}» non è stata mantenuta: il tuo account non ha diritto a tutti i suoi file.",
   "BENEOS.Stream.Offline.DownloadWorld": "Questo mondo installa le scene come file, quindi qui le mappe non possono essere mantenute offline. Reinstalla le scene in streaming in questo mondo per averle sul tuo computer.",
-  "BENEOS.Stream.Offline.KeepFailedNotSaved": "«{name}» non è stata mantenuta: non è stato possibile salvare l'elenco delle mappe offline di questo mondo. Riprova.",
+  "BENEOS.Stream.Offline.KeepFailedNotSaved": "«{name}» non è stata mantenuta: non è stato possibile salvare le impostazioni offline di questo mondo. Riprova, oppure chiedi a un GM che possa modificare le impostazioni di configurazione.",
   "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "«{name}» non è stata rimossa dall'uso offline: non è stato possibile salvare l'elenco delle mappe offline di questo mondo. La mappa resta disponibile offline.",
   "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "{n} mappe non sono state rimosse: non è stato possibile salvare l'elenco delle mappe offline di questo mondo. Restano disponibili offline.",
   "BENEOS.Stream.Offline.QuotaExceeded": "«{name}» richiede {needs} MB, ma solo {free} MB della tua quota offline sono liberi. Rimuovi prima un'altra mappa.",

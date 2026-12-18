@@ -340,12 +340,13 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
   })
 
   if (bericht.abbruch) {
-    // Scheiterte nur das Verzeichnis der Welt, sagt der Abbruch allein nicht,
-    // warum die Karte fehlt; ein zweiter Versuch kann gelingen (MO-163).
+    // Scheiterte nur eine Welteinstellung (Verzeichnis oder Gemeinschaftsvorrat),
+    // sagt der Abbruch allein nicht, warum die Karte fehlt; ein zweiter Versuch
+    // kann gelingen (MO-163), sonst hilft ein Spielleiter mit dem Recht (MO-201).
     if (bericht.abbruch.grund === "nicht-gespeichert") {
       ui.notifications?.warn(formatiere("BENEOS.Stream.Offline.KeepFailedNotSaved",
         { name: bericht.abbruch.name },
-        "\"{name}\" was not kept: this world's list of offline maps could not be saved. Try again."))
+        "\"{name}\" was not kept: this world's offline settings could not be saved. Try again, or ask a Gamemaster who can modify configuration settings."))
     }
     ui.notifications?.warn(formatiere("BENEOS.Stream.Offline.FolderPartial",
       { name: bericht.abbruch.name, n: bericht.geholt, g: bericht.gesamt, size: menge(bericht.bytes) },

@@ -2459,7 +2459,7 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "「{name}」は保持されませんでした。ブラウザの保存領域が満杯です。ディスクの空き容量を確保してから再試行してください。",
   "BENEOS.Stream.Offline.KeepFailedDenied": "「{name}」は保持されませんでした。このマップのすべてのファイルに対する権利がアカウントにありません。",
   "BENEOS.Stream.Offline.DownloadWorld": "このワールドはシーンをファイルとしてインストールするため、ここではマップをオフラインで保持できません。ストリーミングされたシーンをこのワールドに再インストールすると、コンピューターに保存されます。",
-  "BENEOS.Stream.Offline.KeepFailedNotSaved": "「{name}」は保持されませんでした。このワールドのオフラインマップ一覧を保存できませんでした。もう一度お試しください。",
+  "BENEOS.Stream.Offline.KeepFailedNotSaved": "「{name}」は保持されませんでした。このワールドのオフライン設定を保存できませんでした。もう一度お試しいただくか、設定を変更できるGMに依頼してください。",
   "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "「{name}」をオフライン保存から外せませんでした。このワールドのオフラインマップ一覧を保存できませんでした。マップは引き続きオフラインで使えます。",
   "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "{n} 件のマップを外せませんでした。このワールドのオフラインマップ一覧を保存できませんでした。引き続きオフラインで使えます。",
   "BENEOS.Stream.Offline.QuotaExceeded": "「{name}」には {needs} MB が必要ですが、オフライン容量の空きは {free} MB しかありません。先に別のマップを削除してください。",

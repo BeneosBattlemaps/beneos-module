@@ -2536,6 +2536,7 @@
   },
   "scripts/stream/stream-offline-kreatur.test.mjs": {
    "lesemenge": [
+    "lang/en.json",
     "scripts/beneos-asset-path-repair.js",
     "scripts/beneos-asset-repair-dialog.js",
     "scripts/beneos-asset-watcher.js",

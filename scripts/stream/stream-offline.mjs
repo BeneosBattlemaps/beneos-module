@@ -2442,11 +2442,14 @@ export async function schalteKarte(sceneId) {
       ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedDenied", { name: k.name })
         || `"${k.name}" was not kept: your account is not entitled to all of its files.`)
     } else if (ergebnis.grund === "nicht-gespeichert") {
-      // Geholt war alles, nur das Verzeichnis der Welt nahm den Eintrag nicht
-      // an. Ein erneuter Versuch kann gelingen; "nicht vollstaendig geholt"
-      // waere der falsche Grund (MO-163).
+      // Geholt war alles, nur eine Welteinstellung nahm den Eintrag nicht an:
+      // das Kartenverzeichnis oder der Gemeinschaftsvorrat (MO-163, MO-194).
+      // "nicht vollstaendig geholt" waere der falsche Grund. Der Satz nennt
+      // keines von beiden und hat zwei Raete: einen neuen Versuch, und fuer
+      // einen Assistenten ohne SETTINGS_MODIFY einen Spielleiter mit dem
+      // Recht, denn ihm scheitert jeder Versuch (MO-201).
       ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedNotSaved", { name: k.name })
-        || `"${k.name}" was not kept: this world's list of offline maps could not be saved. Try again.`)
+        || `"${k.name}" was not kept: this world's offline settings could not be saved. Try again, or ask a Gamemaster who can modify configuration settings.`)
     } else {
       ui.notifications?.error(game.i18n.format("BENEOS.Stream.Offline.KeepFailed", { name: k.name })
         || `"${k.name}" could not be fetched completely and was not kept.`)

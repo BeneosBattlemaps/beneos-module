@@ -2459,7 +2459,7 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "«{name}» no s'ha mantingut: el navegador no té més espai d'emmagatzematge. Allibera espai al disc i torna-ho a provar.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "«{name}» no s'ha mantingut: el teu compte no té dret a tots els seus fitxers.",
   "BENEOS.Stream.Offline.DownloadWorld": "Aquest món instal·la les escenes com a fitxers, així que aquí no es poden mantenir mapes sense connexió. Reinstal·la les escenes en streaming d'aquest món per tenir-les al teu ordinador.",
-  "BENEOS.Stream.Offline.KeepFailedNotSaved": "«{name}» no s'ha mantingut: no s'ha pogut desar la llista de mapes fora de línia d'aquest món. Torna-ho a provar.",
+  "BENEOS.Stream.Offline.KeepFailedNotSaved": "«{name}» no s'ha mantingut: no s'ha pogut desar la configuració fora de línia d'aquest món. Torna-ho a provar o demana-ho a un DJ que pugui modificar la configuració.",
   "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "«{name}» no s'ha pogut treure de l'ús fora de línia: no s'ha pogut desar la llista de mapes fora de línia d'aquest món. El mapa continua disponible fora de línia.",
   "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "{n} mapes no s'han pogut treure: no s'ha pogut desar la llista de mapes fora de línia d'aquest món. Continuen disponibles fora de línia.",
   "BENEOS.Stream.Offline.QuotaExceeded": "«{name}» necessita {needs} MB, però només {free} MB de la teva quota fora de línia estan lliures. Elimina primer un altre mapa.",

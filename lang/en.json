@@ -2459,7 +2459,7 @@
   "BENEOS.Stream.Offline.KeepFailedNoSpace": "\"{name}\" was not kept: your browser has no storage space left. Free up disk space, then try again.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "\"{name}\" was not kept: your account is not entitled to all of its files.",
   "BENEOS.Stream.Offline.DownloadWorld": "This world installs scenes as files, so maps cannot be kept offline here. Reinstall streamed scenes in this world to have them on your computer.",
-  "BENEOS.Stream.Offline.KeepFailedNotSaved": "\"{name}\" was not kept: this world's list of offline maps could not be saved. Try again.",
+  "BENEOS.Stream.Offline.KeepFailedNotSaved": "\"{name}\" was not kept: this world's offline settings could not be saved. Try again, or ask a Gamemaster who can modify configuration settings.",
   "BENEOS.Stream.Offline.ReleaseFailedNotSaved": "\"{name}\" could not be removed from offline use: the world's list of offline maps could not be saved. The map stays available offline.",
   "BENEOS.Stream.Offline.ReleaseFolderNotSaved": "{n} maps could not be removed: the world's list of offline maps could not be saved. They stay available offline.",
   "BENEOS.Stream.Offline.QuotaExceeded": "\"{name}\" needs {needs} MB, but only {free} MB of your offline quota is free. Remove another map first.",
