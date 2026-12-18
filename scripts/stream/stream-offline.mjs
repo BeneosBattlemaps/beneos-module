@@ -33,7 +33,7 @@ import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, localCacheEnabled,
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
-         deckungDesVorrats, pruefsummeVon, KEEP_ANTEIL,
+         deckungDesVorrats, pruefsummeVon, groesseVon, KEEP_ANTEIL,
          geteilterEintragsSchluessel, doppelteKartenkopien } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
@@ -231,6 +231,34 @@ function sitzungsSumme(url) {
   return pruefsummeVon(url) || pruefsummeVon(adresseVon(kennungVon(url)))
 }
 
+/*
+ * Die Groesse zur `sitzungsSumme`, sonst 0 (stre-T-1122). Sie kommt von
+ * derselben Adresse, ueber die die Summe gefunden wurde, damit Summe und
+ * Groesse aus einem Manifesteintrag stammen.
+ */
+function sitzungsGroesse(url) {
+  return pruefsummeVon(url) ? groesseVon(url) : groesseVon(adresseVon(kennungVon(url)))
+}
+
+/*
+ * NEUE PRUEFSUMME, NEUE GROESSE (stre-T-1122). Ersetzt die Sitzung eine
+ * gueltige gespeicherte Summe durch eine andere, ist es eine andere Datei, und
+ * die gespeicherten Bytes gehoeren nicht mehr zu ihr. Dann gilt die Groesse aus
+ * demselben Manifesteintrag wie die neue Summe, ohne sie 0 ("unbekannt").
+ * Sonst `null`: bei gleicher Summe, ohne Sitzung und bei einem Eintrag ohne
+ * gueltige Summe ist keine Aenderung belegt, und die Bytes bleiben.
+ *
+ * Eine Regel fuer den Schreiber `schreibGeteilt` und den Leser `vorratsSumme`
+ * (Kalt-Review stre-T-1122, W1): sonst zeigte der Stand bis zum naechsten
+ * Schreiben die alte Groesse und sprang dann ohne Datenaenderung.
+ */
+function groesseNachUpdate(url, e) {
+  const alt = String(e?.sha || "")
+  if (!/^[a-f0-9]{64}$/.test(alt)) return null
+  const neu = sitzungsSumme(url)
+  return neu && neu !== alt ? (sitzungsGroesse(url) || 0) : null
+}
+
 /**
  * Die Dateipfade eines Eintrags, egal in welcher Form er gespeichert ist.
  *
@@ -340,8 +368,15 @@ async function schreibGeteilt(alle) {
     // damit jeder Eintrag, den diese Fassung anfasst, die Summe traegt, bevor
     // der Schalter umgelegt wird. Der Schluessel bleibt die Kennung, und eine
     // aeltere Fassung liest den Eintrag weiter: sie kennt das Feld nicht.
+    //
+    // Mit der Summe wechselt die Groesse (`groesseNachUpdate`, stre-T-1122):
+    // Heilen traegt bei vorhandenen Eintraegen keine nach, und seit stre-T-1117
+    // gewinnt in `vorratsSumme` der groessere Wert. Eine geschrumpfte Datei
+    // hielte den Stand sonst dauerhaft zu hoch.
     const { sha: alt, ...rest } = e
     const sha = sitzungsSumme(url) || (/^[a-f0-9]{64}$/.test(String(alt || "")) ? String(alt) : "")
+    const nachUpdate = groesseNachUpdate(url, e)
+    if (nachUpdate !== null) rest.bytes = nachUpdate
     sauber[kennungVon(url) || url] = sha ? { ...rest, sha } : rest
   }
   // Wie `schreib`: die Rueckgabe sagt, ob der Vorrat jetzt in der Welt steht.
@@ -868,13 +903,18 @@ function vorratsSumme(kreaturen) {
      * heisst gleiche Bytes, und eine 0 heisst "unbekannt": Heilen und die Zusage
      * einer schon liegenden Datei schreiben sie, wenn kein Manifest die Groesse
      * nennt.
+     *
+     * NACH EINEM UPDATE DIE GROESSE DER NEUEN SUMME, wie `schreibGeteilt` sie
+     * schreiben wird (`groesseNachUpdate`, stre-T-1122). Je Schluessel steht
+     * deshalb die Zahl, nicht der Eintrag.
      */
     const s = geteilterEintragsSchluessel(url, sitzungsSumme(url) || e?.sha)
     const alt = je.get(s)
-    if (!alt || (Number(e.bytes) || 0) > (Number(alt.bytes) || 0)) je.set(s, e)
+    const bytes = groesseNachUpdate(url, e) ?? (Number(e.bytes) || 0)
+    if (alt === undefined || bytes > alt) je.set(s, bytes)
   }
   const alle = [...je.values()]
-  return { dateien: alle.length, bytes: alle.reduce((s, e) => s + (Number(e.bytes) || 0), 0) }
+  return { dateien: alle.length, bytes: alle.reduce((s, b) => s + b, 0) }
 }
 
 /**
