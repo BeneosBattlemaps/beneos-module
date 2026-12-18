@@ -54,6 +54,9 @@ export const SETTING = {
   // Was DIESER Browser vom Gemeinschaftsvorrat zuletzt nachweislich gehalten
   // hat, je Browser und darin je Welt (stre-T-1081). Siehe `geteilteLuecken`.
   offlineGesehen: "beneos-stream-offline-seen",
+  // Welche Welt dieses Browsers welche Datei dauerhaft haelt (stre-T-1123).
+  // Siehe `halterAbgleich` in stream-fetch.mjs.
+  offlineHalter: "beneos-stream-offline-holders",
   // Der Riegel des Adressnachzugs, je WELT und nicht je Browser. Siehe
   // `nachzugRiegelNehmen()` weiter unten.
   nachzugRiegel: "beneos-stream-nachzug-riegel",
@@ -339,6 +342,13 @@ export function registerStreamSettings() {
   // fehlend vermerken (stre-T-1081).
   game.settings.register(MODULE_ID, SETTING.offlineGesehen, {
     name: "Offline shared assets seen by this browser",
+    scope: "client", config: false, type: Object, default: {},
+  })
+
+  // Der Speicher gilt fuer alle Welten dieses Servers, die Zusagen je Welt. Nur
+  // die letzte Welt, die eine Datei haelt, gibt sie frei (stre-T-1123).
+  game.settings.register(MODULE_ID, SETTING.offlineHalter, {
+    name: "Offline files held per world in this browser",
     scope: "client", config: false, type: Object, default: {},
   })
 

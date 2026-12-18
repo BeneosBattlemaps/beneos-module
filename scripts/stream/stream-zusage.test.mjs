@@ -615,6 +615,263 @@ abschnitt("Austragen: verbleibende Eintraege mit der Sitzung, geloeste mit beide
   await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
 }
 
+abschnitt("Zwei Welten im selben Browser: eine Welt loest nicht den Vorrat der anderen (stre-T-1123)")
+{
+  // Der Speicher gilt je Ursprung, also fuer alle Welten eines Servers. Die
+  // Zusagenliste und der Gemeinschaftsvorrat sind Einstellungen der Welt. Der
+  // Wechsel tauscht nur diese beiden, Speicher und client-Einstellungen
+  // (darin das Halteregister) bleiben. Eigene Releases 0191 bis 0198.
+  // T1 bis T3 und T8 waren vor dem Fix rot (Rotlauf AN-04:01:34).
+  const f = await import("./stream-fetch.mjs")
+  const { verwaisteLoesen, pruefeVorrat } = await import("./stream-offline.mjs")
+  const HELD = "beneos-stream-offline-held", SHARED = "beneos-stream-offline-shared", HALTER = "beneos-stream-offline-holders"
+  const kartenAdresse = (rel) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/k1.webp`
+  const adresse = (rel, name) => `${BASIS}/a/${SCHLUESSEL}/${rel}/4k/map_assets/${name}`
+  const kennung = (rel, name) => `${rel}|4k|map_assets/${name}`
+  const geteilt = (sha, name) => `https://beneos-stream.invalid/a/shared/${sha}/${name}`
+  const halte = (schluessel) => ablage.set(schluessel, new Response("w", { status: 200, headers: { "x-beneos-keep": "1" } }))
+  const gehalten = (schluessel) => Boolean(ablage.get(schluessel)?.headers.get("x-beneos-keep"))
+  const zusagen = (rels) => Object.fromEntries(rels.map((rel) =>
+    [`${rel}|4k|k1`, { release: rel, variant: "4k", karte: "k1", name: rel, urls: [kartenAdresse(rel)], bytes: 10 }]))
+  const weltVorher = game.world
+  const welten = {}
+  const welt = async (id, anlegen) => {
+    const jetzt = String(game.world?.id || "")
+    if (jetzt) welten[jetzt] = { held: game.settings.get("beneos-module", HELD), shared: game.settings.get("beneos-module", SHARED) }
+    game.world = { id }
+    const w = anlegen || welten[id] || { held: {}, shared: {} }
+    await game.settings.set("beneos-module", HELD, w.held)
+    await game.settings.set("beneos-module", SHARED, w.shared)
+  }
+  netz((a) => a.startsWith(`${BASIS}/offline/`) ? json(200, { ok: true })
+    : a.includes("t1123-kaputt") ? new Response("weg", { status: 404 })
+    : a.startsWith(`${BASIS}/a/`) ? new Response("bild", { status: 200 }) : undefined)
+  const register = () => game.settings.get("beneos-module", HALTER) || {}
+  // `halte` legt Altbestand ab (Stempel, kein Registereintrag). `halteNeu`
+  // legt eine Datei ab, die das Register schon kennt, ohne Halter: so steht
+  // sie nach dem Update da, und die Altbestandsmarke greift nicht.
+  const halteNeu = async (schluessel) => {
+    halte(schluessel)
+    await game.settings.set("beneos-module", HALTER, { ...register(), [schluessel]: {} })
+  }
+  // Jede Welt startet einmal: der Weltstart nimmt ihren Anspruch ins
+  // Halteregister auf, wie im Modul (`beimWeltstart` ruft `verwaisteLoesen`).
+  const starte = async (id, anlegen) => { await welt(id, anlegen); await versuche(() => verwaisteLoesen()) }
+  const neu = async () => { ablage.clear(); await game.settings.set("beneos-module", HALTER, {}) }
+  await neu()
+
+  // T1, W1: A haelt eine Karte, B hat nichts zugesagt. Der Abgleich beim
+  // Weltstart von B (`verwaisteLoesen`) sieht den ganzen Speicher, deckt aber
+  // nur mit den Zusagen von B.
+  const K1 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0191"))
+  await halteNeu(K1)
+  await starte("welt-a", { held: zusagen(["beneos_bm_0191"]), shared: {} })
+  gleich("T-1123 T1 Vorbedingung: in A allein haelt der Abgleich die eigene Karte", gehalten(K1), true)
+  await starte("welt-b", { held: {}, shared: {} })
+  gleich("T-1123 T1 W1: der Weltstart von B loest die Karte nicht, die A offline haelt", gehalten(K1), true)
+  await neu()
+
+  // T2, W2: A und B halten dasselbe Release, B loest seine Karte.
+  const K2 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0192"))
+  await halteNeu(K2)
+  await starte("welt-a", { held: zusagen(["beneos_bm_0192"]), shared: {} })
+  await starte("welt-b", { held: zusagen(["beneos_bm_0192"]), shared: {} })
+  await versuche(() => karteLoesen("beneos_bm_0192", "4k", "k1"))
+  gleich("T-1123 T2 W2: Loesen in B laesst die Datei gehalten, die A fuer dasselbe Release haelt", gehalten(K2), true)
+  // T5 Gegenwert: danach loest auch A, die letzte Welt gibt frei.
+  await welt("welt-a")
+  await versuche(() => karteLoesen("beneos_bm_0192", "4k", "k1"))
+  gleich("T-1123 T5 Gegenwert: loest danach auch A, ist die Datei frei", gehalten(K2), false)
+  await neu()
+
+  // T3, W3: A und B halten dieselbe geteilte Datei, B traegt seine Karte aus.
+  const S3 = "c7".repeat(32), N3 = "t1123-drei.webp"
+  f.merkePruefsummen([[adresse("beneos_bm_0193", N3), S3], [adresse("beneos_bm_0194", N3), S3]])
+  await halteNeu(geteilt(S3, N3))
+  await starte("welt-a", { held: zusagen(["beneos_bm_0193"]),
+    shared: { [kennung("beneos_bm_0193", N3)]: { bytes: 5, karten: ["beneos_bm_0193|4k|k1"], sha: S3 } } })
+  await starte("welt-b", { held: zusagen(["beneos_bm_0194"]),
+    shared: { [kennung("beneos_bm_0194", N3)]: { bytes: 5, karten: ["beneos_bm_0194|4k|k1"], sha: S3 } } })
+  await versuche(() => karteLoesen("beneos_bm_0194", "4k", "k1"))
+  gleich("T-1123 T3 W3: Austragen in B laesst die geteilte Datei gehalten, die A fuehrt", gehalten(geteilt(S3, N3)), true)
+  await neu()
+
+  // T4 Gegenwert: eine einzige Welt loest ihre Karte, die Datei ist frei.
+  const K4 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0196"))
+  await halteNeu(K4)
+  await starte("welt-a", { held: zusagen(["beneos_bm_0196"]), shared: {} })
+  await versuche(() => karteLoesen("beneos_bm_0196", "4k", "k1"))
+  gleich("T-1123 T4 Gegenwert: in einer einzigen Welt gibt das Loesen die Datei frei", gehalten(K4), false)
+  await neu()
+
+  // T7 Gegenwert: das Ende der Berechtigung gilt fuer das Konto und loest
+  // alles, auch was eine andere Welt haelt.
+  const K7 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0197"))
+  await halteNeu(K7)
+  await starte("welt-a", { held: zusagen(["beneos_bm_0197"]), shared: {} })
+  await welt("welt-b", { held: {}, shared: {} })
+  await versuche(() => f.alleZusagenLoesen())
+  gleich("T-1123 T7 Gegenwert: alleZusagenLoesen loest auch, was eine andere Welt haelt", gehalten(K7), false)
+  await neu()
+
+  // T9: die Zusage in A traegt A beim Halten ein, ohne Weltstart dazwischen.
+  await welt("welt-a", { held: {}, shared: {} })
+  const r9 = await versuche(() => karteZusagen({ release: "beneos_bm_0198", variant: "4k", karte: "k1", name: "T9",
+    urls: [kartenAdresse("beneos_bm_0198")], bytes: 10, geteilt: [] }))
+  const K9 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0198"))
+  gleich("T-1123 T9 Vorbedingung: die Zusage in A haelt die Datei", JSON.stringify([Boolean(r9?.ok), gehalten(K9)]), "[true,true]")
+  await starte("welt-b", { held: {}, shared: {} })
+  gleich("T-1123 T9: was A beim Halten eintraegt, loest der Weltstart von B nicht", gehalten(K9), true)
+  await neu()
+
+  // T10 (Kalt-Review B5): loest die einzige Welt ihre Karte, verschwindet auch
+  // ihr Eintrag. Bliebe er stehen, hielte er die Datei spaeter fuer eine Welt,
+  // die sie laengst losgelassen hat.
+  const K10 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0201"))
+  await halteNeu(K10)
+  await starte("welt-a", { held: zusagen(["beneos_bm_0201"]), shared: {} })
+  const vor10 = Boolean(register()[K10]?.["welt-a"])
+  await versuche(() => karteLoesen("beneos_bm_0201", "4k", "k1"))
+  gleich("T-1123 T10: nach dem Loesen der einzigen Welt traegt das Register die Datei nicht mehr",
+    JSON.stringify([vor10, K10 in register()]), "[true,false]")
+  await neu()
+
+  // T11 (B5): B haelt mit A dieselbe Datei und verliert seine Zusage ohne
+  // Loesen. Der Weltstart von B streicht B, danach gibt das Loesen in A frei.
+  const K11 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0202"))
+  await halteNeu(K11)
+  await starte("welt-a", { held: zusagen(["beneos_bm_0202"]), shared: {} })
+  await starte("welt-b", { held: zusagen(["beneos_bm_0202"]), shared: {} })
+  await starte("welt-b", { held: {}, shared: {} })
+  await welt("welt-a")
+  await versuche(() => karteLoesen("beneos_bm_0202", "4k", "k1"))
+  gleich("T-1123 T11: hat B die Zusage verloren, gibt das Loesen in A die Datei frei", gehalten(K11), false)
+  await neu()
+
+  // T12 (B3): bricht das Halten nach der ersten Datei ab, hat A sie schon
+  // beansprucht; der Weltstart von B loest sie nicht.
+  await welt("welt-a", { held: {}, shared: {} })
+  const U12 = kartenAdresse("beneos_bm_0203"), K12 = f.vorratsSchluessel(U12)
+  await versuche(() => f.offlineHalten([U12, kartenAdresse("beneos_bm_0204")], () => { throw new Error("abbruch") }))
+  gleich("T-1123 T12 Vorbedingung: die erste Datei ist vor dem Abbruch gehalten", gehalten(K12), true)
+  // Den Weltstart von B traegt hier auch die Altbestandsmarke. Was der Anspruch
+  // vor dem Stempel leistet, zeigt deshalb erst der Eintrag von A selbst: ohne
+  // ihn verloere A die Datei nach der Schonfrist.
+  const reg12 = register()[K12]
+  await starte("welt-b", { held: {}, shared: {} })
+  gleich("T-1123 T12: was A vor einem Abbruch gestempelt hat, traegt A ein, und der Weltstart von B loest es nicht",
+    JSON.stringify([reg12?.["welt-a"] === 1, gehalten(K12)]), "[true,true]")
+  await neu()
+
+  // T13 (B3): misslingt das Halten, nimmt A den eben gestellten Anspruch
+  // zurueck. Ein Anspruch ohne Datei bliebe sonst fuer immer stehen.
+  await welt("welt-a", { held: {}, shared: {} })
+  const U13 = adresse("beneos_bm_0205", "t1123-kaputt.webp")
+  const r13 = await versuche(() => f.offlineHalten([U13]))
+  gleich("T-1123 T13: ein misslungenes Halten hinterlaesst keinen Anspruch",
+    JSON.stringify([r13?.fehlgeschlagen, f.vorratsSchluessel(U13) in register()]), "[1,false]")
+  await neu()
+
+  // T14 (B3): laedt waehrend des Haltens ein Manifest, liegt die zweite Datei
+  // unter dem geteilten Schluessel. Eingetragen wird dieser, der Kartenanspruch
+  // faellt.
+  await welt("welt-a", { held: {}, shared: {} })
+  // Die Summe muss zum Inhalt passen, den `netz` liefert, sonst weist die
+  // Pruefsumme die geteilte Ablage ab.
+  const S14 = (await import("node:crypto")).createHash("sha256").update("bild").digest("hex"), N14 = "t1123-vierzehn.webp"
+  const U14a = kartenAdresse("beneos_bm_0206"), U14b = adresse("beneos_bm_0206", N14)
+  const K14b = f.vorratsSchluessel(U14b)
+  const r14 = await versuche(() => f.offlineHalten([U14a, U14b], (n) => {
+    if (n === 1) f.merkePruefsummen([[U14b, S14], [adresse("beneos_bm_0207", N14), S14]])
+  }))
+  const reg14 = register()
+  gleich("T-1123 T14: nach einem Manifest mitten im Halten traegt das Register den geteilten Schluessel",
+    JSON.stringify([r14?.gehalten + r14?.geholt, gehalten(geteilt(S14, N14)), reg14[geteilt(S14, N14)]?.["welt-a"] === 1, K14b in reg14]),
+    "[2,true,true,false]")
+  await neu()
+
+  // T6, Altbestand ohne Weltzuordnung (Betreiberentscheid 18.12.: 30 Tage
+  // Schonfrist). A deckt die Datei nicht, das Register kennt sie nicht.
+  const K6 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0208"))
+  halte(K6)
+  await starte("welt-a", { held: {}, shared: {} })
+  gleich("T-1123 T6: Altbestand ohne Eintrag bleibt beim Weltstart in der Schonfrist gehalten", gehalten(K6), true)
+  const TAG = 24 * 60 * 60 * 1000, seit6 = Number(register()[K6]?.["~seit"] || 0)
+  const r6a = await f.halterAbgleich([], [{ schluessel: K6 }], { jetzt: seit6 + 29 * TAG })
+  const r6b = await f.halterAbgleich([], [{ schluessel: K6 }], { jetzt: seit6 + 30 * TAG })
+  gleich("T-1123 T6 Frist: nach 29 Tagen noch geschuetzt, nach 30 Tagen frei",
+    JSON.stringify([seit6 > 0, r6a.loesen.length, r6b.loesen.length]), "[true,0,1]")
+  await neu()
+
+  // T15 (B4): A und B halten dieselbe Altdatei. B startet zuerst und
+  // beansprucht sie, A ist seit dem Update nicht gestartet. Loest B seine
+  // Karte, bleibt die Datei in der Schonfrist gehalten, denn A kann sie noch
+  // brauchen.
+  const K15 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0209"))
+  halte(K15)
+  await starte("welt-b", { held: zusagen(["beneos_bm_0209"]), shared: {} })
+  await versuche(() => karteLoesen("beneos_bm_0209", "4k", "k1"))
+  gleich("T-1123 T15: Altdatei zweier Welten bleibt nach dem Loesen der ersten Welt gehalten", gehalten(K15), true)
+  await neu()
+
+  // T16 (B4): dieselbe Lage, aber B haelt die Altdatei ueber eine neue Zusage
+  // statt beim Weltstart. Auch dann bekommt sie die Marke.
+  await welt("welt-b", { held: {}, shared: {} })
+  const K16 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0210"))
+  halte(K16)
+  const r16 = await versuche(() => karteZusagen({ release: "beneos_bm_0210", variant: "4k", karte: "k1", name: "T16",
+    urls: [kartenAdresse("beneos_bm_0210")], bytes: 10, geteilt: [] }))
+  await versuche(() => karteLoesen("beneos_bm_0210", "4k", "k1"))
+  gleich("T-1123 T16: eine neu zugesagte Altdatei bleibt nach dem Loesen in der Schonfrist gehalten",
+    JSON.stringify([Boolean(r16?.ok), gehalten(K16)]), "[true,true]")
+  await neu()
+
+  // T17: eine Kartenkopie, deren Bytes A schon unter dem geteilten Schluessel
+  // haelt, ist doppelt (Kalt-Review stre-T-056, B1). Fuer sie gilt keine
+  // Schonfrist, sonst zaehlte sie 30 Tage doppelt gegen das Kontingent.
+  const S17 = "e5".repeat(32), N17 = "t1123-siebzehn.webp"
+  const K17 = `https://beneos-stream.invalid/a/beneos_bm_0211/4k/map_assets/${N17}`
+  halte(K17)
+  halte(geteilt(S17, N17))
+  await starte("welt-a", {
+    held: { "beneos_bm_0211|4k|z": { release: "beneos_bm_0211", variant: "4k", karte: "z", dateien: [`map_assets/${N17}`], bytes: 4 } },
+    shared: { [kennung("beneos_bm_0211", N17)]: { bytes: 4, karten: ["beneos_bm_0211|4k|z"], sha: S17 } } })
+  gleich("T-1123 T17: die doppelte Kartenkopie wird trotz Schonfrist geloest, die geteilte Kopie bleibt",
+    JSON.stringify([gehalten(K17), gehalten(geteilt(S17, N17))]), "[false,true]")
+  await neu()
+
+  // T18: ist das Register nicht lesbar, gilt das Verhalten von vorher. Die
+  // Altdatei ohne Zusage wird geloest; mit einem leeren Register an seiner
+  // Stelle bliebe sie fuer immer, denn jeder Weltstart setzte die Marke neu.
+  const K18 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0212"))
+  halte(K18)
+  const holen = game.settings.get
+  game.settings.get = function (modul, schluessel, ...rest) {
+    if (schluessel === HALTER) throw new Error("nicht lesbar")
+    return holen.call(this, modul, schluessel, ...rest)
+  }
+  try { await starte("welt-a", { held: {}, shared: {} }) } finally { game.settings.get = holen }
+  gleich("T-1123 T18: bei unlesbarem Register loest der Weltstart wie vorher", gehalten(K18), false)
+  await neu()
+
+  // T8, Kundensicht A nach B nach A: zurueck in A fehlt keine Karte.
+  const K8 = f.vorratsSchluessel(kartenAdresse("beneos_bm_0195"))
+  await halteNeu(K8)
+  await starte("welt-a", { held: zusagen(["beneos_bm_0195"]), shared: {} })
+  await starte("welt-b", { held: {}, shared: {} })
+  await welt("welt-a")
+  const stand8 = await versuche(() => pruefeVorrat())
+  gleich("T-1123 T8 Kundensicht: nach A, B, A meldet A keine fehlende Karte",
+    JSON.stringify([stand8?.zugesagt, (stand8?.fehlend || []).length]), JSON.stringify([1, 0]))
+
+  await neu()
+  if (weltVorher === undefined) delete game.world
+  else game.world = weltVorher
+  await game.settings.set("beneos-module", SHARED, {})
+  await game.settings.set("beneos-module", HELD, {})
+  await game.settings.set("beneos-module", "beneos-stream-offline-seen", {})
+}
+
 abschnitt("Neue Pruefsumme, neue Groesse: schreibGeteilt nach einem Update (stre-T-1122)")
 {
   // Ein Update gibt einer geteilten Datei neue, hier weniger Bytes. Die Sitzung
