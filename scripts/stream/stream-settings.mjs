@@ -51,6 +51,9 @@ export const SETTING = {
   // Der Gemeinschaftsvorrat: die geteilten Dateien, die mehrere Karten
   // brauchen. Sie liegen einmal und zaehlen einmal. Siehe stream-offline.mjs.
   offlineGeteilt: "beneos-stream-offline-shared",
+  // Was DIESER Browser vom Gemeinschaftsvorrat zuletzt nachweislich gehalten
+  // hat, je Browser und darin je Welt (stre-T-1081). Siehe `geteilteLuecken`.
+  offlineGesehen: "beneos-stream-offline-seen",
   // Der Riegel des Adressnachzugs, je WELT und nicht je Browser. Siehe
   // `nachzugRiegelNehmen()` weiter unten.
   nachzugRiegel: "beneos-stream-nachzug-riegel",
@@ -328,6 +331,15 @@ export function registerStreamSettings() {
   game.settings.register(MODULE_ID, SETTING.offlineGeteilt, {
     name: "Offline shared assets",
     ...world, type: Object, default: {},
+  })
+  // Form: { "<kennung>": 1 }, die Dateien des Gemeinschaftsvorrats, die dieser
+  // Browser zuletzt nachweislich gehalten hat. Scope client: Foundry legt sie
+  // im localStorage ab, je Ursprung wie der Cache Storage, den sie beschreibt.
+  // Nur wer eine Datei gehalten und verloren hat, darf sie in der Welt als
+  // fehlend vermerken (stre-T-1081).
+  game.settings.register(MODULE_ID, SETTING.offlineGesehen, {
+    name: "Offline shared assets seen by this browser",
+    scope: "client", config: false, type: Object, default: {},
   })
 
   // Installs the pictures a scene needs in order to draw at all, which the

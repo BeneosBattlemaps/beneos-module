@@ -9659,6 +9659,93 @@ margin: 0 0 8px;
   overflow-wrap: anywhere;
 }
 
+/* ---- Spells: the plate assembles itself (MO-177) ---- */
+
+/* The plate is the Card Creator's spell preview rebuilt as inline SVG
+   (scripts/cloud-v2/home/spell-plate.mjs). Its own parts carry the reveal, so
+   the tile only fades its frame in instead of popping: a scale on top would
+   shrink the glyph while it is popping itself. Each part runs inside the
+   tile's slot --bwn-u (1 s, less when many spells share the card): glyph in
+   the first 30 %, the nine segments one after another up to 75 %, then the
+   level brightens and settles. Only opacity, transform and filter animate. */
+@keyframes bwn-plate-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.bwn-pop.bwn-pop--plate {
+  animation-name: bwn-plate-in;
+  animation-duration: 0.2s;
+  animation-timing-function: ease-out;
+}
+
+.bwn-tile-art--plate { background: transparent; }
+
+.bwn-sp {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bwn-sp-glyph,
+.bwn-sp-seg,
+.bwn-sp-badge {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes bwn-sp-glyph-in {
+  0%   { opacity: 0; transform: scale(0.6); }
+  60%  { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.bwn-sp-glyph {
+  animation: bwn-sp-glyph-in calc(var(--bwn-u, 1000ms) * 0.3) cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--bwn-d, 0ms);
+}
+
+/* No "to" frame on purpose: each segment fades up to its own opacity, full up
+   to the spell level and dimmed beyond it, as the SVG attribute sets it. */
+@keyframes bwn-sp-seg-in {
+  from { opacity: 0; }
+}
+
+.bwn-sp-seg {
+  animation: bwn-sp-seg-in calc(var(--bwn-u, 1000ms) * 0.05) ease-out both;
+  animation-delay: calc(var(--bwn-d, 0ms) + var(--bwn-u, 1000ms) * 0.3 + var(--i, 0) * var(--bwn-u, 1000ms) * 0.05);
+}
+
+/* The level brightens once and settles. No ring of light around it: operator
+   decision 16.12.2026, so COL-14 is not touched. */
+@keyframes bwn-sp-badge-in {
+  0%   { opacity: 0; filter: brightness(1); }
+  40%  { opacity: 1; filter: brightness(1.7); }
+  100% { opacity: 1; filter: brightness(1); }
+}
+
+.bwn-sp-badge {
+  animation: bwn-sp-badge-in calc(var(--bwn-u, 1000ms) * 0.25) ease-out both;
+  animation-delay: calc(var(--bwn-d, 0ms) + var(--bwn-u, 1000ms) * 0.75);
+}
+
+/* A click into empty card space ends the reveal (_onRevealSkip): everything
+   shows its finished state at once. Opacity is left alone on the plate parts,
+   the dimmed segments keep theirs. */
+.bwn-card.is-revealed .bwn-pop,
+.bwn-card.is-revealed .bwn-group-title,
+.bwn-card.is-revealed .bwn-overflow {
+  animation: none;
+  opacity: 1;
+  will-change: auto;
+}
+
+.bwn-card.is-revealed .bwn-sp-glyph,
+.bwn-card.is-revealed .bwn-sp-seg,
+.bwn-card.is-revealed .bwn-sp-badge {
+  animation: none;
+}
+
 /* ---- Locked: shown, but not reachable from this account yet ---- */
 
 /* No glint and no sparks on a locked entry. It still pops in, so the list keeps
@@ -9781,6 +9868,14 @@ body.beneos-perf-mode .bwn-overflow {
 body.beneos-perf-mode .bwn-pop::before,
 body.beneos-perf-mode .bwn-pop::after { display: none; }
 
+/* The plate parts lose their motion too, but keep their opacity: a dimmed
+   segment beyond the spell level stays dimmed. */
+body.beneos-perf-mode .bwn-sp-glyph,
+body.beneos-perf-mode .bwn-sp-seg,
+body.beneos-perf-mode .bwn-sp-badge {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .beneos-whatsnew-window,
   .bwn-card, .bwn-burst, .bwn-pop, .bwn-group-title, .bwn-overflow {
@@ -9790,6 +9885,10 @@ body.beneos-perf-mode .bwn-pop::after { display: none; }
     will-change: auto;
   }
   .bwn-pop::before, .bwn-pop::after { display: none; }
+  /* Listed with both classes: the plate tile names its fade there, which is
+     more specific than .bwn-pop above and would otherwise bring it back. */
+  .bwn-pop.bwn-pop--plate,
+  .bwn-sp-glyph, .bwn-sp-seg, .bwn-sp-badge { animation: none; }
 }
 
 

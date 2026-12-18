@@ -236,11 +236,16 @@
  *
  * Alles laeuft in Wegwerfkopien unter dem Temp-Verzeichnis. Kein Netz.
  *
- * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>]
- *           node tools/stream-sabotagen.mjs --alle-saetze
+ * Aufruf:   node tools/stream-sabotagen.mjs [--satz <name>] [--alt] [--zeig] [--zeitgrenze <ms>] [--grundgrenze <ms>] [--parallel <n>] [--heapgrenze <mb>]
+ *           node tools/stream-sabotagen.mjs --alle-saetze [--heapgrenze <mb>]
  * Rueckgabe 0 alles belegt, 1 ein Befund, 2 nicht pruefbar.
  * --grundgrenze gilt ohne --satz fuer den Grundlauf JEDES Satzes, auch fuer
  * Saetze mit hoeherem Tabellenwert; darum zusammen mit --satz setzen.
+ * --parallel: Kopien zugleich, 1 bis 32, Vorgabe 4; nicht mit --alle-saetze.
+ * --heapgrenze: --max-old-space-size jedes Satzlaufs und seiner Enkel, 64 bis
+ * 1048576, Vorgabe keine; angehaengt an NODE_OPTIONS, nie ersetzt (MO-196).
+ * Enkel, deren Eltern NODE_OPTIONS selbst neu setzen (etwa lesemenge.messen
+ * und lesemenge.test), erben die Grenze nicht.
  * Ungueltiger oder fehlender Wert: Austritt 64.
  */
 
@@ -250,7 +255,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs";
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete, parallelZahl, heapgrenze } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
 import { sabotageKopf } from "./lib/bankkopf.mjs";
 
@@ -312,6 +317,8 @@ const SATZ_AUSSERHALB = {
   planen: "tools/regression-planen.test.mjs",
   // Unter scripts/stream mit Bindestrich im Dateinamen (MO-150).
   spaeterschluessel: "scripts/stream/stream-spaeter-schluessel.test.mjs",
+  // Zwei Pruefsaetze in einem Lauf, Fenster und Platte (MO-177).
+  "update-fenster": "tools/update-fenster-satz.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -418,6 +425,14 @@ const CSS_JOURNAL = "css/beneos-journal.css";
 const CSS_BOGEN = "css/beneos-character-sheet.css";
 const CSS_WIKI = "css/beneos-wiki.css";
 const CSS_BENEOS = "css/beneos.css";
+// Das Update-Fenster mit der Spell-Platte (MO-177, Satz update-fenster).
+const WN = "scripts/cloud-v2/home/whats-new-window.mjs";
+const PLATTE = "scripts/cloud-v2/home/spell-plate.mjs";
+const WN_HBS = "templates/cloud-v2/home/whats-new.hbs";
+const CSS_CLOUD = "css/beneos-cloud.css";
+const AW = "scripts/cloud-v2/anmelde-warten.mjs";
+const CP = "scripts/cloud-v2/country-prompt.mjs";
+const UF_P6 = ["Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy", "Transmutation"];
 
 // vertrag-manifest (stre-T-021): die Probennamen tragen die Vorlage vorn. Die
 // Namen der /2-Manifeste stehen in der Vorlage von beneos-stream-beta; aendert
@@ -3376,6 +3391,40 @@ const SABOTAGEN = [
   { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: die geteilte Datei ist nicht mehr gehalten","N1 (c) ohne Manifest, nur Pruefsumme: die geteilte Datei ist nicht mehr gehalten"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))\n  const loesen = [...new Set(frei.map(([u, sha]) => geteilterEintragsSchluessel(u, sha)))]\n    .filter(s => !bleibt.has(s))\n", "  const bleibt = new Set(Object.keys(vorrat).map(u => vorratsSchluessel(u)))\n  const loesen = frei.filter(u => !bleibt.has(vorratsSchluessel(u)))\n"]] }, // N1s stre-T-056 RG-122: die naive Aufloesung der Merge-Stelle (Seite von M1)
   { satz: "pruefsumme", ziel: ["N1 (b) Gegenwert: dieselbe Pruefsumme in einem anderen Release haelt die Datei"], ersetze: [[OFFLINE, "  const bleibt = new Set(Object.entries(vorrat).map(([u, e]) => geteilterEintragsSchluessel(u, e?.sha)))\n", "  const bleibt = new Set()\n"]] }, // N1b stre-T-056 RG-122: verbleibende Eintraege zaehlen nicht
   { satz: "pruefsumme", ziel: ["N1 (a) letzte Karte geloest: gespeichert, ein Eintrag frei, Verzeichnis leer"], ersetze: [[OFFLINE, "  return { freigegeben: frei.length, bytes, gespeichert: true }\n", "  return { freigegeben: 0, bytes, gespeichert: true }\n"]] }, // N1r stre-T-056 RG-122: die Rueckgabe zaehlt die freien Eintraege nicht
+  // stre-T-1081: offline-shared haengt nicht am zufaelligen Browser (S1 bis S8).
+  // S1 die neue Bedingung entfaellt: ein Browser ohne Vorrat setzt wie vorher.
+  { satz: "pruefsumme", ziel: ["V1 zweiter Browser ohne Vorrat: offline-shared bleibt unveraendert","V1 zweiter Browser ohne Vorrat: kein Schreibzugriff auf offline-shared","V1 zweiter Browser ohne Vorrat: nichts fehlend, drei fremd","V4 A, B, A: der Vorratsstand der Welt bleibt gleich"], ersetze: [[OFFLINE, "    if (!gesehenHier(gesehen, k)) {\n", "    if (false) {\n"]] },
+  // S2 der Vermerk des Browsers wird nie gelesen.
+  { satz: "pruefsumme", ziel: ["V2 verloren: genau die zwei gehaltenen tragen fehlt","geteilteLuecken Gegenwert: die nicht gehaltene Datei wird als fehlend vermerkt"], ersetze: [[OFFLINE, "  const gesehen = liesGesehen()\n", "  const gesehen = {}\n"]] },
+  // S3 das Streichen beim Setzen entfaellt.
+  { satz: "pruefsumme", ziel: ["V2 verloren: beide stehen danach nicht mehr im Vermerk des Browsers"], ersetze: [[OFFLINE, "    streichen.push(k)\n", "\n"]] },
+  // S4 das Aufnehmen beim Halten entfaellt.
+  { satz: "pruefsumme", ziel: ["V3 Halter: die Datei steht danach im Vermerk des Browsers","V8 zwei Welten: der Vermerk der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "      aufnehmen.push(k)\n", "\n"]] },
+  // S4b der Halter loescht den Vermerk nicht mehr.
+  { satz: "pruefsumme", ziel: ["V3 Halter: der Fehlvermerk faellt","geteilteLuecken: die gehaltene Datei verliert ihren Fehlvermerk"], ersetze: [[OFFLINE, "      if (e.fehlt) { delete e.fehlt; geaendert++ }\n      aufnehmen.push(k)\n", "      aufnehmen.push(k)\n"]] },
+  // S5 die Holstelle merkt nichts.
+  { satz: "pruefsumme", ziel: ["V6 Holen: die geholte geteilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "    await merkeGehalten([...nunGehalten, ...schonGehalten].map(g => g.url))\n", "\n"]] },
+  // S6 ueberschreiben statt zusammenfuehren.
+  { satz: "pruefsumme", ziel: ["V8 zwei Welten: der Vermerk der anderen Welt bleibt, der eigene kommt dazu"], ersetze: [[OFFLINE, "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = liesGesehen()\n", "async function schreibGesehen(aufnehmen = [], streichen = []) {\n  const alle = {}\n"]] },
+  // S7 die Vorschau ohne den Zusatz `fehlt` (Ruecknahme des Nebenbefunds), je Stelle.
+  { satz: "offline-kreatur", ziel: ["V5 Szene: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url && !schonGeteilt[g.url])"]] },
+  { satz: "offline-kreatur", ziel: ["V5 Ordner: der vermerkte Eintrag kostet seine Bytes"], ersetze: [[OFFLINE, "(schonGeteilt[g.url] && !schonGeteilt[g.url].fehlt)", "schonGeteilt[g.url]"]] },
+  // S7g Gegenwert: die Vorschau zaehlt jeden geteilten Eintrag, auch einen liegenden.
+  { satz: "offline-kreatur", ziel: ["V5 Gegenwert: ohne Vermerk kostet der Eintrag nichts"], ersetze: [[OFFLINE, ".filter(g => g?.url && (!schonGeteilt[g.url] || schonGeteilt[g.url].fehlt))", ".filter(g => g?.url)"]] },
+  // S8 das Sicherheitsnetz vor dem Speicherausfall entfaellt.
+  { satz: "pruefsumme", ziel: ["V7 Speicherausfall: uebersprungen, kein Schreibzugriff, beide Werte unveraendert"], ersetze: [[OFFLINE, "  if (speicherAusfallStand()) return { ...leer, uebersprungen: \"speicher-aus\" }\n", "\n"]] },
+  // Kalt-Review stre-T-1081. S9 das Austragen streicht den Vermerk nicht.
+  { satz: "pruefsumme", ziel: ["V9 Loesen: der Vermerk dieser Welt faellt, der der anderen Welt bleibt","V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  await schreibGesehen([], frei.map(([url]) => gesehenKennung(url)))\n", "\n"]] },
+  // S13 (Schritt 2 auf M1): die Weiche faellt, ein gescheitertes Speichern streicht den Vermerk trotzdem.
+  { satz: "pruefsumme", ziel: ["V13 Speichern scheitert: der Vermerk dieses Browsers bleibt, kein Wurf"], ersetze: [[OFFLINE, "  await schreibGesehen(aufnehmen, gespeichert ? streichen : [])\n", "  await schreibGesehen(aufnehmen, streichen)\n"]] },
+  // S9w der Vermerk gilt wieder fuer alle Welten.
+  { satz: "pruefsumme", ziel: ["V9 neu angelegt von einem anderen Browser: offline-shared bleibt unveraendert"], ersetze: [[OFFLINE, "  return !!w && typeof w === \"object\" && w[gesehenWelt()] === 1\n", "  return !!w && typeof w === \"object\" && Object.keys(w).length > 0\n"]] },
+  // S10 das Heilen merkt nichts.
+  { satz: "pruefsumme", ziel: ["V10 Heilen: die geheilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "  await merkeGehalten(gehaltenGesehen)\n", "\n"]] },
+  // S11 das Zusagen merkt nur, was es selbst geholt hat.
+  { satz: "pruefsumme", ziel: ["V11 Zusagen: die schon liegende geteilte Datei steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "[...nunGehalten, ...schonGehalten].map(g => g.url)", "[...nunGehalten].map(g => g.url)"]] },
+  // S12 das Nachziehen merkt nichts.
+  { satz: "offline-kreatur", ziel: ["V12 Nachziehen: der nachgezogene Dachs steht im Vermerk dieses Browsers"], ersetze: [[OFFLINE, "  await merkeGehalten(liegt)\n", "\n"]] },
   // ---------------------------------------------------------------- traeger-ersatz (stre-T-173, Kalt-Review cab0a2e)
   // Der Rueckfall am echten Abrufersatz: eine nicht endgueltige Abweisung meldet
   // nichts an den Kunden, eine endgueltige wie vorher, und der Abfrageteil
@@ -3456,7 +3505,7 @@ const SABOTAGEN = [
   { satz: "offline-kreatur", ziel: ["die Kreatur steht im Gemeinschaftsvorrat mit der Karte als Besitzer","die Draufsicht steht mit Besitzer im Vorrat","der Wolf hat zwei Besitzer","nach der ersten Freigabe liegt der Wolf noch"], ersetze: [[OFFLINE, "      if (!e) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n", "      if (!e || g.url.includes(\"beneos_ct_\")) continue\n      e.karten = [...new Set([...(e.karten || []), meineId])]\n"]] },
   { satz: "offline-kreatur", ziel: ["der nachgezogene Dachs steht nach der Zusage im Vorrat"], ersetze: [[OFFLINE, "    const nunGehalten = []\n", "    const frueh = liesGeteilt()\n    const nunGehalten = []\n"], [OFFLINE, "    const vorrat = liesGeteilt()\n    for (const g of nunGehalten) {\n", "    const vorrat = frueh\n    for (const g of nunGehalten) {\n"]] },
   { satz: "offline-kreatur", ziel: ["zusammen zwei Dateien gemeldet","der Marder wurde einmal abgerufen"], ersetze: [[OFFLINE, "  const lauf = nachziehKette.then(() => kreaturenNachziehenJetzt(scene))\n", "  const lauf = kreaturenNachziehenJetzt(scene)\n"]] },
-  { satz: "offline-kreatur", ziel: ["ein oertlicher Token schreibt nichts"], ersetze: [[OFFLINE, "  if (geaendert) await schreibGeteilt(vorrat)\n  return { geholt }\n", "  await schreibGeteilt(vorrat)\n  return { geholt }\n"]] },
+  { satz: "offline-kreatur", ziel: ["ein oertlicher Token schreibt nichts"], ersetze: [[OFFLINE, "  if (geaendert) await schreibGeteilt(vorrat)\n  // Nach dem Schreiben: zwischen", "  await schreibGeteilt(vorrat)\n  // Nach dem Schreiben: zwischen"]] },
   { satz: "offline-kreatur", ziel: ["der Fehlvermerk ist weg"], ersetze: [[OFFLINE, "    if (e.fehlt) { delete e.fehlt; geaendert = true }\n", "\n"]] },
   { satz: "offline-kreatur", ziel: ["eigener Token: ja"], ersetze: [[OFFLINE, "  if (userId === game.user.id) return true\n", "\n"]] },
   { satz: "offline-kreatur", ziel: ["Token eines anderen Spielleiters: nein"], ersetze: [[OFFLINE, "  if (game.users?.get?.(userId)?.isGM) return false\n", "\n"]] },
@@ -4001,6 +4050,68 @@ const SABOTAGEN = [
   { satz: "spaeterschluessel", ziel: ["S6 Weltstart und Ruf nach der Anmeldung zugleich: die Einrichtung laeuft genau einmal"], ersetze: [[EINSTIEG, "  if (einrichtungGelaufen) return\n", ""]] }, // MO-150 E Einmal-Riegel weg
   { satz: "spaeterschluessel", ziel: ["S1 spaete Anmeldung: die Einrichtung laeuft genau einmal"], ersetze: [[EINSTIEG, "  await einrichtungNachSchluessel()\n  return true\n", "  return true\n"]] }, // MO-150 N Einrichtung nach spaetem Schluessel weg
   { satz: "spaeterschluessel", ziel: ["S8 nach dem neuen Schluessel laedt das Cloud-Fenster seine Liste neu"], ersetze: [[CLOUD, "if (neu) game.beneos.cloudWindowV2?.releasesNeuLaden?.()", "if (neu) void 0"]] }, // MO-150 L Neuladen der Liste weg
+  // ------------------------------------------------------- update-fenster (MO-177)
+  // Plan MO-177 v4, Abschnitt 8: S1 bis S16, dazu je eine Sabotage fuer jede
+  // Probe, die S1 bis S16 nicht erreichen (Gegenwerte, Einzelfarben, Dokument).
+  { satz: "update-fenster", ziel: ["N1 Server-Name gleich Schluessel: Katalogname auf der Kachel und als data-entry-name", "N2 ohne Katalog: Name aus dem Schluessel"], ersetze: [[WN, "name: displayName(entry, catalogEntry),", "name: entry.name || entry.key,"]] }, // MO-177 S1 Namensregel weg
+  { satz: "update-fenster", ziel: ["N3 Gegenwert: ein echter Server-Name bleibt", "N4 Gegenwert: Battlemap, Kreatur und Loot byte-gleich"], ersetze: [[WN, "  if (server && server !== key) return server\n", ""]] }, // MO-177 S1b Katalog schlaegt jeden Server-Namen
+  { satz: "update-fenster", ziel: ["T2 10 Spells mit Platte: je 800 ms", "T3 24 Spells mit Platte: je 400 ms, keiner darunter", "T3 24 Spells: der Aufbau der Spells dauert 9,6 s"], ersetze: [[WN, "plateCount <= PLATE_BUDGET / PLATE_STEP", "true"]] }, // MO-177 S2 Deckel weg
+  { satz: "update-fenster", ziel: ["T3 24 Spells mit Platte: je 400 ms, keiner darunter", "T3 24 Spells: der Aufbau der Spells dauert 9,6 s"], ersetze: [[WN, "Math.max(PLATE_STEP_FLOOR, Math.round(PLATE_BUDGET / plateCount))", "Math.round(PLATE_BUDGET / plateCount)"]] }, // MO-177 S3 Boden weg
+  { satz: "update-fenster", ziel: ["T1 3 Spells mit Platte: je 1000 ms", "T2 10 Spells mit Platte: je 800 ms"], ersetze: [[WN, "const PLATE_STEP = 1000", "const PLATE_STEP = 500"]] }, // MO-177 S2b Plattentakt wie ein Pop
+  { satz: "update-fenster", ziel: ["T5 Spell ohne Platte zwischen Spells mit Platte: sein Abstand ist 500 ms"], ersetze: [[WN, "item.unit = item.plate ? plateStep : step", "item.unit = item.type === \"spell\" ? plateStep : step"]] }, // MO-177 S13 Spell ohne Platte bekommt den Spell-Takt
+  { satz: "update-fenster", ziel: ["T4 Gegenwert: Kreaturen und Loot behalten 500 ms", "T5 Spell ohne Platte zwischen Spells mit Platte: sein Abstand ist 500 ms"], ersetze: [[WN, "item.unit = item.plate ? plateStep : step", "item.unit = plateStep"]] }, // MO-177 S13b jede Kachel im Plattentakt
+  { satz: "update-fenster", ziel: ["K1p Spell mit Katalogdaten: plate gesetzt, 9 Segmente", "K1p Spell mit Katalogdaten: das SVG ist da", "K1p zwei Platten im Fenster: IDs verschieden"], ersetze: [[WN, "const spec = type === \"spell\" && catalogEntry?.properties ? spellPlateSpec(catalogEntry.properties) : null", "const spec = null"]] }, // MO-177 Platte nie gebaut
+  { satz: "update-fenster", ziel: ["[Struktur] K2p Spell ohne Katalogdaten: plate ist ausdruecklich null"], ersetze: [[WN, "spellPlateSvg(spec, `bwn-sp-${++plateSerial}-`) } : null", "spellPlateSvg(spec, `bwn-sp-${++plateSerial}-`) } : undefined"]] }, // MO-177 ohne Platte undefined statt null
+  { satz: "update-fenster", ziel: ["[Struktur] K2p Spell ohne Katalogdaten: thumbnail gesetzt"], ersetze: [[WN, "thumbnail: this.#thumbnailFor(type, entry.key, entry.thumbnailUrl, catalogFor),", "thumbnail: type === \"spell\" ? \"\" : this.#thumbnailFor(type, entry.key, entry.thumbnailUrl, catalogFor),"]] }, // MO-177 Spell verliert sein Vorschaubild
+  { satz: "update-fenster", ziel: ["K1p zwei Platten im Fenster: IDs verschieden"], ersetze: [[WN, "spellPlateSvg(spec, `bwn-sp-${++plateSerial}-`) } : null", "spellPlateSvg(spec, \"bwn-sp-\") } : null"]] }, // MO-177 S7 ID-Praefix im Fenster fest
+  { satz: "update-fenster", ziel: ["A1 Klick auf freie Flaeche: is-revealed und Ton-Zeitgeber leer"], ersetze: [[WN, "card.classList.add(\"is-revealed\")", "void card"]] }, // MO-177 S8 Abbruch weg
+  { satz: "update-fenster", ziel: ["A1 Klick auf freie Flaeche: is-revealed und Ton-Zeitgeber leer"], ersetze: [[WN, "card.classList.add(\"is-revealed\")\n    this.#clearSpawnSounds()\n", "card.classList.add(\"is-revealed\")\n"]] }, // MO-177 S9 Ton-Zeitgeber beim Abbruch nicht geloescht
+  { satz: "update-fenster", ziel: ["A1 Klick auf eine Kachel: kein Abbruch, Toene bleiben"], ersetze: [[WN, "    if (target.closest(\"button, a, input, label\")) return\n", ""]] }, // MO-177 S8b Klick auf eine Kachel bricht ab
+  { satz: "update-fenster", ziel: ["W1a vor der Aufloesung: render nicht gerufen"], ersetze: [[WN, "needsCatalog ? BeneosWhatsNewWindow.#waitForCatalog() : Promise.resolve(\"not-needed\")", "Promise.resolve(\"not-needed\")"]] }, // MO-177 S12 Warten auf den Katalog weg
+  { satz: "update-fenster", ziel: ["W1c Gegenwert: ohne Spells gerendert, ohne auf den Katalog zu warten"], ersetze: [[WN, "const needsCatalog = hasSpells && !game.beneos?.databaseHolder", "const needsCatalog = !game.beneos?.databaseHolder"]] }, // MO-177 S14 Warten auch ohne Spells
+  { satz: "update-fenster", ziel: ["W2 databaseReady lehnt ab: render gerufen, present liefert true"], ersetze: [[WN, "Promise.resolve(ready).then(() => \"settled\", () => \"failed\")", "Promise.resolve(ready).then(() => \"settled\")"], [WN, "    } catch (_e) {\n      return \"failed\"\n    } finally {", "    } finally {"]] }, // MO-177 S15 Ablehnung von databaseReady nicht abgefangen, beide Schichten
+  { satz: "update-fenster", ziel: ["W1c Gegenwert: ohne Spells gerendert, ohne auf den Katalog zu warten", "W1b nach der Aufloesung: render genau einmal gerufen", "W2 databaseReady lehnt ab: render gerufen, present liefert true"], ersetze: [[WN, "      await win.render({ force: true })\n      return true", "      return true"]] }, // MO-177 present rendert nicht
+  { satz: "update-fenster", ziel: ["W3 mit Spells: die acht Schulsymbole vorgeladen"], ersetze: [[WN, "hasSpells ? BeneosWhatsNewWindow.#preloadSchoolIcons() : Promise.resolve()", "Promise.resolve()"]] }, // MO-177 S16 Vorladen der Schulsymbole weg
+  { satz: "update-fenster", ziel: ["W3b Gegenwert: ohne Spells kein Symbol geladen"], ersetze: [[WN, "hasSpells ? BeneosWhatsNewWindow.#preloadSchoolIcons() : Promise.resolve()", "BeneosWhatsNewWindow.#preloadSchoolIcons()"]] }, // MO-177 S16b Vorladen auch ohne Spells
+  { satz: "update-fenster", ziel: ["P2 leere Schule faellt auf Evocation", "P2 Musclemancy faellt auf Evocation", "P2 Musclemancy nimmt das Evocation-Symbol"], ersetze: [[PLATTE, "const school = Object.hasOwn(SCHOOL_COLOR, key) ? key : \"evocation\"", "const school = key"]] }, // MO-177 S4 Rueckfall Evocation weg
+  { satz: "update-fenster", ziel: [...UF_P6.map((s) => `P6 ${s}: Pfad`), "P7 boese Stufe und Schule erzeugen kein fremdes Markup"], ersetze: [[PLATTE, "glyph: SPELL_SCHOOL_ICONS[school],", "glyph: `modules/beneos-module/icons/spell-schools/${data.school}.webp`,"]] }, // MO-177 S5 Schulliste umgangen
+  { satz: "update-fenster", ziel: UF_P6.flatMap((s) => [`P6 ${s}: Pfad`, `P6 ${s}: Datei im Repo`]), ersetze: [[PLATTE, "`modules/beneos-module/icons/spell-schools/${s}.webp`", "`modules/beneos-module/icons/spell-school/${s}.webp`"]] }, // MO-177 S5b Platte zeigt auf fehlende Symbole
+  { satz: "update-fenster", ziel: ["P5 Stufe 12 wird 9", "P5 Stufe -1 wird 0"], ersetze: [[PLATTE, "const level = Math.min(9, Math.max(0, parsed))", "const level = parsed"]] }, // MO-177 S6 Stufe nicht geklammert
+  { satz: "update-fenster", ziel: ["P5 Stufe x wird 0"], ersetze: [[PLATTE, "const parsed = parseInt(data.level, 10) || 0", "const parsed = parseInt(data.level, 10)"]] }, // MO-177 S6b unlesbare Stufe wird NaN
+  { satz: "update-fenster", ziel: ["P4 zwei Platten: keine ID doppelt, jedes url(#) zeigt in die eigene Platte", "K1p zwei Platten im Fenster: IDs verschieden"], ersetze: [[PLATTE, "const p = String(idPrefix).replace(/[^A-Za-z0-9_-]/g, \"\")", "const p = \"\""]] }, // MO-177 S7 ID-Praefix weg
+  { satz: "update-fenster", ziel: ["P7 boeses Praefix wird nicht durchgereicht"], ersetze: [[PLATTE, "const p = String(idPrefix).replace(/[^A-Za-z0-9_-]/g, \"\")", "const p = String(idPrefix)"]] }, // MO-177 S7b Praefix ungefiltert
+  { satz: "update-fenster", ziel: ["P1 Stufe 0: alle 0,22"], ersetze: [[PLATTE, "segments.push(level === 0 ? 0.22 : (i <= level ? 1 : 0.18))", "segments.push(i <= level ? 1 : 0.18)"]] }, // MO-177 Cantrip wie Stufe
+  { satz: "update-fenster", ziel: ["P1 Stufe 3: drei voll, sechs gedimmt", "P1 Stufe 9: alle voll"], ersetze: [[PLATTE, "(i <= level ? 1 : 0.18)", "(i < level ? 1 : 0.18)"]] }, // MO-177 ein Segment zu wenig voll
+  { satz: "update-fenster", ziel: ["P1 neun Segmente im SVG", "K1p Spell mit Katalogdaten: plate gesetzt, 9 Segmente"], ersetze: [[PLATTE, "for (let i = 1; i <= SEGS; i++)", "for (let i = 1; i < SEGS; i++)"]] }, // MO-177 acht Segmente
+  { satz: "update-fenster", ziel: ["P2 Abjuration", "P2 Conjuration", "P2 Divination", "P2 Enchantment", "P2 Illusion", "P2 Necromancy", "P2 Transmutation"], ersetze: [[PLATTE, "color: SCHOOL_COLOR[school],", "color: SCHOOL_COLOR.evocation,"]] }, // MO-177 eine Farbe fuer alle Schulen
+  { satz: "update-fenster", ziel: ["P2 Evocation", "P2 leere Schule faellt auf Evocation", "P2 Musclemancy faellt auf Evocation"], ersetze: [[PLATTE, "  evocation: \"#E07A4F\",", "  evocation: \"#E07A4E\","]] }, // MO-177 Evocation-Farbe verschoben
+  { satz: "update-fenster", ziel: ["P2 ohne Katalogdaten: null"], ersetze: [[PLATTE, "if (!data || typeof data !== \"object\") return null", "if (false) return null"]] }, // MO-177 ohne Katalogdaten keine Wache
+  { satz: "update-fenster", ziel: ["P3 Verlauf #221810, #150f0a, #0c0806", "P3 das SVG traegt die drei Farben"], ersetze: [[PLATTE, "plateStops: plateStops(ICON_BG)", "plateStops: [\"#221A14\", \"#150f0a\", \"#0B0704\"]"]] }, // MO-177 die toten Plattenfarben aus forge-icon
+  { satz: "update-fenster", ziel: ["[Dokument] Template: Zweig fuer die Platte"], ersetze: [[WN_HBS, "{{#if this.plate}}", "{{#if this.platte}}", 3, 1], [WN_HBS, "{{#if this.plate}}", "{{#if this.platte}}", 2, 1], [WN_HBS, "{{#if this.plate}}", "{{#if this.platte}}"]] }, // MO-177 Template kennt die Platte nicht
+  { satz: "update-fenster", ziel: ["[Dokument] Template: der alte Bildzweig bleibt"], ersetze: [[WN_HBS, "{{else}}{{#if this.thumbnail}}<img src=\"{{this.thumbnail}}\" alt=\"\" decoding=\"async\">{{/if}}{{/if}}", "{{else}}{{/if}}"]] }, // MO-177 Spell ohne Platte ohne Bild
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "  .bwn-sp-glyph, .bwn-sp-seg, .bwn-sp-badge { animation: none; }", "  .bwn-sp-glyph, .bwn-sp-badge { animation: none; }"]] }, // MO-177 S10 Reduced-Motion-Regel weg
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung nennt die Plattenkachel mit beiden Klassen"], ersetze: [[CSS_CLOUD, "  .bwn-pop.bwn-pop--plate,\n  .bwn-sp-glyph", "  .bwn-sp-glyph"]] }, // MO-177 S10b Plattenkachel unter reduzierter Bewegung nicht genannt
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: Leistungsmodus stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "body.beneos-perf-mode .bwn-sp-seg,\n", ""]] }, // MO-177 S11 Leistungsmodus-Regel weg
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed zeigt das fertige Bild"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-pop,\n", ""]] }, // MO-177 is-revealed laesst die Kacheln weiter laufen
+  // Kalt-Review MO-177: jeder Teil der Platte in jeder Mehrfachregel einzeln.
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "  .bwn-sp-glyph, .bwn-sp-seg, .bwn-sp-badge { animation: none; }", "  .bwn-sp-seg, .bwn-sp-badge { animation: none; }"]] }, // MO-177 reduzierte Bewegung ohne Symbol
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: reduzierte Bewegung stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "  .bwn-sp-glyph, .bwn-sp-seg, .bwn-sp-badge { animation: none; }", "  .bwn-sp-glyph, .bwn-sp-seg { animation: none; }"]] }, // MO-177 reduzierte Bewegung ohne Stufe
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: Leistungsmodus stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "body.beneos-perf-mode .bwn-sp-glyph,\n", ""]] }, // MO-177 Leistungsmodus ohne Symbol
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: Leistungsmodus stellt die Platten-Animationen ab"], ersetze: [[CSS_CLOUD, "body.beneos-perf-mode .bwn-sp-seg,\nbody.beneos-perf-mode .bwn-sp-badge {", "body.beneos-perf-mode .bwn-sp-seg {"]] }, // MO-177 Leistungsmodus ohne Stufe
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed beendet auch die Platten-Animationen"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-sp-glyph,\n", ""]] }, // MO-177 Abbruch laesst das Symbol warten
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed beendet auch die Platten-Animationen"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-sp-seg,\n", ""]] }, // MO-177 Abbruch laesst den Ring warten
+  { satz: "update-fenster", ziel: ["[Dokument] CSS: is-revealed beendet auch die Platten-Animationen"], ersetze: [[CSS_CLOUD, ".bwn-card.is-revealed .bwn-sp-seg,\n.bwn-card.is-revealed .bwn-sp-badge {", ".bwn-card.is-revealed .bwn-sp-seg {"]] }, // MO-177 Abbruch laesst die Stufe warten
+  { satz: "update-fenster", ziel: ["N5 Battlemap mit Server-Namen: ihr Katalog wird nicht gelesen, der Spell-Katalog schon"], ersetze: [[WN, "const needsCatalog = type === \"spell\" || !entry.name || entry.name === entry.key", "const needsCatalog = true"]] }, // MO-177 Katalog fuer jede Art geklont
+  // MO-177 plan-v4: Warten auf den Ausgang des Logins (anmelde-warten.mjs), Fenster und Laenderdialog.
+  { satz: "update-fenster", ziel: ["W9b Uhr springt 200 s: die harte Grenze haelt nicht an, 4 Schritte und der Schlussschritt"], ersetze: [[AW, "const start = performance.now()", "const start = Date.now()"], [AW, "if (performance.now() - start >= hartMs) break", "if (Date.now() - start >= hartMs) break"]] }, // MO-177 harte Grenze nach der Wanduhr
+  { satz: "update-fenster", ziel: ["W9 harte Grenze 300 ms vor 100 Schritten: false nach 300 ms, unter 4 s"], ersetze: [[AW, "    if (performance.now() - start >= hartMs) break\n", ""]] }, // MO-177 harte Grenze weg
+  { satz: "update-fenster", ziel: ["W10 Antwort in der Blockade ueber den letzten Schritt: ein Fenster", "W6 fetch kommt nie zurueck, Uhr springt 16 s: Ende nach 4 Schritten und dem Schlussschritt", "W6 fetch kommt nie zurueck, Uhr echt: Ende nach 4 Schritten und dem Schlussschritt", "W6b verspaeteter Schritt zaehlt als 1: Ende nach 5 Schritten, unter 10 s"], ersetze: [[AW, "  await pause(schrittMs)\n  return ausgang === true || angemeldet()", "  return ausgang === true || angemeldet()"]] }, // MO-177 Schlussschritt weg
+  { satz: "update-fenster", ziel: ["W7 nie begonnen: false ohne einen Schritt", "Z3 nie begonnen: false ohne Schritt und ohne Anfrage"], ersetze: [[AW, "    if (!cloud.anmeldungEntschieden) return false\n  }\n\n  const versuch = cloud.anmeldungEntschieden\n", "  }\n\n  const versuch = cloud.anmeldungEntschieden ?? new Promise(() => {})\n"]] }, // MO-177 nie begonnener Login wartet wie ein offener
+  { satz: "update-fenster", ziel: ["W7b Versuch beginnt im selben Takt nach present(): ein Fenster"], ersetze: [[AW, "    await pause(0)\n", ""]] }, // MO-177 erster Makrotakt nicht abgewartet
+  { satz: "update-fenster", ziel: ["W5 Login scheitert, Uhr springt 16 s: kein Fenster, kein Abruf", "W5 Login scheitert, Uhr echt: kein Fenster, kein Abruf", "W8 Gegenwert: Blockade 1 s, danach gescheitert: kein Fenster", "Z2 Login scheitert, Uhr springt 20 s: keine Laenderanfrage, kein Dialog", "Z2 Login scheitert, Uhr echt: keine Laenderanfrage, kein Dialog"], ersetze: [[AW, "if (erstes !== STEP) return erstes === true || angemeldet()", "if (erstes !== STEP) return true"]] }, // MO-177 gescheiterter Login zaehlt als angemeldet
+  { satz: "update-fenster", ziel: ["W12 serverOffline waehrend des Wartens: false unter 3,5 s"], ersetze: [[AW, "    if (istOffline()) return false\n    if (performance.now()", "    if (performance.now()"]] }, // MO-177 Offline im Warten nicht beachtet
+  { satz: "update-fenster", ziel: ["W4 langsamer Login, Uhr springt 16 s: ein Fenster mit Konto", "W4 langsamer Login, Uhr echt: ein Fenster mit Konto", "W8 Blockade 1 s, danach angemeldet, Uhr springt 15 s: ein Fenster", "W8 Blockade 1 s, danach angemeldet, Uhr echt: ein Fenster"], ersetze: [[WN, "loggedIn = (await game.beneos?.cloud?.warteAufAnmeldung?.({", "loggedIn = (game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Fenster fragt nur einmal isLoggedIn
+  { satz: "update-fenster", ziel: ["Z1 langsamer Login, Uhr springt 20 s: genau eine Laenderanfrage und ein Dialog", "Z1 langsamer Login, Uhr echt: genau eine Laenderanfrage und ein Dialog"], ersetze: [[CP, "const angemeldet = await game.beneos?.cloud?.warteAufAnmeldung?.({", "const angemeldet = game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Laenderdialog fragt nur einmal isLoggedIn
 ];
 
 /*
@@ -4353,6 +4464,8 @@ const EIGENPROBEN = {
   pruefsumme: {
     "Holen, Vorbedingung: die Zusage gelingt":
       "Vorbedingung des Abschnitts (Kalt-Review stre-T-056, B1): ohne gelungene Zusage sagen die Holen-Proben nichts. Den Fix bewachen eigene Sabotagen an diesen Proben.",
+    "V11 Zusagen, Vorbedingung: die Zusage gelingt, die geteilte Datei lag schon":
+      "Vorbedingung von V11 (Kalt-Review stre-T-1081, B3): sie stellt fest, dass die Zusage den Zweig der schon liegenden Datei nimmt, sonst sagte V11 nichts ueber ihn. Bewacht ist V11 ueber S11.",
   },
   // stre-T-047, dritte Runde: die Gitverhaltensproben messen git ohne Haken.
   betreffkennung: Object.fromEntries([
@@ -4448,10 +4561,31 @@ try {
   console.log(e.message);
   process.exit(64);
 }
+// `--parallel <n>` (1 bis 32, Vorgabe 4) und `--heapgrenze <mb>` (ab 64,
+// Vorgabe keine), MO-196. Beide werden hier geprueft, bevor eine Kopie
+// entsteht; ohne Wert sind sie "" und scheitern wie jeder schlechte Wert.
+// Die Heapgrenze haengt kindlauf an das NODE_OPTIONS jedes Satzlaufs an, so
+// erreicht sie auch die Enkel, ausser wo ein Elternteil NODE_OPTIONS selbst
+// neu setzt (lesemenge.messen, lesemenge.test). `--alle-saetze` faehrt die Saetze nacheinander
+// und kennt kein `--parallel`.
+const schalter = (name) => (process.argv.includes(name) ? (arg(name) ?? "") : null);
+let parallel;
+let heapMb;
+try {
+  if (process.argv.includes("--alle-saetze") && schalter("--parallel") !== null) {
+    throw new RangeError("--parallel does not apply to --alle-saetze, which runs the sets one after another");
+  }
+  parallel = parallelZahl(schalter("--parallel"));
+  heapMb = heapgrenze(schalter("--heapgrenze"));
+} catch (e) {
+  console.log(e.message);
+  process.exit(64);
+}
+const heapText = heapMb === null ? "keine" : `${heapMb} MB`;
 // Jede Dauer je Satzdatei, fuer die Dauerzeile unter der Satzzeile (MO-132).
 const dauern = new Map();
 async function fahre(verzeichnis, datei, grenze = ZEITGRENZE_MS) {
-  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder });
+  const r = await fahreKind(verzeichnis, datei, { zeitgrenze: grenze, kinder, heapMb });
   if (!dauern.has(datei)) dauern.set(datei, []);
   dauern.get(datei).push({ ms: r.ms, getoetet: r.getoetet });
   return r;
@@ -4462,6 +4596,10 @@ function kopiere(ziel) {
   for (const teil of ["scripts", "lang", "ui", "tools", "templates", "css"]) {
     cpSync(join(WURZEL, teil), join(ziel, teil), { recursive: true });
   }
+  // Nur die Schulsymbole seit MO-177: spell-plate.test prueft, dass die Platte
+  // auf eine liegende Datei zeigt. Nicht ganz icons/, das sind rund 24 MB je Kopie.
+  const symbole = join("icons", "spell-schools");
+  if (existsSync(join(WURZEL, symbole))) cpSync(join(WURZEL, symbole), join(ziel, symbole), { recursive: true });
   // .gitattributes seit MO-126: der Satz ankerbank zaehlt auch die Anker der
   // Bench-Bank, und die ankert dort.
   for (const datei of ["module.json", "package.json", ".gitattributes"]) {
@@ -4484,6 +4622,7 @@ if (process.argv.includes("--alle-saetze")) {
   let schlecht = 0;
   let getoetet = 0;
   let nichtGemessen = 0;
+  console.log(`Parallel 1 (nacheinander), Heapgrenze ${heapText}`);
   for (const s of saetze) {
     const r = await fahre(WURZEL, s, zeitgrenze);
     // Rueckgabe 2 eines Vertragssatzes heisst nicht gemessen (Nachbarklon
@@ -4526,7 +4665,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
@@ -4553,7 +4692,7 @@ function mitBasis(satz) {
   return basisBekannt.get(satz);
 }
 
-const PARALLEL = 4;
+const PARALLEL = parallel;
 const kopienNeu = [];
 const kopienAlt = [];
 let befund = 0;
@@ -4607,6 +4746,7 @@ lauf: try {
     kopienNeu.push(d);
     kopiere(d);
   }
+  console.log(`Parallel ${kopienNeu.length}, Heapgrenze ${heapText}`);
   if (mitAlt) {
     /*
      * DER ALTE SATZ GEHOERT ZUM ALTEN CODE. Die zwei Naehte aendern Text, den
