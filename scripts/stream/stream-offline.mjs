@@ -34,7 +34,7 @@ import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
          deckungDesVorrats, pruefsummeVon, KEEP_ANTEIL,
-         geteilterEintragsSchluessel, doppelteKartenkopien } from "./stream-fetch.mjs"
+         geteilterEintragsSchluessel, doppelteKartenkopien, halterAbgleich } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
@@ -2548,18 +2548,25 @@ export async function verwaisteLoesen() {
   // (Kalt-Review stre-T-056, B1): die Deckung haelt sonst beide Ablagen.
   const verwaist = [...ohneDeckung(gehalten, gedeckt)]
   const schon = new Set(verwaist.map(v => v.schluessel || v.url))
-  for (const g of doppelteKartenkopien(gehalten, vorrat)) {
+  const doppelt = doppelteKartenkopien(gehalten, vorrat)
+  for (const g of doppelt) {
     if (!schon.has(g.schluessel || g.url)) { verwaist.push(g); schon.add(g.schluessel || g.url) }
   }
-  if (!verwaist.length) return { ...leer, geprueft: gehalten.length }
 
-  const bytes = verwaist.reduce((s, v) => s + (Number(v.bytes) || 0), 0)
+  // ZWEI WELTEN IM SELBEN BROWSER (stre-T-1123). `gehalten` ist der ganze
+  // Speicher dieses Ursprungs, `gedeckt` nur diese Welt. Ohne Deckung heisst
+  // hier also nicht verwaist: eine andere Welt kann die Datei halten. Das
+  // Halteregister sagt es, und es nimmt auch den Anspruch dieser Welt auf.
+  const { loesen, fremd } = await halterAbgleich(gehalten, verwaist, { doppelt })
+  if (!loesen.length) return { ...leer, geprueft: gehalten.length, fremd }
+
+  const bytes = loesen.reduce((s, v) => s + (Number(v.bytes) || 0), 0)
   // Geloest wird ueber den Schluessel: eine geteilte Datei ohne bekannten
   // Traeger hat keine Toradresse (stre-T-081).
-  const erg = await offlineFreigeben(verwaist.map(v => v.schluessel || v.url))
-  console.log(`Beneos Stream | ${verwaist.length} gehaltene Datei(en) ohne Zusage geloest, `
+  const erg = await offlineFreigeben(loesen.map(v => v.schluessel || v.url))
+  console.log(`Beneos Stream | ${loesen.length} gehaltene Datei(en) ohne Zusage geloest, `
     + `${Math.round(bytes / 1048576)} MB wieder raeumbar`)
-  return { geprueft: gehalten.length, verwaist: verwaist.length, bytes, geloest: erg.geloest || 0 }
+  return { geprueft: gehalten.length, verwaist: loesen.length, bytes, geloest: erg.geloest || 0, fremd }
 }
 
 /**
