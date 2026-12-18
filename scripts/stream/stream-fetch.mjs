@@ -580,6 +580,36 @@ export function geteilterEintragsSchluessel(eintrag, sha, an = GETEILTER_VORRAT_
 }
 
 /**
+ * Der ZAEHLschluessel eines Eintrags im Gemeinschaftsvorrat (stre-T-1120):
+ * die Pruefsumme allein, wie das Tor bucht (stream-worker src/offline.js,
+ * belegteBytes, je Inhalt einmal). Dieselben Bytes unter zwei Namen zaehlen
+ * damit einmal, auch wenn sie im Browser zweimal liegen. Ohne gueltige
+ * Pruefsumme gilt der Ablageschluessel wie bisher, dann wird nicht geraten.
+ * Unabhaengig vom Schalter `GETEILTER_VORRAT_AN`: das Tor bucht je Summe,
+ * gleich wie das Modul ablegt.
+ *
+ * Traegt weder Sitzung noch Eintrag eine Summe, steht sie bei einer geteilten
+ * Kennung (`shared|<sha>|<name>`) im Ablageschluessel selbst. Auch sie zaehlt
+ * je Summe, sonst zaehlte dieselbe Datei neben einer Karte gleicher Summe
+ * zweimal (Kalt-Review stre-T-1120).
+ *
+ * NUR ZUM ZAEHLEN. Wer die Ablage im Browser abgleicht, nimmt
+ * `geteilterEintragsSchluessel`: dort sind zwei Namen zwei Dateien.
+ */
+export function vorratsZaehlSchluessel(eintrag, sha) {
+  const ablage = geteilterEintragsSchluessel(eintrag, "")
+  const s = pruefsummeOderLeer(sha) || summeImGeteiltenSchluessel(ablage)
+  return s ? `sha256:${s}` : ablage
+}
+
+/* Die Pruefsumme im Pfad eines geteilten Vorratsschluessels, sonst "". */
+function summeImGeteiltenSchluessel(schluessel) {
+  const vorne = `${VORRAT_URSPRUNG}/a/${GETEILT_RAUM}/`
+  if (!String(schluessel).startsWith(vorne)) return ""
+  return pruefsummeOderLeer(String(schluessel).slice(vorne.length).split("/")[0])
+}
+
+/**
  * Gehaltene Kartenkopien, deren Bytes schon unter dem geteilten Schluessel
  * liegen (Kalt-Review stre-T-056, B1).
  *
