@@ -1,0 +1,45 @@
+/**
+ * PROBEN ZU tools/lib/quelltext.mjs (MO-203).
+ *
+ * `nurCode` laesst nur Code stehen: Kommentare, Zeichenketten, Template-Text
+ * und Regex-Ruempfe werden zu Leerzeichen gleicher Laenge. Jede Probe baut
+ * einen kleinen Text und fragt, ob ein Bezeichner danach noch im Code steht.
+ * Die Namen der Proben sind fest; was gefunden wurde, steht im Wert.
+ *
+ * Lauf:  node tools/lib/quelltext.test.mjs
+ */
+
+import { readFileSync } from "node:fs"
+import { join, dirname } from "node:path"
+import { fileURLToPath } from "node:url"
+import { pruefstand } from "./foundry-attrappe.mjs"
+import { nurCode } from "./quelltext.mjs"
+
+const p = pruefstand("quelltext: nurCode trennt Code von Text")
+const HIER = dirname(fileURLToPath(import.meta.url))
+const imCode = (text, wort) => new RegExp(`\\b${wort}\\b`).test(nurCode(text))
+
+p.abschnitt("Text faellt weg")
+p.gleich("Z1 Zeilenkommentar", imCode("// grenzeFuer gab es\nconst a = 1\n", "grenzeFuer"), false)
+p.gleich("Z2 Blockkommentar", imCode("/* grenzeFuer\n gab es */ const a = 1\n", "grenzeFuer"), false)
+p.gleich("Z3 Zeichenkette in doppelten Anfuehrungszeichen", imCode('const a = "grenzeFuer(s.satz)"\n', "grenzeFuer"), false)
+p.gleich("Z4 Zeichenkette in einfachen Anfuehrungszeichen", imCode("const a = 'grenzeFuer(s.satz)'\n", "grenzeFuer"), false)
+p.gleich("Z5 Zeichenkette mit maskiertem Anfuehrungszeichen", imCode('const a = "x\\"grenzeFuer"\n', "grenzeFuer"), false)
+p.gleich("Z6 Template-Text", imCode("const a = `Text grenzeFuer Text`\n", "grenzeFuer"), false)
+p.gleich("Z7 Regex-Literal", imCode("const r = /grenzeFuer|x/i\n", "grenzeFuer"), false)
+p.gleich("Z8 Regex nach return", imCode("function f(x) { return /grenzeFuer/.test(x) }\n", "grenzeFuer"), false)
+
+p.abschnitt("Code bleibt")
+p.gleich("Z9 Bezeichner im Code", imCode("const a = grenzeFuer\n", "grenzeFuer"), true)
+p.gleich("Z10 Aufruf in einer Einsetzung", imCode("const a = `Wert ${grenzeFuer(x)}`\n", "grenzeFuer"), true)
+p.gleich("Z11 Division, kein Regex", imCode("const a = b / grenzeFuer(c) / d\n", "grenzeFuer"), true)
+p.gleich("Z12 Code nach einer Zeichenkette in derselben Zeile", imCode('const a = "x"; grenzeFuer(y)\n', "grenzeFuer"), true)
+
+p.abschnitt("Laenge und Zeilen")
+const laeufer = readFileSync(join(HIER, "..", "stream-sabotagen.mjs"), "utf8")
+const code = nurCode(laeufer)
+const zeilen = (t) => t.split("\n").length
+p.gleich("N1 Laenge und Zeilenzahl des Laeufers bleiben",
+  `${code.length}/${zeilen(code)}`, `${laeufer.length}/${zeilen(laeufer)}`)
+
+p.ende()

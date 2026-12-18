@@ -4298,6 +4298,13 @@
    ],
    "sabotage": true
   },
+  "tools/lib/quelltext.test.mjs": {
+   "lesemenge": [
+    "tools/lib/foundry-attrappe.mjs",
+    "tools/lib/quelltext.mjs",
+    "tools/stream-sabotagen.mjs"
+   ]
+  },
   "tools/paket-grenze-bench/bench.mjs": {
    "unbestimmt": "git archive im Repo; git write-tree im Repo"
   },
@@ -4811,6 +4818,8 @@
     "tools/lib/kindlauf.mjs",
     "tools/lib/kindlauf.test.mjs",
     "tools/lib/programmierordner.mjs",
+    "tools/lib/quelltext.mjs",
+    "tools/lib/quelltext.test.mjs",
     "tools/lint-diff.mjs",
     "tools/lpeg/",
     "tools/luajson/",
@@ -5162,7 +5171,8 @@
     "scripts/v14-abkuendigungen.test.mjs",
     "scripts/v14-szenen-weiche.test.mjs",
     "scripts/zahlform.mjs",
-    "tools/foundry-orte.mjs"
+    "tools/foundry-orte.mjs",
+    "tools/lib/quelltext.mjs"
    ]
   },
   "tools/waisen-adressform-bench/bench.mjs": {
