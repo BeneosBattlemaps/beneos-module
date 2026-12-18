@@ -3378,6 +3378,29 @@ async function offlineGehaltenBei(urls, an) {
 }
 
 /**
+ * Wie viele Bytes eine dauerhaft gehaltene Datei belegt, oder null, wenn sie
+ * nicht mit Dauerstempel liegt (MO-194). Derselbe Zugriff wie
+ * `offlineGehalten`, also auch derselbe Rueckfall auf den geteilten Schluessel.
+ *
+ * Gebraucht beim Weltstart fuer eine Kreatur, die gehalten ist, aber keinen
+ * Eintrag im Gemeinschaftsvorrat hat: ihre Groesse kennt kein Manifest, nur
+ * die abgelegte Antwort. Fehlt `content-length`, zaehlt der Koerper; der wird
+ * dafuer einmal gelesen, und das nur fuer solche Nachzuegler.
+ */
+export async function gehalteneBytes(url) {
+  const [u] = eigeneEingaben([url])
+  if (!u) return null
+  const store = await openStore()
+  if (!store) return null
+  try {
+    const hit = await vMatchLesen(store, u, { ignoreSearch: true }, GETEILTER_VORRAT_AN)
+    if (!hit || !hit.headers.get(KEEP_HEADER)) return null
+    const laenge = Number(hit.headers.get("content-length") || 0)
+    return laenge > 0 ? laenge : (await hit.blob()).size
+  } catch (_) { return null }
+}
+
+/**
  * Dieselbe Frage, aber mit einer Antwort statt einem Urteil: WELCHE Adressen
  * fehlen.
  *
