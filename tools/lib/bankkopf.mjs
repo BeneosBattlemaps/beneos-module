@@ -45,6 +45,55 @@ export function nurNrAus(roh, anzahl) {
   return raus
 }
 
+/**
+ * `--nur-kennung` der Stream-Bank (stre-T-1145): die Laufnummern zu Kennungen
+ * aus dem Feld `kennung`, als Komma-Liste mit Bereichen, etwa
+ * "L175,L180-L182" oder "L180-182". `bekannt` bildet jede Kennung der Tabelle
+ * auf ihre Laufnummer ab. Ein Bereich waehlt die vorhandenen Kennungen und
+ * nennt die fehlenden dazwischen in `fehlt`, denn gestrichene Nummern werden
+ * nicht neu vergeben. Ohne Schalter (null) null. Leer, Unsinn, eine unbekannte
+ * Kennung oder ein unbekanntes Bereichsende, ein umgekehrter Bereich oder zwei
+ * Praefixe in einem Bereich werfen einen RangeError mit Meldung.
+ * @returns {{nummern: Set<number>, fehlt: string[]}|null}
+ */
+export function nurKennungAus(roh, bekannt) {
+  if (roh === null || roh === undefined) return null
+  const fehler = (warum) => new RangeError(`--nur-kennung ${JSON.stringify(roh)}: ${warum}; expected ids like L175,L180-L182 from the field kennung`)
+  const teilen = (t) => {
+    const m = /^([A-Za-z]+)(\d+)$/.exec(t)
+    if (!m) throw fehler(`"${t}" is not an id`)
+    return { praefix: m[1].toUpperCase(), zahl: Number(m[2]) }
+  }
+  const nummer = (k) => {
+    if (!bekannt.has(k)) throw fehler(`${k} is not in the table`)
+    return bekannt.get(k)
+  }
+  const nummern = new Set()
+  const fehlt = []
+  for (const teil of String(roh).split(",")) {
+    const t = teil.trim()
+    const b = /^([^-]+)-(.*)$/.exec(t)
+    if (!b) {
+      const k = teilen(t)
+      nummern.add(nummer(`${k.praefix}${k.zahl}`))
+      continue
+    }
+    const von = teilen(b[1].trim())
+    const bisRoh = b[2].trim()
+    const bis = /^\d+$/.test(bisRoh) ? { praefix: von.praefix, zahl: Number(bisRoh) } : teilen(bisRoh)
+    if (bis.praefix !== von.praefix) throw fehler(`range ${t} mixes ${von.praefix} and ${bis.praefix}`)
+    if (bis.zahl < von.zahl) throw fehler(`range ${t} runs backwards`)
+    nummer(`${von.praefix}${von.zahl}`)
+    nummer(`${bis.praefix}${bis.zahl}`)
+    for (let n = von.zahl; n <= bis.zahl; n++) {
+      const k = `${von.praefix}${n}`
+      if (bekannt.has(k)) nummern.add(bekannt.get(k))
+      else if (!fehlt.includes(k)) fehlt.push(k)
+    }
+  }
+  return { nummern, fehlt }
+}
+
 /** Bench-Bank: B mit der Nummer und dem Bench, etwa "B12 paket-grenze". */
 export function benchKopf(nr, bench) {
   return `B${nr} ${bench}`

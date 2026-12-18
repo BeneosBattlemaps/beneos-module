@@ -480,6 +480,36 @@ try {
   p.gleich("P6 Gegenwert: ohne --nur-nr keine GEWAEHLT- und keine TEILLAUF-Zeile",
     l1.out.includes("GEWAEHLT") || l1.out.includes("TEILLAUF"), false)
 
+  // stre-T-1145: --nur-kennung waehlt nach dem Feld kennung. Die GEWAEHLT-Zeile
+  // steht vor dem Grundlauf, darum misst --grundgrenze 1 die Wahl, ohne den
+  // Grundlauf von lesemenge (rund 90 s) abzuwarten.
+  const kennNr = SABOTAGEN.findIndex((s) => s.kennung === "L6") + 1
+  const gewaehlt = (out) => [...out.matchAll(/^GEWAEHLT (S\d+ \S+)(?: (L\d+))?: /gm)].map((m) => `${m[1]}${m[2] ? ` ${m[2]}` : ""}`)
+  const k4 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L6", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K4 Laeufer: --nur-kennung L6 waehlt genau die Sabotage mit diesem Feld, GEWAEHLT nennt Kopf und Kennung",
+    JSON.stringify(gewaehlt(k4.out)), JSON.stringify([`${kopf(kennNr, "lesemenge")} L6`]))
+  p.gleich("K4 Laeufer: --nur-kennung L6 ist ein Teillauf von genau einer Sabotage", schluss.test(k4.out), true)
+  // --grundgrenze 1, damit ein Laeufer, der den Schalter still uebergeht, nicht
+  // den ganzen Satz faehrt.
+  const k5 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L999", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K5 Laeufer: --nur-kennung L999 endet mit 64 und nennt die Kennung",
+    k5.rc === 64 && k5.out.includes("L999") && !/^Parallel \d/m.test(k5.out), true)
+  const k6 = await laeufer("--satz", "lesemenge", "--nur-nr", String(kennNr), "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K6 Gegenwert: --nur-nr mit der Laufnummer von L6 waehlt dieselbe Sabotage, die Laufnummern bleiben",
+    JSON.stringify(gewaehlt(k6.out)), JSON.stringify(gewaehlt(k4.out)))
+  const k7 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L106-L109", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K7 Laeufer: ein Bereich ueber gestrichene Nummern nennt sie in FEHLT-Zeilen",
+    /^FEHLT L107: nicht in der Tabelle$/m.test(k7.out) && /^FEHLT L108: nicht in der Tabelle$/m.test(k7.out), true)
+  p.gleich("K7 Laeufer: der Bereich waehlt die vorhandenen L106 und L109, Austritt wie ohne Luecke",
+    gewaehlt(k7.out).map((g) => g.split(" ").pop()).join(",") === "L106,L109" && k7.rc === k4.rc, true)
+  const k8 = await laeufer("--alle-saetze", "--nur-kennung", "L6", "--zeitgrenze", "1")
+  p.gleich("K8 Laeufer: --nur-kennung mit --alle-saetze endet mit 64 und Meldung, kein Satz laeuft",
+    k8.rc === 64 && k8.out.includes("--nur-kennung does not apply to --alle-saetze") && !/^Parallel \d/m.test(k8.out), true)
+  const nrL7 = SABOTAGEN.findIndex((s) => s.kennung === "L7") + 1
+  const k9 = await laeufer("--satz", "lesemenge", "--nur-nr", String(nrL7), "--nur-kennung", "L6", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K9 Laeufer: --nur-nr und --nur-kennung zusammen waehlen die Vereinigung",
+    gewaehlt(k9.out).map((g) => g.split(" ").pop()).join(","), "L6,L7")
+
   // stre-T-015: die Benches melden mit anderen Praefixen und brauchen
   // Argumente. Die Vorgabe bleibt der Stand davor.
   p.abschnitt("eigene Praefixe, Argumente und Ausgabe")
