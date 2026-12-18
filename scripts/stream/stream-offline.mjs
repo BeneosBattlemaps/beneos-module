@@ -34,7 +34,7 @@ import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
          deckungDesVorrats, pruefsummeVon, groesseVon, KEEP_ANTEIL,
-         geteilterEintragsSchluessel, doppelteKartenkopien, halterAbgleich } from "./stream-fetch.mjs"
+         geteilterEintragsSchluessel, vorratsZaehlSchluessel, doppelteKartenkopien, halterAbgleich } from "./stream-fetch.mjs"
 import { streamAdressenVon, streamState } from "./stream-online.mjs"
 import { loadStreamManifest } from "./stream-install.mjs"
 import { BeneosInstallState, releaseKern, anzeigename } from "../cloud-v2/beneos-install-state.mjs"
@@ -898,15 +898,15 @@ async function kreaturenNachziehenJetzt(scene) {
  * `geteilteLuecken`.
  */
 export function geteilterStand() {
-  // Je Vorratsschluessel einmal (Kalt-Review stre-T-175): bei Schalter AN
-  // fuehren zwei Karten gleicher Bytes zwei Eintraege fuer EINE Ablage. Bei AUS
-  // hat jeder Eintrag seinen eigenen Schluessel. Der Schluessel kommt aus der
-  // Pruefsumme, die Sitzung vor dem Eintrag, wie in `schreibGeteilt`
-  // (stre-T-1115, stre-T-1117). `geteiltAustragen` bildet die verbleibenden
-  // Schluessel genauso und gibt eine ausgetragene Datei unter der gespeicherten
-  // und der Sitzungssumme frei (stre-T-1119). Ohne jede Pruefsumme kommt der Schluessel weiter aus dem
+  // Je Zaehlschluessel einmal (`vorratsZaehlSchluessel`, stre-T-1120): je
+  // gueltiger Pruefsumme einmal, unabhaengig von Name und Schalter, wie das Tor.
+  // Ohne Summe je Ablageschluessel, und der kommt weiter aus dem
   // Sitzungsverzeichnis. Sonst zaehlt eine Datei zweier Releases beim Weltstart
-  // ohne Manifest zweimal.
+  // ohne Manifest zweimal. Die Summe kommt aus der Sitzung vor dem Eintrag, wie
+  // in `schreibGeteilt` (stre-T-1115, stre-T-1117). `geteiltAustragen` bildet
+  // dagegen Ablageschluessel (`geteilterEintragsSchluessel`), dort sind zwei
+  // Namen zwei Dateien. Es gibt eine ausgetragene Datei unter der gespeicherten
+  // und der Sitzungssumme frei (stre-T-1119).
   return vorratsSumme(false)
 }
 
@@ -919,23 +919,30 @@ export function kreaturStand() {
   return vorratsSumme(true)
 }
 
-/** Je Vorratsschluessel einmal, nur Kreaturen oder nur alles andere. */
+/** Nicht-Kreaturen je Zaehlschluessel, Kreaturen je Ablageschluessel (stre-T-1120). */
 function vorratsSumme(kreaturen) {
   const je = new Map()
   for (const [url, e] of Object.entries(liesGeteilt())) {
     if (!e || typeof e !== "object" || e.fehlt) continue
     if (istKreaturDatei(url) !== kreaturen) continue
     /*
-     * JE PRUEFSUMME EINMAL, WIE DAS TOR RECHNET (stre-T-1115). Eine GRENZE bleibt
-     * bewusst stehen: In einer Welt aus der Zeit mit Schalter AUS koennen
-     * dieselben Bytes zweimal unter Kartenschluesseln im Browser liegen, mit
-     * Pruefsumme im Eintrag. Solange keine geteilte Kopie gehalten ist, raeumt
-     * `doppelteKartenkopien` sie nicht auf, und hier zaehlen sie einmal. Das
-     * unterschaetzt den Platz im Browser, folgt aber dem Kontingent am Tor, das
-     * je Pruefsumme bucht (Entscheid orch 17.12.). DAUERHAFT gilt das fuer
-     * Namen, die `routenName` in stream-fetch.mjs abweist (Leerzeichen,
-     * Nicht-ASCII): sie liegen immer unter Kartenschluesseln, eine geteilte
-     * Kopie entsteht nie, und sie zaehlen hier trotzdem je Pruefsumme einmal.
+     * JE GUELTIGER PRUEFSUMME EINMAL, OHNE NAMEN, WIE DAS TOR RECHNET
+     * (stre-T-1115, stre-T-1120). Das Tor bucht je Inhalt (stream-worker
+     * src/offline.js, belegteBytes); dieselben Bytes unter zwei Namen zaehlen
+     * deshalb auch hier einmal (`vorratsZaehlSchluessel`). Ohne gueltige
+     * Pruefsumme zaehlt jede Ablage einzeln, dann wird nicht geraten.
+     * KREATUREN zaehlen je Ablage: sie gehen nicht aufs Kontingent, nur auf die
+     * Platte, und dort liegen zwei Adressen gleicher Bytes zweimal (stre-T-844).
+     *
+     * Eine GRENZE bleibt bewusst stehen: Dieselben Bytes koennen zweimal im
+     * Browser liegen und hier einmal zaehlen, unter zwei Namen (F2) oder unter
+     * Kartenschluesseln aus der Zeit mit Schalter AUS. Das unterschaetzt den
+     * Platz im Browser, folgt aber dem Kontingent am Tor (Entscheid orch 17.12.
+     * und 18.12.). Gemessen sind es hoechstens 0,73 MB je F2-Doppel, 15,5 MB
+     * ueber den ganzen Katalog. DAUERHAFT gilt das fuer Namen, die `routenName`
+     * in stream-fetch.mjs abweist (Leerzeichen, Nicht-ASCII): sie liegen immer
+     * unter Kartenschluesseln, eine geteilte Kopie entsteht nie, und sie
+     * zaehlen hier trotzdem je Pruefsumme einmal.
      *
      * DIE SITZUNG GEHT VOR, WIE IN `schreibGeteilt` (stre-T-1117, F3). Die neue
      * Summe nach einem Update steht nur in Eintraegen, die mit geladenem
@@ -952,7 +959,8 @@ function vorratsSumme(kreaturen) {
      * schreiben wird (`groesseNachUpdate`, stre-T-1122). Je Schluessel steht
      * deshalb die Zahl, nicht der Eintrag.
      */
-    const s = geteilterEintragsSchluessel(url, sitzungsSumme(url) || e?.sha)
+    const sha = sitzungsSumme(url) || e?.sha
+    const s = kreaturen ? geteilterEintragsSchluessel(url, sha) : vorratsZaehlSchluessel(url, sha)
     const alt = je.get(s)
     const bytes = groesseNachUpdate(url, e) ?? (Number(e.bytes) || 0)
     if (alt === undefined || bytes > alt) je.set(s, bytes)
