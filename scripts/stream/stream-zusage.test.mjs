@@ -947,6 +947,11 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
   const { offlineGehalten, vorratsSchluessel } = await import("./stream-fetch.mjs")
   const { verwaisteLoesen } = await import("./stream-offline.mjs")
   const GETEILT = "beneos-stream-offline-shared", HELD = "beneos-stream-offline-held"
+  // Was dieser Browser vom Vorrat gehalten hat (stre-T-1081, `merkeGehalten`).
+  const SEEN = "beneos-stream-offline-seen"
+  const gesehen = () => {
+    try { return Object.keys(game.settings.get("beneos-module", SEEN) || {}).sort() } catch (_) { return [] }
+  }
   const DATEI = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/k1.webp`
   const NEU = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/neu.webp`
   const FREMD = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/fremd.webp`
@@ -976,6 +981,7 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     ablage.clear()
     await game.settings.set("beneos-module", HELD, held)
     await game.settings.set("beneos-module", GETEILT, geteilt)
+    await game.settings.set("beneos-module", SEEN, {})
     welt[HELD] = JSON.parse(JSON.stringify(held))
     welt[GETEILT] = JSON.parse(JSON.stringify(geteilt))
   }
@@ -1014,6 +1020,7 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     nimmAbrufe()
     const gut = await versuche(() => karteZusagen(mitGeteilt()))
     const gutTor = torWege()
+    const gesehenGut = gesehen()
     game.settings.set = altSet
     gleich("MO-194 Gegenwert: ohne Sperre ok, ein Eintrag, NEU und FREMD fuehren die Karte, DATEI gehalten, nur POST /",
       JSON.stringify([gut?.ok, eintraege(), sitzung()[K_NEU]?.karten, sitzung()[K_FREMD]?.karten, await offlineGehalten([DATEI]), gutTor]),
@@ -1029,6 +1036,7 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     nimmAbrufe()
     const r = await mitKonsole(() => versuche(() => karteZusagen(mitGeteilt())))
     const tor = torWege()
+    const gesehenGesperrt = gesehen()
     const sitzungFremd = sitzung()[K_FREMD]?.karten
     const fuehrtMich = Object.values(welt[GETEILT] || {}).some((e) => (e?.karten || []).includes(MEINE))
     gleich("MO-194 (a) Vorrat nicht speicherbar: kein ok, grund nicht-gespeichert, kein Eintrag, keine Zeile 'Zusage zurueckgenommen'",
@@ -1036,6 +1044,11 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
       JSON.stringify([false, "nicht-gespeichert", 0, false]))
     gleich("MO-194 (b) Vorrat nicht speicherbar: die Zusage geht ans Tor zurueck", JSON.stringify(tor), JSON.stringify(["POST /", "POST /release"]))
     gleich("MO-194 (c) Vorrat nicht speicherbar: die Kartendatei ist nicht gehalten", await offlineGehalten([DATEI]), false)
+    // Merge mit stre-T-1081: `merkeGehalten` steht im Erfolgszweig nach der
+    // Pruefung. Gespeichert merkt sich der Browser das Geholte (NEU) und das
+    // schon Liegende (FREMD), gesperrt nichts, und die Zusage ist zurueckgenommen.
+    gleich("MO-194 (l) merkeGehalten nur bei gespeichertem Vorrat: ohne Sperre NEU und FREMD im Vermerk, gesperrt kein Vermerk und zurueckgenommen",
+      JSON.stringify([gesehenGut, gesehenGesperrt, r.wert?.grund]), JSON.stringify([[K_FREMD, K_NEU].sort(), [], "nicht-gespeichert"]))
     gleich("MO-194 (d) Vorrat nicht speicherbar: in der Welt fuehrt FREMD nur ANDERE, kein Eintrag fuehrt MEINE",
       JSON.stringify([welt[GETEILT]?.[K_FREMD]?.karten, fuehrtMich]), JSON.stringify([[ANDERE], false]))
     gleich("MO-194 (d2) Vorrat nicht speicherbar: auch die Sitzung fuehrt FREMD nur fuer ANDERE", JSON.stringify(sitzungFremd), JSON.stringify([ANDERE]))
@@ -1090,6 +1103,7 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     ablage.clear()
     await game.settings.set("beneos-module", HELD, {})
     await game.settings.set("beneos-module", GETEILT, {})
+    await game.settings.set("beneos-module", SEEN, {})
   }
 }
 
