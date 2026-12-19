@@ -583,10 +583,11 @@ const speicherSofort = () => ({
 })
 
 /**
- * Ergebnis eines Aufrufs, dessen Kind gar nicht startet, weil der Start
- * synchron wirft (MO-210): Argumentpruefung von Node, CreateProcess im
- * Speichermangel. `getoetet` traegt es wie `speicherSofort`: was nie lief, ist
- * nicht gemessen, und die Laeufer enden dann mit 2, nicht mit 1.
+ * Ergebnis eines Aufrufs, dessen Kind gar nicht startet: synchron geworfen
+ * (MO-210: Argumentpruefung von Node, CreateProcess im Speichermangel) oder
+ * asynchron gemeldet (MO-214: Fehler mit `syscall` "spawn ...", etwa ENOENT
+ * bei fehlendem Verzeichnis). `getoetet` traegt es wie `speicherSofort`: was
+ * nie lief, ist nicht gemessen, und die Laeufer enden dann mit 2, nicht mit 1.
  */
 const startSofort = (e) => ({
   rc: 1, rot: new Set(), gruen: new Set(), doppelt: new Set(), ms: 0, signal: null,
@@ -852,6 +853,12 @@ export function fahreKind(verzeichnis, datei, {
         if (w.baumTot) await w.baumTot
         const tempRest = raeume(eigen)
         if (tempRest) console.log(`REST nicht abgeraeumt: ${eigen} (${tempRest})`)
+        // MO-214: EACCES, EAGAIN, EMFILE, ENFILE und ENOENT wirft spawn nicht,
+        // es meldet sie hierher. Das Kind lief nie, wie im synchronen Fall.
+        if (String(fehler?.syscall ?? "").startsWith("spawn")) {
+          ok({ ...startSofort(fehler), tempRest })
+          return
+        }
         const rot = new Set()
         const gruen = new Set()
         const doppelt = new Set()
@@ -873,8 +880,8 @@ export function fahreKind(verzeichnis, datei, {
         // von aussen (PowerShell), dort traegt nur ihre eigene Marke (MO-198).
         const getoetet = Boolean(abgelaufen || w.speicherTot || fehler?.killed || kind.killed)
         const signal = fehler?.signal ?? kind.signalCode ?? null
-        // Ein Textcode (ERR_CHILD_PROCESS_STDIO_MAXBUFFER, ENOENT) nennt den
-        // Grund, den stderr dann nicht traegt.
+        // Ein Textcode (ERR_CHILD_PROCESS_STDIO_MAXBUFFER) nennt den Grund, den
+        // stderr dann nicht traegt. Startfehler wie ENOENT enden schon oben.
         const grund = w.speicherTot ? "SPEICHER" : typeof fehler?.code === "string" ? fehler.code : null
         ok({
           rc: fehler ? (typeof fehler.code === "number" ? fehler.code : 1) : 0,

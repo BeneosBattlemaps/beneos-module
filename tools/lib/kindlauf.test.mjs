@@ -122,13 +122,25 @@ try {
   p.gleich("Flut: Art zeitgrenze, nicht rot", art(f), "zeitgrenze")
   p.gleich("Flut: die Erklaerung nennt den Grund",
     String(baustein?.erklaere?.(f ?? {}) ?? "").includes("ERR_CHILD_PROCESS_STDIO_MAXBUFFER"), true)
+  // MO-214: die Flut traegt kein syscall, der Startfehler-Zweig darf sie nicht greifen.
+  p.gleich("F4 Flut: erklaere nennt eine Toetung, nicht nicht gestartet",
+    String(baustein?.erklaere?.(f ?? {}) ?? "").startsWith("getoetet (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)") && f?.gestartet !== false, true)
 
-  // Ein Kind, das gar nicht startet, erklaert sich ueber den Code.
+  // MO-214: ein fehlendes Verzeichnis meldet Node asynchron (ENOENT mit syscall
+  // spawn). Das Kind lief nie, also gilt dasselbe wie beim synchronen
+  // Startfehler (W21). Bewusst umgekehrt gegen stre-T-126 (9f17b48e), das hier
+  // "Art absturz" festhielt.
   p.abschnitt("ein Startfehler")
   const n = baustein ? await baustein.fahreKind(join(ordner, "gibtsnicht"), SAUBER) : null
-  p.gleich("Startfehler: Art absturz", art(n), "absturz")
-  p.gleich("Startfehler: die Erklaerung nennt einen Textcode",
-    /^rc 1 \([A-Z_]+\)/.test(String(baustein?.erklaere?.(n ?? { stderr: [] }) ?? "")), true)
+  p.gleich("S1 Startfehler (fehlendes Verzeichnis): nicht gestartet, getoetet, Grund ist ein E-Code",
+    JSON.stringify({ gestartet: n?.gestartet, getoetet: n?.getoetet, code: /^E[A-Z]+$/.test(String(n?.grund ?? "")) }),
+    JSON.stringify({ gestartet: false, getoetet: true, code: true }))
+  p.gleich("S2 Startfehler: Art zeitgrenze wie jeder nicht gestartete Aufruf", art(n), "zeitgrenze")
+  p.gleich("S3 Startfehler: erklaere sagt nicht gestartet mit dem Code",
+    /^nicht gestartet \(E[A-Z]+\)$/.test(String(baustein?.erklaere?.(n ?? { stderr: [] }) ?? "")), true)
+  // Gegenwert zu S3: ein echter Absturz mit Textcode bleibt ein rc mit Code.
+  p.gleich("E1 erklaere: ein Absturz mit Textcode nennt rc und Code",
+    String(baustein?.erklaere?.({ rc: 1, grund: "EXYZ", getoetet: false, stderr: [], ms: 0 }) ?? "").startsWith("rc 1 (EXYZ)"), true)
 
   p.abschnitt("die Maske")
   const m = baustein?.maskiere ?? (() => "")
@@ -1203,7 +1215,11 @@ try {
     "let abgelehnt = null",
     'try { r = await kl.fahreKind("x\\0y", "a.mjs") } catch (e) { abgelehnt = String(e?.code ?? e) }',
     "const reste = readdirSync(tmpdir()).filter((n) => n.startsWith(kl.KIND_TEMP_PRAEFIX)).length",
-    "console.log(JSON.stringify({ abgelehnt, r: r && { gestartet: r.gestartet, getoetet: r.getoetet, grund: r.grund }, reste, text: r ? kl.erklaere(r) : null }))",
+    // MO-214: der asynchrone Startfehler (fehlendes Verzeichnis), Reste getrennt gezaehlt.
+    "let abgelehnt2 = null",
+    'try { await kl.fahreKind(tmpdir() + "/gibtsnicht-mo214", "a.mjs") } catch (e) { abgelehnt2 = String(e?.code ?? e) }',
+    "const reste2 = readdirSync(tmpdir()).filter((n) => n.startsWith(kl.KIND_TEMP_PRAEFIX)).length - reste",
+    "console.log(JSON.stringify({ abgelehnt, r: r && { gestartet: r.gestartet, getoetet: r.getoetet, grund: r.grund }, reste, text: r ? kl.erklaere(r) : null, abgelehnt2, reste2 }))",
   ].join("\n") + "\n")
   const startTemp = mkdtempSync(join(ordner, "start-"))
   const sf = baustein
@@ -1218,6 +1234,8 @@ try {
   p.gleich("W21b Startfehler: kein Kind-Temp und keine Besitzermarke bleiben liegen", sfr?.reste, 0)
   p.gleich("W21c Startfehler: erklaere sagt nicht gestartet mit dem Fehlercode",
     String(sfr?.text ?? "").startsWith("nicht gestartet (ERR_INVALID_ARG_VALUE)"), true)
+  p.gleich("S5 Startfehler: kein Kind-Temp und keine Besitzermarke bleiben liegen",
+    JSON.stringify({ abgelehnt2: sfr?.abgelehnt2, reste2: sfr?.reste2 }), JSON.stringify({ abgelehnt2: null, reste2: 0 }))
 } finally {
   if (SPUR_VORHER === undefined) delete process.env.BENEOS_KINDLAUF_SPUR; else process.env.BENEOS_KINDLAUF_SPUR = SPUR_VORHER
   rmSync(ordner, { recursive: true, force: true })
