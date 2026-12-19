@@ -34,7 +34,7 @@
 
 import { execFile, spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { freemem, tmpdir } from "node:os"
 import { join } from "node:path"
 
 export const ZEITGRENZE_MS = 120000
@@ -416,6 +416,100 @@ function sichereSignale() {
 }
 
 /**
+ * SPEICHERWACHE (MO-198). Ein Sabotagelauf mit bis zu 32 Kopien kann ein
+ * geteiltes Notebook so leerfahren, dass fremde Arbeit stirbt. Mit der Option
+ * `speicherMb` steht ein Kind unter Wache: faellt `os.freemem()` unter diese
+ * Schwelle, beendet der Takt es samt Baum. Liegt der Speicher schon beim
+ * Aufruf darunter, startet es gar nicht. In beiden Faellen gilt: jeder weitere Aufruf mit
+ * `speicherMb` startet gar nicht mehr (klebend, bis der Prozess endet). Ohne
+ * `speicherMb` gilt nichts davon, auch nicht der klebende Zustand: Testprozesse
+ * tragen keine Wache. Beim Laden des Moduls geschieht nichts; den Wert liest der
+ * Laeufer einmal beim Start (`speicherSchwelle`) und reicht ihn weiter.
+ * Eine Wache je Kind: `{ kind, schwelleMb, inToetung, speicherTot, baumTot }`.
+ */
+const WACHE = new Set()
+let SPEICHER_AUS = null
+let wachTakt = null
+let wacheToetungen = 0
+const WACHE_TAKT_MS = 2000
+let messeFrei = freemem
+
+function wacheTakt() {
+  const frei = messeFrei()
+  for (const w of WACHE) {
+    // Ein Kind in Toetung fasst der Takt nicht noch einmal an.
+    if (w.inToetung || frei >= w.schwelleMb * 1048576) continue
+    if (!SPEICHER_AUS) SPEICHER_AUS = { frei, schwelleMb: w.schwelleMb }
+    // Die Wurzel ist schon beendet, nur close steht aus (ein Enkel haelt
+    // stdout offen): ihr Ergebnis gilt, die Wache markiert es nicht (K9 Befund 5).
+    if (w.kind.exitCode !== null || w.kind.signalCode !== null) continue
+    // Beide Marken vor dem Aufruf: toete endet unter Windows von aussen.
+    w.inToetung = true
+    w.speicherTot = true
+    wacheToetungen += 1
+    w.baumTot = toete(w.kind, { alterMs: Infinity })
+  }
+}
+
+/** Nur zum Lesen, fuer kindlauf.test (MO-198): Stand der Speicherwache. */
+export const wacheStand = () => ({
+  bewacht: WACHE.size, takt: wachTakt !== null, toetungen: wacheToetungen, aus: SPEICHER_AUS !== null,
+})
+/** Nur fuer kindlauf.test (MO-198): ein Takt sofort, damit W7 das Doppeltoeten ohne Uhr prueft. */
+export const wacheTaktJetzt = () => wacheTakt()
+/**
+ * Nur fuer kindlauf.test (MO-198): ersetzt die Speichermessung, damit der
+ * Takt-Weg (Speicher faellt erst waehrend eines Laufs) ohne echten Mangel
+ * pruefbar ist. Null stellt `os.freemem` wieder her. Kein Laeufer ruft es.
+ */
+export function wacheMessungFuerTest(fn) { messeFrei = fn ?? freemem }
+// Zaehler der Uhr (K9 Befund 6): wie oft sie feuerte und wie oft sie selbst
+// toetete. Nur fuer Proben, kein Laeufer liest ihn.
+let uhrFeuer = 0
+let uhrToetungen = 0
+export const uhrStand = () => ({ feuer: uhrFeuer, toetungen: uhrToetungen })
+
+/**
+ * Messung vor dem Start (K4a): Laeufe unter einem Takt (2 s) entgingen sonst
+ * der Wache, weil der Takt mit der leeren Wache endet und neu beginnt. Vor dem
+ * Spawn gemessen gibt es keinen Baum, der halb erfasst werden koennte.
+ * @returns {boolean} true, wenn die Sperre jetzt (oder schon) gilt.
+ */
+function speicherGesperrt(schwelleMb) {
+  if (SPEICHER_AUS) return true
+  const frei = messeFrei()
+  if (frei >= schwelleMb * 1048576) return false
+  SPEICHER_AUS = { frei, schwelleMb }
+  return true
+}
+
+function wacheAn(w) {
+  WACHE.add(w)
+  if (wachTakt) return
+  wachTakt = setInterval(wacheTakt, WACHE_TAKT_MS)
+  wachTakt.unref()
+}
+
+function wacheAb(w) {
+  WACHE.delete(w)
+  if (WACHE.size > 0 || !wachTakt) return
+  clearInterval(wachTakt)
+  wachTakt = null
+}
+
+/**
+ * Ergebnis eines Aufrufs, der wegen Speichermangels nicht startet. Nur hier
+ * steht `gestartet: false`: die Laeufer zaehlen solche Aufrufe nicht als
+ * gemessene Laeufe (dauerZeile, MO-132), und erklaere sagt "nicht gestartet".
+ */
+const speicherSofort = () => ({
+  rc: 1, rot: new Set(), gruen: new Set(), doppelt: new Set(), ms: 0, signal: null,
+  getoetet: true, grund: "SPEICHER", tempRest: null, stderr: [], ausgabe: [], gestartet: false,
+})
+
+const gb = (bytes) => `${Number((bytes / 1073741824).toFixed(1))} GB`
+
+/**
  * Dauer aller Laeufe eines Satzes als eine Zeile (MO-132): die Grundlage, um
  * eine Zeitgrenze aus Messung statt aus Vermutung zu setzen. Getoetete Laeufe
  * zaehlen mit ihrer Dauer bis zur Toetung und werden eigens genannt.
@@ -463,11 +557,16 @@ export function nachlese(wurzel = tmpdir()) {
  *                   (hub not found after the move from J: to C:), 158 s with
  *                   the G10 part back and the missing-tool cases (MO-101),
  *                   both on a machine with slow process start (about 1 s).
+ *   kindlauf        starts the sabotage runner itself, several times per run.
+ *                   Measured on the notebook with parallel 4 and --zeitgrenze
+ *                   400000: median 100.5 s, maximum 337.9 s over 130 runs
+ *                   (stre-T-1147, job 20261218-164158-e91c); 120 s would kill
+ *                   most of them.
  * Without `--zeitgrenze` the sabotage runs of a set keep the same limit, they
  * do the same work as its base run. Read only through `grundGrenze` and
  * `laufGrenze`.
  */
-const GRENZE_SATZ = Object.freeze({ doppelwache: 1500000, vorpush: 600000, betreffkennung: 600000, lesemenge: 600000 })
+const GRENZE_SATZ = Object.freeze({ doppelwache: 1500000, vorpush: 600000, betreffkennung: 600000, lesemenge: 600000, kindlauf: 600000 })
 
 /**
  * A raw option value as whole milliseconds from 1, or a RangeError naming the
@@ -527,6 +626,18 @@ export function heapgrenze(roh) {
   const mb = GANZZAHL.test(String(roh)) ? Number(roh) : NaN
   if (!Number.isInteger(mb) || mb < 64 || mb > HEAP_HOECHST) throw new RangeError(`--heapgrenze needs whole megabytes from 64 to ${HEAP_HOECHST}, got "${roh}"`)
   return mb
+}
+
+/**
+ * Raw value of BENEOS_SPEICHER_MIN_MB as the free-memory threshold in
+ * megabytes for the memory guard (MO-198): null (variable absent) gives 3072,
+ * otherwise whole megabytes from 1 to 9999999 (the GANZZAHL form). Anything
+ * else is a RangeError, so the runner stops with 64 before it creates a copy.
+ */
+export function speicherSchwelle(roh) {
+  if (roh === null) return 3072
+  if (!GANZZAHL.test(String(roh))) throw new RangeError(`BENEOS_SPEICHER_MIN_MB needs whole megabytes from 1 to 9999999, got "${roh}"`)
+  return Number(roh)
 }
 
 // Rohtext statt Number(): Number nimmt auch 0x40, 1e3, "4." und 1e21, und
@@ -605,14 +716,20 @@ export function kindUmgebung(basis, env, heapMb) {
  *   nie ueberschrieben: so erben sie die Enkel, und eine Lesespur vorne
  *   (`--import=...lesespur.mjs`) bleibt stehen. Hinten gewinnt sie auch gegen
  *   eine Grenze von aussen. Null laesst die Umgebung unveraendert.
+ * @param {number|null} [speicherMb] Speicherwache in MB (MO-198). Null heisst
+ *   keine Wache. Sonst wird das Kind samt Baum beendet, sobald weniger frei
+ *   ist, und nach der ersten solchen Toetung startet kein Aufruf mit Wache
+ *   mehr (sofortiges Ergebnis mit `grund: "SPEICHER"`).
  * @returns {Promise<{rc:number, rot:Set<string>, gruen:Set<string>,
  *   doppelt:Set<string>, ms:number, signal:string|null, getoetet:boolean,
- *   stderr:string[], ausgabe:string[]}>}
+ *   grund:string|null, tempRest:string|null, stderr:string[], ausgabe:string[]}>}
  */
 export function fahreKind(verzeichnis, datei, {
   zeitgrenze = ZEITGRENZE_MS, kinder = null, puffer = 16 * 1024 * 1024,
   rotPraefixe = ROT_PRAEFIXE, okPraefixe = OK_PRAEFIXE, args = [], env = null, heapMb = null,
+  speicherMb = null,
 } = {}) {
+  if (speicherMb != null && speicherGesperrt(speicherMb)) return Promise.resolve(speicherSofort())
   const umgebung = kindUmgebung(process.env, env, heapMb)
   // Der Name ist der Rest der Zeile hinter dem ersten passenden Praefix.
   const nach = (z, praefixe) => {
@@ -627,7 +744,8 @@ export function fahreKind(verzeichnis, datei, {
     // Die Zeitgrenze fuehrt ein eigener Zeitgeber, nicht `timeout` von
     // execFile: der toetete nur das Kind, nicht seine Nachkommen (toete).
     let abgelaufen = false
-    let baumTot = null
+    // Toetung an der Zeitgrenze oder durch die Speicherwache, nie beides.
+    const w = { kind: null, schwelleMb: speicherMb, inToetung: false, speicherTot: false, baumTot: null }
     sichereSignale()
     const kind = execFile(process.execPath, ["--no-warnings", datei, ...args],
       { cwd: verzeichnis, maxBuffer: puffer, detached: process.platform !== "win32",
@@ -638,8 +756,9 @@ export function fahreKind(verzeichnis, datei, {
         clearTimeout(uhr)
         kinder?.delete(kind)
         LEBENDE.delete(kind)
+        wacheAb(w)
         // Erst wenn der Baum tot ist, gibt das Temp nach.
-        if (baumTot) await baumTot
+        if (w.baumTot) await w.baumTot
         const tempRest = raeume(eigen)
         if (tempRest) console.log(`REST nicht abgeraeumt: ${eigen} (${tempRest})`)
         const rot = new Set()
@@ -659,12 +778,13 @@ export function fahreKind(verzeichnis, datei, {
         // und bei Ausgabe ueber `maxBuffer`; dort beendet Node es selbst,
         // `fehler.killed` ist undefined, nur `kind.killed` ist wahr (gemessen
         // im Kalt-Review). Beides ist eine Toetung: was der Prozess bis dahin
-        // druckte, ist kein Ergebnis.
-        const getoetet = Boolean(abgelaufen || fehler?.killed || kind.killed)
+        // druckte, ist kein Ergebnis. Die Speicherwache beendet unter Windows
+        // von aussen (PowerShell), dort traegt nur ihre eigene Marke (MO-198).
+        const getoetet = Boolean(abgelaufen || w.speicherTot || fehler?.killed || kind.killed)
         const signal = fehler?.signal ?? kind.signalCode ?? null
         // Ein Textcode (ERR_CHILD_PROCESS_STDIO_MAXBUFFER, ENOENT) nennt den
         // Grund, den stderr dann nicht traegt.
-        const grund = typeof fehler?.code === "string" ? fehler.code : null
+        const grund = w.speicherTot ? "SPEICHER" : typeof fehler?.code === "string" ? fehler.code : null
         ok({
           rc: fehler ? (typeof fehler.code === "number" ? fehler.code : 1) : 0,
           rot, gruen, doppelt,
@@ -679,9 +799,15 @@ export function fahreKind(verzeichnis, datei, {
       })
     kinder?.add(kind)
     LEBENDE.add(kind)
+    w.kind = kind
+    if (speicherMb != null) wacheAn(w)
     const uhr = setTimeout(() => {
+      uhrFeuer += 1
+      if (w.inToetung) return
+      w.inToetung = true
       abgelaufen = true
-      baumTot = toete(kind, { alterMs: Date.now() - t0 })
+      uhrToetungen += 1
+      w.baumTot = toete(kind, { alterMs: Date.now() - t0 })
     }, zeitgrenze)
   })
 }
@@ -700,6 +826,11 @@ export function erklaere(r, zeitgrenze = ZEITGRENZE_MS) {
   if (r.getoetet) {
     // Das Signal ist nur ein Hinweis: unter Windows kommt auch `null`.
     const sig = `Signal ${r.signal ?? "keins"}`
+    if (r.grund === "SPEICHER" && SPEICHER_AUS) {
+      const speicher = `Speicher: ${gb(SPEICHER_AUS.frei)} frei unter ${gb(SPEICHER_AUS.schwelleMb * 1048576)}`
+      if (r.gestartet === false) return `nicht gestartet (${speicher})`
+      return `getoetet (${speicher}) nach ${dauer}, ${sig}`
+    }
     if (r.grund) return `getoetet (${r.grund}) nach ${dauer}, ${sig}`
     return `Zeitgrenze ${zeitgrenze} ms nach ${dauer}, ${sig}`
   }

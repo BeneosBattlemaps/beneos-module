@@ -31,6 +31,7 @@ import { V2_FILTER_DEFS } from "./filter-defs.mjs"
 import { installiereNacheinander } from "./bulk-lauf.mjs"
 import { herkunftIconUrl, herkunftFarbe } from "./origin-schluessel.mjs"
 import { BeneosAnalytics } from "../beneos_analytics.js"
+import { suchmeldung } from "./such-meldung.mjs"
 import { BeneosCloudLogin } from "../beneos_cloud.js"
 import { inDerKette, entsperre, sperre, einmalJe } from "../kompendium-riegel.mjs"
 import { wartehinweis, einmalHinweis } from "../kompendium-wartehinweis.mjs"
@@ -3993,6 +3994,22 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     } catch (_) { return "" }
   }
 
+  /**
+   * Die zuletzt gemeldete Suche fuer die Dublettensperre, oder "": nach einem
+   * Reiterwechsel ist dieselbe Suche eine neue (anderes tab), und nach Ablauf
+   * der Kennung soll dieselbe Suche wieder eine Kennung bekommen.
+   */
+  #analyticsZuletzt() {
+    if (!this.#analyticsSearchId() || this._analyticsGemeldetTab !== this.searchMode) return ""
+    return this._analyticsGemeldet || ""
+  }
+
+  /** Die gemeldete Suche verfaellt: kurze oder leere Eingabe, Reset-Knopf. */
+  #analyticsSucheVergessen() {
+    this._analyticsSearch = null
+    this._analyticsGemeldet = ""
+  }
+
   /* ========== Lazy thumbnails (perf) ========== */
 
   // One shared IntersectionObserver loads card/scene/rail thumbnails only as
@@ -4480,46 +4497,65 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     if (textInput) {
       // Restore previous filter value across re-renders.
       if (this._textFilter) textInput.value = this._textFilter
+      // Ob eine Suche gemeldet wird, entscheidet suchmeldung (MO-206): ab drei
+      // Zeichen oder auf Enter, dieselbe Suche nur einmal. Gefiltert und
+      // gezeichnet wird weiter bei jeder Eingabe.
+      const melde = (perEnter) => {
+        try {
+          const { melden, vergessen, text } = suchmeldung({ text: this._textFilter, perEnter, zuletzt: this.#analyticsZuletzt() })
+          if (vergessen) this.#analyticsSucheVergessen()
+          if (!melden) return
+          // Eine Kennung je Suche, damit Suche, Aufklappen und
+          // Installieren als EIN Vorgang lesbar werden. Bisher waren das
+          // drei unverbundene Ereignisse: man sah, dass gesucht wurde,
+          // und man sah, dass installiert wurde, aber nie, ob das eine
+          // aus dem anderen folgte. Die Frage "fuehrt unsere Suche zum
+          // Fund" war damit nicht beantwortbar.
+          //
+          // Kein Personenbezug: eine Zufallskette, die mit dem Fenster
+          // stirbt, und ausserdem der Grund fuer die Frist unten.
+          this._analyticsSearch = {
+            id: foundry.utils.randomID(10),
+            ts: Date.now()
+          }
+          this._analyticsGemeldet = text
+          this._analyticsGemeldetTab = this.searchMode
+          BeneosAnalytics.track("search_query", {
+            search_id: this._analyticsSearch.id,
+            query: BeneosAnalytics.sanitize(this._textFilter, 64),
+            tab: this.searchMode,
+            // Whether the search found anything. Zero is the interesting
+            // value: it is a customer looking for something we do not have,
+            // or do not have under the name they used.
+            result_count: this._lastMatchCount ?? null,
+            shown_count: this._lastCardCount ?? null
+          })
+        } catch (_) { /* Analytics darf die Suche nie brechen. */ }
+      }
+      const lauf = async (perEnter) => {
+        this._textFilter = textInput.value || ""
+        // Wave B-5e-fix-4: filter change -> back to first page.
+        this.#resetPagination()
+        const leftBundles = this.#maybeAutoSwitchBmapView("text")   // Task 4
+        // AWAITED on purpose. The render is what computes the match count, and
+        // the event below reports it; firing the event first reported the
+        // count of the PREVIOUS search.
+        await this.#renderResults(leftBundles ? ["sidebar", "results"] : ["results"])
+        melde(perEnter)
+      }
       textInput.addEventListener("keyup", (event) => {
-        if (event.key === "Enter") { event.preventDefault(); return }
         clearTimeout(this._textSearchTimer)
-        this._textSearchTimer = setTimeout(async () => {
-          this._textFilter = textInput.value || ""
-          // Wave B-5e-fix-4: filter change -> back to first page.
-          this.#resetPagination()
-          const leftBundles = this.#maybeAutoSwitchBmapView("text")   // Task 4
-          // AWAITED on purpose. The render is what computes the match count, and
-          // the event below reports it; firing the event first reported the
-          // count of the PREVIOUS search.
-          await this.#renderResults(leftBundles ? ["sidebar", "results"] : ["results"])
-          try {
-            if (this._textFilter) {
-              // Eine Kennung je Suche, damit Suche, Aufklappen und
-              // Installieren als EIN Vorgang lesbar werden. Bisher waren das
-              // drei unverbundene Ereignisse: man sah, dass gesucht wurde,
-              // und man sah, dass installiert wurde, aber nie, ob das eine
-              // aus dem anderen folgte. Die Frage "fuehrt unsere Suche zum
-              // Fund" war damit nicht beantwortbar.
-              //
-              // Kein Personenbezug: eine Zufallskette, die mit dem Fenster
-              // stirbt, und ausserdem der Grund fuer die Frist unten.
-              this._analyticsSearch = {
-                id: foundry.utils.randomID(10),
-                ts: Date.now()
-              }
-              BeneosAnalytics.track("search_query", {
-                search_id: this._analyticsSearch.id,
-                query: BeneosAnalytics.sanitize(this._textFilter, 64),
-                tab: this.searchMode,
-                // Whether the search found anything. Zero is the interesting
-                // value: it is a customer looking for something we do not have,
-                // or do not have under the name they used.
-                result_count: this._lastMatchCount ?? null,
-                shown_count: this._lastCardCount ?? null
-              })
-            }
-          } catch (_) {}
-        }, 300)
+        if (event.key === "Enter") {
+          event.preventDefault()
+          // Liste steht schon zum Text: nicht neu zeichnen, nur melden. Erst
+          // nach einem noch laufenden Zeichnen, damit die Zaehlung zur Suche
+          // gehoert. Der Listener haengt nach jedem Zeichnen ohne Seitenleiste
+          // einmal mehr am Feld; auch der zweite wartet so auf den ersten Lauf.
+          if ((textInput.value || "") !== this._textFilter) this._sucheLauf = lauf(true)
+          else Promise.resolve(this._sucheLauf).then(() => melde(true))
+          return
+        }
+        this._textSearchTimer = setTimeout(() => { this._sucheLauf = lauf(false) }, 300)
       })
     }
 
@@ -4803,6 +4839,7 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     const t = root.querySelector("#beneos-search-text")
     if (t) t.value = ""
     this._textFilter = ""
+    this.#analyticsSucheVergessen()
     // Wave B-8b/c: also clear the slider + checkbox state. With the
     // exclusion model, "reset" means re-check all source boxes; biome
     // resets to no filter (no boxes checked).

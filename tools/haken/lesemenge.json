@@ -46,6 +46,52 @@
     "scripts/zahlform.mjs"
    ]
   },
+  "scripts/analytics-zeitstempel.test.mjs": {
+   "lesemenge": [
+    "scripts/beneos-asset-path-repair.js",
+    "scripts/beneos-asset-repair-dialog.js",
+    "scripts/beneos-asset-watcher.js",
+    "scripts/beneos-html-media.mjs",
+    "scripts/beneos-scene-levels.mjs",
+    "scripts/beneos-table-top.js",
+    "scripts/beneos_analytics.js",
+    "scripts/beneos_cloud.js",
+    "scripts/beneos_info_box.js",
+    "scripts/beneos_search_engine.js",
+    "scripts/beneos_utility.js",
+    "scripts/cloud-login-code.mjs",
+    "scripts/cloud-login-kennung.mjs",
+    "scripts/cloud-v2/anmelde-anfrage.mjs",
+    "scripts/cloud-v2/anmelde-warten.mjs",
+    "scripts/cloud-v2/anmeldung-verloren.mjs",
+    "scripts/cloud-v2/beneos-ability-icons.mjs",
+    "scripts/cloud-v2/beneos-install-state.mjs",
+    "scripts/cloud-v2/beneos-release-aliases.mjs",
+    "scripts/cloud-v2/beneos-v14-scene-migration.mjs",
+    "scripts/cloud-v2/kompendium-import.mjs",
+    "scripts/cloud-v2/konto-wechsel.mjs",
+    "scripts/cloud-v2/nicht-veroeffentlicht.mjs",
+    "scripts/cloud-v2/origin-schluessel.mjs",
+    "scripts/cloud-v2/otp-fehler.mjs",
+    "scripts/cloud-v2/transfer-drossel.mjs",
+    "scripts/codex2/origin-meta.mjs",
+    "scripts/kompendium-riegel.mjs",
+    "scripts/kompendium-wartehinweis.mjs",
+    "scripts/loot/origins-registry.mjs",
+    "scripts/pact-wahl.mjs",
+    "scripts/stream/beute-pruefung.mjs",
+    "scripts/stream/kreatur-ziele.mjs",
+    "scripts/stream/stream-html.mjs",
+    "scripts/stream/stream-karten.mjs",
+    "scripts/stream/stream-merker.mjs",
+    "scripts/stream/stream-posen.mjs",
+    "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-tormaske.mjs",
+    "scripts/stream/stream-zeichen.mjs",
+    "scripts/zahlform.mjs",
+    "tools/lib/foundry-attrappe.mjs"
+   ]
+  },
   "scripts/canvas/map-sharpen-curve.test.mjs": {
    "lesemenge": [
     "scripts/canvas/map-sharpen-curve.mjs"
@@ -282,6 +328,7 @@
     "scripts/cloud-v2/otp-fehler.mjs",
     "scripts/cloud-v2/services/news-api.mjs",
     "scripts/cloud-v2/services/whats-new-api.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
     "scripts/cloud-v2/transfer-drossel.mjs",
     "scripts/codex2/origin-meta.mjs",
     "scripts/kompendium-riegel.mjs",
@@ -614,6 +661,7 @@
     "scripts/cloud-v2/services/",
     "scripts/cloud-v2/services/news-api.mjs",
     "scripts/cloud-v2/services/whats-new-api.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
     "scripts/cloud-v2/token-delta.mjs",
     "scripts/cloud-v2/transfer-drossel.mjs",
     "scripts/cloud-v2/wiki/",
@@ -1283,6 +1331,14 @@
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
     "scripts/zahlform.mjs"
+   ]
+  },
+  "scripts/cloud-v2/such-meldung.test.mjs": {
+   "lesemenge": [
+    "scripts/cloud-v2/cloud-window-v2.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
+    "tools/lib/extract-method.mjs",
+    "tools/lib/foundry-attrappe.mjs"
    ]
   },
   "scripts/cloud-v2/szenen-update.test.mjs": {
@@ -2157,6 +2213,7 @@
     "scripts/cloud-v2/otp-fehler.mjs",
     "scripts/cloud-v2/services/news-api.mjs",
     "scripts/cloud-v2/services/whats-new-api.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
     "scripts/cloud-v2/token-delta.mjs",
     "scripts/cloud-v2/transfer-drossel.mjs",
     "scripts/cloud-v2/wiki/beneos-wiki-window.mjs",
@@ -3627,6 +3684,7 @@
     "eslint-suppressions.json",
     "scripts/",
     "scripts/analytics-scene-pack.test.mjs",
+    "scripts/analytics-zeitstempel.test.mjs",
     "scripts/beneos-asset-path-repair.js",
     "scripts/beneos-asset-repair-dialog.js",
     "scripts/beneos-asset-watcher.js",
@@ -3736,6 +3794,8 @@
     "scripts/cloud-v2/services/",
     "scripts/cloud-v2/services/news-api.mjs",
     "scripts/cloud-v2/services/whats-new-api.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
+    "scripts/cloud-v2/such-meldung.test.mjs",
     "scripts/cloud-v2/szenen-update.test.mjs",
     "scripts/cloud-v2/token-delta.mjs",
     "scripts/cloud-v2/transfer-drossel.mjs",
@@ -3967,6 +4027,7 @@
     "scripts/beneos-asset-path-repair.js",
     "scripts/beneos-asset-watcher.js",
     "scripts/beneos-scenepacker.js",
+    "scripts/beneos_analytics.js",
     "scripts/beneos_cloud.js",
     "scripts/beneos_module.js",
     "scripts/beneos_search_engine.js",
@@ -3986,6 +4047,7 @@
     "scripts/cloud-v2/forge-generator.mjs",
     "scripts/cloud-v2/home/spell-plate.mjs",
     "scripts/cloud-v2/home/whats-new-window.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
     "scripts/cloud-v2/token-delta.mjs",
     "scripts/codex2/beneos-codex.mjs",
     "scripts/codex2/codex-sheet-wiring.mjs",
@@ -4062,6 +4124,7 @@
     "tools/lib/foundry-attrappe.mjs",
     "tools/lib/kindlauf.mjs",
     "tools/lib/programmierordner.mjs",
+    "tools/lib/quelltext.mjs",
     "tools/paket-grenze-bench/bench.mjs",
     "tools/pruefe-beta-zip.mjs",
     "tools/regression-planen.ps1",
@@ -4194,6 +4257,7 @@
     "scripts/cloud-v2/services/",
     "scripts/cloud-v2/services/news-api.mjs",
     "scripts/cloud-v2/services/whats-new-api.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
     "scripts/cloud-v2/token-delta.mjs",
     "scripts/cloud-v2/transfer-drossel.mjs",
     "scripts/cloud-v2/wiki/",
@@ -4303,6 +4367,13 @@
    ],
    "sabotage": true
   },
+  "tools/lib/quelltext.test.mjs": {
+   "lesemenge": [
+    "tools/lib/foundry-attrappe.mjs",
+    "tools/lib/quelltext.mjs",
+    "tools/stream-sabotagen.mjs"
+   ]
+  },
   "tools/paket-grenze-bench/bench.mjs": {
    "unbestimmt": "git archive im Repo; git write-tree im Repo"
   },
@@ -4407,6 +4478,7 @@
     "lang/zh-TW.json",
     "scripts/",
     "scripts/analytics-scene-pack.test.mjs",
+    "scripts/analytics-zeitstempel.test.mjs",
     "scripts/beneos-asset-path-repair.js",
     "scripts/beneos-asset-repair-dialog.js",
     "scripts/beneos-asset-watcher.js",
@@ -4516,6 +4588,8 @@
     "scripts/cloud-v2/services/",
     "scripts/cloud-v2/services/news-api.mjs",
     "scripts/cloud-v2/services/whats-new-api.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
+    "scripts/cloud-v2/such-meldung.test.mjs",
     "scripts/cloud-v2/szenen-update.test.mjs",
     "scripts/cloud-v2/token-delta.mjs",
     "scripts/cloud-v2/transfer-drossel.mjs",
@@ -4816,6 +4890,8 @@
     "tools/lib/kindlauf.mjs",
     "tools/lib/kindlauf.test.mjs",
     "tools/lib/programmierordner.mjs",
+    "tools/lib/quelltext.mjs",
+    "tools/lib/quelltext.test.mjs",
     "tools/lint-diff.mjs",
     "tools/lpeg/",
     "tools/luajson/",
@@ -4893,6 +4969,7 @@
    "lesemenge": [
     "scripts/",
     "scripts/analytics-scene-pack.test.mjs",
+    "scripts/analytics-zeitstempel.test.mjs",
     "scripts/beneos-asset-path-repair.js",
     "scripts/beneos-asset-repair-dialog.js",
     "scripts/beneos-asset-watcher.js",
@@ -5003,6 +5080,8 @@
     "scripts/cloud-v2/services/",
     "scripts/cloud-v2/services/news-api.mjs",
     "scripts/cloud-v2/services/whats-new-api.mjs",
+    "scripts/cloud-v2/such-meldung.mjs",
+    "scripts/cloud-v2/such-meldung.test.mjs",
     "scripts/cloud-v2/szenen-update.test.mjs",
     "scripts/cloud-v2/token-delta.mjs",
     "scripts/cloud-v2/transfer-drossel.mjs",
@@ -5167,7 +5246,8 @@
     "scripts/v14-abkuendigungen.test.mjs",
     "scripts/v14-szenen-weiche.test.mjs",
     "scripts/zahlform.mjs",
-    "tools/foundry-orte.mjs"
+    "tools/foundry-orte.mjs",
+    "tools/lib/quelltext.mjs"
    ]
   },
   "tools/waisen-adressform-bench/bench.mjs": {
