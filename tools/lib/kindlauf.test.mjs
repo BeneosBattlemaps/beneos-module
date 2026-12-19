@@ -596,7 +596,7 @@ try {
   p.gleich("E6 Laeufer: die Zaehlzeile zaehlt nur die Eigenprobe mit Probe und nennt die verwaiste",
     /^einbau: \d+ Proben .*, 1 Eigenprobe\(n\), 1 verwaist, /m.test(v213.out), true)
   p.gleich("E7 Laeufer Gegenwert: die echte Eigenprobe von einbau steht in keiner Zeile ohne Probe",
-    v213.out.includes("ohne Probe: Modus an: init laeuft in der Attrappe durch"), false)
+    /^einbau: \d+ Proben /m.test(v213.out) && !v213.out.includes("ohne Probe: Modus an: init laeuft in der Attrappe durch"), true)
   p.gleich("E8 Laeufer: ein Satzschluessel ohne Satz ist ein BEFUND",
     zeilen213(v213.out).includes("  BEFUND EIGENPROBEN: Satz mo213-gibtsnicht gibt es nicht"), true)
   p.gleich("E12 Laeufer: der volle Lauf schliesst mit Befunde 2",
