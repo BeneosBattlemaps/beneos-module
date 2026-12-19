@@ -143,6 +143,7 @@ const PFLICHT = [
   "tools/haken/vorpush.test.mjs", "tools/pruefe-beta-zip.test.mjs",
   "tools/haken/commit-msg.test.mjs", "tools/haken/wachen.test.mjs",
   "tools/tree-rebuild.test.mjs", "tools/regression-planen.test.mjs",
+  "tools/lib/quelltext.test.mjs",
 ]
 
 function stubListe(wt) {
@@ -193,7 +194,7 @@ function merke(b, pfad, inhalt) {
 // Werkzeug, der Spur und der Karte aus dem Index. Auch sie werden in der
 // eigenen Fassung vorgemerkt, sonst waehlte der innere Haken nach HEAD.
 function merkeBenches(b) {
-  const liste = execFileSync("git", ["ls-files", "--others", "--cached", "--exclude-standard", "--", "tools/doppelnamen-bench", "tools/v15-globale-bench", "tools/foundry-orte.mjs", "tools/haken/wachen",
+  const liste = execFileSync("git", ["ls-files", "--others", "--cached", "--exclude-standard", "--", "tools/doppelnamen-bench", "tools/v15-globale-bench", "tools/lib/quelltext.mjs", "tools/foundry-orte.mjs", "tools/haken/wachen",
     "tools/haken/lesemenge.mjs", "tools/haken/lesespur.mjs", "tools/haken/lesemenge.json"],
     { env: b.env, cwd: b.wt, encoding: "utf8" }).split("\n").filter(Boolean)
   for (const pfad of liste) {
