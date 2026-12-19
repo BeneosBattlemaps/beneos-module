@@ -17,9 +17,12 @@
  *   rot         mindestens eine rote Probe (der erwartete Ausgang einer
  *               wirksamen Sabotage)
  *   absturz     rc ungleich 0 ohne rote Probe, nicht getoetet
- *   zeitgrenze  von Node getoetet, an der Zeitgrenze oder bei Ausgabe ueber
- *               `maxBuffer`. Geht allem anderen vor: was ein getoeteter
- *               Prozess noch gedruckt hat, ist kein Ergebnis.
+ *   zeitgrenze  getoetet (Zeitgrenze, Ausgabe ueber `maxBuffer`,
+ *               Speicherwache) oder nie gestartet (`gestartet: false`:
+ *               Speichersperre, Startfehler synchron oder asynchron,
+ *               MO-198, MO-210, MO-214). Geht allem anderen vor: was ein
+ *               getoeteter Prozess noch gedruckt hat, ist kein Ergebnis, und
+ *               was nie lief, ist nicht gemessen.
  *
  * Geprueft in `tools/lib/kindlauf.test.mjs`.
  *
