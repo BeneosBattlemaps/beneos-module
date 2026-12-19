@@ -29,7 +29,7 @@
  * er den Abend kostet.
  */
 
-import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
+import { MODULE_ID, SETTING, streamEnabled, offlineVorratAus, offlineSchreibrecht, localCacheEnabled, assetUrl, zerlegeAdresse, streamKey, streamBase, VIDEO_EXT, istGeteilteDatei, leinwandAdresse } from "./stream-settings.mjs"
 import { offlineGehalten, offlineHalten, offlineFreigeben, nichtGehalten,
          gehalteneAdressen, gehalteneBytes, speicherAusfallStand, speicherBereit, speicherLage,
          adresseNormal, ohneDeckung, gehaltenePruefung, adresseVonKennung,
@@ -823,13 +823,23 @@ let nachziehKette = Promise.resolve()
  * Spielleiter nach, sonst bliebe die Kreatur ungehalten. Bei `updateToken`
  * nur, wenn sich das Bild oder der Ring geaendert hat: ein verschobener Token
  * hat nichts zu holen.
+ *
+ * "Spielleiter" heisst hier: mit dem Recht, den Vorrat zu schreiben
+ * (`offlineSchreibrecht`, MO-209). Ein Assistenz-Spielleiter ohne das Recht
+ * zieht nie nach, sein Speichern scheiterte. Setzt er einen Token, zieht wie
+ * beim Spieler einer mit Recht nach: der aktive Spielleiter, wenn er es hat,
+ * sonst der erste aktive Nutzer mit Recht nach Kennung, damit genau einer holt.
  */
 export function sollNachziehen(token, aenderung, userId) {
-  if (!game.user?.isGM || !token?.parent) return false
+  if (!offlineSchreibrecht() || !token?.parent) return false
   if (aenderung && aenderung.texture?.src === undefined && aenderung.ring === undefined) return false
   if (userId === game.user.id) return true
-  if (game.users?.get?.(userId)?.isGM) return false
-  return game.users?.activeGM?.id === game.user.id
+  if (offlineSchreibrecht(game.users?.get?.(userId))) return false
+  const aktiv = game.users?.activeGM
+  if (offlineSchreibrecht(aktiv)) return aktiv.id === game.user.id
+  const mitRecht = (game.users?.filter?.((u) => u?.active && offlineSchreibrecht(u)) || [])
+    .map((u) => String(u.id)).sort()
+  return mitRecht[0] === game.user.id
 }
 
 /**
@@ -1615,24 +1625,8 @@ export async function karteLoesen(release, variant, karte) {
  * @param {string} variant   Variante, Gross- und Kleinschreibung egal
  */
 export async function releaseLoesen(release, variant) {
-  const rel = String(release || "")
-  const v = String(variant || "").toLowerCase()
   const alle = lies()
-  const passt = (e) => e && typeof e === "object"
-    && String(e.variant || "").toLowerCase() === v
-  let treffer = Object.entries(alle).filter(([, e]) => passt(e) && String(e.release || "") === rel)
-
-  // Der Deinstallierer kommt mit der Schreibweise des Katalogs, das
-  // Verzeichnis kann die des Vermerks tragen. Ohne diesen Rueckfall blieben
-  // genau die alten Eintraege gebucht, deren Release entfernt wird, und das
-  // ist das Leck, das diese Funktion schliessen soll. Siehe `releaseKern`.
-  if (!treffer.length) {
-    const kern = releaseKern(rel)
-    if (kern) {
-      treffer = Object.entries(alle).filter(([, e]) =>
-        passt(e) && releaseKern(String(e.release || "")) === kern)
-    }
-  }
+  const treffer = releaseTreffer(alle, release, variant)
 
   if (!treffer.length) return { ok: true, geloest: 0, bytes: 0, beimTor: 0 }
 
@@ -1663,6 +1657,34 @@ export async function releaseLoesen(release, variant) {
     if (antwort.ok) beimTor++
   }
   return { ok: true, geloest: treffer.length, bytes, beimTor, geteilt }
+}
+
+/**
+ * Haelt diese Welt Karten des Release offline? Der Deinstallierer fragt das,
+ * bevor er etwas entfernt (MO-209): ohne Schreibrecht liesse sich das Loesen
+ * nicht speichern, also sagt er es vorher statt danach. Dieselbe Zuordnung
+ * wie `releaseLoesen`, damit beide dieselben Karten meinen.
+ */
+export function releaseHatZusagen(release, variant) {
+  return releaseTreffer(lies(), release, variant).length > 0
+}
+
+/** Die Eintraege eines Release im Verzeichnis, als `[id, eintrag]`. */
+function releaseTreffer(alle, release, variant) {
+  const rel = String(release || "")
+  const v = String(variant || "").toLowerCase()
+  const passt = (e) => e && typeof e === "object"
+    && String(e.variant || "").toLowerCase() === v
+  const genau = Object.entries(alle).filter(([, e]) => passt(e) && String(e.release || "") === rel)
+  if (genau.length) return genau
+
+  // Der Deinstallierer kommt mit der Schreibweise des Katalogs, das
+  // Verzeichnis kann die des Vermerks tragen. Ohne diesen Rueckfall blieben
+  // genau die alten Eintraege gebucht, deren Release entfernt wird, und das
+  // ist das Leck, das `releaseLoesen` schliessen soll. Siehe `releaseKern`.
+  const kern = releaseKern(rel)
+  if (!kern) return []
+  return Object.entries(alle).filter(([, e]) => passt(e) && releaseKern(String(e.release || "")) === kern)
 }
 
 // ---- Von der Szene zur Karte ------------------------------------------
@@ -2442,11 +2464,14 @@ export async function schalteKarte(sceneId) {
       ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedDenied", { name: k.name })
         || `"${k.name}" was not kept: your account is not entitled to all of its files.`)
     } else if (ergebnis.grund === "nicht-gespeichert") {
-      // Geholt war alles, nur das Verzeichnis der Welt nahm den Eintrag nicht
-      // an. Ein erneuter Versuch kann gelingen; "nicht vollstaendig geholt"
-      // waere der falsche Grund (MO-163).
+      // Geholt war alles, nur eine Welteinstellung nahm den Eintrag nicht an:
+      // das Kartenverzeichnis oder der Gemeinschaftsvorrat (MO-163, MO-194).
+      // "nicht vollstaendig geholt" waere der falsche Grund. Der Satz nennt
+      // keines von beiden und hat zwei Raete: einen neuen Versuch, und fuer
+      // einen Assistenten ohne SETTINGS_MODIFY einen Spielleiter mit dem
+      // Recht, denn ihm scheitert jeder Versuch (MO-201).
       ui.notifications?.warn(game.i18n.format("BENEOS.Stream.Offline.KeepFailedNotSaved", { name: k.name })
-        || `"${k.name}" was not kept: this world's list of offline maps could not be saved. Try again.`)
+        || `"${k.name}" was not kept: this world's offline settings could not be saved. Try again, or ask a Gamemaster who can modify configuration settings.`)
     } else {
       ui.notifications?.error(game.i18n.format("BENEOS.Stream.Offline.KeepFailed", { name: k.name })
         || `"${k.name}" could not be fetched completely and was not kept.`)
@@ -3345,6 +3370,15 @@ export async function meldeFehlendenVorrat(bericht) {
   //   etwas holbar          Dialog, aber nur ueber das Holbare
   const heilbar = bericht?.heilbar || { holbar: alleFehlend, gesperrt: [], grund: "", bytesHolbar: 0 }
   if (!alleFehlend.length && !heilbar.gesperrt.length) return false
+
+  // MO-209: Heilen schreibt den Vorrat neu. Ohne das Recht SETTINGS_MODIFY
+  // scheiterte das Speichern erst nach dem Abruf, also wird gar nicht gefragt,
+  // aber gesagt, woran es liegt: Auffuellen kann nur ein Spielleiter mit Recht.
+  if (!offlineSchreibrecht()) {
+    console.log(`Beneos Stream | ${alleFehlend.length} Offline-Karte(n) fehlen, Heilen braucht das Recht SETTINGS_MODIFY`)
+    ui.notifications?.info?.(game.i18n.localize("BENEOS.Stream.Offline.NoSettingsRight"))
+    return false
+  }
 
   const fehlend = heilbar.holbar || []
   if (!fehlend.length) {

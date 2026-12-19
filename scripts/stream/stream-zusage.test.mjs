@@ -1828,10 +1828,12 @@ abschnitt("MO-164: Ordnerdialog, Offline-Fenster und Zaehler nennen das gescheit
   const fahreFenster = async (ergebnis) => {
     const { raus, ui } = melder()
     const gezogen = []
-    const fn = new Function("karteLoesen", "ziehKarteNach", "ui", "alleKarten", "game", `${blockJ}\nreturn _onRelease`)(
+    // `schreibrechtOderMelden` mit Recht: die Wache aus MO-209 prueft
+    // stream-offline-kreatur.test.mjs, hier geht es um den Weg danach.
+    const fn = new Function("karteLoesen", "ziehKarteNach", "ui", "alleKarten", "game", "schreibrechtOderMelden", `${blockJ}\nreturn _onRelease`)(
       async () => ergebnis, async (k) => { gezogen.push(k.karte) }, ui,
       () => [{ release: "r", variant: "4K", karte: "k1", name: "Keller" }],
-      { i18n: { format: (k, d) => `${k}:${d?.name}`, localize: (k) => k } })
+      { i18n: { format: (k, d) => `${k}:${d?.name}`, localize: (k) => k } }, () => true)
     await fn.call({ render: () => "render" }, {}, { dataset: { release: "r", variant: "4k", karte: "k1" } })
     return { raus, gezogen }
   }

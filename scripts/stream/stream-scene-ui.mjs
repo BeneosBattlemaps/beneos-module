@@ -24,7 +24,7 @@
  * also wird sie bei jedem Zeichnen neu gesetzt.
  */
 
-import { streamEnabled, offlineVorratAus } from "./stream-settings.mjs"
+import { streamEnabled, offlineVorratAus, offlineSchreibrecht } from "./stream-settings.mjs"
 import { zahlform } from "../zahlform.mjs"
 import {
   zustandAusCache, schalteKarte, warmeZustaende, ordnerNochKalt,
@@ -340,12 +340,13 @@ async function ordnerDialog(szenen, { titelSchluessel, titelErsatz } = {}) {
   })
 
   if (bericht.abbruch) {
-    // Scheiterte nur das Verzeichnis der Welt, sagt der Abbruch allein nicht,
-    // warum die Karte fehlt; ein zweiter Versuch kann gelingen (MO-163).
+    // Scheiterte nur eine Welteinstellung (Verzeichnis oder Gemeinschaftsvorrat),
+    // sagt der Abbruch allein nicht, warum die Karte fehlt; ein zweiter Versuch
+    // kann gelingen (MO-163), sonst hilft ein Spielleiter mit dem Recht (MO-201).
     if (bericht.abbruch.grund === "nicht-gespeichert") {
       ui.notifications?.warn(formatiere("BENEOS.Stream.Offline.KeepFailedNotSaved",
         { name: bericht.abbruch.name },
-        "\"{name}\" was not kept: this world's list of offline maps could not be saved. Try again."))
+        "\"{name}\" was not kept: this world's offline settings could not be saved. Try again, or ask a Gamemaster who can modify configuration settings."))
     }
     ui.notifications?.warn(formatiere("BENEOS.Stream.Offline.FolderPartial",
       { name: bericht.abbruch.name, n: bericht.geholt, g: bericht.gesamt, size: menge(bericht.bytes) },
@@ -425,8 +426,10 @@ export async function releaseOfflineSchalten(szenen, was) {
 export function installStreamSceneUi() {
   Hooks.on("getSceneContextOptions", (app, options) => {
     // Nur der Spielleiter, und nur mit Schluessel. Ein Spieler kann nichts
-    // offline nehmen: das Kontingent haengt am Konto des Weltbesitzers.
-    if (!game.user?.isGM) return options
+    // offline nehmen: das Kontingent haengt am Konto des Weltbesitzers. Und
+    // nur mit dem Recht, Einstellungen zu aendern, denn der Vorrat steht in
+    // Welteinstellungen (MO-209, `offlineSchreibrecht`).
+    if (!offlineSchreibrecht()) return options
 
     const zustandVon = li => zustandAusCache(szeneAusMenue(li))
 
@@ -491,7 +494,7 @@ export function installStreamSceneUi() {
   // er feuert auch fuer Akteure, Gegenstaende und Journale. Die Bedingung
   // prueft deshalb den Dokumenttyp des Ordners, nicht nur, ob Streaming laeuft.
   Hooks.on("getFolderContextOptions", (app, options) => {
-    if (!game.user?.isGM) return options
+    if (!offlineSchreibrecht()) return options
 
     const ordnerVon = li => {
       const el = (li instanceof HTMLElement) ? li : li?.[0]

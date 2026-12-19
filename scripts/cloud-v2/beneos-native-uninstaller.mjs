@@ -31,7 +31,8 @@
 
 import { BeneosInstallState, BeneosPreInstallDialog, paketKennungAus } from "./beneos-install-state.mjs"
 import { BeneosNativeBattlemapInstaller, istUnsereSzene } from "./beneos-native-installer.mjs"
-import { releaseLoesen } from "../stream/stream-offline.mjs"
+import { releaseLoesen, releaseHatZusagen } from "../stream/stream-offline.mjs"
+import { offlineSchreibrecht } from "../stream/stream-settings.mjs"
 import { posenVergessen } from "../stream/stream-posen.mjs"
 import { routeAdresse } from "../beneos-asset-watcher.js"
 
@@ -196,6 +197,18 @@ export class BeneosNativeUninstaller {
 
   async run() {
     const ui_ = ui.notifications
+
+    // MO-209: haelt die Welt Karten dieses Release offline, muss das Loesen
+    // unten das Verzeichnis in einer Welteinstellung speichern. Ohne das Recht
+    // SETTINGS_MODIFY scheiterte das erst, wenn die Dokumente schon weg sind.
+    // Deshalb wird es VOR dem ersten Loeschen gesagt, und nichts wird entfernt.
+    if (releaseHatZusagen(this.releaseDir, this.variant) && !offlineSchreibrecht()) {
+      this.#fail("offlineSchreibrecht", new Error("offline maps of this release need SETTINGS_MODIFY to be released"))
+      ui_?.warn?.(localize("BENEOS.Stream.Offline.NoSettingsRight",
+        "Only a Gamemaster who can modify configuration settings can change offline maps."))
+      return this
+    }
+
     ui_?.info?.(localize("BENEOS.Cloud.Uninstall.Started", "Removing release from this world..."))
 
     // Wie wurde dieses Release installiert? Der Vermerk weiss es, der Schalter

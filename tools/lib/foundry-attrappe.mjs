@@ -176,7 +176,10 @@ export function installiereFoundry({ einstellungen = {} } = {}) {
   g.location = { href: "http://localhost:30000/game", origin: "http://localhost:30000", host: "localhost:30000" };
   g.game = {
     userId: "nutzer",
-    user: { isGM: true, id: "nutzer" },
+    // `can` wie in Foundry (user.mjs :138-141). Vorgabe: jedes Recht da, so
+    // bleibt das Verhalten der Saetze vor MO-209 unveraendert. Eine Probe ohne
+    // Recht setzt `can` selbst auf falsch.
+    user: { isGM: true, id: "nutzer", can: () => true },
     settings: {
       get(modul, name) {
         if (!(name in einstellungen)) throw new Error(`unbekannte Einstellung ${modul}.${name}`);

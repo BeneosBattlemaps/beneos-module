@@ -71,9 +71,13 @@
   <section class="beneos-ov-fehlend">
     <p><strong>{{localize "BENEOS.Stream.Offline.Panel.MissingLead" n=fehlend mb=fehlendMB}}</strong>
        {{localize "BENEOS.Stream.Offline.MissingWhy"}}</p>
+    {{#if schreibrecht}}
     <button type="button" data-action="repairMissing">
       {{localize "BENEOS.Stream.Offline.FetchNow"}}
     </button>
+    {{else}}
+    <p>{{localize "BENEOS.Stream.Offline.NoSettingsRight"}}</p>
+    {{/if}}
   </section>
   {{/if}}
 
@@ -92,12 +96,14 @@
           {{#if this.fehlt}}<span class="beneos-ov-marke">{{localize "BENEOS.Stream.Offline.Panel.MissingMark"}}</span>{{/if}}
         </span>
         <span class="beneos-ov-groesse">{{this.mb}} MB</span>
+        {{#if @root.schreibrecht}}
         <button type="button" class="beneos-ov-weg" data-action="releaseMap"
                 data-release="{{this.release}}" data-variant="{{this.variant}}"
                 data-karte="{{this.karte}}"
                 aria-label="{{localize "BENEOS.Stream.Offline.Panel.StreamAgain" name=this.name}}">
           <i class="fa-regular fa-cloud"></i>
         </button>
+        {{/if}}
       </li>
       {{/each}}
     </ol>
