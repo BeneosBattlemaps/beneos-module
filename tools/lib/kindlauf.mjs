@@ -119,7 +119,8 @@ const BAUM_HALT_MS = 30000
  * Prozess dazugehoert, entscheidet die Identitaet aus PID und Startzeit, nicht
  * die PID allein (MO-173, siehe dort). Der Augenblick des Beschlusses geht als
  * `bisMs` mit; mit ihm prueft das Skript, dass die Wurzel unser Kind ist.
- * Liefert ein Versprechen, das nach dem Ende erfuellt ist.
+ * Scheitert der Start von PowerShell, endet nur die Wurzel (MO-210).
+ * Liefert ein Versprechen, das nach dem Ende erfuellt ist, nie ein abgelehntes.
  */
 export function toete(kind, { alterMs = 0 } = {}) {
   if (!kind?.pid || kind.exitCode !== null || kind.signalCode !== null) return Promise.resolve()
@@ -133,13 +134,26 @@ export function toete(kind, { alterMs = 0 } = {}) {
     return Promise.resolve()
   }
   return new Promise((fertig) => {
-    const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command",
-      // bisMs jetzt: das Kind lebt (exitCode oben), Node haelt seinen Handle.
-      baumSkript(kind.pid, { elternPid: process.pid, bisMs: Date.now() })],
-      // Ausserhalb des Repos und ohne GIT_DIR (im Haken gesetzt): die
-      // Lesemenge-Spur werte sonst jeden Satz mit Toetung als unbestimmt
-      // (Fremdprozess im Repo). PowerShell liest kein Repo.
-      { cwd: tmpdir(), env: ohneGit(), stdio: "ignore", windowsHide: true })
+    let ps
+    try {
+      ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+        // bisMs jetzt: das Kind lebt (exitCode oben), Node haelt seinen Handle.
+        baumSkript(kind.pid, { elternPid: process.pid, bisMs: Date.now() })],
+        // Ausserhalb des Repos und ohne GIT_DIR (im Haken gesetzt): die
+        // Lesemenge-Spur werte sonst jeden Satz mit Toetung als unbestimmt
+        // (Fremdprozess im Repo). PowerShell liest kein Repo.
+        { cwd: tmpdir(), env: ohneGit(), stdio: "ignore", windowsHide: true })
+    } catch {
+      // MO-210: CreateProcess kann im Speichermangel synchron scheitern, Node
+      // wirft dann statt eines error-Ereignisses. Ohne diesen Fang lehnte das
+      // Versprechen ab, niemand nahm es bis zum Exit-Callback ab, und der
+      // Laeufer endete mit 1 ohne Ergebnis. Ein Fang beim Aufrufer griffe
+      // nicht, der Wurf bleibt im Executor. Rueckfall wie bei einem jungen
+      // Kind: nur die Wurzel; einen Rest findet die Nachlese.
+      kind.kill()
+      fertig()
+      return
+    }
     // Haengt WMI oder PowerShell, darf die Frist nicht selbst haengen.
     const halt = setTimeout(() => { ps.kill(); ende() }, BAUM_HALT_MS)
     let fertigGemeldet = false
@@ -499,12 +513,25 @@ function wacheAb(w) {
 
 /**
  * Ergebnis eines Aufrufs, der wegen Speichermangels nicht startet. Nur hier
- * steht `gestartet: false`: die Laeufer zaehlen solche Aufrufe nicht als
- * gemessene Laeufe (dauerZeile, MO-132), und erklaere sagt "nicht gestartet".
+ * und in `startSofort` steht `gestartet: false`: die Laeufer zaehlen solche
+ * Aufrufe nicht als gemessene Laeufe (dauerZeile, MO-132), und erklaere sagt
+ * "nicht gestartet".
  */
 const speicherSofort = () => ({
   rc: 1, rot: new Set(), gruen: new Set(), doppelt: new Set(), ms: 0, signal: null,
   getoetet: true, grund: "SPEICHER", tempRest: null, stderr: [], ausgabe: [], gestartet: false,
+})
+
+/**
+ * Ergebnis eines Aufrufs, dessen Kind gar nicht startet, weil der Start
+ * synchron wirft (MO-210): Argumentpruefung von Node, CreateProcess im
+ * Speichermangel. `getoetet` traegt es wie `speicherSofort`: was nie lief, ist
+ * nicht gemessen, und die Laeufer enden dann mit 2, nicht mit 1.
+ */
+const startSofort = (e) => ({
+  rc: 1, rot: new Set(), gruen: new Set(), doppelt: new Set(), ms: 0, signal: null,
+  getoetet: true, grund: typeof e?.code === "string" ? e.code : "START", tempRest: null,
+  stderr: [maskiere(String(e?.message ?? e))], ausgabe: [], gestartet: false,
 })
 
 const gb = (bytes) => `${Number((bytes / 1073741824).toFixed(1))} GB`
@@ -747,7 +774,11 @@ export function fahreKind(verzeichnis, datei, {
     // Toetung an der Zeitgrenze oder durch die Speicherwache, nie beides.
     const w = { kind: null, schwelleMb: speicherMb, inToetung: false, speicherTot: false, baumTot: null }
     sichereSignale()
-    const kind = execFile(process.execPath, ["--no-warnings", datei, ...args],
+    let kind
+    // Der Aufruf behaelt seine Einrueckung: die Anker der Sabotagen im Satz
+    // kindlauf greifen auf Zeilen darin (MO-210).
+    try {
+    kind = execFile(process.execPath, ["--no-warnings", datei, ...args],
       { cwd: verzeichnis, maxBuffer: puffer, detached: process.platform !== "win32",
         env: { ...umgebung, TEMP: eigen, TMP: eigen, TMPDIR: eigen } },
       async (fehler, stdout, stderr) => {
@@ -797,6 +828,15 @@ export function fahreKind(verzeichnis, datei, {
           ausgabe: maskiere(stdout).split(/\r?\n/).filter((z) => z.trim()),
         })
       })
+    } catch (e) {
+      // MO-210: wirft der Start synchron (Argumentpruefung von Node,
+      // CreateProcess im Speichermangel), lehnte das Versprechen sonst ab, und
+      // Temp samt Marke blieben liegen. Uhr, Wache, kinder und LEBENDE kommen
+      // erst nach dem Start dazu, hier ist nur das Temp abzuraeumen.
+      raeume(eigen)
+      ok(startSofort(e))
+      return
+    }
     kinder?.add(kind)
     LEBENDE.add(kind)
     w.kind = kind
@@ -826,6 +866,8 @@ export function erklaere(r, zeitgrenze = ZEITGRENZE_MS) {
   if (r.getoetet) {
     // Das Signal ist nur ein Hinweis: unter Windows kommt auch `null`.
     const sig = `Signal ${r.signal ?? "keins"}`
+    // MO-210: das Kind startete nie, eine Dauer oder ein Signal gibt es nicht.
+    if (r.gestartet === false && r.grund !== "SPEICHER") return `nicht gestartet (${r.grund})`
     if (r.grund === "SPEICHER" && SPEICHER_AUS) {
       const speicher = `Speicher: ${gb(SPEICHER_AUS.frei)} frei unter ${gb(SPEICHER_AUS.schwelleMb * 1048576)}`
       if (r.gestartet === false) return `nicht gestartet (${speicher})`

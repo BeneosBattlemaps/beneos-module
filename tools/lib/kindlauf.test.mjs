@@ -930,6 +930,101 @@ try {
   const w16b = await mitLaeufer("tools/bench-sabotagen.mjs", "1e3", "--bench", "doppelnamen")
   p.gleich("W16 bench-sabotagen bei 1e3: rc 64 mit Meldung, kein Benchlauf",
     w16b.rc === 64 && w16b.out.includes("BENEOS_SPEICHER_MIN_MB needs") && !w16b.out.includes("Speichergrenze"), true)
+
+  // ------------------------------------------------------------ MO-210 Spawn
+  // K9 Befund 3 aus MO-198: scheitert spawn("powershell") in toete synchron
+  // (CreateProcess im Speichermangel), lehnte das Versprechen ab, niemand nahm
+  // es bis zum Exit-Callback ab, und der Laeufer endete mit 1 ohne Ergebnis.
+  // Die Probe ersetzt spawn vor dem Import ueber syncBuiltinESMExports; execFile
+  // ruft intern die modullokale spawn und startet das Kind echt. Der statische
+  // Import von node:child_process legt den ESM-Namensraum vor dem Ersatz an; ohne
+  // ihn entstuende er erst beim Import von kindlauf.mjs, der Ersatz kaeme auch
+  // ohne syncBuiltinESMExports an, und Sabotage S210d bliebe gruen. Das JSON kommt
+  // aus dem exit-Ereignis, denn ohne Fang laeuft hinter dem naechsten await
+  // nichts mehr. Das Kind wartet 600 s: es endet nie von selbst innerhalb der Frist.
+  p.abschnitt("MO-210 Spawn: PowerShell startet nicht")
+  skript("haengt600.mjs", "setTimeout(() => {}, 600000)\n")
+  const SPAWNFEHLER = skript("wache-spawnfehler.mjs", [
+    'import { createRequire, syncBuiltinESMExports } from "node:module"',
+    'import "node:child_process"',
+    "const [url, dir, art] = process.argv.slice(2)",
+    'const cp = createRequire(import.meta.url)("node:child_process")',
+    "const echt = cp.spawn",
+    "let wuerfe = 0",
+    'cp.spawn = (cmd, ...rest) => { if (cmd !== "powershell") return echt(cmd, ...rest); wuerfe += 1; throw Object.assign(new Error("spawn ENOMEM (MO-210 Probe)"), { code: "ENOMEM", errno: -12, syscall: "spawn" }) }',
+    "syncBuiltinESMExports()",
+    "const kl = await import(url)",
+    "const aus = { r: [] }",
+    'process.on("exit", (c) => { aus.code = c; aus.wuerfe = wuerfe; aus.wache = kl.wacheStand(); aus.uhr = kl.uhrStand(); console.log(JSON.stringify(aus)) })',
+    "const knapp = (r) => ({ getoetet: r.getoetet, grund: r.grund })",
+    'if (art === "uhr") {',
+    '  aus.r.push(knapp(await kl.fahreKind(dir, "haengt600.mjs", { zeitgrenze: 2500 })))',
+    "} else {",
+    "  const laeufe = []",
+    '  for (let i = 0; i < (art === "zwei" ? 2 : 1); i++) laeufe.push(kl.fahreKind(dir, "haengt600.mjs", { zeitgrenze: 120000, speicherMb: 1 }))',
+    "  await new Promise((f) => setTimeout(f, 800))",
+    "  kl.wacheMessungFuerTest(() => 0)",
+    "  kl.wacheTaktJetzt()",
+    "  for (const r of await Promise.all(laeufe)) aus.r.push(knapp(r))",
+    "}",
+  ].join("\n") + "\n")
+  // Frist 15 s: der gruene Weg braucht rund 1 bis 4 s. Unter einer Sabotage, die
+  // das Kind nicht beendet, schlaegt sie zu, und das JSON fehlt.
+  const spawnfehler = (art) => {
+    const f = baustein
+      ? spawnSync(process.execPath, ["--no-warnings", join(ordner, SPAWNFEHLER), new URL("./kindlauf.mjs", import.meta.url).href, ordner, art],
+        { cwd: ordner, encoding: "utf8", timeout: 15000 })
+      : null
+    try { return JSON.parse(String(f?.stdout ?? "").trim().split("\n").pop()) } catch { return { fehler: String(f?.stderr ?? "").slice(0, 400) } }
+  }
+  // Nur unter Windows startet toete PowerShell; sonst gibt es diesen Weg nicht.
+  if (process.platform === "win32") {
+    const st = spawnfehler("takt")
+    p.gleich("W18 Takt, PowerShell startet nicht: der Lauf endet mit Ergebnis, getoetet wegen Speicher",
+      JSON.stringify({ code: st?.code, r: st?.r }), JSON.stringify({ code: 0, r: [{ getoetet: true, grund: "SPEICHER" }] }))
+    // Nur Charakterisierung (Planpruefung B3): die Marken stehen vor dem Aufruf von toete.
+    p.gleich("W18b Takt, PowerShell startet nicht: eine Toetung, Sperre steht",
+      JSON.stringify({ toetungen: st?.wache?.toetungen, aus: st?.wache?.aus }), JSON.stringify({ toetungen: 1, aus: true }))
+    p.gleich("W18c Takt: der Ersatz fuer spawn hat toete erreicht, ein Wurf", st?.wuerfe, 1)
+    const su = spawnfehler("uhr")
+    p.gleich("W19 Uhr, PowerShell startet nicht: der Lauf endet mit Ergebnis, getoetet an der Zeitgrenze, ein Wurf",
+      JSON.stringify({ code: su?.code, r: su?.r, uhr: su?.uhr?.toetungen, wuerfe: su?.wuerfe }),
+      JSON.stringify({ code: 0, r: [{ getoetet: true, grund: null }], uhr: 1, wuerfe: 1 }))
+    const sz = spawnfehler("zwei")
+    p.gleich("W20 Takt mit zwei Waechtern, PowerShell startet nie: beide Laeufe enden mit Ergebnis wegen Speicher",
+      JSON.stringify({ code: sz?.code, r: sz?.r, wuerfe: sz?.wuerfe }),
+      JSON.stringify({ code: 0, r: [{ getoetet: true, grund: "SPEICHER" }, { getoetet: true, grund: "SPEICHER" }], wuerfe: 2 }))
+  }
+
+  // ------------------------------------------------------------ MO-210 Start
+  // Planpruefung B7: wirft execFile in fahreKind synchron (hier die
+  // Argumentpruefung an einem Nullbyte im Verzeichnis, im Ernstfall CreateProcess),
+  // lehnte fahreKind ab, und Kind-Temp samt Besitzermarke blieben liegen. Ein
+  // frischer Prozess mit eigenem Temp, damit nur die eigenen Reste zaehlen.
+  p.abschnitt("MO-210 Start: das Kind startet nicht")
+  const STARTFEHLER = skript("start-fehler.mjs", [
+    'import { readdirSync } from "node:fs"',
+    'import { tmpdir } from "node:os"',
+    "const kl = await import(process.argv[2])",
+    "let r = null",
+    "let abgelehnt = null",
+    'try { r = await kl.fahreKind("x\\0y", "a.mjs") } catch (e) { abgelehnt = String(e?.code ?? e) }',
+    "const reste = readdirSync(tmpdir()).filter((n) => n.startsWith(kl.KIND_TEMP_PRAEFIX)).length",
+    "console.log(JSON.stringify({ abgelehnt, r: r && { gestartet: r.gestartet, getoetet: r.getoetet, grund: r.grund }, reste, text: r ? kl.erklaere(r) : null }))",
+  ].join("\n") + "\n")
+  const startTemp = mkdtempSync(join(ordner, "start-"))
+  const sf = baustein
+    ? spawnSync(process.execPath, ["--no-warnings", join(ordner, STARTFEHLER), new URL("./kindlauf.mjs", import.meta.url).href],
+      { cwd: ordner, encoding: "utf8", timeout: 15000, env: { ...process.env, TEMP: startTemp, TMP: startTemp, TMPDIR: startTemp } })
+    : null
+  let sfr = null
+  try { sfr = JSON.parse(String(sf?.stdout ?? "").trim().split("\n").pop()) } catch { sfr = { fehler: String(sf?.stderr ?? "").slice(0, 400) } }
+  p.gleich("W21 Startfehler (Nullbyte im Verzeichnis): fahreKind liefert ein Ergebnis, nicht gestartet, Grund ist der Fehlercode",
+    JSON.stringify({ abgelehnt: sfr?.abgelehnt, r: sfr?.r }),
+    JSON.stringify({ abgelehnt: null, r: { gestartet: false, getoetet: true, grund: "ERR_INVALID_ARG_VALUE" } }))
+  p.gleich("W21b Startfehler: kein Kind-Temp und keine Besitzermarke bleiben liegen", sfr?.reste, 0)
+  p.gleich("W21c Startfehler: erklaere sagt nicht gestartet mit dem Fehlercode",
+    String(sfr?.text ?? "").startsWith("nicht gestartet (ERR_INVALID_ARG_VALUE)"), true)
 } finally {
   if (SPUR_VORHER === undefined) delete process.env.BENEOS_KINDLAUF_SPUR; else process.env.BENEOS_KINDLAUF_SPUR = SPUR_VORHER
   rmSync(ordner, { recursive: true, force: true })
