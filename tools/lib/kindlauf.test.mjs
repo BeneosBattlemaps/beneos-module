@@ -860,13 +860,25 @@ try {
     'const rp = kl.fahreKind(dir, "enkel.mjs", { zeitgrenze: 120000, speicherMb: 9999999, args: [join(dir, "wache-enkel.json")] })',
     'for (let i = 0; i < 400 && !existsSync(join(dir, "wache-enkel.json")); i++) await new Promise((f) => setTimeout(f, 50))',
     "aus.vorMangel = kl.wacheStand()",
-    "kl.wacheMessungFuerTest(() => 0)",
-    // W7 ohne Uhr: nach der ersten Toetung, solange das Kind noch unter Wache
-    // steht, zwei Takte von Hand. Eine zweite Toetung zaehlt hoch.
-    "for (let i = 0; i < 800 && kl.wacheStand().toetungen === 0; i++) await new Promise((f) => setTimeout(f, 50))",
-    "const vorTakt = kl.wacheStand()",
-    "kl.wacheTaktJetzt(); kl.wacheTaktJetzt()",
-    "aus.takte = { bewacht: vorTakt.bewacht, vorher: vorTakt.toetungen, nachher: kl.wacheStand().toetungen }",
+    // W7 ohne Uhr und ohne Zeitlage (MO-214): die erste Toetung macht der echte
+    // Takt. Seine Messung reiht zwei Takte von Hand als Microtask ein; der laeuft
+    // nach dem Takt und vor jedem exit- oder close-Ereignis, das Kind steht also
+    // sicher noch unter Wache, wie schnell die Wurzel auch endet. Eine zweite
+    // Toetung zaehlt hoch. Die Handtakte messen selbst wieder 0.
+    "let w7 = null",
+    "kl.wacheMessungFuerTest(() => {",
+    "  if (w7 === null) {",
+    '    w7 = "warte"',
+    "    queueMicrotask(() => {",
+    "      const vor = kl.wacheStand()",
+    "      kl.wacheTaktJetzt(); kl.wacheTaktJetzt()",
+    "      w7 = { bewacht: vor.bewacht, vorher: vor.toetungen, nachher: kl.wacheStand().toetungen }",
+    "    })",
+    "  }",
+    "  return 0",
+    "})",
+    'for (let i = 0; i < 800 && (w7 === null || w7 === "warte"); i++) await new Promise((f) => setTimeout(f, 50))',
+    'aus.takte = w7 === null || w7 === "warte" ? null : w7',
     "const r = await rp",
     "kl.wacheMessungFuerTest(null)",
     "aus.tot = { getoetet: r.getoetet, grund: r.grund, ms: r.ms, art: kl.einordnen(r), erklaere: kl.erklaere(r, 120000), stand: kl.wacheStand() }",
