@@ -944,6 +944,12 @@ try {
   // nichts mehr. Das Kind wartet 600 s: es endet nie von selbst innerhalb der Frist.
   p.abschnitt("MO-210 Spawn: PowerShell startet nicht")
   skript("haengt600.mjs", "setTimeout(() => {}, 600000)\n")
+  // Kalt-Review B1: ein Ping-Enkel unter cmd erbt stdout und ueberlebt die
+  // Wurzel rund 8 s. Arbeitsordner ausserhalb des Probenordners, damit er
+  // dessen Abraeumen nicht sperrt.
+  skript("erbe.mjs", 'import { spawn } from "node:child_process"\n' +
+    'spawn("cmd.exe", ["/c", "ping -n 9 -w 1329 127.0.0.1"], { cwd: process.env.SystemRoot ?? "C:\\\\", stdio: "inherit" })\n' +
+    "setTimeout(() => {}, 600000)\n")
   const SPAWNFEHLER = skript("wache-spawnfehler.mjs", [
     'import { createRequire, syncBuiltinESMExports } from "node:module"',
     'import "node:child_process"',
@@ -959,6 +965,10 @@ try {
     "const knapp = (r) => ({ getoetet: r.getoetet, grund: r.grund })",
     'if (art === "uhr") {',
     '  aus.r.push(knapp(await kl.fahreKind(dir, "haengt600.mjs", { zeitgrenze: 2500 })))',
+    '} else if (art === "erbe") {',
+    "  const t0 = Date.now()",
+    '  aus.r.push(knapp(await kl.fahreKind(dir, "erbe.mjs", { zeitgrenze: 2500 })))',
+    "  aus.wandMs = Date.now() - t0",
     "} else {",
     "  const laeufe = []",
     '  for (let i = 0; i < (art === "zwei" ? 2 : 1); i++) laeufe.push(kl.fahreKind(dir, "haengt600.mjs", { zeitgrenze: 120000, speicherMb: 1 }))',
@@ -994,6 +1004,12 @@ try {
     p.gleich("W20 Takt mit zwei Waechtern, PowerShell startet nie: beide Laeufe enden mit Ergebnis wegen Speicher",
       JSON.stringify({ code: sz?.code, r: sz?.r, wuerfe: sz?.wuerfe }),
       JSON.stringify({ code: 0, r: [{ getoetet: true, grund: "SPEICHER" }, { getoetet: true, grund: "SPEICHER" }], wuerfe: 2 }))
+    // Ohne Freigabe der Pipes kaeme das Ergebnis erst mit dem Ende des Pings
+    // (rund 8 s); mit ihr kurz nach der Zeitgrenze von 2,5 s.
+    const se = spawnfehler("erbe")
+    p.gleich("W22 Uhr, PowerShell startet nicht, ein Enkel haelt stdout: das Ergebnis kommt vor dem Ende des Enkels",
+      JSON.stringify({ code: se?.code, r: se?.r, wuerfe: se?.wuerfe, vor6s: se?.wandMs < 6000 }),
+      JSON.stringify({ code: 0, r: [{ getoetet: true, grund: null }], wuerfe: 1, vor6s: true }))
   }
 
   // ------------------------------------------------------------ MO-210 Start

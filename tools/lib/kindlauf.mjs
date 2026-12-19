@@ -151,6 +151,10 @@ export function toete(kind, { alterMs = 0 } = {}) {
       // nicht, der Wurf bleibt im Executor. Rueckfall wie bei einem jungen
       // Kind: nur die Wurzel; einen Rest findet die Nachlese.
       kind.kill()
+      // Ein Enkel ausserhalb des Job-Objekts kann die geerbten Pipes offen
+      // halten; ohne Freigabe kaeme close und damit das Ergebnis erst mit ihm.
+      kind.stdout?.destroy()
+      kind.stderr?.destroy()
       fertig()
       return
     }
@@ -833,8 +837,10 @@ export function fahreKind(verzeichnis, datei, {
       // CreateProcess im Speichermangel), lehnte das Versprechen sonst ab, und
       // Temp samt Marke blieben liegen. Uhr, Wache, kinder und LEBENDE kommen
       // erst nach dem Start dazu, hier ist nur das Temp abzuraeumen.
-      raeume(eigen)
-      ok(startSofort(e))
+      // Eigener Name: S3266 ankert auf die Zeile des Normalwegs.
+      const startRest = raeume(eigen)
+      if (startRest) console.log(`REST nicht abgeraeumt: ${eigen} (${startRest})`)
+      ok({ ...startSofort(e), tempRest: startRest })
       return
     }
     kinder?.add(kind)
