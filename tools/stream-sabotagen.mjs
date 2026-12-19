@@ -4464,9 +4464,9 @@ const SABOTAGEN = [
 const VM_VORLAGE = "Aussage ueber die Vorlage des Erzeugers, nicht ueber das Modul: keine Sabotage am Modul kann sie rot machen. Bewacht beim Erzeuger, /4 in beneos-cloud-server tests/test-vertrag-manifest.php, /2 in beneos-stream-beta test_vertrag_manifest2.py; aendert ein Erzeuger seine Form, wird sie hier rot, sobald die Vorlage auf dem Integrationszweig liegt.";
 const EIGENPROBEN = {
   kindlauf: {
-    // Der Name wird zusammengesetzt: sein Wortlaut in dieser Datei machte die Probe selbst rot.
-    ["runner: no local limit table and no grenze" + "Fuer left"]:
-      "Textprobe ueber diese Bank selbst (MO-099): eine Sabotage muesste die alte Tabelle oder den alten Namen in die Bank schreiben, und schon ihr Eintrag in dieser Tabelle machte die Probe im Grundlauf rot. Angenommen von orch (stre-T-1147).",
+    // Die Textprobe "runner: no local limit table ..." (stre-T-1147) steht seit MO-203
+    // nicht mehr in kindlauf.test, sondern als R1 in quelltext.test und ist dort per
+    // Sabotage bewacht (Q-a, Q-b). Ihr Eintrag hier zaehlte eine Probe, die es nicht mehr gibt.
     "Nachlese: Ordner ohne Marke bleibt":
       "Gegenwert (MO-132): die Nachlese liest nur Marken, ein Ordner ohne Marke kommt in ihr nicht vor. Eine Sabotage muesste ein Abraeumen erfinden, das kein Codeweg hat. Bewacht sind die Ordner mit Marke (tote, lebende, unlesbare PID).",
     "base run with --grundgrenze null: heilung keeps 120000":
