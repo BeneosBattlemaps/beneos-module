@@ -2456,7 +2456,7 @@
   "BENEOS.Stream.Offline.Released": "'{name}'이(가) 다시 스트리밍됩니다.",
   "BENEOS.Stream.Offline.Fetching1": "오프라인 사용을 위해 '{name}'을(를) 받는 중...",
   "BENEOS.Stream.Offline.KeepFailed": "'{name}'을(를) 완전히 받지 못해 보관하지 않았습니다.",
-  "BENEOS.Stream.Offline.KeepFailedNoSpace": "'{name}'을(를) 보관하지 못했습니다. 보라우저에 저장 공간이 남지 않았습니다. 디스킬 공간을 확보한 다음 다시 시도하세요.",
+  "BENEOS.Stream.Offline.KeepFailedNoSpace": "'{name}'을(를) 보관하지 못했습니다. 브라우저에 저장 공간이 남지 않았습니다. 디스크 공간을 확보한 다음 다시 시도하세요.",
   "BENEOS.Stream.Offline.KeepFailedDenied": "'{name}'을(를) 보관하지 못했습니다. 이 지도의 모든 파일에 대한 권한이 계정에 없습니다.",
   "BENEOS.Stream.Offline.DownloadWorld": "이 월드는 장면을 파일로 설치하므로 여기서는 지도를 오프라인으로 보관할 수 없습니다. 이 월드에서 스트리밍된 장면을 다시 설치하면 컴퓨터에 저장됩니다.",
   "BENEOS.Stream.Offline.KeepFailedNotSaved": "'{name}'을(를) 보관하지 못했습니다. 이 월드의 오프라인 설정을 저장할 수 없었습니다. 다시 시도하거나 구성 설정을 변경할 수 있는 GM에게 요청하세요.",
