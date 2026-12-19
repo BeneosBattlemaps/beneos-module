@@ -161,15 +161,15 @@ const DOMAENE = {
 }
 const domaeneVon = (satz) => Object.keys(DOMAENE).find((d) => DOMAENE[d].includes(satz)) ?? "stre"
 // modul: 8 seit regression-planen.test (MO-094); 7 seit tree-rebuild (MO-085).
-// stre: 15 benannte (dazu kompendium-riegel-bench, seit stre-T-496 die
+// stre: 16 benannte (dazu kompendium-riegel-bench, seit stre-T-496 die
 // Schluesselpruefung der Sprachdateien, seit MO-086 lesemenge.test, seit
-// MO-126 sabotage-anker.test) und die Sammlung, die saetze() als eigenen Satz
-// zaehlt, also 16. DIE ZAHL IST DER
+// MO-126 sabotage-anker.test, seit MO-203 quelltext.test) und die Sammlung, die
+// saetze() als eigenen Satz zaehlt, also 17. DIE ZAHL IST DER
 // STAND, NICHT EIN ABSTAND DARUNTER: stand sie darunter, blieb der Verlust eines
 // Satzes gruen (Sabotage W3 in tools/stream-sabotagen.mjs, gemessen am 26.11.2026
 // auf 883acf3 und erneut mit MO-086). Wer in stre.sh einen Satz dazunimmt, zieht
 // sie hier nach.
-const MINDEST = { basis: 3, modul: 8, stre: 16 }
+const MINDEST = { basis: 3, modul: 8, stre: 17 }
 
 /**
  * Die Saetze, die in `text` ohne `waehle` mit ihrem eigenen Namen gefahren
@@ -386,7 +386,7 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
   const ankerZeile = (kopf, fehler) => `  NICHT PRUEFBAR ${kopf}: ${fehler}\n12.0 s, Befunde 0, nicht pruefbar 1`
   // stre-T-880: Die Koepfe kommen aus tools/lib/bankkopf.mjs, wie in den
   // Baenken; eine neue Kopfform dort macht diese Proben rot.
-  const { sabotageKopf: sKopf, benchKopf: bKopf, aufrufKopf: aKopf } = await import(pathToFileURL(join(HIER, "..", "lib", "bankkopf.mjs")).href)
+  const { sabotageKopf: sKopf, benchKopf: bKopf, aufrufKopf: aKopf, nurNrAus, nurKennungAus } = await import(pathToFileURL(join(HIER, "..", "lib", "bankkopf.mjs")).href)
   p.gleich("eine Stream-Bank mit einem Anker 0x statt 1x ist rot, nicht ungemessen",
     rg.urteil("bank", 2, ankerZeile(sKopf(71, "geteilt"), fehl0)), "rot")
   p.gleich("eine Bench-Bank mit einem Anker 2x statt 1x ist rot",
@@ -403,6 +403,25 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
     rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 2, ankerZeile("S071 geteilt", fehl0)).includes("S071 geteilt: scripts/stream/stream-offline.mjs: Anker 0x statt 1x"), true)
   p.gleich("Gegenwert: ohne Ankerfehler traegt der Eintrag nur die Zaehlzeile",
     rg.rotEintrag("tools/stream-sabotagen.mjs", "bank", 1, "5.0 s, Befunde 1, nicht pruefbar 0"), "tools/stream-sabotagen.mjs: Austritt 1 (Befunde 1, nicht pruefbar 0)")
+  // stre-T-1144: --nur-nr waehlt nach der Laufnummer S###, mit Bereichen.
+  const nurNr = (roh, anzahl) => { try { const s = nurNrAus?.(roh, anzahl); return s === null ? null : [...s].sort((a, b) => a - b).join(",") } catch (e) { return e instanceof RangeError ? `wirft: ${e.message}` : `kein RangeError: ${e}` } }
+  p.gleich("P1 --nur-nr: Liste, Praefix S, fuehrende Nullen und Bereich", nurNr("175,S176,180-182,s0177,175", 3000), "175,176,177,180,181,182")
+  p.gleich("P1 --nur-nr: ohne Schalter null", nurNr(null, 3000), null)
+  const wirftNr = (roh) => String(nurNr(roh, 200)).startsWith("wirft: --nur-nr")
+  p.gleich("P2 --nur-nr: leer, Unsinn, 0, umgekehrter Bereich und zu grosse Nummer werfen mit Meldung",
+    ["", "x", "0", "5-3", "201", "1,,2", "3-", "S"].map(wirftNr).join(","), "true,true,true,true,true,true,true,true")
+  // stre-T-1145: --nur-kennung waehlt nach dem Feld kennung (Lnnn). Ein Bereich
+  // ueber eine gestrichene Nummer waehlt die vorhandenen und nennt die fehlenden.
+  // T9 ist bekannt, damit "L6-T9" nur an der Praefixpruefung scheitern kann.
+  const BEKANNT = new Map([["L6", 10], ["L106", 20], ["L109", 23], ["L110", 24], ["T9", 30]])
+  const nurKennung = (roh) => { try { const r = nurKennungAus?.(roh, BEKANNT); return r === null ? null : `${[...r.nummern].sort((a, b) => a - b).join(",")} fehlt ${r.fehlt.join(",")}` } catch (e) { return e instanceof RangeError ? `wirft: ${e.message}` : `kein RangeError: ${e}` } }
+  p.gleich("K1 --nur-kennung: Liste, Bereich mit gestrichener Nummer, doppelte zaehlen einmal",
+    nurKennung("L6, L106-L109,l6,L109-110"), "10,20,23,24 fehlt L107,L108")
+  p.gleich("K1 --nur-kennung: ohne Schalter null", nurKennung(null), null)
+  const wirftKennung = (roh) => String(nurKennung(roh)).startsWith("wirft: --nur-kennung")
+  p.gleich("K2 --nur-kennung: leer, Unsinn, unbekannt, umgekehrter Bereich, Bereichsende unbekannt und fremdes Praefix werfen mit Meldung",
+    ["", "x", "L999", "L109-L106", "L106-L999", "L6-T9", "L6,,L106", "L6-", "6"].map(wirftKennung).join(","), "true,true,true,true,true,true,true,true,true")
+  p.gleich("K2 --nur-kennung: die Meldung nennt die unbekannte Kennung", /: L999 is not in the table/.test(String(nurKennung("L6,L999"))), true)
   // stre-T-880: Eine Zieldatei, die im Baum fehlt, ist ein Ankerfehler wie
   // eine falsche Trefferzahl, kein Werkzeugfehler (bis hierher in der
   // Bench-Bank "Werkzeugfehler: ENOENT" und damit nicht gemessen).

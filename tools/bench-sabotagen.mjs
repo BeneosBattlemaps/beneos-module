@@ -42,6 +42,8 @@
  * Aufruf:   node tools/bench-sabotagen.mjs [--bench <name>] [--zeig]
  *           node tools/bench-sabotagen.mjs --selbstprobe
  * Rueckgabe 0 alles belegt, 1 ein Befund, 2 nicht pruefbar.
+ * BENEOS_SPEICHER_MIN_MB (Umgebung, MO-198): Speicherwache in MB wie im
+ * Stream-Laeufer, Vorgabe 3072; ungueltiger Wert: Rueckgabe 64.
  * Geprueft in `tools/bench-sabotagen.test.mjs`.
  */
 
@@ -50,7 +52,7 @@ import { tmpdir } from "node:os"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFileSync } from "node:child_process"
-import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, markiere, raeume, nachlese, dauerZeile, toete } from "./lib/kindlauf.mjs"
+import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, markiere, raeume, nachlese, dauerZeile, toete, speicherSchwelle } from "./lib/kindlauf.mjs"
 import { ersetze } from "./lib/ersetze.mjs"
 import { benchKopf, aufrufKopf } from "./lib/bankkopf.mjs"
 
@@ -725,16 +727,19 @@ const kopien = []
 
 // Jede Dauer je Bench, fuer die Dauerzeile unter der Benchzeile (MO-132).
 const dauern = new Map()
+// Speicherwache (MO-198): in main einmal gelesen, an jeden Benchlauf gereicht.
+let speicherMb = null
 async function fahre(verzeichnis, bench, extra = {}) {
   const b = BENCHES[bench]
   const r = await fahreKind(verzeichnis, BENCHDATEI(bench), {
-    zeitgrenze: ZEITGRENZE_MS, kinder,
+    zeitgrenze: ZEITGRENZE_MS, kinder, speicherMb,
     ...(b.rot ? { rotPraefixe: b.rot } : {}),
     ...(b.ok ? { okPraefixe: b.ok } : {}),
     ...extra,
   })
   if (!dauern.has(bench)) dauern.set(bench, [])
-  dauern.get(bench).push({ ms: r.ms, getoetet: r.getoetet })
+  // Nicht gestartet (Speicherwache, MO-198) ist kein gemessener Lauf.
+  if (r.gestartet !== false) dauern.get(bench).push({ ms: r.ms, getoetet: r.getoetet })
   return r
 }
 
@@ -845,6 +850,12 @@ async function main() {
     log(`unbekannter Bench: ${nurBench}`)
     return 2
   }
+  try {
+    speicherMb = speicherSchwelle(process.env.BENEOS_SPEICHER_MIN_MB ?? null)
+  } catch (e) {
+    log(e.message)
+    return 64
+  }
 
   /*
    * --selbstprobe: ein Eintrag, der nichts aendert (Ersatz gleich Anker),
@@ -869,6 +880,7 @@ async function main() {
   // MO-132: Reste von Laeufern, die selbst getoetet wurden, nur mit Marke einer toten PID.
   const nachgelesen = nachlese()
   if (nachgelesen.length > 0) log(`NACHLESE: ${nachgelesen.length} Rest(e) getoeteter Laeufer abgeraeumt`)
+  log(`Speichergrenze ${speicherMb} MB`)
   let befund = 0
   let nichtPruefbar = 0
   const t0 = Date.now()

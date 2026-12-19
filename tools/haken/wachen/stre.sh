@@ -322,7 +322,14 @@ fi
 if waehle "tools/lib/kindlauf.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then
   meld "pre-commit: Lesemenge des Sabotagelaeufers vorgemerkt, kindlauf laeuft mit"
-  fahre "tools/lib/kindlauf.test.mjs" "kindlauf.test.mjs, 75 Saetze"
+  fahre "tools/lib/kindlauf.test.mjs" "kindlauf.test.mjs"
+fi
+# Der Zerleger, mit dem Proben nur Code durchsuchen (MO-203). Schnell, ohne
+# Kindprozess; er liest den Laeufer, deshalb steht der hinter dem Namen.
+if waehle "tools/lib/quelltext.test.mjs" tools/lib/quelltext.mjs tools/lib/quelltext.test.mjs tools/lib/foundry-attrappe.mjs tools/stream-sabotagen.mjs
+then
+  meld "pre-commit: Zerleger oder Laeufer vorgemerkt, quelltext laeuft mit"
+  fahre "tools/lib/quelltext.test.mjs" "quelltext.test.mjs"
 fi
 if waehle "tools/bench-sabotagen.test.mjs" tools/lib/kindlauf.mjs tools/lib/kindlauf.test.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/stream-sabotagen.mjs tools/bench-sabotagen.mjs tools/bench-sabotagen.test.mjs
 then
@@ -441,7 +448,7 @@ fi
 # in vorhaken.test haelt fest, dass jede Datei seiner Importhuelle hier steht.
 # Seit MO-166 laeuft er im Commit nie (Tabelle AUSLOESER in
 # tools/haken/lesemenge.mjs); die Pfade hier wirken nur ohne Lesemenge.
-if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/bench-sabotagen.mjs
+if waehle "tools/haken/vorhaken.test.mjs" tools/haken tools/doppelnamen-bench tools/v15-globale-bench tools/lib/foundry-attrappe.mjs tools/foundry-orte.mjs tools/lib/quelltext.mjs tools/lib/kindlauf.mjs tools/lib/ersetze.mjs tools/lib/bankkopf.mjs tools/bench-sabotagen.mjs
 then
   meld "pre-commit: Vorhaken oder seine Benches vorgemerkt, sein Satz laeuft mit"
   spur_node "tools/haken/vorhaken.test.mjs" "vorhaken.test.mjs"

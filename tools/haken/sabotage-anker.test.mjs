@@ -92,6 +92,36 @@ p.gleich("die Pruefung beider Tabellen braucht unter 1000 ms Rechenzeit seit dem
 console.log(`       gemessen ${dauer} ms Rechenzeit seit dem Start (Wanduhr ${wand} ms vor 300 ms Warten), ${texte.size} Dateien gelesen`)
 p.gleich("die Grenze misst Rechenzeit: 300 ms Warten zaehlen nicht", dauer - vorWarten < 50, true)
 
+// ------------------------------------------------------------ die Kennungen
+
+// stre-T-1145: --nur-kennung waehlt nach dem Feld kennung. Pflicht ist es fuer
+// den Satz lesemenge, eindeutig ueber die ganze Tabelle, und die Nummer im
+// Kommentar der Zeile ist dieselbe wie im Feld: alte Protokolle nennen sie dort.
+p.abschnitt("Die Kennungen der Stream-Bank (stre-T-1145)")
+const ohneKennung = stream.SABOTAGEN.map((s, i) => ({ s, nr: i + 1 }))
+  // Ohne fuehrende Null: --nur-kennung liest "L010" als L10 und faende den Eintrag nicht.
+  .filter(({ s }) => s.satz === "lesemenge" && !/^L[1-9]\d*$/.test(s.kennung ?? ""))
+p.gleich("P1 jeder Eintrag des Satzes lesemenge traegt eine Kennung Lnnn",
+  ohneKennung.length === 0 ? "" : `${ohneKennung.length} ohne, zuerst S${ohneKennung[0].nr}`, "")
+const erste = new Map()
+const doppelt = []
+stream.SABOTAGEN.forEach((s, i) => {
+  if (s.kennung === undefined) return
+  if (erste.has(s.kennung)) doppelt.push(`${s.kennung} in S${erste.get(s.kennung)} und S${i + 1}`)
+  else erste.set(s.kennung, i + 1)
+})
+p.gleich("P2 keine Kennung steht zweimal in der Tabelle, die Meldung nennt beide Laufnummern", doppelt.join(" | "), "")
+// Die Zeilen der Tabelle, wie die Anker gelesen werden: der Quelltext neben dem Satz.
+const abweichend = []
+for (const z of lies("tools/stream-sabotagen.mjs").split(/\r?\n/)) {
+  if (!/^\s*\{ satz: "/.test(z)) continue
+  const kommentar = /\}\s*,?\s*\/\/\s*(L\d+)\b/.exec(z)
+  if (!kommentar) continue
+  const feld = /^\s*\{ satz: "[^"]+", kennung: "([^"]+)"/.exec(z)
+  if (feld?.[1] !== kommentar[1]) abweichend.push(`${kommentar[1]} gegen ${feld ? feld[1] : "kein Feld"}`)
+}
+p.gleich("P3 die Nummer im Kommentar einer Zeile ist gleich ihrem Feld kennung", abweichend.join(" | "), "")
+
 // ------------------------------------------------------------ der Zaehler
 
 p.abschnitt("Der Zaehler: Werte, die er melden muss, und einer, den er nicht melden darf")
