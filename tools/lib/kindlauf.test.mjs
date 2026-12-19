@@ -513,6 +513,51 @@ try {
   p.gleich("K9 Laeufer: --nur-nr und --nur-kennung zusammen waehlen die Vereinigung",
     gewaehlt(k9.out).map((g) => g.split(" ").pop()).join(","), "L6,L7")
 
+  // MO-213: Durchstich durch den Abgleich der EIGENPROBEN. Eine Kopie des
+  // Laeufers in einem eigenen Temp bekommt in EIGENPROBEN.einbau einen Namen
+  // ohne Probe und einen Satzschluessel ohne Satz; der Arbeitsbaum bleibt
+  // unberuehrt. Fehlt ein Anker, wirft die Probe, statt still gruen zu sein.
+  // V faehrt den ganzen Satz einbau, T nur seine erste Sabotage; beide toeten
+  // jede Sabotage an 1 ms, der Abgleich braucht nur den Grundlauf.
+  const mo213 = mkdtempSync(join(tmpdir(), "mo213-laeufer-"))
+  let v213 = { rc: null, out: "" }
+  let t213 = { rc: null, out: "" }
+  try {
+    let kopie = readFileSync(join(WURZEL, "tools", "stream-sabotagen.mjs"), "utf8")
+    const setze = (alt, neu, anzahl = 1) => {
+      const n = kopie.split(alt).length - 1
+      if (n !== anzahl) throw new Error(`MO-213 Durchstich: Anker ${JSON.stringify(alt.slice(0, 60))} ${n}x statt ${anzahl}x`)
+      kopie = kopie.split(alt).join(neu)
+    }
+    setze("const WURZEL = join(dirname(fileURLToPath(import.meta.url)), \"..\");", `const WURZEL = ${JSON.stringify(WURZEL)};`)
+    setze("from \"./lib/", `from "${pathToFileURL(join(WURZEL, "tools", "lib")).href}/`, 4)
+    setze("  \"einbau\": {\n", "  \"einbau\": {\n    \"MO-213 erfundene Probe\": \"Durchstich MO-213: diesen Namen meldet kein Grundlauf.\",\n")
+    setze("const EIGENPROBEN = {\n", "const EIGENPROBEN = {\n  \"mo213-gibtsnicht\": { \"x\": \"Durchstich MO-213: diesen Satz gibt es nicht.\" },\n")
+    const datei = join(mo213, "stream-sabotagen.mjs")
+    writeFileSync(datei, kopie)
+    const kopieLauf = (...args) => new Promise((fertig) => execFile(process.execPath,
+      ["--no-warnings", datei, ...args], { cwd: WURZEL, maxBuffer: 16 * 1024 * 1024 },
+      (e, out) => fertig({ rc: e ? e.code : 0, out: String(out) })))
+    v213 = await kopieLauf("--satz", "einbau", "--zeitgrenze", "1", "--parallel", "1")
+    t213 = await kopieLauf("--satz", "einbau", "--nur-nr", String(nrVon("einbau")), "--zeitgrenze", "1", "--parallel", "1")
+  } finally {
+    rmSync(mo213, { recursive: true, force: true })
+  }
+  const verwaistZeile = "  BEFUND EIGENPROBE einbau ohne Probe: MO-213 erfundene Probe"
+  const zeilen213 = (out) => out.split(/\r?\n/)
+  p.gleich("E4 Laeufer: der volle Lauf nennt den Namen ohne Probe als BEFUND mit seinem Satz",
+    zeilen213(v213.out).includes(verwaistZeile), true)
+  p.gleich("E5 Laeufer: auch der Teillauf nennt den Namen ohne Probe als BEFUND",
+    zeilen213(t213.out).includes(verwaistZeile), true)
+  p.gleich("E6 Laeufer: die Zaehlzeile zaehlt nur die Eigenprobe mit Probe und nennt die verwaiste",
+    /^einbau: \d+ Proben .*, 1 Eigenprobe\(n\), 1 verwaist, /m.test(v213.out), true)
+  p.gleich("E7 Laeufer Gegenwert: die echte Eigenprobe von einbau steht in keiner Zeile ohne Probe",
+    v213.out.includes("ohne Probe: Modus an: init laeuft in der Attrappe durch"), false)
+  p.gleich("E8 Laeufer: ein Satzschluessel ohne Satz ist ein BEFUND",
+    zeilen213(v213.out).includes("  BEFUND EIGENPROBEN: Satz mo213-gibtsnicht gibt es nicht"), true)
+  p.gleich("E12 Laeufer: der volle Lauf schliesst mit Befunde 2",
+    /Befunde 2, nicht pruefbar \d+\s*$/.test(v213.out), true)
+
   // stre-T-015: die Benches melden mit anderen Praefixen und brauchen
   // Argumente. Die Vorgabe bleibt der Stand davor.
   p.abschnitt("eigene Praefixe, Argumente und Ausgabe")

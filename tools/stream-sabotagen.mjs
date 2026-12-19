@@ -269,7 +269,7 @@ import { execFileSync } from "node:child_process";
 import { programmierordner } from "./lib/programmierordner.mjs";
 import { fahreKind, einordnen, erklaere, maskiere, ZEITGRENZE_MS, grundGrenze, laufGrenze, markiere, raeume, nachlese, dauerZeile, toete, parallelZahl, heapgrenze, speicherSchwelle } from "./lib/kindlauf.mjs";
 import { ersetze } from "./lib/ersetze.mjs";
-import { sabotageKopf, nurNrAus, nurKennungAus } from "./lib/bankkopf.mjs";
+import { sabotageKopf, nurNrAus, nurKennungAus, eigenAbgleich, unbekannteSaetze } from "./lib/bankkopf.mjs";
 
 // Jede Ausgabe dieses Laeufers geht durch die Maske (stre-T-126). Proben- und
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -4532,10 +4532,26 @@ const SABOTAGEN = [
   { satz: "kindlauf", ziel: ["W22 Uhr, PowerShell startet nicht, ein Enkel haelt stdout: das Ergebnis kommt vor dem Ende des Enkels"], ersetze: [[KINDLAUF, "      kind.stdout?.destroy()\n      kind.stderr?.destroy()\n", ""]] }, // MO-210 S210h Rueckfall ohne Freigabe der Pipes, close wartet auf den Enkel (Kalt-Review B1)
   { satz: "kindlauf", ziel: ["W18b Takt, PowerShell startet nicht: eine Toetung, Sperre steht"], ersetze: [[KINDLAUF, "    wacheToetungen += 1\n", ""]] }, // MO-210 S210i der Takt zaehlt seine Toetung nicht (K4: W18b war unbewacht)
   { satz: "kindlauf", ziel: ["W18b Takt, PowerShell startet nicht: eine Toetung, Sperre steht"], ersetze: [[KINDLAUF, "    if (!SPEICHER_AUS) SPEICHER_AUS = { frei, schwelleMb: w.schwelleMb }\n", ""]] }, // MO-210 S210j der Takt setzt die Speichersperre nicht
+  // MO-213: EIGENPROBEN gegen Probenliste und Satzliste. Die Anker am Laeufer selbst
+  // gehen ueber einen Zeilenumbruch, damit sie nicht auch in dieser Tabelle stehen.
+  { satz: "wachen", ziel: ["E1 EIGENPROBEN: ein Name ohne Probe ist verwaist"], ersetze: [[BANKKOPF, "verwaist: namen.filter((n) => !proben.has(n)) }", "verwaist: [] }"]] }, // MO-213 S213a verwaist immer leer
+  { satz: "wachen", ziel: ["E2 EIGENPROBEN Gegenwert: ein gemessener Name ist nicht verwaist"], ersetze: [[BANKKOPF, "verwaist: namen.filter((n) => !proben.has(n)) }", "verwaist: namen }"]] }, // MO-213 S213b jeder Name verwaist
+  { satz: "wachen", ziel: ["E3 EIGENPROBEN: gemessen zaehlt nur Namen mit Probe"], ersetze: [[BANKKOPF, "{ gemessen: namen.filter((n) => proben.has(n)),", "{ gemessen: namen,"]] }, // MO-213 S213c gemessen sind alle Schluessel
+  { satz: "wachen", ziel: ["E9 EIGENPROBEN: ein Satzschluessel ausserhalb der Satzliste ist unbekannt"], ersetze: [[BANKKOPF, "return Object.keys(eigen).filter((s) => !alleSaetze.includes(s))", "return []"]] }, // MO-213 S213d kein Satz unbekannt
+  { satz: "wachen", ziel: ["E10 EIGENPROBEN Gegenwert: ein bekannter Satz ist nicht unbekannt"], ersetze: [[BANKKOPF, "return Object.keys(eigen).filter((s) => !alleSaetze.includes(s))", "return Object.keys(eigen)"]] }, // MO-213 S213e jeder Satz unbekannt
+  { satz: "wachen", ziel: ["E11 das Protokoll einer Bank traegt beide Befundzeilen zu EIGENPROBEN", "das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende"], ersetze: [[REGRESSION, "/BEFUND|NICHT PRUEFBAR|UNBEWACHT|", "/NICHT PRUEFBAR|UNBEWACHT|"]] }, // MO-213 S213f auszug verliert die Befundzeilen
+  { satz: "kindlauf", ziel: ["E4 Laeufer: der volle Lauf nennt den Namen ohne Probe als BEFUND mit seinem Satz", "E5 Laeufer: auch der Teillauf nennt den Namen ohne Probe als BEFUND", "E6 Laeufer: die Zaehlzeile zaehlt nur die Eigenprobe mit Probe und nennt die verwaiste", "E12 Laeufer: der volle Lauf schliesst mit Befunde 2"], ersetze: [[BANK_SELBST, "    const { gemessen, verwaist } = eigenAbgleich(eigen, proben[satz]);\n    const offen = ", "    const { gemessen, verwaist } = { gemessen: Object.keys(eigen), verwaist: [] };\n    const offen = "]] }, // MO-213 S213g kein Abgleich, jeder Schluessel zaehlt
+  { satz: "kindlauf", ziel: ["E5 Laeufer: auch der Teillauf nennt den Namen ohne Probe als BEFUND"], ersetze: [[BANK_SELBST, "    for (const n of verwaist) {\n      befund += 1;\n      console.log(`  BEFUND EIGENPROBE ${satz} ohne Probe: ${n}`);\n    }\n", ""], [BANK_SELBST, "    if (nurNr) continue;\n    for (const n of unbewacht) {", "    if (nurNr) continue;\n    for (const n of verwaist) {\n      befund += 1;\n      console.log(`  BEFUND EIGENPROBE ${satz} ohne Probe: ${n}`);\n    }\n    for (const n of unbewacht) {"]] }, // MO-213 S213h der Abgleich steht hinter dem Ausstieg des Teillaufs
+  { satz: "kindlauf", ziel: ["E6 Laeufer: die Zaehlzeile zaehlt nur die Eigenprobe mit Probe und nennt die verwaiste"], ersetze: [[BANK_SELBST, "${gemessen.length} Eigenprobe(n), `\n", "${Object.keys(eigen).length} Eigenprobe(n), `\n"]] }, // MO-213 S213i die Zaehlzeile zaehlt wieder jeden Schluessel
+  { satz: "kindlauf", ziel: ["E7 Laeufer Gegenwert: die echte Eigenprobe von einbau steht in keiner Zeile ohne Probe", "E4 Laeufer: der volle Lauf nennt den Namen ohne Probe als BEFUND mit seinem Satz"], ersetze: [[BANKKOPF, "verwaist: namen.filter((n) => !proben.has(n)) }", "verwaist: namen.filter((n) => proben.has(n)) }"]] }, // MO-213 S213j Filter umgekehrt
+  { satz: "kindlauf", ziel: ["E8 Laeufer: ein Satzschluessel ohne Satz ist ein BEFUND", "E12 Laeufer: der volle Lauf schliesst mit Befunde 2"], ersetze: [[BANK_SELBST, "for (const satz of unbekannteSaetze(EIGENPROBEN, ALLE_SAETZE)) {\n  befund += 1;\n", "for (const satz of []) {\n  befund += 1;\n"]] }, // MO-213 S213k keine Pruefung auf unbekannte Saetze
 ];
 
 /*
  * PROBEN, DIE KEINE SABOTAGE AM CODE ROT MACHEN KANN, je eine Zeile Grund.
+ * Seit MO-213 gleicht der Lauf jeden Namen gegen die Proben des ungestoerten
+ * Satzes ab und jeden Satzschluessel gegen ALLE_SAETZE: ein Name ohne Probe
+ * und ein Satz, den es nicht gibt, enden als BEFUND.
  */
 const VM_VORLAGE = "Aussage ueber die Vorlage des Erzeugers, nicht ueber das Modul: keine Sabotage am Modul kann sie rot machen. Bewacht beim Erzeuger, /4 in beneos-cloud-server tests/test-vertrag-manifest.php, /2 in beneos-stream-beta test_vertrag_manifest2.py; aendert ein Erzeuger seine Form, wird sie hier rot, sobald die Vorlage auf dem Integrationszweig liegt.";
 const EIGENPROBEN = {
@@ -5152,7 +5168,10 @@ if (process.argv.includes("--alle-saetze")) {
 // der wieder Kopien anlegt. Im Vorgabelauf kaemen Grundlauf und alle seine
 // Sabotagen dazu. Er laeuft nachts einzeln ueber regression.mjs und mit --satz kindlauf.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung", "kindlauf"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster", "zeitstempel", "suchmeldung", "quelltext", "kindlauf"]
+// MO-213: Die ganze Liste bleibt als ALLE_SAETZE stehen; gegen sie prueft der
+// Lauf, ob jeder Satzschluessel in EIGENPROBEN einen Satz benennt.
+const ALLE_SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster", "zeitstempel", "suchmeldung", "quelltext", "kindlauf"];
+const SAETZE = ALLE_SAETZE
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)))
   .filter((s) => !nurNr || [...nurNr].some((nr) => SABOTAGEN[nr - 1].satz === s));
 // Eine gewaehlte Nummer, die dieser Lauf nicht faehrt, fiele sonst still heraus.
@@ -5205,6 +5224,12 @@ const kopienAlt = [];
 let befund = 0;
 let nichtPruefbar = 0;
 const t0 = Date.now();
+// MO-213: Ein Satzschluessel in EIGENPROBEN ohne Satz liest kein Lauf; er
+// endet hier als Befund, in jedem Lauf mit Sabotagen.
+for (const satz of unbekannteSaetze(EIGENPROBEN, ALLE_SAETZE)) {
+  befund += 1;
+  console.log(`  BEFUND EIGENPROBEN: Satz ${satz} gibt es nicht`);
+}
 
 // Jede Kopie einzeln: ein EBUSY unter Windows darf die anderen nicht liegen
 // lassen. Was bleibt, wird genannt. Zweimal gerufen schadet nicht.
@@ -5418,6 +5443,10 @@ lauf: try {
   for (const satz of SAETZE) {
     const eigen = EIGENPROBEN[satz] || {};
     const alle = [...proben[satz]];
+    // MO-213: Eine Eigenprobe zaehlt nur, wenn der ungestoerte Satz sie meldet.
+    // Ein Name ohne Probe ist ein Befund, auch im Teillauf: die Probenliste
+    // kommt aus dem Grundlauf, nicht aus den Sabotagen.
+    const { gemessen, verwaist } = eigenAbgleich(eigen, proben[satz]);
     const offen = alle.filter((n) => !bewacht[satz].has(n) && !(n in eigen));
     // Eine Toetung sagt nichts ueber die Bewachung: ihre Ziele sind nicht
     // pruefbar und kein Befund. Die Toetung selbst steht schon in nichtPruefbar.
@@ -5427,11 +5456,16 @@ lauf: try {
     const zahlSab = auftraege.filter((s) => s.satz === satz).length;
     const alt = mitAlt ? `, alt gruen ${altGruen[satz]} von ${luecken[satz]} Luecken` : "";
     console.log(`${satz}: ${alle.length} Proben (Struktur ${art("[Struktur] ")}, Dokument ${art("[Dokument] ")}), `
-      + `${bewacht[satz].size} per Sabotage rot belegt, ${Object.keys(eigen).length} Eigenprobe(n), `
+      + `${bewacht[satz].size} per Sabotage rot belegt, ${gemessen.length} Eigenprobe(n), `
+      + `${verwaist.length > 0 ? `${verwaist.length} verwaist, ` : ""}`
       + `${nurNr ? "Deckung nicht geprueft" : `${unbewacht.length} unbewacht`}, ${zahlSab} Sabotagen${alt}`);
     const dauer = dauerZeile(dauern.get(SATZDATEI(satz)));
     if (dauer) console.log(`  ${dauer}`);
     for (const n of ungemessen) console.log(`  NICHT PRUEFBAR ${n}: Ziel einer getoeteten Sabotage`);
+    for (const n of verwaist) {
+      befund += 1;
+      console.log(`  BEFUND EIGENPROBE ${satz} ohne Probe: ${n}`);
+    }
     // Im Teillauf ist fast jede Probe ohne gewaehlte Sabotage: keine Deckung.
     if (nurNr) continue;
     for (const n of unbewacht) {

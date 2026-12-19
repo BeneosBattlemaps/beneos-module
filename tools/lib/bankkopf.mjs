@@ -94,6 +94,28 @@ export function nurKennungAus(roh, bekannt) {
   return { nummern, fehlt }
 }
 
+/**
+ * EIGENPROBEN gegen die gemessene Probenliste (MO-213). `eigen` ist der
+ * Eintrag eines Satzes, `{ name: grund }`; `proben` ist die Menge der Proben,
+ * die der ungestoerte Satz meldet. `gemessen` sind die Namen mit Probe,
+ * `verwaist` die ohne. Ein verwaister Name zaehlte bis hierher still als
+ * Eigenprobe mit (stre-T-1147: 194 rot belegt und 6 Eigenproben bei 199 Proben).
+ * @returns {{gemessen: string[], verwaist: string[]}}
+ */
+export function eigenAbgleich(eigen, proben) {
+  const namen = Object.keys(eigen)
+  return { gemessen: namen.filter((n) => proben.has(n)), verwaist: namen.filter((n) => !proben.has(n)) }
+}
+
+/**
+ * Satzschluessel der ganzen EIGENPROBEN-Tabelle, die keinen Satz der Bank
+ * benennen (MO-213), etwa ein Tippfehler oder ein geloeschter Satz. Solche
+ * Eintraege liest sonst kein Lauf.
+ */
+export function unbekannteSaetze(eigen, alleSaetze) {
+  return Object.keys(eigen).filter((s) => !alleSaetze.includes(s))
+}
+
 /** Bench-Bank: B mit der Nummer und dem Bench, etwa "B12 paket-grenze". */
 export function benchKopf(nr, bench) {
   return `B${nr} ${bench}`

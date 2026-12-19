@@ -386,7 +386,7 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
   const ankerZeile = (kopf, fehler) => `  NICHT PRUEFBAR ${kopf}: ${fehler}\n12.0 s, Befunde 0, nicht pruefbar 1`
   // stre-T-880: Die Koepfe kommen aus tools/lib/bankkopf.mjs, wie in den
   // Baenken; eine neue Kopfform dort macht diese Proben rot.
-  const { sabotageKopf: sKopf, benchKopf: bKopf, aufrufKopf: aKopf, nurNrAus, nurKennungAus } = await import(pathToFileURL(join(HIER, "..", "lib", "bankkopf.mjs")).href)
+  const { sabotageKopf: sKopf, benchKopf: bKopf, aufrufKopf: aKopf, nurNrAus, nurKennungAus, eigenAbgleich, unbekannteSaetze } = await import(pathToFileURL(join(HIER, "..", "lib", "bankkopf.mjs")).href)
   p.gleich("eine Stream-Bank mit einem Anker 0x statt 1x ist rot, nicht ungemessen",
     rg.urteil("bank", 2, ankerZeile(sKopf(71, "geteilt"), fehl0)), "rot")
   p.gleich("eine Bench-Bank mit einem Anker 2x statt 1x ist rot",
@@ -474,6 +474,24 @@ p.gleich("die Regression faehrt beide Sabotagebaenke",
     rg.urteil("bank", 2, ankerZeile(aKopf("v15-globale", ["C:\\Foundry\\Data"]), "Gegenprobe: getoetet nach 60 s: weg")), "nicht gemessen")
   p.gleich("das Protokoll einer Bank traegt jede Befundzeile, nicht nur das Ende",
     rg.auszug("bank", ["  BEFUND S1 a: x", ...Array(20).fill("  ok y"), "Befunde 1, nicht pruefbar 0"].join("\n")).includes("  BEFUND S1 a: x"), true)
+  // MO-213: Ein Name in EIGENPROBEN ohne Probe im ungestoerten Satz und ein
+  // Satzschluessel ohne Satz enden als Befund, statt still mitgezaehlt zu werden.
+  const abgleich = (eigen, proben) => { try { return JSON.stringify(eigenAbgleich?.(eigen, new Set(proben)) ?? "fehlt") } catch (e) { return `wirft ${e.message}` } }
+  const unbekannt = (eigen, alle) => { try { return JSON.stringify(unbekannteSaetze?.(eigen, alle) ?? "fehlt") } catch (e) { return `wirft ${e.message}` } }
+  p.gleich("E1 EIGENPROBEN: ein Name ohne Probe ist verwaist",
+    abgleich({ a: "Grund", b: "Grund" }, ["a", "c"]), JSON.stringify({ gemessen: ["a"], verwaist: ["b"] }))
+  p.gleich("E2 EIGENPROBEN Gegenwert: ein gemessener Name ist nicht verwaist",
+    abgleich({ a: "Grund" }, ["a", "c"]), JSON.stringify({ gemessen: ["a"], verwaist: [] }))
+  p.gleich("E3 EIGENPROBEN: gemessen zaehlt nur Namen mit Probe",
+    abgleich({ a: "Grund", b: "Grund", d: "Grund" }, ["d", "a"]), JSON.stringify({ gemessen: ["a", "d"], verwaist: ["b"] }))
+  p.gleich("E9 EIGENPROBEN: ein Satzschluessel ausserhalb der Satzliste ist unbekannt",
+    unbekannt({ kindlauf: {}, "mo213-gibtsnicht": {} }, ["maske", "kindlauf"]), JSON.stringify(["mo213-gibtsnicht"]))
+  p.gleich("E10 EIGENPROBEN Gegenwert: ein bekannter Satz ist nicht unbekannt",
+    unbekannt({ kindlauf: {} }, ["maske", "kindlauf"]), JSON.stringify([]))
+  const zeilenE11 = ["  BEFUND EIGENPROBE kindlauf ohne Probe: erfunden", "  BEFUND EIGENPROBEN: Satz gibtsnicht gibt es nicht"]
+  const auszugE11 = rg.auszug("bank", [...zeilenE11, ...Array(20).fill("  ok y"), "Befunde 2, nicht pruefbar 0"].join("\n"))
+  p.gleich("E11 das Protokoll einer Bank traegt beide Befundzeilen zu EIGENPROBEN",
+    zeilenE11.every((z) => auszugE11.includes(z)), true)
   // MO-090: Die gemeinsame Marke liest die Pruefzeit-Wache, sie gehoert allein
   // dem Nachtlauf. Ein Handlauf schreibt in seinen eigenen Baum, auch im
   // Hauptklon, wo git-dir und common-dir derselbe Ordner sind.
