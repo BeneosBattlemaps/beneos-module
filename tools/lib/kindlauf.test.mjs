@@ -992,7 +992,7 @@ try {
     const st = spawnfehler("takt")
     p.gleich("W18 Takt, PowerShell startet nicht: der Lauf endet mit Ergebnis, getoetet wegen Speicher",
       JSON.stringify({ code: st?.code, r: st?.r }), JSON.stringify({ code: 0, r: [{ getoetet: true, grund: "SPEICHER" }] }))
-    // Nur Charakterisierung (Planpruefung B3): die Marken stehen vor dem Aufruf von toete.
+    // Die Marken stehen vor dem Aufruf von toete (Planpruefung B3); bewacht von S210i und S210j.
     p.gleich("W18b Takt, PowerShell startet nicht: eine Toetung, Sperre steht",
       JSON.stringify({ toetungen: st?.wache?.toetungen, aus: st?.wache?.aus }), JSON.stringify({ toetungen: 1, aus: true }))
     p.gleich("W18c Takt: der Ersatz fuer spawn hat toete erreicht, ein Wurf", st?.wuerfe, 1)

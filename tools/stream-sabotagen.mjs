@@ -4501,6 +4501,8 @@ const SABOTAGEN = [
   { satz: "kindlauf", ziel: ["W21b Startfehler: kein Kind-Temp und keine Besitzermarke bleiben liegen"], ersetze: [[KINDLAUF, "      const startRest = raeume(eigen)\n      if (startRest) console.log(`REST nicht abgeraeumt: ${eigen} (${startRest})`)\n      ok({ ...startSofort(e), tempRest: startRest })\n", "      ok(startSofort(e))\n"]] }, // MO-210 S210f Startfehler laesst Temp und Marke liegen
   { satz: "kindlauf", ziel: ["W21c Startfehler: erklaere sagt nicht gestartet mit dem Fehlercode"], ersetze: [[KINDLAUF, "    if (r.gestartet === false && r.grund !== \"SPEICHER\") return `nicht gestartet (${r.grund})`\n", ""]] }, // MO-210 S210g erklaere nennt einen Startfehler getoetet nach 0.0 s
   { satz: "kindlauf", ziel: ["W22 Uhr, PowerShell startet nicht, ein Enkel haelt stdout: das Ergebnis kommt vor dem Ende des Enkels"], ersetze: [[KINDLAUF, "      kind.stdout?.destroy()\n      kind.stderr?.destroy()\n", ""]] }, // MO-210 S210h Rueckfall ohne Freigabe der Pipes, close wartet auf den Enkel (Kalt-Review B1)
+  { satz: "kindlauf", ziel: ["W18b Takt, PowerShell startet nicht: eine Toetung, Sperre steht"], ersetze: [[KINDLAUF, "    wacheToetungen += 1\n", ""]] }, // MO-210 S210i der Takt zaehlt seine Toetung nicht (K4: W18b war unbewacht)
+  { satz: "kindlauf", ziel: ["W18b Takt, PowerShell startet nicht: eine Toetung, Sperre steht"], ersetze: [[KINDLAUF, "    if (!SPEICHER_AUS) SPEICHER_AUS = { frei, schwelleMb: w.schwelleMb }\n", ""]] }, // MO-210 S210j der Takt setzt die Speichersperre nicht
 ];
 
 /*
