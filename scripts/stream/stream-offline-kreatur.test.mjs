@@ -15,7 +15,7 @@
  */
 import { pruefstand, installiereFoundry, netz, nimmAbrufe, meldungen, haken } from "../../tools/lib/foundry-attrappe.mjs"
 
-const { gleich, abschnitt, ende } = pruefstand("stream-offline-kreatur, Kreaturen einer Karte offline")
+const { gleich, struktur, abschnitt, ende } = pruefstand("stream-offline-kreatur, Kreaturen einer Karte offline")
 
 const BASIS = "https://gate.beneos.stream"
 const SCHLUESSEL = "k-attrappe-0839"
@@ -537,7 +537,9 @@ abschnitt("Wer nachzieht: der setzende Spielleiter, beim Spieler der aktive")
   const { sollNachziehen } = o
   const user = game.user, users = game.users
   const tok = { parent: S1 }
-  const leute = { ich: { id: "ich", isGM: true }, gm2: { id: "gm2", isGM: true }, spieler: { id: "spieler", isGM: false } }
+  const recht = () => true
+  const leute = { ich: { id: "ich", isGM: true, can: recht }, gm2: { id: "gm2", isGM: true, can: recht },
+    spieler: { id: "spieler", isGM: false, can: recht } }
   game.user = leute.ich
   game.users = { get: (id) => leute[id], activeGM: leute.ich }
   try {
@@ -867,6 +869,183 @@ abschnitt("MO-194: nachgezogene Kreatur bei nicht speicherbarem Vorrat bleibt ue
     indexVergessen()
     await game.settings.set("beneos-module", "beneos-stream-offline-held", {})
     await game.settings.set("beneos-module", "beneos-stream-offline-shared", {})
+  }
+}
+
+/*
+ * MO-209: Offline-Daten aendert nur, wer Welteinstellungen schreiben darf.
+ * Der Vorrat steht in Welteinstellungen, Foundry verlangt dafuer
+ * SETTINGS_MODIFY (v13 setting.mjs :81-93). Ein Assistenz-Spielleiter hat
+ * `isGM`, das Recht nur auf Freigabe des Besitzers. Je Stelle zwei Werte:
+ * ohne Recht geschieht nichts, mit Recht laeuft der alte Weg. Probe (c) aus
+ * dem Plan umgedreht: ein Spieler MIT dem Recht bleibt trotzdem draussen.
+ */
+abschnitt("MO-209: Offline-Daten nur mit dem Recht SETTINGS_MODIFY")
+{
+  const { readFileSync } = await import("node:fs")
+  const S = await import("./stream-settings.mjs")
+  const SU = await import("./stream-scene-ui.mjs")
+  const W = await import("./stream-offline-window.mjs")
+  const nutzerVorher = game.user
+  const recht = (ja) => (p) => ja && p === "SETTINGS_MODIFY"
+  const als = (isGM, ja) => { game.user = { id: "nutzer", isGM, active: true, can: recht(ja) } }
+  const KEIN_RECHT = "BENEOS.Stream.Offline.NoSettingsRight"
+  const warnungOhneRecht = () => meldungen.filter((m) => m.art === "warn" && m.text === KEIN_RECHT).length
+  const api = foundry.applications.api
+  const dialogVorher = api.DialogV2
+  const escapeVorher = foundry.utils.escapeHTML
+  try {
+    // Die Funktion selbst: isGM UND das Recht.
+    const fr = typeof S.offlineSchreibrecht === "function" ? S.offlineSchreibrecht : null
+    gleich("Schreibrecht: GM mit Recht ja, Assistent ohne Recht nein, Spieler mit Recht nein, ohne can nein",
+      JSON.stringify(fr ? [fr({ isGM: true, can: recht(true) }), fr({ isGM: true, can: recht(false) }),
+        fr({ isGM: false, can: recht(true) }), fr({ isGM: true })] : "fehlt"),
+      JSON.stringify([true, false, false, false]))
+
+    // Stelle 1 und 2: Szenen- und Ordnermenue.
+    SU.installStreamSceneUi()
+    const eintraege = (haken_) => haken.liste.filter((h) => h.name === haken_).at(-1)?.fn({}, [])?.length ?? -1
+    als(true, false)
+    const szeneOhne = eintraege("getSceneContextOptions"), ordnerOhne = eintraege("getFolderContextOptions")
+    als(false, true)
+    const szeneSpieler = eintraege("getSceneContextOptions"), ordnerSpieler = eintraege("getFolderContextOptions")
+    als(true, true)
+    const szeneMit = eintraege("getSceneContextOptions"), ordnerMit = eintraege("getFolderContextOptions")
+    gleich("Stelle 1 Szenenmenue: Assistent ohne Recht 0 Eintraege, Spieler mit Recht 0, GM mit Recht 3",
+      JSON.stringify([szeneOhne, szeneSpieler, szeneMit]), JSON.stringify([0, 0, 3]))
+    gleich("Stelle 2 Ordnermenue: Assistent ohne Recht 0 Eintraege, Spieler mit Recht 0, GM mit Recht 2",
+      JSON.stringify([ordnerOhne, ordnerSpieler, ordnerMit]), JSON.stringify([0, 0, 2]))
+
+    // Stelle 6 und 7: die Knoepfe im Offline-Fenster.
+    const fenster = { render: () => "render" }
+    const ziel = { dataset: { release: "beneos_bm_0209", variant: "4k", karte: "k209" } }
+    als(true, false)
+    meldungen.length = 0
+    const r6 = await versuche(() => W.BeneosOfflineWindow._onRelease.call(fenster, {}, ziel))
+    const w6 = warnungOhneRecht()
+    meldungen.length = 0
+    const r7 = await versuche(() => W.BeneosOfflineWindow._onRepair.call(fenster))
+    const w7 = warnungOhneRecht()
+    gleich("Stelle 6 Fenster Loesen ohne Recht: Hinweis NoSettingsRight, Fenster neu gezeichnet",
+      JSON.stringify([w6, r6]), JSON.stringify([1, "render"]))
+    gleich("Stelle 7 Fenster Fetch now ohne Recht: Hinweis NoSettingsRight, Fenster neu gezeichnet",
+      JSON.stringify([w7, r7]), JSON.stringify([1, "render"]))
+    als(true, true)
+    meldungen.length = 0
+    await versuche(() => W.BeneosOfflineWindow._onRelease.call(fenster, {}, ziel))
+    await versuche(() => W.BeneosOfflineWindow._onRepair.call(fenster))
+    gleich("Gegenwert Stelle 6 und 7: mit Recht kein Hinweis NoSettingsRight", warnungOhneRecht(), 0)
+
+    // Die Knoepfe fehlen schon im Fenster: der Zusammenhang traegt das Recht.
+    const kontext = async () => (await versuche(() => W.BeneosOfflineWindow.prototype._prepareContext.call({ dokuOffen: false })))?.schreibrecht
+    als(true, false)
+    const kOhne = await kontext()
+    als(true, true)
+    const kMit = await kontext()
+    gleich("Fenster: der Zusammenhang sagt schreibrecht, ohne Recht falsch, mit Recht wahr",
+      JSON.stringify([kOhne, kMit]), JSON.stringify([false, true]))
+    const hbs = readFileSync(new URL("../../templates/stream/offline-vorrat.hbs", import.meta.url), "utf8")
+    struktur("offline-vorrat.hbs: Fetch now steht in {{#if schreibrecht}}",
+      /\{\{#if schreibrecht\}\}\s*<button[^>]*data-action="repairMissing"/.test(hbs), true)
+    struktur("offline-vorrat.hbs: der Loeseknopf je Karte steht in {{#if @root.schreibrecht}}",
+      /\{\{#if @root\.schreibrecht\}\}\s*<button[^>]*data-action="releaseMap"/.test(hbs), true)
+    struktur("offline-vorrat.hbs: ohne Recht steht statt Fetch now der Hinweis NoSettingsRight",
+      /data-action="repairMissing"[\s\S]*?<\/button>\s*\{\{else\}\}\s*<p>\{\{localize "BENEOS\.Stream\.Offline\.NoSettingsRight"\}\}<\/p>\s*\{\{\/if\}\}/.test(hbs), true)
+
+    // Stelle 8: der Dialog beim Weltstart.
+    let dialoge = 0
+    api.DialogV2 = { confirm: async () => { dialoge++; return false } }
+    foundry.utils.escapeHTML ??= (s) => String(s)
+    const karte = { name: "K209", karte: "k209", release: "beneos_bm_0209", variant: "4k", urls: [] }
+    const bericht = { stand: { fehlend: [karte] }, heilbar: { holbar: [karte], gesperrt: [], grund: "", bytesHolbar: 0 } }
+    const hinweisOhneRecht = () => meldungen.filter((m) => m.art === "info" && m.text === KEIN_RECHT).length
+    const h0 = hinweisOhneRecht()
+    als(true, false)
+    const e8 = await versuche(() => o.meldeFehlendenVorrat(bericht))
+    const d8 = dialoge
+    const h8 = hinweisOhneRecht() - h0
+    als(true, true)
+    dialoge = 0
+    await versuche(() => o.meldeFehlendenVorrat(bericht))
+    gleich("Stelle 8 Weltstart: ohne Recht kein Dialog und falsch, mit Recht ein Dialog",
+      JSON.stringify([d8, e8, dialoge]), JSON.stringify([0, false, 1]))
+    gleich("Stelle 8 Weltstart: ohne Recht genau ein Hinweis NoSettingsRight, mit Recht keiner",
+      JSON.stringify([h8, hinweisOhneRecht() - h0 - h8]), JSON.stringify([1, 0]))
+
+    // Stelle 9: wer nachzieht.
+    const usersVorher = game.users
+    // a0 hat das Recht, ist aber nicht angemeldet, und sortiert vor gm2:
+    // zaehlte er mit, zoege niemand nach.
+    const leute = {
+      a0: { id: "a0", isGM: true, active: false, can: recht(true) },
+      ich: { id: "ich", isGM: true, active: true, can: recht(true) },
+      assi: { id: "assi", isGM: true, active: true, can: recht(false) },
+      gm2: { id: "gm2", isGM: true, active: true, can: recht(true) },
+      spieler: { id: "spieler", isGM: false, active: true, can: recht(true) },
+    }
+    const liste = Object.values(leute)
+    const tok = { parent: S1 }
+    try {
+      game.users = { get: (id) => leute[id], activeGM: leute.ich, filter: (f) => liste.filter(f) }
+      game.user = leute.assi
+      gleich("Stelle 9: ein Assistent ohne Recht zieht seinen eigenen Token nicht nach", o.sollNachziehen(tok, null, "assi"), false)
+      game.user = leute.ich
+      gleich("Stelle 9: den Token des Assistenten zieht der aktive Spielleiter mit Recht nach", o.sollNachziehen(tok, null, "assi"), true)
+      game.users = { get: (id) => leute[id], activeGM: leute.assi, filter: (f) => liste.filter(f) }
+      gleich("Stelle 9: ist der aktive Spielleiter ohne Recht, zieht der erste mit Recht nach Kennung nach",
+        JSON.stringify([o.sollNachziehen(tok, null, "spieler"), (game.user = leute.gm2, o.sollNachziehen(tok, null, "spieler"))]),
+        JSON.stringify([false, true]))
+    } finally { game.users = usersVorher }
+
+    // E5: der Deinstallierer meldet vor dem ersten Loeschen. Geschnitten wird
+    // run() bis zur Meldung "Started"; was danach kommt, faehrt der Satz nicht.
+    const DI = readFileSync(new URL("../cloud-v2/beneos-native-uninstaller.mjs", import.meta.url), "utf8")
+    const KOPF_E5 = "  async run() {\n"
+    const startE5 = DI.indexOf(KOPF_E5)
+    const endeE5 = startE5 >= 0 ? DI.indexOf('ui_?.info?.(localize("BENEOS.Cloud.Uninstall.Started"', startE5) : -1
+    const blockE5 = endeE5 >= 0 ? DI.slice(startE5 + KOPF_E5.length, endeE5) : ""
+    const fahreE5 = async (zusagen, darf) => {
+      const fehler = [], raus = [], gefragt = []
+      const self = { releaseDir: "r", variant: "4k", fail: (s) => fehler.push(s) }
+      const koerper = blockE5.replaceAll("this.#fail(", "self.fail(").replaceAll("return this", "return self").replaceAll("this.", "self.")
+      const weg = await new Function("releaseHatZusagen", "offlineSchreibrecht", "ui", "localize", "self",
+        `return (async () => {\n${koerper}\nreturn "weiter"\n})()`)(
+        (...a) => { gefragt.push(a); return zusagen }, () => darf, { notifications: { warn: (t) => raus.push(t) } }, (k) => k, self)
+      return [weg === self ? "halt" : weg, fehler, raus, gefragt]
+    }
+    gleich("E5 Deinstallieren mit Zusagen ohne Recht: halt vor dem Loeschen, Fehler und Hinweis NoSettingsRight",
+      JSON.stringify(await fahreE5(true, false)), JSON.stringify(["halt", ["offlineSchreibrecht"], [KEIN_RECHT], [["r", "4k"]]]))
+    gleich("Gegenwert E5: mit Recht oder ohne Zusagen geht es weiter",
+      JSON.stringify([(await fahreE5(true, true))[0], (await fahreE5(false, false))[0]]), JSON.stringify(["weiter", "weiter"]))
+    const HELD = "beneos-stream-offline-held"
+    const heldVorher = game.settings.get("beneos-module", HELD)
+    try {
+      await game.settings.set("beneos-module", HELD, { "beneos_bm_0209|4k|k209": { release: "beneos_bm_0209", variant: "4K", karte: "k209", urls: [] } })
+      gleich("E5 releaseHatZusagen: gehaltenes Release ja, anderes nein",
+        JSON.stringify([o.releaseHatZusagen?.("beneos_bm_0209", "4k"), o.releaseHatZusagen?.("beneos_bm_0210", "4k")]),
+        JSON.stringify([true, false]))
+    } finally { await game.settings.set("beneos-module", HELD, heldVorher) }
+
+    // Stellen 3, 4 und 5 im Cloud-Fenster laufen in keinem Satz (der
+    // Hakenfehler-Satz macht unbekannte Namen zu wahr). Deshalb Struktur.
+    const CW = readFileSync(new URL("../cloud-v2/cloud-window-v2.mjs", import.meta.url), "utf8")
+    const koerperVon = (kopf) => {
+      const a = CW.indexOf(kopf)
+      return a >= 0 ? CW.slice(a, CW.indexOf("\n  }\n", a)) : ""
+    }
+    struktur("Stelle 3 Kontextmenue im Cloud-Fenster fragt offlineSchreibrecht()",
+      /if \(!streamEnabled\(\) \|\| !offlineSchreibrecht\(\)\) return/.test(koerperVon("  #wireOfflineContextMenu() {")), true)
+    const k4 = koerperVon("  static async _onReleaseOfflineFreigeben(event, target) {")
+    struktur("Stelle 4 Release-Kachel fragt offlineSchreibrecht() und meldet NoSettingsRight",
+      JSON.stringify([/if \(!offlineSchreibrecht\(\)\) \{\s*ui\.notifications\?\.warn\?\.\(game\.i18n\.localize\("BENEOS\.Stream\.Offline\.NoSettingsRight"\)/.test(k4),
+        /game\.user\?\.isGM/.test(k4)]), JSON.stringify([true, false]))
+    struktur("Stelle 5 canFreeOffline haengt an offlineSchreibrecht()",
+      /canFreeOffline:\s+nurOffline && offlineSchreibrecht\(\),/.test(CW), true)
+  } finally {
+    game.user = nutzerVorher
+    api.DialogV2 = dialogVorher
+    if (escapeVorher === undefined) delete foundry.utils.escapeHTML
+    meldungen.length = 0
   }
 }
 

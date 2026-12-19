@@ -2449,6 +2449,7 @@
   "BENEOS.Stream.Offline.Release": "오프라인 데이터 삭제",
   "BENEOS.Stream.Offline.FreeTooltip": "이 릴리스의 오프라인 데이터를 해제합니다. 릴리스는 월드에 남아 계속 스트리밍됩니다.",
   "BENEOS.Stream.Offline.NoScenes": "이 릴리스에는 이 월드에 장면이 없어 해제할 것이 없습니다.",
+  "BENEOS.Stream.Offline.NoSettingsRight": "구성 설정을 수정할 수 있는 게임 마스터만 오프라인 맵을 변경할 수 있습니다.",
   "BENEOS.Stream.Offline.KeepFolder": "모두 오프라인으로 보관",
   "BENEOS.Stream.Offline.ReleaseFolder": "오프라인 데이터 삭제",
   "BENEOS.Stream.Offline.SceneTooltip": "오프라인 사용 가능: {name} ({size})",

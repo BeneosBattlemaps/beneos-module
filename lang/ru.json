@@ -2449,6 +2449,7 @@
   "BENEOS.Stream.Offline.Release": "Удалить офлайн-данные",
   "BENEOS.Stream.Offline.FreeTooltip": "Освободить офлайн-данные этого релиза. Релиз останется в вашем мире и продолжит транслироваться.",
   "BENEOS.Stream.Offline.NoScenes": "В этом мире у релиза нет сцен, освобождать нечего.",
+  "BENEOS.Stream.Offline.NoSettingsRight": "Только Мастер игры, которому разрешено изменять настройки конфигурации, может изменять офлайн-карты.",
   "BENEOS.Stream.Offline.KeepFolder": "Сохранить всё офлайн",
   "BENEOS.Stream.Offline.ReleaseFolder": "Удалить офлайн-данные",
   "BENEOS.Stream.Offline.SceneTooltip": "Доступно офлайн: {name} ({size})",

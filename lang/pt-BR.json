@@ -2449,6 +2449,7 @@
   "BENEOS.Stream.Offline.Release": "Remover dados off-line",
   "BENEOS.Stream.Offline.FreeTooltip": "Libera os dados offline deste lançamento. O lançamento continua no seu mundo e segue em streaming.",
   "BENEOS.Stream.Offline.NoScenes": "Este lançamento não tem cenas neste mundo, então não há nada para liberar.",
+  "BENEOS.Stream.Offline.NoSettingsRight": "Somente um Mestre que pode modificar as configurações pode alterar os mapas off-line.",
   "BENEOS.Stream.Offline.KeepFolder": "Manter tudo off-line",
   "BENEOS.Stream.Offline.ReleaseFolder": "Remover dados off-line",
   "BENEOS.Stream.Offline.SceneTooltip": "Disponível off-line: {name} ({size})",

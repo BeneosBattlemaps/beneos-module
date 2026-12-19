@@ -2555,9 +2555,11 @@
     "scripts/cloud-v2/anmeldung-verloren.mjs",
     "scripts/cloud-v2/beneos-ability-icons.mjs",
     "scripts/cloud-v2/beneos-install-state.mjs",
+    "scripts/cloud-v2/beneos-native-uninstaller.mjs",
     "scripts/cloud-v2/beneos-release-aliases.mjs",
     "scripts/cloud-v2/beneos-v14-scene-migration.mjs",
     "scripts/cloud-v2/cloud-kaufknopf.mjs",
+    "scripts/cloud-v2/cloud-window-v2.mjs",
     "scripts/cloud-v2/kompendium-import.mjs",
     "scripts/cloud-v2/konto-wechsel.mjs",
     "scripts/cloud-v2/nicht-veroeffentlicht.mjs",
@@ -2579,6 +2581,7 @@
     "scripts/stream/stream-install.mjs",
     "scripts/stream/stream-karten.mjs",
     "scripts/stream/stream-merker.mjs",
+    "scripts/stream/stream-offline-window.mjs",
     "scripts/stream/stream-offline.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-posen.mjs",
@@ -2588,6 +2591,7 @@
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
     "scripts/zahlform.mjs",
+    "templates/stream/offline-vorrat.hbs",
     "tools/lib/foundry-attrappe.mjs"
    ]
   },

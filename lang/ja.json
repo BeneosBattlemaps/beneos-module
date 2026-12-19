@@ -2449,6 +2449,7 @@
   "BENEOS.Stream.Offline.Release": "オフラインデータを削除",
   "BENEOS.Stream.Offline.FreeTooltip": "このリリースのオフラインデータを解放します。リリースはワールドに残り、ストリーミングは続きます。",
   "BENEOS.Stream.Offline.NoScenes": "このリリースにはこのワールドにシーンがないため、解放するものがありません。",
+  "BENEOS.Stream.Offline.NoSettingsRight": "構成設定を変更できるゲームマスターだけがオフラインマップを変更できます。",
   "BENEOS.Stream.Offline.KeepFolder": "すべてオフラインで保持",
   "BENEOS.Stream.Offline.ReleaseFolder": "オフラインデータを削除",
   "BENEOS.Stream.Offline.SceneTooltip": "オフラインで利用可能: {name}（{size}）",

@@ -24,7 +24,7 @@
  * also wird sie bei jedem Zeichnen neu gesetzt.
  */
 
-import { streamEnabled, offlineVorratAus } from "./stream-settings.mjs"
+import { streamEnabled, offlineVorratAus, offlineSchreibrecht } from "./stream-settings.mjs"
 import { zahlform } from "../zahlform.mjs"
 import {
   zustandAusCache, schalteKarte, warmeZustaende, ordnerNochKalt,
@@ -426,8 +426,10 @@ export async function releaseOfflineSchalten(szenen, was) {
 export function installStreamSceneUi() {
   Hooks.on("getSceneContextOptions", (app, options) => {
     // Nur der Spielleiter, und nur mit Schluessel. Ein Spieler kann nichts
-    // offline nehmen: das Kontingent haengt am Konto des Weltbesitzers.
-    if (!game.user?.isGM) return options
+    // offline nehmen: das Kontingent haengt am Konto des Weltbesitzers. Und
+    // nur mit dem Recht, Einstellungen zu aendern, denn der Vorrat steht in
+    // Welteinstellungen (MO-209, `offlineSchreibrecht`).
+    if (!offlineSchreibrecht()) return options
 
     const zustandVon = li => zustandAusCache(szeneAusMenue(li))
 
@@ -492,7 +494,7 @@ export function installStreamSceneUi() {
   // er feuert auch fuer Akteure, Gegenstaende und Journale. Die Bedingung
   // prueft deshalb den Dokumenttyp des Ordners, nicht nur, ob Streaming laeuft.
   Hooks.on("getFolderContextOptions", (app, options) => {
-    if (!game.user?.isGM) return options
+    if (!offlineSchreibrecht()) return options
 
     const ordnerVon = li => {
       const el = (li instanceof HTMLElement) ? li : li?.[0]

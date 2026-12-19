@@ -47,7 +47,7 @@ import { BeneosPatchlogWindow } from "./home/patchlog-window.mjs"
 import { fetchNewsFeed, markNewsRead } from "./services/news-api.mjs"
 import { BeneosInstallState, BeneosPreInstallDialog, beneosLogModuleInstall,
          releaseKern, anzeigename } from "./beneos-install-state.mjs"
-import { streamEnabled } from "../stream/stream-settings.mjs"
+import { streamEnabled, offlineSchreibrecht } from "../stream/stream-settings.mjs"
 import { ansicht } from "../stream/stream-posen.mjs"
 import { streamState } from "../stream/stream-online.mjs"
 import {
@@ -3674,7 +3674,8 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     wurzel.dataset.bcOfflineMenu = "1"
 
     wurzel.addEventListener("contextmenu", async (ev) => {
-      if (!streamEnabled() || !game.user?.isGM) return
+      // MO-209: der Vorrat steht in Welteinstellungen, ohne SETTINGS_MODIFY kein Menue.
+      if (!streamEnabled() || !offlineSchreibrecht()) return
       const karte = ev.target?.closest?.("[data-offline-release]")
       if (!karte) return
       ev.preventDefault()
@@ -5798,9 +5799,11 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     event.preventDefault()
     event.stopPropagation()   // die Kachel ist anklickbar, kein Schubfach oeffnen
 
-    if (!game.user?.isGM) {
-      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.Uninstall.GmOnly")
-        || "Only a Gamemaster can change offline data.")
+    // MO-209: nicht `isGM` allein. Der Vorrat steht in Welteinstellungen, und
+    // ohne SETTINGS_MODIFY scheiterte das Speichern erst nach dem Loesen.
+    if (!offlineSchreibrecht()) {
+      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Stream.Offline.NoSettingsRight")
+        || "Only a Gamemaster who can modify configuration settings can change offline maps.")
       return
     }
     const release  = String(target?.dataset?.releaseDir || "")
@@ -7076,7 +7079,7 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
         // Der Knopf, der nur die Offline-Daten freigibt. Er steht allein im
         // Offline-Reiter, wo die Kachel per Bauart etwas offline haelt; im
         // Releases-Reiter waere er ein zweiter Muelleimer neben dem ersten.
-        canFreeOffline:  nurOffline && !!game.user?.isGM,
+        canFreeOffline:  nurOffline && offlineSchreibrecht(),
       }
     })
 
