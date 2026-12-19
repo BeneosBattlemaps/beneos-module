@@ -103,8 +103,13 @@ function lebt(pid) {
  * Vielfaches langsamer. Bleibt dort doch ein Rest, findet ihn die Nachlese.
  */
 const BAUM_AB_MS = 2000
-/** Laenger darf die Baumerfassung nicht dauern; danach endet nur die Wurzel. */
+/**
+ * Grundfrist der Baumerfassung fuer eine Wurzel; `toeteAlle` gibt je weitere
+ * Wurzel 1 s dazu (`baumHaltMs`). Danach enden nur die Wurzeln.
+ */
 const BAUM_HALT_MS = 30000
+/** Die Halt-Frist fuer n Wurzeln in einem Skript (MO-211). */
+export const baumHaltMs = (n) => BAUM_HALT_MS + 1000 * (n - 1)
 
 /**
  * Beendet ein Kind SAMT seinen Nachkommen (MO-132). Unter POSIX laeuft das Kind
@@ -121,6 +126,7 @@ const BAUM_HALT_MS = 30000
  * `bisMs` mit; mit ihm prueft das Skript, dass die Wurzel unser Kind ist.
  * Scheitert der Start von PowerShell, endet nur die Wurzel (MO-210).
  * Liefert ein Versprechen, das nach dem Ende erfuellt ist, nie ein abgelehntes.
+ * Die Baumtoetung selbst steht in `toeteAlle` (MO-211).
  */
 export function toete(kind, { alterMs = 0 } = {}) {
   if (!kind?.pid || kind.exitCode !== null || kind.signalCode !== null) return Promise.resolve()
@@ -133,12 +139,35 @@ export function toete(kind, { alterMs = 0 } = {}) {
     kind.kill()
     return Promise.resolve()
   }
+  return toeteAlle([kind])
+}
+
+/**
+ * MEHRERE BAEUME MIT EINER POWERSHELL (MO-211). Der Speichertakt traf bis
+ * MO-211 jedes faellige Kind mit einer eigenen PowerShell; bei 32 Kopien waren
+ * das 32 Prozesse samt WMI-Liste, gerade dann, wenn der Speicher knapp ist.
+ * Hier erfasst ein Skript alle Baeume zugleich (`baumSkript` mit einem Feld).
+ * Unter POSIX endet jede Gruppe wie in `toete`. Eine leere Liste startet
+ * nichts. Die Frist waechst je weitere Wurzel um 1 s, weil das Skript die
+ * Stopps aller Baeume nacheinander abarbeitet.
+ * Liefert ein Versprechen, das nach dem Ende erfuellt ist, nie ein abgelehntes.
+ */
+export function toeteAlle(kinder) {
+  const lebend = kinder.filter((k) => k?.pid && k.exitCode === null && k.signalCode === null)
+  if (lebend.length === 0) return Promise.resolve()
+  if (process.platform !== "win32") {
+    for (const kind of lebend) {
+      try { process.kill(-kind.pid, "SIGKILL") } catch { /* Gruppe schon weg */ }
+      kind.kill()
+    }
+    return Promise.resolve()
+  }
   return new Promise((fertig) => {
     let ps
     try {
       ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command",
-        // bisMs jetzt: das Kind lebt (exitCode oben), Node haelt seinen Handle.
-        baumSkript(kind.pid, { elternPid: process.pid, bisMs: Date.now() })],
+        // bisMs jetzt: die Kinder leben (Filter oben), Node haelt ihre Handles.
+        baumSkript(lebend.map((k) => k.pid), { elternPid: process.pid, bisMs: Date.now() })],
         // Ausserhalb des Repos und ohne GIT_DIR (im Haken gesetzt): die
         // Lesemenge-Spur werte sonst jeden Satz mit Toetung als unbestimmt
         // (Fremdprozess im Repo). PowerShell liest kein Repo.
@@ -149,24 +178,26 @@ export function toete(kind, { alterMs = 0 } = {}) {
       // Versprechen ab, niemand nahm es bis zum Exit-Callback ab, und der
       // Laeufer endete mit 1 ohne Ergebnis. Ein Fang beim Aufrufer griffe
       // nicht, der Wurf bleibt im Executor. Rueckfall wie bei einem jungen
-      // Kind: nur die Wurzel; einen Rest findet die Nachlese.
-      kind.kill()
-      // Ein Enkel ausserhalb des Job-Objekts kann die geerbten Pipes offen
-      // halten; ohne Freigabe kaeme close und damit das Ergebnis erst mit ihm.
-      kind.stdout?.destroy()
-      kind.stderr?.destroy()
+      // Kind: nur die Wurzeln; einen Rest findet die Nachlese.
+      for (const kind of lebend) {
+        kind.kill()
+        // Ein Enkel ausserhalb des Job-Objekts kann die geerbten Pipes offen
+        // halten; ohne Freigabe kaeme close und damit das Ergebnis erst mit ihm.
+        kind.stdout?.destroy()
+        kind.stderr?.destroy()
+      }
       fertig()
       return
     }
     // Haengt WMI oder PowerShell, darf die Frist nicht selbst haengen.
-    const halt = setTimeout(() => { ps.kill(); ende() }, BAUM_HALT_MS)
+    const halt = setTimeout(() => { ps.kill(); ende() }, baumHaltMs(lebend.length))
     let fertigGemeldet = false
     function ende() {
       if (fertigGemeldet) return
       fertigGemeldet = true
       clearTimeout(halt)
-      // Rueckfall fuer den Fall, dass das Skript die Wurzel nicht traf.
-      kind.kill()
+      // Rueckfall fuer den Fall, dass das Skript eine Wurzel nicht traf.
+      for (const kind of lebend) kind.kill()
       fertig()
     }
     ps.once("exit", ende)
@@ -202,7 +233,7 @@ export const ohneGit = () => Object.fromEntries(Object.entries(process.env).filt
  *     dessen spaeter gestartete Kinder draussen; e ist unser eigenes Kind, ein
  *     Kill daran scheitert nur, wenn e gerade von selbst endet.
  *   - Die Wurzel gilt nur, wenn ihr Elternteil dieser Node-Prozess ist und sie
- *     vor `bisMs` entstand, dem Augenblick, in dem `toete` beschloss (L4). Bis
+ *     vor `bisMs` entstand, dem Augenblick, in dem `toeteAlle` beschloss (L4). Bis
  *     dahin lebte die Wurzel sicher (Node haelt ihren Handle bis zum exit, und
  *     `toete` laeuft nur vor dem exit); ein Erbe ihrer PID entsteht erst nach
  *     ihrem Tod, also nach `bisMs`. GRENZE: ein Rueckstellen der Systemuhr
@@ -243,8 +274,10 @@ const BAUM_KERN = [
   "  @($roh | Where-Object { $_.CreationDate } | ForEach-Object {",
   "    [pscustomobject]@{ P = [int64]$_.ProcessId; E = [int64]$_.ParentProcessId; Ms = MsDmtf $_.CreationDate; Name = $_.Name; Cmd = $_.CommandLine } } | Where-Object { $null -ne $_.Ms })",
   "}",
-  "function Merke($p) {",
+  // MO-211: $wz ist die Wurzel, ueber die p erfasst wurde (fuer die Spur).
+  "function Merke($p, $wz) {",
   "  $script:baum[\"$($p.P)|$($p.Ms)\"] = $true",
+  "  if ($null -ne $wz) { $script:wurzelVon[\"$($p.P)|$($p.Ms)\"] = $wz }",
   "  if (-not $script:mss.ContainsKey($p.P)) { $script:mss[$p.P] = New-Object System.Collections.ArrayList }",
   "  [void]$script:mss[$p.P].Add($p.Ms)",
   "}",
@@ -259,10 +292,12 @@ const BAUM_KERN = [
   "      $l = $script:mss[$p.E]",
   "      if ($null -eq $l) { continue }",
   "      $kante = $false",
-  "      foreach ($e in $l) { $g = $script:tot[\"$($p.E)|$e\"]; if ($p.Ms -ge $e -and ($null -eq $g -or $p.Ms -le $g)) { $kante = $true } }",
+  // $ke: die juengste greifende Identitaet des Elternteils; ihre Wurzel erbt p.
+  "      $ke = $null",
+  "      foreach ($e in $l) { $g = $script:tot[\"$($p.E)|$e\"]; if ($p.Ms -ge $e -and ($null -eq $g -or $p.Ms -le $g)) { $kante = $true; if ($null -eq $ke -or $e -gt $ke) { $ke = $e } } }",
   "      if (-not $kante) { continue }",
   "      if ($jetzt.ContainsKey($p.E) -and -not $l.Contains($jetzt[$p.E]) -and $p.Ms -ge $jetzt[$p.E]) { continue }",
-  "      Merke $p",
+  "      Merke $p $script:wurzelVon[\"$($p.E)|$ke\"]",
   "      $mehr = $true",
   "    }",
   "  } while ($mehr)",
@@ -340,8 +375,13 @@ const psText = (s) => `'${String(s).replace(PS_APOSTROPH, (c) => c + c)}'`
 
 /**
  * Das PowerShell-Skript, das den Baum ab `wurzelPid` erfasst und beendet.
+ * `wurzelPid` ist eine Zahl oder ein nicht leeres Feld von Zahlen (MO-211):
+ * dann erfasst ein Skript alle Baeume. Eine Wurzel, die fehlt oder nicht
+ * unser Kind ist, faellt heraus, die anderen gelten weiter. Der Vorfilter
+ * `ab` ist die kleinste Startzeit der gueltigen Wurzeln; die Kante (L1)
+ * prueft jeden Prozess gegen seinen eigenen Elternteil.
  * `elternPid` ist der Prozess, der die Wurzel gestartet hat, `bisMs` der
- * Augenblick des Beschlusses in `toete` (null: keine Zeitpruefung der Wurzel),
+ * Augenblick des Beschlusses in `toeteAlle` (null: keine Zeitpruefung der Wurzel),
  * `probe` und `probeUhr` der Testeingang. Im Testmodus schreibt die Spur nur
  * in eine ausdruecklich genannte `spurDatei`, nie in die echte.
  */
@@ -349,6 +389,9 @@ export function baumSkript(wurzelPid, {
   elternPid = process.pid, bisMs = null, probe = null, probeUhr = [],
   spurDatei = probe ? null : killSpurDatei(), spurGrenze = KILL_SPUR_GRENZE,
 } = {}) {
+  const wurzeln = Array.isArray(wurzelPid) ? wurzelPid : [wurzelPid]
+  if (wurzeln.length === 0) throw new TypeError("wurzelPid darf kein leeres Feld sein")
+  const wurzelListe = wurzeln.map((w) => zahl(w, "wurzelPid")).join(", ")
   const modus = probe
     ? [
       `$runden = ${psText(JSON.stringify(probe))} | ConvertFrom-Json`,
@@ -367,23 +410,31 @@ export function baumSkript(wurzelPid, {
     ...modus,
     `$script:spurDatei = ${psText(spurDatei ?? "")}`,
     `$script:spurGrenze = ${zahl(spurGrenze, "spurGrenze")}`,
-    `$wurzelPid = ${zahl(wurzelPid, "wurzelPid")}`,
+    `$wurzeln = @(${wurzelListe})`,
     `$elternPid = ${zahl(elternPid, "elternPid")}`,
     `$bisMs = ${bisMs === null ? -1 : zahl(bisMs, "bisMs")}`,
     "$script:baum = @{}",
     "$script:mss = @{}",
     "$script:tot = @{}",
+    "$script:wurzelVon = @{}",
+    // Vor der ersten Waehle die erste Wurzel: bei einer Wurzel wie bis MO-211.
+    "$wurzelPid = $wurzeln[0]",
     "$alle = @(Hole 0)",
-    "$w = @($alle | Where-Object { $_.P -eq $wurzelPid })[0]",
-    "if ($null -eq $w -or $w.E -ne $elternPid -or ($bisMs -ge 0 -and $w.Ms -ge $bisMs)) { exit }",
-    "$script:ab = $w.Ms",
-    "Merke $w",
+    "$script:ab = [int64]::MaxValue",
+    "foreach ($wp in $wurzeln) {",
+    "  $w = @($alle | Where-Object { $_.P -eq $wp })[0]",
+    "  if ($null -eq $w -or $w.E -ne $elternPid -or ($bisMs -ge 0 -and $w.Ms -ge $bisMs)) { continue }",
+    "  if ($w.Ms -lt $script:ab) { $script:ab = $w.Ms }",
+    "  Merke $w $wp",
+    "}",
+    "if ($script:ab -eq [int64]::MaxValue) { exit }",
     "for ($runde = 0; $runde -lt 8; $runde++) {",
     "  if ($runde -gt 0) { $alle = @(Hole $runde); if ($alle.Count -eq 0) { break } }",
     "  $lebend = @(Waehle $alle)",
     "  if ($lebend.Count -eq 0) { break }",
     // Nach dem Stopversuch ist die Identitaet tot oder fremd: kein Kind entsteht spaeter an ihr.
-    "  foreach ($p in $lebend) { Stoppe $p; $script:tot[\"$($p.P)|$($p.Ms)\"] = Jetzt $runde }",
+    // Die Spur nennt die Wurzel, ueber die p erfasst wurde.
+    "  foreach ($p in $lebend) { $wurzelPid = $script:wurzelVon[\"$($p.P)|$($p.Ms)\"]; Stoppe $p; $script:tot[\"$($p.P)|$($p.Ms)\"] = Jetzt $runde }",
     "}",
   ].join("\n")
 }
@@ -454,6 +505,7 @@ let messeFrei = freemem
 
 function wacheTakt() {
   const frei = messeFrei()
+  const faellig = []
   for (const w of WACHE) {
     // Ein Kind in Toetung fasst der Takt nicht noch einmal an.
     if (w.inToetung || frei >= w.schwelleMb * 1048576) continue
@@ -465,8 +517,12 @@ function wacheTakt() {
     w.inToetung = true
     w.speicherTot = true
     wacheToetungen += 1
-    w.baumTot = toete(w.kind, { alterMs: Infinity })
+    faellig.push(w)
   }
+  // MO-211: erst sammeln, dann eine Baumtoetung fuer alle faelligen Kinder.
+  if (faellig.length === 0) return
+  const baumTot = toeteAlle(faellig.map((w) => w.kind))
+  for (const w of faellig) w.baumTot = baumTot
 }
 
 /** Nur zum Lesen, fuer kindlauf.test (MO-198): Stand der Speicherwache. */

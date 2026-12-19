@@ -222,6 +222,50 @@ try {
     const pr = (P, E, Ms) => ({ P, E, Ms })
     // Die Wurzel R: PID 10, Elternteil 100 (steht fuer process.pid), entstanden bei 1000.
     const R = pr(10, 100, 1000)
+
+    // MO-211: ein Skript fuer mehrere Wurzeln, damit ein Takt alle faelligen
+    // Kinder mit genau einer PowerShell beendet. Am alten Stand nimmt baumSkript
+    // nur eine Zahl; ein Feld wirft dort TypeError. Der Helfer faengt den Wurf
+    // und liefert "wirft <Name>", statt den Satz abzubrechen. Die Proben stehen
+    // vor P1 (Kalt-Review MO-211 B1): bricht eine Sabotage den Aufruf mit einer
+    // Zahl, endet der Satz in P1, und M6 muss vorher rot gemeldet sein.
+    const waehleViele = (wurzeln, runden, { eltern = 100, spurDatei } = {}) => {
+      if (typeof baustein?.baumSkript !== "function") return "kein baumSkript"
+      let text
+      try { text = baustein.baumSkript(wurzeln, { elternPid: eltern, probe: runden, ...(spurDatei ? { spurDatei } : {}) }) }
+      catch (e) { return `wirft ${e?.name ?? e}` }
+      const r = ps(text)
+      if (r.status !== 0) return `rc ${r.status}: ${String(r.stderr).trim().split("\n")[0]}`
+      const stops = String(r.stdout).split(/\r?\n/).filter((z) => z.startsWith("STOP ")).map((z) => z.slice(5).trim())
+      return [...new Set(stops)].sort().join(" ")
+    }
+    // Zweite Wurzel S: PID 11, unser Elternteil, entstanden bei 1100.
+    const S = pr(11, 100, 1100)
+    const m1Spur = join(ordner, "m1-spur.log")
+    p.gleich("M1 zwei Wurzeln mit je Kind und Enkel: beide Baeume samt Wurzeln gestoppt",
+      waehleViele([10, 11], [[R, pr(20, 10, 1010), pr(21, 20, 1012), S, pr(30, 11, 1110), pr(31, 30, 1112)]], { spurDatei: m1Spur }),
+      "10@1000 11@1100 20@1010 21@1012 30@1110 31@1112")
+    p.gleich("M1 Spur: jede Zeile traegt die Wurzel, ueber die der Prozess erfasst wurde",
+      (existsSync(m1Spur) ? readFileSync(m1Spur, "utf8") : "").split(/\r?\n/).filter(Boolean)
+        .map((z) => `${z.split("\t")[3]}>${z.split("\t")[1]}`).sort().join(" "),
+      "10>10 11>11 20>10 21>10 30>11 31>11")
+    p.gleich("M2 zwei Wurzeln, eine mit fremdem Elternteil: nur der Baum der gueltigen",
+      waehleViele([10, 11], [[R, pr(20, 10, 1010), pr(11, 555, 1100), pr(30, 11, 1110)]]), "10@1000 20@1010")
+    p.gleich("M3 zwei Wurzeln, eine fehlt in der Liste (schon tot): der Baum der anderen wird gestoppt",
+      waehleViele([10, 11], [[R, pr(20, 10, 1010)]]), "10@1000 20@1010")
+    p.gleich("M4 L1 ueber Wurzelgrenzen: eine Waise mit der PID der spaeteren Wurzel als Elternteil, aelter als diese, bleibt draussen",
+      waehleViele([10, 11], [[R, S, pr(40, 11, 1050)]]), "10@1000 11@1100")
+    p.gleich("M4b die juengere Wurzel steht zuerst: ein Kind der aelteren, vor der juengeren entstanden, wird gestoppt",
+      waehleViele([11, 10], [[S, R, pr(20, 10, 1050)]]), "10@1000 11@1100 20@1050")
+    p.gleich("M5 ein leeres Wurzelfeld wirft TypeError", waehleViele([], [[R]]), "wirft TypeError")
+    p.gleich("M6 eine einzelne Zahl gibt dieselbe Ausgabe wie ein Feld mit dieser Zahl",
+      `${waehleViele(10, [[R, pr(20, 10, 1010)]])}|${waehleViele([10], [[R, pr(20, 10, 1010)]])}`,
+      "10@1000 20@1010|10@1000 20@1010")
+    // MO-211 Kalt-Review B3: die Halt-Frist waechst je weitere Wurzel um 1 s.
+    p.gleich("M7 Halt-Frist fuer 1, 3 und 32 Wurzeln",
+      typeof baustein?.baumHaltMs === "function" ? [1, 3, 32].map(baustein.baumHaltMs).join(" ") : "kein baumHaltMs",
+      "30000 32000 61000")
+
     const waehle = (runden, { eltern = 100, bis = null, uhr = [] } = {}) => {
       if (typeof baustein?.baumSkript !== "function") return "kein baumSkript"
       const r = ps(baustein.baumSkript(10, { elternPid: eltern, bisMs: bis, probe: runden, probeUhr: uhr }))
@@ -846,8 +890,12 @@ try {
   // K9 Befunde 5 und 6: je ein frischer Prozess, denn Sperre und Zaehler
   // gelten je Prozess. "offen": die Wurzel endet nach 1 s, ein Ping-Enkel haelt
   // ihr stdout noch rund 3 s offen, close steht so lange aus. "uhr": die Uhr toetet
-  // zuerst, danach ein Takt im Mangel. "takt": der Takt toetet 300 ms vor der
-  // Zeitgrenze, die Uhr feuert, waehrend die Baumtoetung (rund 1,2 s) laeuft.
+  // zuerst, danach ein Takt im Mangel. "takt" (MO-211, uebernimmt MO-198 W7b):
+  // der Takt toetet sofort nach dem Start, und die Baumtoetung endet erst, wenn
+  // die Uhr gefeuert hat. Dafuer ersetzt ein Halteprozess die PowerShell; er
+  // sendet exit immer asynchron, sobald uhrStand().feuer 1 ist, spaetestens
+  // nach 10 s. So haengt die Probe an keinem Zeitabstand mehr.
+  skript("haengt600.mjs", "setTimeout(() => {}, 600000)\n")
   skript("offen.mjs", 'import { spawn } from "node:child_process"\nimport { writeFileSync } from "node:fs"\n' +
     'spawn("cmd.exe", ["/c", "ping -n 5 -w 1328 127.0.0.1"], { stdio: "inherit" })\n' +
     // Erst wenn cmd den Ping gestartet hat, ueberlebt er die Wurzel (Lauf 5:
@@ -856,8 +904,30 @@ try {
   const FENSTER = skript("wache-fenster.mjs", [
     'import { existsSync } from "node:fs"',
     'import { join } from "node:path"',
+    'import * as m from "node:module"',
+    'import { EventEmitter } from "node:events"',
+    // Vor dem Ersatz angelegt, damit er erst ueber m.syncBuiltinESMExports ankommt.
+    'import "node:child_process"',
     "const [url, dir, art] = process.argv.slice(2)",
-    "const kl = await import(url)",
+    "let kl = null",
+    "let ps = 0",
+    'if (art === "takt") {',
+    '  const cp = m.createRequire(import.meta.url)("node:child_process")',
+    "  const echt = cp.spawn",
+    "  cp.spawn = (cmd, args, ...rest) => {",
+    '    if (cmd !== "powershell" || !String(args?.[args.length - 1] ?? "").includes("function Waehle")) return echt(cmd, args, ...rest)',
+    "    ps += 1",
+    "    const h = new EventEmitter()",
+    "    h.kill = () => true",
+    "    const t0 = Date.now()",
+    "    const iv = setInterval(() => {",
+    '      if (kl?.uhrStand().feuer === 1 || Date.now() - t0 > 10000) { clearInterval(iv); h.emit("exit", 0) }',
+    "    }, 20)",
+    "    return h",
+    "  }",
+    "  m.syncBuiltinESMExports()",
+    "}",
+    "kl = await import(url)",
     "const warte = (ms) => new Promise((f) => setTimeout(f, ms))",
     "const bis = async (fn, n, ms) => { for (let i = 0; i < n && !fn(); i++) await warte(ms) }",
     'const marke = join(dir, "fenster-" + art + ".json")',
@@ -883,15 +953,12 @@ try {
     "  const r = await rp",
     '  aus.r = { getoetet: r.getoetet, speicher: r.grund === "SPEICHER" }',
     "} else {",
-    "  const t0 = Date.now()",
-    '  const rp = kl.fahreKind(dir, "enkel.mjs", { zeitgrenze: 5000, speicherMb: 9999999, args: [marke] })',
-    "  await bis(() => existsSync(marke), 450, 10)",
-    "  const rechtzeitig = Date.now() - t0 < 4500",
-    "  await warte(Math.max(0, t0 + 4700 - Date.now()))",
+    // Ohne await zwischen Start und Takt: der Takt toetet sicher vor der Uhr.
+    '  const rp = kl.fahreKind(dir, "haengt600.mjs", { zeitgrenze: 1500, speicherMb: 9999999 })',
     "  kl.wacheMessungFuerTest(() => 0)",
     "  kl.wacheTaktJetzt()",
     "  const r = await rp",
-    "  aus.takt = { rechtzeitig, wache: kl.wacheStand().toetungen, uhr: kl.uhrStand() }",
+    "  aus.takt = { wache: kl.wacheStand().toetungen, uhr: kl.uhrStand(), ps }",
     "  aus.r = { getoetet: r.getoetet, grund: r.grund }",
     "}",
     "kl.wacheMessungFuerTest(null)",
@@ -917,7 +984,7 @@ try {
   p.gleich("W7c Uhr zuerst: getoetet an der Zeitgrenze, nicht wegen Speicher", JSON.stringify(fu?.r), JSON.stringify({ getoetet: true, speicher: false }))
   const ft = fenster("takt")
   p.gleich("W7b Takt zuerst: die Uhr feuert waehrend der Baumtoetung und toetet nicht noch einmal",
-    JSON.stringify(ft?.takt), JSON.stringify({ rechtzeitig: true, wache: 1, uhr: { feuer: 1, toetungen: 0 } }))
+    JSON.stringify(ft?.takt), JSON.stringify({ wache: 1, uhr: { feuer: 1, toetungen: 0 }, ps: 1 }))
   p.gleich("W7b Takt zuerst: getoetet wegen Speicher", JSON.stringify(ft?.r), JSON.stringify({ getoetet: true, grund: "SPEICHER" }))
 
   // K9 Befund 7: beide Laeufer mit gueltiger Schwelle, die sicher knapp ist.
@@ -943,7 +1010,6 @@ try {
   // aus dem exit-Ereignis, denn ohne Fang laeuft hinter dem naechsten await
   // nichts mehr. Das Kind wartet 600 s: es endet nie von selbst innerhalb der Frist.
   p.abschnitt("MO-210 Spawn: PowerShell startet nicht")
-  skript("haengt600.mjs", "setTimeout(() => {}, 600000)\n")
   // Kalt-Review B1: ein Ping-Enkel unter cmd erbt stdout und ueberlebt die
   // Wurzel rund 8 s. Arbeitsordner ausserhalb des Probenordners, damit er
   // dessen Abraeumen nicht sperrt.
@@ -1003,13 +1069,79 @@ try {
     const sz = spawnfehler("zwei")
     p.gleich("W20 Takt mit zwei Waechtern, PowerShell startet nie: beide Laeufe enden mit Ergebnis wegen Speicher",
       JSON.stringify({ code: sz?.code, r: sz?.r, wuerfe: sz?.wuerfe }),
-      JSON.stringify({ code: 0, r: [{ getoetet: true, grund: "SPEICHER" }, { getoetet: true, grund: "SPEICHER" }], wuerfe: 2 }))
+      JSON.stringify({ code: 0, r: [{ getoetet: true, grund: "SPEICHER" }, { getoetet: true, grund: "SPEICHER" }], wuerfe: 1 }))
     // Ohne Freigabe der Pipes kaeme das Ergebnis erst mit dem Ende des Pings
     // (rund 8 s); mit ihr kurz nach der Zeitgrenze von 2,5 s.
     const se = spawnfehler("erbe")
     p.gleich("W22 Uhr, PowerShell startet nicht, ein Enkel haelt stdout: das Ergebnis kommt vor dem Ende des Enkels",
       JSON.stringify({ code: se?.code, r: se?.r, wuerfe: se?.wuerfe, vor6s: se?.wandMs < 6000 }),
       JSON.stringify({ code: 0, r: [{ getoetet: true, grund: null }], wuerfe: 1, vor6s: true }))
+  }
+
+  // ------------------------------------------------------------ MO-211 Takt
+  p.abschnitt("MO-211 Takt: eine PowerShell je Takt")
+  // Die Naht zaehlt nur Baumtoetungen (Skript mit "function Waehle"). "zaehle"
+  // reicht sie an den echten spawn durch, "haelt" liefert einen Halteprozess,
+  // der nach 100 ms asynchron exit sendet und nichts toetet: dann beendet nur
+  // der Rueckfall in ende() die Kinder. "leer" prueft einen Takt ohne Mangel.
+  const TAKTPS = skript("wache-takt-ps.mjs", [
+    'import * as m from "node:module"',
+    'import { EventEmitter } from "node:events"',
+    'import "node:child_process"',
+    "const [url, dir, art] = process.argv.slice(2)",
+    'const cp = m.createRequire(import.meta.url)("node:child_process")',
+    "const echt = cp.spawn",
+    "let ps = 0",
+    "cp.spawn = (cmd, args, ...rest) => {",
+    '  if (cmd !== "powershell" || !String(args?.[args.length - 1] ?? "").includes("function Waehle")) return echt(cmd, args, ...rest)',
+    "  ps += 1",
+    '  if (art !== "haelt") return echt(cmd, args, ...rest)',
+    "  const h = new EventEmitter()",
+    "  h.kill = () => true",
+    '  setTimeout(() => h.emit("exit", 0), 100)',
+    "  return h",
+    "}",
+    "m.syncBuiltinESMExports()",
+    "const kl = await import(url)",
+    "const aus = { r: [] }",
+    'process.on("exit", (c) => { aus.code = c; aus.ps = ps; aus.toetungen = kl.wacheStand().toetungen; console.log(JSON.stringify(aus)) })',
+    "const knapp = (r) => ({ getoetet: r.getoetet, grund: r.grund })",
+    'if (art === "leer") {',
+    '  const rp = kl.fahreKind(dir, "haengt600.mjs", { zeitgrenze: 1500, speicherMb: 1 })',
+    "  kl.wacheMessungFuerTest(() => Number.MAX_SAFE_INTEGER)",
+    "  kl.wacheTaktJetzt()",
+    "  aus.psNachTakt = ps",
+    "  aus.r.push(knapp(await rp))",
+    "} else {",
+    "  const laeufe = []",
+    '  for (let i = 0; i < 3; i++) laeufe.push(kl.fahreKind(dir, "haengt600.mjs", { zeitgrenze: 120000, speicherMb: 1 }))',
+    "  await new Promise((f) => setTimeout(f, 800))",
+    "  kl.wacheMessungFuerTest(() => 0)",
+    "  kl.wacheTaktJetzt()",
+    "  for (const r of await Promise.all(laeufe)) aus.r.push(knapp(r))",
+    "}",
+  ].join("\n") + "\n")
+  // Frist 15 s: der gruene Weg braucht wenige Sekunden. Endet ein Kind nicht,
+  // schlaegt die Frist zu, und das JSON fehlt.
+  const taktPs = (art) => {
+    const f = baustein
+      ? spawnSync(process.execPath, ["--no-warnings", join(ordner, TAKTPS), new URL("./kindlauf.mjs", import.meta.url).href, ordner, art],
+        { cwd: ordner, encoding: "utf8", timeout: 15000 })
+      : null
+    try { return JSON.parse(String(f?.stdout ?? "").trim().split("\n").pop()) } catch { return { fehler: String(f?.stderr ?? "").slice(0, 400) } }
+  }
+  const SP3 = [{ getoetet: true, grund: "SPEICHER" }, { getoetet: true, grund: "SPEICHER" }, { getoetet: true, grund: "SPEICHER" }]
+  const tl = taktPs("leer")
+  p.gleich("W25 ein Takt ohne faellige Wache startet keine PowerShell",
+    JSON.stringify({ psNachTakt: tl?.psNachTakt, toetungen: tl?.toetungen }), JSON.stringify({ psNachTakt: 0, toetungen: 0 }))
+  if (process.platform === "win32") {
+    const tz = taktPs("zaehle")
+    p.gleich("W23 Takt mit drei Waechtern: eine PowerShell, drei Ergebnisse wegen Speicher",
+      JSON.stringify({ code: tz?.code, ps: tz?.ps, r: tz?.r, toetungen: tz?.toetungen }),
+      JSON.stringify({ code: 0, ps: 1, r: SP3, toetungen: 3 }))
+    const th = taktPs("haelt")
+    p.gleich("W26 Halteprozess toetet nicht: ende() beendet alle drei Kinder in der Frist",
+      JSON.stringify({ code: th?.code, r: th?.r }), JSON.stringify({ code: 0, r: SP3 }))
   }
 
   // ------------------------------------------------------------ MO-210 Start
