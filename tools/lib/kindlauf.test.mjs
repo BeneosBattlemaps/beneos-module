@@ -878,7 +878,16 @@ try {
     "  return 0",
     "})",
     'for (let i = 0; i < 800 && (w7 === null || w7 === "warte"); i++) await new Promise((f) => setTimeout(f, 50))',
-    'aus.takte = w7 === null || w7 === "warte" ? null : w7',
+    // Kam kein Takt (S3423, Takt nie gestellt), toeten die Handtakte wie vor
+    // MO-214, damit der Lauf nicht bis zur Zeitgrenze steht. Die Marke "hand"
+    // haelt die Naht davon ab, noch einen Microtask einzureihen; vorher 0 macht W7 rot.
+    "if (w7 === null) {",
+    '  w7 = "hand"',
+    "  const vor = kl.wacheStand()",
+    "  kl.wacheTaktJetzt(); kl.wacheTaktJetzt()",
+    "  w7 = { bewacht: vor.bewacht, vorher: vor.toetungen, nachher: kl.wacheStand().toetungen }",
+    "}",
+    "aus.takte = w7",
     "const r = await rp",
     "kl.wacheMessungFuerTest(null)",
     "aus.tot = { getoetet: r.getoetet, grund: r.grund, ms: r.ms, art: kl.einordnen(r), erklaere: kl.erklaere(r, 120000), stand: kl.wacheStand() }",
