@@ -45,12 +45,13 @@ export function alteEintraege(index, { feld, schluessel, registryId, name, img }
 
 /**
  * Die Kopie in der Welt, die fuer den Schluessel steht: zuerst die gestempelte
- * unter ihrem Namen, sonst eine ohne Stempel. Eine umbenannte nie.
+ * unter ihrem Namen, sonst eine ohne Stempel. Eine umbenannte nie; ohne Stempel
+ * gilt `beneosName` (der Registry-Name) als Massstab, wenn er bekannt ist.
  */
-export function unveraenderteKopie(dokumente, feld, schluessel) {
+export function unveraenderteKopie(dokumente, feld, schluessel, beneosName) {
   const treffer = Array.from(dokumente ?? []).filter((d) => d.flags?.world?.beneos?.[feld] === schluessel)
   return treffer.find((d) => d.flags.world.beneos.originalName && !istUmbenannt(d))
-    ?? treffer.find((d) => !d.flags.world.beneos.originalName)
+    ?? treffer.find((d) => !d.flags.world.beneos.originalName && (!beneosName || d.name === beneosName))
 }
 
 /** Die Bildadressen, an denen man den Lieferweg eines Items erkennt. */

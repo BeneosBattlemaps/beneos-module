@@ -17,7 +17,6 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { itemTooltipHtml } from "./item-tooltip.mjs"
-import { unveraenderteKopie } from "./neuinstallation.mjs"
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api
 
@@ -625,7 +624,8 @@ export class BeneosLootGenerator extends HandlebarsApplicationMixin(ApplicationV
       ui.notifications?.warn?.(game.i18n.localize("BENEOS.LootGen.Notify.InstallFailed"))
       return
     }
-    const doc = unveraenderteKopie(game.items, "itemKey", key)
+    const doc = BeneosUtility.weltkopie(game.items, "itemKey", key)
+      ?? await game.packs.get("world.beneos_module_items")?.getDocument(BeneosUtility.getItemId(key))
     if (doc) doc.sheet.render(true)
     await this.render({ parts: ["body"] })
   }

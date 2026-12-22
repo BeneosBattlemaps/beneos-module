@@ -10,6 +10,7 @@ import { zerlegeAdresse, schluesselfreiAdresse } from "./stream/stream-settings.
 import { entsperre, sperre, verwirfImRiegel } from "./kompendium-riegel.mjs";
 import { sceneLevels, sceneMainLevel } from "./beneos-scene-levels.mjs";
 import { felderAnlegen, mitWarlockRueckfall, pactLage } from "./pact-wahl.mjs";
+import { unveraenderteKopie } from "./cloud-v2/neuinstallation.mjs";
 
 /********************************************************************************* */
 globalThis.BENEOS_MODULE_NAME = "Beneos Module"
@@ -3680,6 +3681,12 @@ export class BeneosUtility {
     return null
   }
 
+  // Die Weltkopie eines Items oder Zaubers, nie eine umbenannte Abwandlung.
+  static weltkopie(collection, flagField, key) {
+    const registry = flagField === "spellKey" ? this.beneosSpells : this.beneosItems
+    return unveraenderteKopie(collection, flagField, key, registry?.[key]?.itemName)
+  }
+
   // Resolve an installed Beneos asset to a drag-data payload that Foundry V13
   // can consume. Lookup chain:
   //   1) World-doc with matching flag (world.beneos.tokenKey / itemKey /
@@ -3701,10 +3708,9 @@ export class BeneosUtility {
                     : null
     const collection = game[target.worldCollection]
     if (collection && flagField) {
-      const worldDoc = collection.find?.(d => {
-        const flag = d.getFlag?.("world", "beneos")
-        return flag?.[flagField] === key
-      })
+      const worldDoc = docType === "Actor"
+        ? collection.find?.(d => d.getFlag?.("world", "beneos")?.[flagField] === key)
+        : BeneosUtility.weltkopie(collection, flagField, key)
       if (worldDoc) {
         return { type: target.compendiumDocType, uuid: worldDoc.uuid }
       }

@@ -47,6 +47,7 @@ class Dokument {
   }
   async update(daten, optionen = {}) {
     if (lauf.veto && optionen.recursive === false) return undefined
+    if (lauf.sigWurf && "flags.world.beneos.contentSignature" in daten) throw new Error("update refused (Attrappe)")
     this.aenderungen.push({ daten: kopie(daten), optionen })
     for (const [k, v] of Object.entries(daten)) {
       if (k.includes(".")) {
@@ -84,9 +85,13 @@ function stellePack(eintraege) {
       return index()
     },
     async configure() {},
-    async importDocument(doc) {
+    index: { has: (id) => docs.has(id) },
+    // Wie V14: die Kennung bleibt, ein Dokument mit derselben wird ueberschrieben.
+    async importDocument(doc, optionen = {}) {
       if (lauf.importWurf) throw new Error("import refused (Attrappe)")
-      const neu = new Dokument({ ...kopie(doc), _id: neueKennung() })
+      const daten = kopie(doc)
+      if (optionen.keepId === false || !daten._id) daten._id = neueKennung()
+      const neu = new Dokument(daten)
       docs.set(neu.id, neu)
       return neu
     },
@@ -148,10 +153,11 @@ const K = "0094_test_blade"
 const BILD = (art) => `beneos_assets/cloud/${art}s/${K}/${K}-icon.webp`
 
 /** Die neue Fassung aus dem Katalog. */
-function katalog(art, { name = "Blade of Dawn", signatur = "sig-neu", flags = {} } = {}) {
+function katalog(art, { name = "Blade of Dawn", signatur = "sig-neu", flags = {}, kennung } = {}) {
   const bild = (filename) => ({ filename, image64: "QUJD" })
   const json = { name, type: art === "spell" ? "spell" : "loot", img: "", system: { description: { value: "new text" }, level: 1 },
     effects: [{ _id: "eff1", name: "Glow", img: "x.webp" }], flags: kopie(flags) }
+  if (kennung) json._id = kennung
   const images = { front: bild(`${K}-front.webp`), back: bild(`${K}-back.webp`), icon: bild(`${K}-icon.webp`) }
   return art === "spell"
     ? { [K]: { spellJSON: json, spellImage: images, contentSignature: signatur } }
@@ -194,6 +200,7 @@ async function fahre(art, lage) {
   lauf.importWurf = lage.importWurf === true
   lauf.effektWurf = lage.effektWurf === true
   lauf.veto = lage.veto === true
+  lauf.sigWurf = lage.sigWurf === true
   stelleLauf({ ...lage, art })
   return installiere(art)
 }
@@ -341,6 +348,19 @@ for (const art of ["item", "spell"]) {
   await fahre(art, { importWurf: true, kompendium: [gestempelt(art, "alt1")] })
   gleich(`${art} S7 Anlegen scheitert: der alte Eintrag bleibt`, lauf.pack.docs.has("alt1"), true)
 
+  abschnitt(`MO-172 ${art}: Kennung aus dem Katalog`)
+  const KENNUNG = "katalogkennung01"
+  await fahre(art, { neu: { kennung: KENNUNG }, kompendium: [gestempelt(art, KENNUNG)] })
+  gleich(`${art} K1 alter Eintrag mit derselben Kennung: die neue Fassung bleibt stehen`,
+    imPack(art).map((d) => `${d.id}|${d.flags.world.beneos.contentSignature}`).join(), `${KENNUNG}|sig-neu`)
+
+  await fahre(art, { neu: { kennung: KENNUNG }, kompendium: [gestempelt(art, KENNUNG, { name: "My Blade", originalName: "Blade of Dawn" })] })
+  gleich(`${art} K2 Abwandlung traegt die Katalog-Kennung: sie wird nicht ueberschrieben`,
+    [lauf.pack.docs.get(KENNUNG)?.name, imPack(art).length].join(), "My Blade,2")
+
+  await fahre(art, { neu: { kennung: KENNUNG }, kompendium: [alt(art, KENNUNG, { schluessel: "0095_other", name: "Anderes" })] })
+  gleich(`${art} K3 fremder Schluessel traegt die Katalog-Kennung: er bleibt`, lauf.pack.docs.get(KENNUNG)?.name, "Anderes")
+
   abschnitt(`MO-169 ${art}: Weltkopie, Restfaelle`)
   const imBehaelter = gestempelt(art, "welt1")
   imBehaelter.system.container = "behaelter1"
@@ -355,6 +375,9 @@ for (const art of ["item", "spell"]) {
   gleich(`${art} W17 Aktualisierung abgelehnt: die Effekte bleiben`,
     lauf.welt.get("welt1")?.toObject().effects.map((e) => e._id).join(), "alteff")
 
+  const gescheitert = await fahre(art, { welt: [gestempelt(art, "welt1")], effektWurf: true, sigWurf: true })
+  gleich(`${art} W19 auch das Zuruecksetzen scheitert: die Installation laeuft weiter`, gescheitert, null)
+
   await fahre(art, { welt: [alt(art, "welt1", { name: "My Blade", originalName: "Blade of Dawn" })] })
   gleich(`${art} W18 Hinweis zur umbenannten Kopie kommt als Warnung`, meldungen.filter((m) => m.art === "warn" && m.text.includes("WorldCopyRenamed")).length, 1)
 
@@ -367,6 +390,13 @@ for (const art of ["item", "spell"]) {
   gleich(`${art} V1 gestempelt und unveraendert geht vor`, unveraenderteKopie([umbenannt, ohne, rein], feld, K)?.id, "r")
   gleich(`${art} V2 sonst die ohne Stempel`, unveraenderteKopie([umbenannt, ohne], feld, K)?.id, "o")
   gleich(`${art} V3 nie die umbenannte`, unveraenderteKopie([umbenannt], feld, K), undefined)
+  gleich(`${art} V6 ohne Stempel und anders als der Registry-Name: keine Beneos-Fassung`,
+    unveraenderteKopie([dok("m", { name: "Mein Name" })], feld, K, "Blade of Dawn"), undefined)
+
+  const registryName = art === "spell" ? { spellId: "komp", itemName: "Blade of Dawn" } : { itemId: "komp", itemName: "Blade of Dawn" }
+  stelleLauf({ art, kompendium: [gestempelt(art, "komp")], welt: [alt(art, "welt1", { name: "Mein Name" })], registry: { [art]: { [K]: registryName } } })
+  const gezogen = BeneosUtility.resolveBeneosDragData(art === "spell" ? "Spell" : "Item", K)
+  gleich(`${art} V7 Ziehen aus dem Fenster nimmt den Kompendiumseintrag, nicht die umbenannte Kopie`, gezogen?.uuid?.includes("komp"), true)
 
   // Ziehen auf einen Bogen, waehrend die Welt nur eine umbenannte Kopie hat.
   stelleLauf({ art, kompendium: [gestempelt(art, "komp")], welt: [alt(art, "welt1", { name: "My Blade", originalName: "Blade of Dawn" })],

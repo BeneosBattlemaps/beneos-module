@@ -14,7 +14,6 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { itemTooltipHtml } from "./item-tooltip.mjs"
-import { unveraenderteKopie } from "./neuinstallation.mjs"
 import {
   RARITY_WEIGHTS, RARITY_ORDER, RARITY_COLOR_CLASS, TIER_SHIFT,
   weightedPick, randomChoice, extractRarity, itemTier,
@@ -503,7 +502,8 @@ export class BeneosMagicShopGenerator extends HandlebarsApplicationMixin(Applica
       ui.notifications?.warn?.(game.i18n.localize("BENEOS.LootGen.Notify.InstallFailed"))
       return
     }
-    const doc = unveraenderteKopie(game.items, "itemKey", key)
+    const doc = BeneosUtility.weltkopie(game.items, "itemKey", key)
+      ?? await game.packs.get("world.beneos_module_items")?.getDocument(BeneosUtility.getItemId(key))
     if (doc) doc.sheet.render(true)
     await this.render({ parts: ["body"] })
   }
@@ -783,7 +783,11 @@ export class BeneosMagicShopGenerator extends HandlebarsApplicationMixin(Applica
     //    existed) so we can move them into the shop folder tree.
     const worldDocs = []
     for (const x of tradeable) {
-      const doc = unveraenderteKopie(game.items, "itemKey", x.itemKey)
+      let doc = BeneosUtility.weltkopie(game.items, "itemKey", x.itemKey)
+      // Gibt es nur eine umbenannte oder gar keine, kommt eine aus dem Kompendium.
+      const pack = game.packs.get("world.beneos_module_items")
+      const id = BeneosUtility.getItemId(x.itemKey)
+      if (!doc && pack?.index?.has(id)) doc = await game.items.importFromCompendium(pack, id)
       if (doc) worldDocs.push({ doc, slot: x })
     }
 
