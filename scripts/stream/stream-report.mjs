@@ -98,10 +98,10 @@ function ohneSchluesselOhneZerlegung(roh) {
   const text = ohneSchluesselImText(roh)
   let u
   try { u = new URL(text) } catch { return text }
-  const teile = u.pathname.split("/")
-  if (teile.length > 3 && RAUM_BUCHSTABEN.includes(teile[1]) && teile[2] !== "-") {
-    teile[2] = "-"
-    return `${u.origin}${teile.join("/")}`
+  const teile = u.pathname.split("/").filter(Boolean)
+  if (teile.length > 1 && RAUM_BUCHSTABEN.includes(teile[0]) && teile[1] !== "-") {
+    teile[1] = "-"
+    return `${u.origin}/${teile.join("/")}`
   }
   return text
 }
@@ -146,7 +146,7 @@ export function ohneSchluesselImText(text) {
     maskeCache.basis = basis
     const roh = basis.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     maskeCache.muster = new RegExp(
-      `${roh}/(${RAUM_BUCHSTABEN.join("|")})/[^/\\s"'<>]+`, "g")
+      `${roh}/+(${RAUM_BUCHSTABEN.join("|")})/+[^/\\s"'<>]+`, "g")
   }
   return s.replace(maskeCache.muster, (_, raum) => `${basis}/${raum}/-`)
 }

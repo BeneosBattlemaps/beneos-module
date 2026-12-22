@@ -1411,6 +1411,10 @@ export const STREAM_RAUM_BUCHSTABE = Object.freeze({
   geteilt: "s",
 })
 
+// Ein Release an der Schluesselstelle ist kein Schluessel: Altwert `/a//<release>`.
+const RELEASE_PRAEFIXE = Object.freeze([KARTE_PRAEFIX, KREATUR_PRAEFIX, BEUTE_PRAEFIX])
+export const KEIN_RELEASE = `(?!${RELEASE_PRAEFIXE.join("|")})`
+
 /*
  * Eine Toradresse mit Schluessel, in jedem Raum der Tabelle oben. Gebaut aus
  * der Tabelle und nicht abgetippt: zwei abgetippte Kopien kannten `/l/` nicht
@@ -1418,7 +1422,7 @@ export const STREAM_RAUM_BUCHSTABE = Object.freeze({
  * seinen `lastIndex` zwischen Aufrufern teilt.
  */
 const SCHLUESSELSTELLE_RE = new RegExp(
-  `https?:\\/\\/[^/"'\\s]+\\/(?:${Object.values(STREAM_RAUM_BUCHSTABE).join("|")})\\/[A-Za-z0-9_-]{16,64}\\/`, "gi")
+  `https?:\\/\\/[^/"'\\s]+\\/+(?:${Object.values(STREAM_RAUM_BUCHSTABE).join("|")})\\/+${KEIN_RELEASE}[A-Za-z0-9_-]{16,64}\\/`, "gi")
 
 /**
  * Wie oft steht im Text eine Toradresse mit Schluessel? Jeder Host zaehlt, auch
@@ -1501,7 +1505,9 @@ export function assetUrl(release, variant, path, traeger) {
   // `adresseVon` in `stream-offline.mjs`: die Aufrufer behandeln das Ergebnis
   // als Zeichenkette.
   if (!teile) return ""
-  const schluessel = encodeURIComponent(streamKey())
+  // Ohne Schluessel `-` und kein leeres Stueck: das fiele im Kopf weg und
+  // verschoebe Release und Variante (stre-T-1464).
+  const schluessel = encodeURIComponent(streamKey()) || "-"
   // Der Schluessel steht an ZWEITER Stelle, hinter dem Raumbuchstaben. Das ist
   // die Form, die das Tor routet, und `zerlegeAdresse` ueberspringt genau
   // dieses Stueck.
@@ -1636,7 +1642,8 @@ export function schluesselfreiAdresse(url, { zone = false } = {}) {
    * dekodiert verglichen, weil `URL` und `encodeURIComponent` verschieden
    * kodieren. Sonst bleibt die Adresse stehen, die sichere Richtung.
    *
-   * Leere Stuecke zaehlen nicht: das Tor filtert sie (Worker `src/index.js`,
+   * Leere Stuecke zaehlen nicht, auch nicht fuer die Stelle des Schluessels
+   * (stre-T-1464): das Tor filtert sie (Worker `src/index.js`,
    * `split("/").filter(Boolean)`), `/4k//karte.webp` ist dort dasselbe Ziel
    * wie `/4k/karte.webp` (dritter Kaltleser, F1).
    */
@@ -1644,7 +1651,7 @@ export function schluesselfreiAdresse(url, { zone = false } = {}) {
   if (!teile) return url
   const klar = (s) => { try { return decodeURIComponent(s) } catch (_) { return s } }
   const ohneLeere = (liste) => liste.join("/").split("/").filter(Boolean).map(klar).join("/")
-  const eingabe = new URL(url).pathname.replace(/^\/+/, "").split("/")
+  const eingabe = mitSchluesselplatz(new URL(url).pathname.replace(/^\/+/, "").split("/")).filter(Boolean)
   eingabe.splice(1, 1)
   if (ohneLeere(eingabe) !== ohneLeere(teile)) return url
   return platzhalterAdresse(t.release, t.variant, t.pfad, t.traeger) || url
@@ -1843,9 +1850,29 @@ export function scheibenBild(kandidaten, cdn, embedded) {
  *
  * `teile[1]` ist der Schluessel beziehungsweise der Strich an seiner Stelle und
  * wird in keinem Zweig gelesen.
+ *
+ * LEERE STUECKE IM KOPF FALLEN WEG, wie am Tor (stre-T-1464): sonst rutscht der
+ * Schluessel an die Stelle des Releases. Im Pfad dahinter bleiben sie stehen,
+ * er ist Teil des Vorratsschluessels. `/s/` hat keinen freien Pfad.
  */
-function nachSegmenten(teile) {
+const KOPF_STUECKE = Object.freeze({ a: 4, c: 3, l: 3, s: Infinity })
+
+/*
+ * Ein Altwert ohne Schluessel traegt an dessen Stelle ein leeres Stueck,
+ * `/a//<release>/...`: dort gilt `-`, sonst fiele der Release weg (stre-T-1464).
+ */
+function mitSchluesselplatz(teile) {
+  const naechstes = teile.slice(2).find(Boolean) ?? ""
+  if (teile[1] !== "" || !RELEASE_PRAEFIXE.some((p) => naechstes.startsWith(p))) return teile
+  return [teile[0], "-", ...teile.slice(2)]
+}
+
+function nachSegmenten(stuecke) {
   try {
+    const roh = mitSchluesselplatz(stuecke)
+    const kopf = KOPF_STUECKE[roh[0]] ?? 0
+    let gelesen = 0
+    const teile = roh.filter((s) => (s === "" ? gelesen >= kopf : (gelesen++, true)))
     // /a/<schluessel>/<release>/<variante>/<pfad...>, also mindestens fuenf.
     if (teile[0] === "a" && teile.length >= 5) {
       return {

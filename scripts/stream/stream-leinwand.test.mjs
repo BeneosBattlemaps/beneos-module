@@ -33,10 +33,13 @@ import {
   platzhalterAdresse,
   leinwandAdresse,
   schluesselfreiAdresse,
+  schluesselStellen,
+  zerlegeAdresse,
   SETTING,
 } from "./stream-settings.mjs"
 import { LEINWAND_FELDER, leinwandFelder, installStreamLeinwand, heilRechner, zeichenNachziehen } from "./stream-leinwand.mjs"
 import { MODULE_ID } from "./stream-settings.mjs"
+import { maskiere } from "./stream-tormaske.mjs"
 
 const GATE = "https://gate2.beneos.stream"
 const SCHLUESSEL = "pk_pruefsatz_geheim"
@@ -345,6 +348,75 @@ console.log("Die Gegenrichtung: was ins Dokument geschrieben wird")
     ohneVon({ release: "beneos_bm_0113", variant: "4k", pfad: "karte.webp" }))
   gleich("schreibend, leeres Stueck im Pfad: dasselbe Ziel, schluesselfrei",
     schluesselfreiAdresse(`${GATE}/a/${SCHLUESSEL}/beneos_bm_0113/4k/maps//karte.webp`).startsWith("beneos://"), true)
+}
+
+/*
+ * stre-T-1464: ein leeres Stueck vor oder nach dem Schluessel. Das Tor laedt
+ * die Adresse, also muss sie dieselbe Form bekommen wie die saubere. Belegt
+ * wird am Schluessel selbst, nicht nur am Zaehler.
+ */
+console.log("stre-T-1464: leere Stuecke um den Schluessel")
+{
+  for (const [raum, p] of Object.entries(PROBEN)) {
+    const rumpf = mitVon(p).slice(GATE.length + 1)
+    const [r, k, ...rest] = rumpf.split("/")
+    const formen = {
+      "vor dem Raum": `${GATE}//${rumpf}`,
+      "vor dem Schluessel": `${GATE}/${r}//${k}/${rest.join("/")}`,
+      "nach dem Schluessel": `${GATE}/${r}/${k}//${rest.join("/")}`,
+    }
+    for (const [wo, adresse] of Object.entries(formen)) {
+      const frei = schluesselfreiAdresse(adresse)
+      gleich(`"${raum}" ${wo}: dieselbe Form wie sauber`, frei, ohneVon(p))
+      gleich(`"${raum}" ${wo}: kein Schluessel im Ergebnis`, frei.includes(SCHLUESSEL), false)
+      gleich(`"${raum}" ${wo}: schluesselStellen zaehlt sie`, schluesselStellen(adresse), 1)
+    }
+  }
+  const tor = `${GATE}/a/${SCHLUESSEL}/beneos_bm_0113`
+  const karte = ohneVon({ release: "beneos_bm_0113", variant: "4k", pfad: "karte.webp" })
+  const zwischen = schluesselfreiAdresse(`${tor}//4k/karte.webp`)
+  gleich("leeres Stueck zwischen Release und Variante: dieselbe Form", zwischen, karte)
+  gleich("leeres Stueck zwischen Release und Variante: kein Schluessel", zwischen.includes(SCHLUESSEL), false)
+  gleich("geteilt, leeres Stueck vor der Pruefsumme: dieselbe Form",
+    schluesselfreiAdresse(mitVon(PROBEN.geteilt).replace("/shared/", "/shared//")), ohneVon(PROBEN.geteilt))
+  gleich("leeres Stueck im Pfad: der gelesene Pfad bleibt, er ist der Vorratsschluessel",
+    zerlegeAdresse(`${tor}/4k/maps//karte.webp`).pfad, "maps//karte.webp")
+  gleich("leeres Stueck vor dem Pfad: der gelesene Pfad bleibt wie bisher",
+    zerlegeAdresse(`${tor}/4k//karte.webp`).pfad, "/karte.webp")
+  gleich("Gegenwert: die saubere Adresse zaehlt einmal", schluesselStellen(`${tor}/4k/karte.webp`), 1)
+  gleich("Gegenwert: die freie Form zaehlt nicht", schluesselStellen(karte), 0)
+  const fremd = `https://fremd.example//a//${SCHLUESSEL}/beneos_bm_0113/4k/karte.webp`
+  gleich("Gegenwert: fremder Host bleibt zeichengleich", schluesselfreiAdresse(fremd), fremd)
+  const schon = "beneos://a//beneos_bm_0113/4k/karte.webp"
+  gleich("Gegenwert: schon frei bleibt zeichengleich", schluesselfreiAdresse(schon), schon)
+  gleich("freie Form mit leerem Stueck im Kopf: Release wird richtig gelesen",
+    zerlegeAdresse(schon)?.release, "beneos_bm_0113")
+  schluessel = ""
+  const ohne = `${GATE}/a//${SCHLUESSEL}/beneos_bm_0113/4k/karte.webp`
+  gleich("Gegenwert: ohne Schluessel bleibt alles stehen", schluesselfreiAdresse(ohne), ohne)
+  gleich("ohne Schluessel gebaut: die Adresse liest sich zurueck",
+    zerlegeAdresse(mitVon(PROBEN.karte))?.release, PROBEN.karte.release)
+  schluessel = SCHLUESSEL
+  // Altwerte ohne Schluessel (`//` an seiner Stelle) stehen in alten Welten.
+  // Releasenamen ab 16 Zeichen haben die Gestalt eines Schluessels.
+  const lang = "beneos_bm_0111_giant_turtle_island"
+  const altproben = { ...PROBEN, "karte lang": { release: lang, variant: "4k", pfad: "karte.webp" } }
+  for (const [raum, p] of Object.entries(altproben)) {
+    const alt = mitVon(p).replace(`/${SCHLUESSEL}/`, "//")
+    gleich(`"${raum}": Altwert ohne Schluessel behaelt den Release`, schluesselfreiAdresse(alt), ohneVon(p))
+    gleich(`"${raum}": Altwert ohne Schluessel wird nicht maskiert`, maskiere(alt), alt)
+    gleich(`"${raum}": Altwert ohne Schluessel zaehlt nicht`, schluesselStellen(alt), 0)
+    gleich(`"${raum}": mit Schluessel zaehlt sie einmal`, schluesselStellen(mitVon(p)), 1)
+  }
+  const langeReleases = {
+    a: lang, c: "beneos_ct_000-barovian_direwolf", l: "beneos_lt_000-sunblade", s: lang,
+  }
+  for (const [r, release] of Object.entries(langeReleases)) {
+    gleich(`Raum ${r}, langer Release ohne Schluessel: zaehlt nicht`,
+      schluesselStellen(`${GATE}/${r}//${release}/4k/x.webp`), 0)
+    gleich(`Raum ${r}, langer Release hinter dem Schluessel: zaehlt einmal`,
+      schluesselStellen(`${GATE}/${r}//${SCHLUESSEL}/${release}/4k/x.webp`), 1)
+  }
 }
 
 /*
@@ -884,7 +956,7 @@ console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
  * Von Hand nachgezogen, siehe Kopf. Weicht die gezaehlte Zahl ab, ist der Lauf
  * mittendrin gestorben oder ein Block ist still weggefallen.
  */
-const ERWARTET = 241
+const ERWARTET = 330
 if (aussagen !== ERWARTET) {
   console.log(`ROT  erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)

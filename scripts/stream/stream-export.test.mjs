@@ -499,6 +499,8 @@ t.abschnitt("stre-T-135 E2: fremder Schluessel wird der eigene")
   t.gleich("Vorbedingung: die fremde Adresse traegt den fremden Schluessel", zaehleAlt(FREMD(KLANG)), 1)
   t.gleich("create: fremder Schluessel wird der eigene", await geheilt(FREMD(KLANG)), TOR(KLANG))
   t.gleich("create: eigener Schluessel bleibt zeichengleich (kein update)", await geheilt(TOR(KLANG)), "kein update")
+  t.gleich("create: fremder Schluessel hinter leerem Stueck verschwindet",
+    await geheilt(FREMD(KLANG).replace("/a/", "/a//")), TOR(KLANG))
   const fremdHost = `https://fremd.example/a/${ALTER}/${REL}/${VAR}/${KLANG}`
   t.gleich("create: fremder Host bleibt (kein update)", await geheilt(fremdHost), "kein update")
   t.gleich("update: fremder Schluessel in der Aenderung heilt", await geheilt(FREMD(KLANG), "updateTile"), TOR(KLANG))

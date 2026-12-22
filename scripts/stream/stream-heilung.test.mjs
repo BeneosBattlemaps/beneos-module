@@ -408,8 +408,20 @@ console.log("stre-T-131: Massstab, Wurzelsuche, xsrc")
   }
 }
 
+{
+  const { ohneSchluesselFuerPruefsatz } = await import("../beneos-asset-path-repair.js")
+  gleich("stre-T-1464: Protokollmaske bei leeren Stuecken um den Schluessel",
+    ohneSchluesselFuerPruefsatz(`x https://gate.beneos.stream//a//${ALT}/beneos_bm_0113/4k/a.webp`),
+    "x https://gate.beneos.stream//a//<schluessel>/beneos_bm_0113/4k/a.webp")
+  for (const raum of ["l", "s"]) {
+    gleich(`stre-T-1464: Protokollmaske im Raum ${raum}`,
+      ohneSchluesselFuerPruefsatz(`x https://gate.beneos.stream/${raum}/${ALT}/beneos_lt_000-sunblade/a.webp`),
+      `x https://gate.beneos.stream/${raum}/<schluessel>/beneos_lt_000-sunblade/a.webp`)
+  }
+}
+
 console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
-const ERWARTET = 44
+const ERWARTET = 47
 if (aussagen !== ERWARTET) {
   console.log(`ROT erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)

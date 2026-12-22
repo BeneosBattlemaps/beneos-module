@@ -977,5 +977,25 @@ console.log("H24 stre-T-154: Adressattribut ohne Anfuehrung mit =")
   wahr("H24 img src ohne Anfuehrung mit =: wie mit Anfuehrung", b === tief({ content: `<img src="${TOR}?a=1" width=10>` }) && !/"=1|\s=1/.test(b), b)
   wahr("H24 video src ohne Anfuehrung mit =: wie mit Anfuehrung", v === tief({ content: `<video src="${TOR}?a=1" controls></video>` }), v)
 }
+console.log("H25 stre-T-1464: leere Stuecke um den Schluessel")
+{
+  const { nurBildadressenGetauscht } = await import("./stream-html.mjs")
+  const tief = (wert) => { const w = JSON.parse(JSON.stringify(wert)); htmlTiefSchluesselfrei(w); return w.content }
+  for (const [wo, tor] of [["//a/", TOR.replace("/a/", "//a/")], ["/a//", TOR.replace("/a/", "/a//")],
+    ["KEY//", TOR.replace(`${KEY}/`, `${KEY}//`)]]) {
+    const text = tief({ content: `<p>Link: ${tor} Ende</p>` })
+    wahr(`H25 ${wo} Text: die freie Form ohne Schluessel`, text === `<p>Link: ${FREI} Ende</p>`, text)
+    const link = tief({ content: `<p><a href="${tor}">k</a></p>` })
+    wahr(`H25 ${wo} href: kein Schluessel`, ohneSchluessel(link), link)
+    const bild = htmlSchluesselfrei(`<img src="${tor}">`).html
+    wahr(`H25 ${wo} img: freie Form ohne Schluessel`, ohneSchluessel(bild) && bild.includes(FREI), bild)
+  }
+  const kaputt = tief({ content: `<p>x ${GATE}/a//${KEY}/kaputt y</p>` })
+  wahr("H25 nicht rundlaufend: die Maske", kaputt === `<p>x ${GATE}/a/-/kaputt y</p>`, kaputt)
+  const roh = `<img src="${GATE}/a//${KEY}/kaputt" width="1">`
+  const neu = htmlSchluesselfrei(roh).html
+  wahr("H25 nicht rundlaufendes Bild: Maske", neu === `<img src="${GATE}/a/-/kaputt" width="1">`, neu)
+  wahr("H25 nicht rundlaufendes Bild: die Altseiten-Pruefung laesst die Maske gelten", nurBildadressenGetauscht(roh, neu) === true, neu)
+}
 console.log(`${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
 process.exit(rot ? 1 : 0)

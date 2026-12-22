@@ -10,7 +10,8 @@
  *
  * GM-only writes. Idempotent via scene flag + per-update prefix equality.
  */
-import { schluesselfreiAdresse, leinwandAdresse, streamKey, schluesselStellen } from "./stream/stream-settings.mjs";
+import { schluesselfreiAdresse, leinwandAdresse, streamKey, schluesselStellen,
+  STREAM_RAUM_BUCHSTABE } from "./stream/stream-settings.mjs";
 import { htmlSchluesselfrei, formAAdresse, nurBildadressenGetauscht } from "./stream/stream-html.mjs";
 import { inDerKette, entsperre, sperre } from "./kompendium-riegel.mjs";
 import { einmalHinweis } from "./kompendium-wartehinweis.mjs";
@@ -1693,9 +1694,14 @@ async function _beneosKompendienFamilien(fehler = null, onProgress = null) {
  * Es wird LOESCHEND maskiert: der Schluessel wird durch ein festes Wort
  * ersetzt, nicht gekuerzt und nicht verfremdet.
  */
+const RAUM_MIT_SCHLUESSEL = new RegExp(
+  `(https?:\\/\\/[^/\\s]+\\/+(?:${Object.values(STREAM_RAUM_BUCHSTABE).join("|")})\\/+)[^/\\s]+`, "g");
+
 function _ohneSchluessel(wert) {
-  return String(wert).replace(/(https?:\/\/[^/\s]+\/[ac]\/)[^/\s]+/g, "$1<schluessel>");
+  return String(wert).replace(RAUM_MIT_SCHLUESSEL, "$1<schluessel>");
 }
+
+export const ohneSchluesselFuerPruefsatz = _ohneSchluessel;
 
 /**
  * Jede Toradresswurzel dieser WELT sammeln, die nicht die heutige ist.

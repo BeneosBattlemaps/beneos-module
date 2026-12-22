@@ -404,11 +404,11 @@ function bildTag(tag) {
  * eine Pruefung, die den Wandler aufruft, haette denselben Fehler wie er.
  * Das Fragment des Platzhalters zaehlt als Adresse.
  */
-const MASKE_VON = /^(\s*https?:\/\/[^/\s"'<>]+\/[a-z]\/)[^/?#\s"'<>]+/i
+const MASKE_VON = /^(\s*https?:\/\/[^/\s"'<>]+)\/+([a-z])\/+[^/?#\s"'<>]+/i
 function maskeVon(wert) {
   if (typeof wert !== "string") return wert
   const w = wert.startsWith(`${PLATZHALTER_BILD}#`) ? wert.slice(PLATZHALTER_BILD.length + 1) : wert
-  return w.replace(MASKE_VON, "$1-")
+  return w.replace(MASKE_VON, "$1/$2/-")
 }
 
 /** Traegt der Wert eine Toradresse mit Schluessel, die sich maskieren laesst? */

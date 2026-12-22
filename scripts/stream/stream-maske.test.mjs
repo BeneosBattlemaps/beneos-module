@@ -457,6 +457,21 @@ console.log("Der Rueckfall von ohneSchluessel, gemessen statt gelesen");
 }
 
 console.log("");
+console.log("stre-T-1464: leere Stuecke um den Schluessel");
+{
+  gleich("Textmaske, leeres Stueck vor dem Schluessel",
+    ohneSchluesselImText(`${B}/a//${K}/x/y.webp`), `${B}/a/-/x/y.webp`);
+  gleich("Textmaske, leeres Stueck vor dem Raum",
+    ohneSchluesselImText(`${B}//a/${K}/x/y.webp`), `${B}/a/-/x/y.webp`);
+  gleich("Adresse unter fremdem Host, nicht zerlegbar: der Schluessel faellt",
+    ohneSchluessel(`https://spiegel.example//a//${K}/kurz.webm`).includes(K), false);
+  gleich("lesbare Adresse mit leeren Stuecken: der Schluessel faellt",
+    ohneSchluessel(`${B}/a//${K}/bm_0042/night/map.webm`).includes(K), false);
+  gleich("fremder Host, Adresse endet am Schluessel: er faellt",
+    ohneSchluessel(`https://spiegel.example/a/${K}/`).includes(K), false);
+}
+
+console.log("");
 console.log(`${gruen} gruen, ${rot} rot`);
 if (rot === 0) {
   console.log("Gegenprobe bestanden: 8 Faelle MUSSTEN unveraendert durchgehen, "

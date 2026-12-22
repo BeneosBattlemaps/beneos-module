@@ -10,7 +10,8 @@
  * `schluesselfreiAdresse` jede Adresse stehen; `maskiere` greift auch ohne
  * Schluessel, aber nur unter einem Host der Zone.
  */
-import { schluesselfreiAdresse, erlaubteBasis, STREAM_RAUM_BUCHSTABE } from "./stream-settings.mjs"
+import { schluesselfreiAdresse, erlaubteBasis, STREAM_RAUM_BUCHSTABE,
+  KEIN_RELEASE } from "./stream-settings.mjs"
 
 const RAEUME = Object.values(STREAM_RAUM_BUCHSTABE).join("|")
 
@@ -23,8 +24,9 @@ const RAEUME = Object.values(STREAM_RAUM_BUCHSTABE).join("|")
 // Eine Adresse endet vor dem naechsten Schema: `<Maske>,<Toradresse>` ohne
 // Leerraum sind zwei Treffer, sonst entschiede die erste ueber beide
 // (Nachpruefung stre-T-142).
-export const TOR_IM_TEXT = new RegExp(`https?://[^/\\s"'<>]+/(?:${RAEUME})/(?:(?!https?://)[^\\s"'<>])+`, "gi")
-export const SCHLUESSELSTUECK = new RegExp(`^(https?://([^/\\s"'<>]+))/(${RAEUME})/([^/\\s"'<>?#]+)`, "i")
+// `/+`: das Tor filtert leere Stuecke, `//a//<schluessel>` laedt also (stre-T-1464).
+export const TOR_IM_TEXT = new RegExp(`https?://[^/\\s"'<>]+/+(?:${RAEUME})/+(?:(?!https?://)[^\\s"'<>])+`, "gi")
+export const SCHLUESSELSTUECK = new RegExp(`^(https?://([^/\\s"'<>]+))/+(${RAEUME})/+${KEIN_RELEASE}([^/\\s"'<>?#]+)`, "i")
 
 /** Steht die Toradresse unter einem Host der Zone? */
 export function unterZone(adresse) {

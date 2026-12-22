@@ -2565,6 +2565,7 @@
     "scripts/stream/stream-leinwand.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-settings.mjs",
+    "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs"
    ]
   },

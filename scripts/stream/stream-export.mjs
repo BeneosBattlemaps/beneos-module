@@ -207,8 +207,8 @@ function eigenerSchluessel(adresse) {
   // Regex und URL-Zerleger muessen dieselben Stuecke sehen (Rueckstrich,
   // Punktsegmente); sonst bleibt die Adresse, wie sie ist.
   let seg
-  try { seg = new URL(adresse).pathname.split("/") } catch (_e) { return adresse }
-  if (seg[1] !== t[3] || seg[2] !== k) return adresse
+  try { seg = new URL(adresse).pathname.split("/").filter(Boolean) } catch (_e) { return adresse }
+  if (seg[0] !== t[3] || seg[1] !== k) return adresse
   const frei = schluesselfreiAdresse(adresse)
   if (frei === adresse) return adresse
   const tor = SCHLUESSELSTUECK.exec(leinwandAdresse(frei))
