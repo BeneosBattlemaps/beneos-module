@@ -134,6 +134,28 @@ export class BeneosScenePackerManager {
     }
 
     /**
+     * MO-159 N1: das Integritaetsmanifest eines Packs (get_manifest), mit
+     * {files:[{p, s, h}]}, s in unkomprimierten Bytes. Gibt null, wenn es keins
+     * gibt: ohne Anmeldung (Tour-Pack im Setup), bei "Pack has no integrity
+     * manifest yet" und bei jeder anderen Ablehnung. Der Installer laedt dann
+     * alles wie bisher. Netzfehler werfen, der Aufrufer faengt sie.
+     * @param {string} packageId
+     * @returns {Promise<Object|null>}
+     */
+    async getManifest(packageId) {
+        if (!this.sessionId) return null;
+        const response = await fetch(this.apiEndpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ 's': this.sessionId, 'a': 'get_manifest', 'package': packageId })
+        });
+        if (!response.ok) return null;
+        const data = await response.json();
+        if (data?.status !== 'ok' || !Array.isArray(data.manifest?.files)) return null;
+        return data.manifest;
+    }
+
+    /**
      * Récupère le packInfo pour un package spécifique
      * @param {string} packageId - ID du package
      * @returns {Promise<Object>} Le packInfo

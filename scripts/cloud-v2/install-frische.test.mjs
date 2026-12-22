@@ -125,6 +125,15 @@ fall("Rueckfall: geladen nimmt die frische Signatur",
 fall("Rueckfall: geladen ohne frische Signatur nimmt den Katalog",
   vs({ packStand: "", frischeSignatur: "" }), { sourceSignature: "sigB", packStand: "" })
 
+// MO-159 N1: Groesse genuegt nur, wenn online kein anderer Inhalt belegt ist.
+fall("N1: ohne Vermerk genuegt die Groesse", u({ prior: null }).groesseGenuegt, true)
+fall("N1: Vermerk ohne Stand genuegt", u({ prior: { sourceSignature: "sigA", variant: "HD" } }).groesseGenuegt, true)
+fall("N1: Katalog nicht erreichbar genuegt", u({ packStand: "", abrufGescheitert: true }).groesseGenuegt, true)
+fall("N1: anderer Stand genuegt nicht", u({ packStand: packStand(neu) }).groesseGenuegt, false)
+fall("N1: andere Signatur genuegt nicht", u({ packStand: "", frischeSignatur: "sigB" }).groesseGenuegt, false)
+fall("N1: neueres Katalogdatum genuegt nicht", u({ nachDatumVeraltet: true }).groesseGenuegt, false)
+fall("N1: fehlende Szene verdeckt einen anderen Stand nicht", u({ allPresent: false, packStand: packStand(neu) }).groesseGenuegt, false)
+
 // Die Folge aus dem Kalt-Review: Lauf mit altem Katalog, dann frischer Katalog.
 // Die Kachel vergleicht Vermerk-Signatur gegen Katalog-Signatur. Nach dem
 // zweiten, uebersprungenen Lauf muss sie still sein.

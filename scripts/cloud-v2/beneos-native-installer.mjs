@@ -33,6 +33,9 @@ import { frischeUrteil, packStand, vermerkStand } from "./install-frische.mjs"
 import { leinwandFreigeben, wirfAusTexturCache, zeigeWieder } from "./install-textur-cache.mjs"
 import { Bahnsteuerung, runPool, retryAfterMs, entscheide429, reparaturKandidaten } from "./transfer-drossel.mjs"
 import { PACK_SOURCE_PREFIX, CLOUD_INSTALL_PREFIX, stripLeadSlash, toCloudAssetPath, installZiel } from "./install-ziel.mjs"
+import { mitFrist, fristNachGroesse, FRIST_FEHLER } from "./install-frist.mjs"
+import { GrosseDateien, anzeigeName } from "./install-fortschritt.mjs"
+import { groessenAusManifest, liegtGleich } from "./install-vorhanden.mjs"
 
 // ---- Transfer config -------------------------------------------------------
 const FETCH_MAX_ATTEMPTS  = 3            // transient retries per asset
@@ -43,6 +46,12 @@ const FETCH_TOTAL_MS      = 300000      // floor for the per-attempt safety cap 
 const FETCH_HEADER_MS     = 60000       // budget until the response headers arrive
 const FETCH_TOTAL_MAX_MS  = 1800000     // ceiling for the per-attempt safety cap (30 min)
 const FETCH_MIN_RATE_BPS  = 5 * 1024    // slowest line we still wait out (5 KB/s)
+// MO-159: budget for one scene preview (render or shrink). Measured 23 to 505 ms
+// for a shrink; a render that takes a minute is stuck, not slow.
+const SZENEN_FRIST_MS     = 60000
+// Langsamste Leitung, auf die ein Upload wartet: der Deckel waechst damit mit
+// der Dateigroesse, sonst wuerde ein langsamer, aber laufender Upload beendet.
+const UPLOAD_MIN_RATE_BPS = 64 * 1024
 const MANIFEST_MAX_REFRESH = 2          // signed-URL refreshes per install
 const DOWNLOAD_CONCURRENCY = 6          // parallel asset transfers (moderate: gentle on the shared-hosting origin)
 // Adaptive concurrency: six lanes split a thin pipe into six trickles, which
@@ -1451,12 +1460,13 @@ export class BeneosNativeBattlemapInstaller {
       if (still) {
         // Liegt das Standbild oertlich, wird daraus ein echtes kleines
         // Vorschaubild. Siehe #kleinesVorschaubild: das kostet keine Leitung und
-        // nimmt der Liste den Faktor 549.
-        const klein = await this.#kleinesVorschaubild(scene, still)
+        // nimmt der Liste den Faktor 549. MO-159: mit Frist, sonst bleibt es
+        // beim Standbild.
+        const klein = await mitFrist(this.#kleinesVorschaubild(scene, still), SZENEN_FRIST_MS, `thumbnail of "${scene.name}"`).catch(() => "")
         if (klein) verkleinert += 1
         updates.push({ _id: scene.id, thumb: klein || still })
+        this.progress.revealPhase?.("thumbs", { status: "active", current: ++fertig, total })
       } else rendern.push(scene)
-      this.progress.revealPhase?.("thumbs", { status: "active", current: ++fertig, total })
     }
     if (updates.length) {
       try {
@@ -1468,13 +1478,16 @@ export class BeneosNativeBattlemapInstaller {
 
     // Zweiter Durchgang, best-effort und nicht fatal: ein Videohintergrund ohne
     // Standbild bleibt ohne Vorschaubild, bis der Spielleiter die Szene oeffnet.
+    // MO-159: mit Frist je Szene, und erst hier zaehlt die Szene im Fortschritt.
+    // Vorher stand die Leiste schon voll, waehrend dieser Teil noch lief.
     for (const scene of rendern) {
       try {
-        const t = await scene.createThumbnail()
+        const t = await mitFrist(scene.createThumbnail(), SZENEN_FRIST_MS, `thumbnail of "${scene.name}"`)
         if (t?.thumb) await scene.update({ thumb: t.thumb })
       } catch (e) {
         console.warn(`BeneosNativeInstaller | thumbnail regen failed for "${scene.name}"`, e?.message || e)
       }
+      this.progress.revealPhase?.("thumbs", { status: "active", current: ++fertig, total })
     }
     if (rendern.length || verkleinert) {
       console.log(`BeneosNativeInstaller | ${updates.length} scene preview(s) from still images, `
@@ -2179,11 +2192,11 @@ export class BeneosNativeBattlemapInstaller {
         // update would wipe it), so installZiel relocates it under the packaged
         // namespace and we remember the original->packaged mapping so
         // #importDocuments rewrites the document references to match. Shared
-        // paths across releases map to the same target. A single file is NOT
-        // skipped when it already exists: #downloadAssets sends it through
-        // #transferOne, which uploads it again without checking the target, so
-        // the release installed last wins. Only a whole release that is up to
-        // date and complete skips its download (_skipSource).
+        // paths across releases map to the same target. A file is normally
+        // uploaded again even if it already exists (#transferOne), so the
+        // release installed last wins. Two cases skip: a whole release that is
+        // up to date and complete (_skipSource), and on a retry a large file
+        // whose size on the server matches the pack manifest (#liegtSchon).
         if (gepackt) {
           this._packagedRemap.set(stripLeadSlash(rawRel), target)
           this._result.totals.packagedAssets = (this._result.totals.packagedAssets || 0) + 1
@@ -2471,6 +2484,7 @@ export class BeneosNativeBattlemapInstaller {
    */
   async #fetchOnce(url, carry) {
     const controller = new AbortController()
+    const fortschrittKey = `lesen:${carry.key ?? url}`
     // Per-attempt throughput sample (see #maybeThrottleLanes). Recorded in the
     // finally block so an aborted transfer still contributes: a lane crawling
     // at 40 KB/s until it dies is precisely the signal we want.
@@ -2624,6 +2638,8 @@ export class BeneosNativeBattlemapInstaller {
             carry.bytes += value.length
             attemptBytes += value.length
             lastByteAt = performance.now()
+            // MO-159 F1: Statuszeile fuer grosse Dateien, gedrosselt im Helfer.
+            this.#meldeDatei(fortschrittKey, { name: carry.name ?? anzeigeName(url), art: "lesen", bytes: carry.bytes, gesamt: expected })
           }
         }
       }
@@ -2653,6 +2669,7 @@ export class BeneosNativeBattlemapInstaller {
     } finally {
       clearInterval(inactivityWatch)
       clearTimeout(total)
+      this.#dateiFertig(fortschrittKey)
       // Only samples big enough to be bandwidth-bound count. A burst of tiny
       // files is dominated by round-trip latency and would make a perfectly
       // healthy connection look slow.
@@ -2686,7 +2703,10 @@ export class BeneosNativeBattlemapInstaller {
     // Bytes received so far, kept ACROSS attempts so a failure mid-body resumes
     // with a Range request instead of restarting at zero. Survives a signed-URL
     // refresh too: same file, same offset, only the URL changes.
-    const carry = { chunks: [], bytes: 0, type: null, total: null }
+    // key und name fuer die Statuszeile grosser Dateien (MO-159 F1). Der Name
+    // kommt vom Ziel: die signierte Adresse heisst scenepacker-files.php.
+    const ziel = String(targetOrRelPath || initialUrl)
+    const carry = { chunks: [], bytes: 0, type: null, total: null, key: ziel, name: anzeigeName(ziel) }
     // `guard` is the hard upper bound on loop turns: transient failures are
     // capped by FETCH_MAX_ATTEMPTS, but a SIGNATURE refresh and a partial-body
     // resume both `continue` without bumping `transient`, so guard backstops a
@@ -2784,6 +2804,33 @@ export class BeneosNativeBattlemapInstaller {
     try { if (this._phasenStatus) this.progress?.handleStatusMessage?.(this._phasenStatus) } catch (_) {}
   }
 
+  /** MO-159 F1: die grossen Dateien dieses Laufs, siehe install-fortschritt.mjs. */
+  #fortschritt() {
+    return (this._grosseDateien ??= new GrosseDateien())
+  }
+
+  /** Stand einer Datei an den Helfer; zeigt dessen Zeile, wenn er eine liefert. */
+  #meldeDatei(key, stand) {
+    try {
+      this.#zeigeDatei(this.#fortschritt().melde(key, stand))
+    } catch (_) { /* Statuszeile ist Beiwerk */ }
+  }
+
+  /** Datei fertig: naechste grosse Datei zeigen oder zur Zeile der Phase zurueck. */
+  #dateiFertig(key) {
+    try {
+      const zeile = this.#fortschritt().fertig(key)
+      if (zeile !== "phase") this.#zeigeDatei(zeile)
+      else if (this._phasenStatus && !this._drossel?.pausiert?.()) this.progress?.handleStatusMessage?.(this._phasenStatus)
+    } catch (_) { /* Statuszeile ist Beiwerk */ }
+  }
+
+  /** Zeile einer grossen Datei zeigen; ein 429-Hinweis bleibt stehen. */
+  #zeigeDatei(zeile) {
+    if (!zeile || this._drossel?.pausiert?.()) return
+    this.progress?.handleStatusMessage?.(game.i18n.format(zeile.key, zeile.data))
+  }
+
   /** Statuszeile einer Phase setzen und fuer das Ende einer Pause merken. */
   #setzePhasenStatus(text) {
     this._phasenStatus = text
@@ -2798,10 +2845,22 @@ export class BeneosNativeBattlemapInstaller {
    */
   async #safeUpload(dir, file) {
     let result
+    // MO-159 F1: FilePicker.upload meldet keinen Fortschritt, also nur Name und
+    // Groesse, solange eine grosse Datei geschrieben wird.
+    const fortschrittKey = `schreiben:${dir}/${file?.name}`
+    this.#meldeDatei(fortschrittKey, { name: file?.name || "", art: "schreiben", gesamt: file?.size })
     try {
-      result = await this._fp.upload(this._source, dir, file, {}, { notify: false })
+      // MO-159: the fetch before this is bounded, the write to the server was
+      // not. A proxy that never answers held the whole run on the last asset.
+      // Same floor as one fetch attempt; the verify pass retries the file.
+      const maxMs = Math.max(FETCH_TOTAL_MAX_MS, ((file?.size || 0) / UPLOAD_MIN_RATE_BPS) * 1000)
+      const frist = fristNachGroesse(file?.size, { minMs: FETCH_TOTAL_MS, maxMs, rateBps: FETCH_MIN_RATE_BPS })
+      result = await mitFrist(this._fp.upload(this._source, dir, file, {}, { notify: false }), frist, `upload of ${file?.name}`)
     } catch (err) {
-      return { ok: false, category: classifyTransferError(err, err?.status ?? null), error: err }
+      const category = err?.name === FRIST_FEHLER ? INSTALL_ERROR.TIMEOUT : classifyTransferError(err, err?.status ?? null)
+      return { ok: false, category, error: err }
+    } finally {
+      this.#dateiFertig(fortschrittKey)
     }
     if (result?.path) return { ok: true, path: result.path }
     return this.#diagnoseFailedUpload(dir, file, uploadFailureMessage(result))
@@ -2957,7 +3016,11 @@ export class BeneosNativeBattlemapInstaller {
       fd.set("source", this._source)
       fd.set("target", dir)
       fd.set("upload", new File([new Blob([new Uint8Array(bytes)], { type: "text/plain" })], name, { type: "text/plain" }))
-      res = await fetch(this._fp.uploadURL, { method: "POST", body: fd })
+      const senden = async () => {
+        res = await fetch(this._fp.uploadURL, { method: "POST", body: fd })
+      }
+      // A probe that never answers proves no size limit: the catch below answers false.
+      await mitFrist(senden(), FETCH_HEADER_MS, "size probe")
     } catch (err) {
       console.debug("BeneosNativeInstaller | size probe could not be sent", err)
       return false
@@ -2986,7 +3049,7 @@ export class BeneosNativeBattlemapInstaller {
   async #stubProbeFile(dir, name) {
     const stub = new File([new Blob(["x"], { type: "text/plain" })], name, { type: "text/plain" })
     try {
-      const r = await this._fp.upload(this._source, dir, stub, {}, { notify: false })
+      const r = await mitFrist(this._fp.upload(this._source, dir, stub, {}, { notify: false }), SZENEN_FRIST_MS, "size probe cleanup")
       if (!r?.path) console.warn(`BeneosNativeInstaller | size probe left behind at ${dir}/${name}`)
     } catch (e) {
       console.warn(`BeneosNativeInstaller | size probe left behind at ${dir}/${name}`, e)
@@ -3004,7 +3067,7 @@ export class BeneosNativeBattlemapInstaller {
     for (const p of parts) {
       path = path ? `${path}/${p}` : p
       try {
-        await this._fp.createDirectory(this._source, path, {})
+        await mitFrist(this._fp.createDirectory(this._source, path, {}), SZENEN_FRIST_MS, `creating ${path}`)
       } catch (e) {
         const msg = String(e?.message || e)
         if (/exists/i.test(msg) || /eexist/i.test(msg)) continue
@@ -3055,6 +3118,7 @@ export class BeneosNativeBattlemapInstaller {
     if (!up.ok) return { ok: false, category: up.category, error: up.error }
     this.#noteUploadRename(a, file, up.path)
     this._ersetztePfade?.add(this.#installedPath(a))
+    this._verzeichnisse = null   // die gemerkte Dateiliste kennt die Datei noch nicht
     return { ok: true }
   }
 
@@ -3261,6 +3325,39 @@ export class BeneosNativeBattlemapInstaller {
     console.warn(`BeneosNativeInstaller | thin line (~${Math.round(bps / 1024)} KB/s per stream), reducing to ${budget.decke} parallel transfers`)
   }
 
+  /**
+   * MO-159 N1: Sollgroessen der grossen Dateien aus dem Manifest des Packs,
+   * EIN Aufruf je Lauf. Nur im Cloud-Weg (Stream und ZIP haben eigene Pfade),
+   * nicht auf der Forge (dort gibt es keine Kopfanfrage an die eigene Datei)
+   * und nur, wenn online kein anderer Inhalt belegt ist. Jeder Fehler,
+   * gesperrt ohne Anmeldung oder Pack ohne Manifest, gibt eine leere Liste:
+   * dann wird geladen wie bisher.
+   */
+  async #groessenVorab() {
+    if (this._isForge || !this._frische?.groesseGenuegt) return new Map()
+    if (this._streamManifest || this.source?.kind === "zip") return new Map()
+    const mgr = window.BeneosScenePacker
+    if (!mgr?.getManifest) return new Map()
+    try {
+      return groessenAusManifest(await mitFrist(mgr.getManifest(this.packageId), SZENEN_FRIST_MS, "pack manifest"))
+    } catch (err) {
+      console.warn(`BeneosNativeInstaller | ${this.packageId}: no pack manifest, downloading everything`, err)
+      return new Map()
+    }
+  }
+
+  /** Liegt die grosse Datei schon vollstaendig auf dem Server? Im Zweifel nein. */
+  async #liegtSchon(a, groessen) {
+    const soll = groessen.get(a.relPath)
+    if (!soll) return false
+    try {
+      const r = await fetch(routeAdresse(this.#installedPath(a)) + "?_b=" + Date.now(), { method: "HEAD", signal: AbortSignal.timeout(30000) })
+      return liegtGleich(r, soll)
+    } catch (_) {
+      return false
+    }
+  }
+
   async #downloadAssets(assets) {
     // Alle Ziele dieses Laufs; bei einem ungescopten Lauf ist das das ganze
     // Release, und vorige Luecken ausserhalb davon fallen aus dem Vermerk.
@@ -3282,19 +3379,24 @@ export class BeneosNativeBattlemapInstaller {
     // (the hardened single-stream fallback for a bad/saturated connection).
     this.#setzePhasenStatus("Downloading scene assets")
     this.progress.revealPhase?.("assets", { status: "active", current: 0, total })
+    const groessen = await this.#groessenVorab()
     let done = 0
     const budget = this._drossel
     this._netBytes = 0
     this._netMs    = 0
     await runPool(assets, DOWNLOAD_CONCURRENCY, async (a) => {
-      const res = await this.#transferOne(a)
+      const vorhanden = await this.#liegtSchon(a, groessen)
+      const res = vorhanden ? { ok: true } : await this.#transferOne(a)
+      if (vorhanden) this._result.totals.vorhanden = (this._result.totals.vorhanden || 0) + 1
       if (res.ok) { this._result.totals.ok += 1; this._erledigt.add(a.target) }
       else this.#recordAssetFailure(a.target, res.category, res.error)
       done += 1
       this.progress.handleAssetProgress("Assets", total, done)
       this.progress.revealPhase?.("assets", { status: "active", current: done, total })
-      // handleAssetProgress ueberschreibt die Statuszeile; waehrend einer
-      // 429-Pause soll dort weiter stehen, worauf der Installer wartet.
+      // handleAssetProgress ueberschreibt die Statuszeile: eine laufende grosse
+      // Datei kommt zurueck, und waehrend einer 429-Pause soll dort stehen,
+      // worauf der Installer wartet.
+      this.#zeigeDatei(this._grosseDateien?.aktuell())
       this.#meldePause()
       this.#maybeThrottleLanes(budget)
     }, budget)
@@ -3995,9 +4097,12 @@ export class BeneosNativeBattlemapInstaller {
     // pass, so flaky transfers are far more likely to complete on this retry
     // (slower, but robust).
     this.#setzePhasenStatus(`Retrying ${candidates.length} asset(s) one at a time`)
+    // Auch hier bleibt eine grosse Datei liegen, die vollstaendig da ist: ein
+    // Upload kann in die Frist gelaufen und trotzdem angekommen sein.
+    const groessen = await this.#groessenVorab()
     for (let i = 0; i < candidates.length; i++) {
       const a = candidates[i]
-      const res = await this.#transferOne(a)
+      const res = (await this.#liegtSchon(a, groessen)) ? { ok: true } : await this.#transferOne(a)
       let ok = res.ok
       if (ok && !this._isForge) ok = await this.#headCheck(this.#installedPath(a)) // confirm on disk
       if (ok) {
@@ -4030,15 +4135,41 @@ export class BeneosNativeBattlemapInstaller {
   async #headCheck(target) {
     try {
       const url = routeAdresse(target) + "?_b=" + Date.now()
-      const r = await fetch(url, { method: "HEAD" })
+      const r = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(30000) })
       if (!r.ok) return false
-      if (/text\/html/i.test(r.headers.get("content-type") || "")) return false
       const len = Number(r.headers.get("content-length"))
       if (Number.isFinite(len) && len <= STUB_MAX_BYTES) return false
+      // MO-159: text/html is how some hosts answer a MISSING file (a 200 error
+      // page), but also how some servers deliver an SVG. The content type cannot
+      // tell the two apart, the server's own file listing can: it lists the
+      // file only if it exists. Real case: 9 map icons reported "still missing
+      // after repair" although they were on disk.
+      if (/text\/html/i.test(r.headers.get("content-type") || "")) return this._verzeichnisFuehrt(target)
       return true
     } catch (_) {
       return false
     }
+  }
+
+  /**
+   * Fuehrt der Dateibrowser des Servers diese Datei? Einmal je Verzeichnis und
+   * Lauf gefragt, mit Frist; jeder Fehler heisst "nein", wie vorher.
+   * Nicht privat: stream-unterpfad.test schneidet #headCheck einzeln heraus,
+   * ein this.#-Aufruf liesse sich dort nicht bauen.
+   */
+  async _verzeichnisFuehrt(target) {
+    const pfad = stripLeadSlash(String(target))
+    const schnitt = pfad.lastIndexOf("/")
+    const dir = schnitt > 0 ? pfad.slice(0, schnitt) : ""
+    const roh = (s) => { try { return decodeURIComponent(s) } catch (_) { return s } }
+    const name = roh(pfad.slice(schnitt + 1))
+    this._verzeichnisse ??= new Map()
+    if (!this._verzeichnisse.has(dir)) {
+      this._verzeichnisse.set(dir, mitFrist(this._fp.browse(this._source, dir), SZENEN_FRIST_MS, `listing of ${dir}`)
+        .then(res => new Set((res?.files || []).map(f => roh(String(f).slice(String(f).lastIndexOf("/") + 1)))))
+        .catch(() => new Set()))
+    }
+    return (await this._verzeichnisse.get(dir)).has(name)
   }
 
   // ---- Reporting -----------------------------------------------------------

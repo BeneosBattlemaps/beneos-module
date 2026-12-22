@@ -7,6 +7,9 @@ All notable changes to this module will be documented in this file.
 ### Unreleased
 
 **Fixed**
+- Fixed: Installing a battlemap no longer waits forever on a stuck upload or scene preview, and map icons already on your server are no longer reported as missing.
+- Fixed: While a battlemap installs, large files now show their name and how many MB are done, so a long video no longer looks like a stuck install.
+- Fixed: Retrying a battlemap install no longer downloads large files again that are already complete on your server.
 - Fixed: When Beneos Cloud cannot deliver a creature, item, spell or creature PDF right now, you now see a clear message instead of a generic error.
 - Fixed: The Beneos Cloud catalog no longer shows an outdated list of your assets after logging in, reconnecting or disconnecting.
 - Fixed: If your world loses its connection to your Beneos Cloud account during a session, you are now told right away instead of seeing repeated import errors.

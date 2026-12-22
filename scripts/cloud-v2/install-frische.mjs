@@ -139,6 +139,11 @@ export function frischeUrteil({ prior, allPresent, packStand: stand, frischeSign
     ohneRueckfrage,
     veraltet,
     telemetrie: gleicheVariante && INHALT_ABWEICHEND.has(vergleich.grund),
+    // MO-159 N1: darf eine gleich grosse Datei auf dem Server liegen bleiben?
+    // Nur, wenn online kein anderer Inhalt belegt ist. Haengt am
+    // Inhaltsvergleich, nicht am Quellgrund: sonst verdeckte "unvollstaendig"
+    // (fehlende Szene) eine Aenderung des Packs.
+    groesseGenuegt: !INHALT_ABWEICHEND.has(inhalt.grund) && inhalt.grund !== "datum",
   }
 }
 
