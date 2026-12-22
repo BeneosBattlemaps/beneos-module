@@ -486,6 +486,9 @@ const ENGLISCHE_NAMEN = [
   "View Scene", "Activate Scene", "Scene Directory", "Change Scene",
   "Scene Packer", "Preload Scene", "Scene Playlist", "Scene Configuration",
   "In-Scene",
+  // Ein Dateiname im Battlemap-Release, keine franzoesische oder polnische
+  // "scene" (MO-162).
+  "data/Scene.json",
 ]
 
 /*

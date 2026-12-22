@@ -27,6 +27,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: An install during a short Beneos Cloud outage now says the cloud is briefly unavailable instead of reporting an import error.
 - Fixed: Reinstalling a creature no longer creates a duplicate when its old copy could not be removed.
 - Fixed: Usage statistics no longer include character names from game systems that call player characters "hero" or "pc".
+- Fixed: Error messages and the names of copied creatures now appear in your Foundry language.
 
 ### 14.5.0-beta.13 # 2026-12-05
 

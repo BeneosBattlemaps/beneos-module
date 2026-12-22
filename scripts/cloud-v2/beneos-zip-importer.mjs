@@ -23,7 +23,7 @@ export class BeneosZipImporter {
   /** Pick a ZIP via a local file dialog, then install it. GM-only entry point. */
   static async pickAndImport() {
     if (!game.user?.isGM) {
-      ui.notifications?.warn?.("Only a GM can import a battlemap ZIP.")
+      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Settings.ManualZipImport.GmOnly"))
       return
     }
     const file = await BeneosZipImporter.#pickZipFile()
@@ -59,7 +59,7 @@ export class BeneosZipImporter {
     try {
       zipData = new Uint8Array(await file.arrayBuffer())
     } catch (e) {
-      ui.notifications?.error?.(`Could not read "${file.name}": ${e?.message || e}`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Settings.ManualZipImport.ReadFailed", { filename: file.name, error: e?.message || e }))
       return
     }
 
@@ -68,11 +68,11 @@ export class BeneosZipImporter {
     try {
       unzipSync(zipData, { filter: (f) => { names.push(f.name); return false } })
     } catch (e) {
-      ui.notifications?.error?.(`"${file.name}" is not a valid ZIP archive.`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Settings.ManualZipImport.NotZip", { filename: file.name }))
       return
     }
     if (!names.includes("data/Scene.json")) {
-      ui.notifications?.error?.(`"${file.name}" is not a Beneos battlemap release (no data/Scene.json).`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Settings.ManualZipImport.NotRelease", { filename: file.name }))
       return
     }
 
@@ -124,7 +124,7 @@ export class BeneosZipImporter {
       })
     } catch (e) {
       console.warn("BeneosZipImporter | install failed", e)
-      ui.notifications?.error?.(`ZIP install failed: ${e?.message || e}`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Settings.ManualZipImport.InstallFailed", { error: e?.message || e }))
     }
   }
 

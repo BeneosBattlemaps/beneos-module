@@ -39,6 +39,7 @@ import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } fro
 // Nicht pack.importDocument: Monk's Enhanced Journal 14.02 bricht es auf V14, siehe die Datei.
 import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
 import { beuteErwartung } from "./stream/beute-pruefung.mjs"
+import { artText, aspekteText } from "./cloud-v2/aspekt-text.mjs"
 
 // FilePicker.upload(..., { notify: false }) used to swallow failures
 // (disk full, permissions, server reject) — the await would resolve,
@@ -57,7 +58,6 @@ async function _beneosSafeUpload(folder, file, label) {
     console.warn(`[Beneos Cloud] FilePicker.upload threw for ${label || file?.name}`, err, { folder, filename: file?.name })
     ui.notifications?.warn?.(
       game.i18n.format("BENEOS.Cloud.Notification.UploadFailed", { filename: file?.name || label || "unknown" })
-      || `Beneos: upload of ${file?.name || label || "asset"} failed (${err?.message || "unknown"})`
     )
     return null
   }
@@ -65,7 +65,6 @@ async function _beneosSafeUpload(folder, file, label) {
     console.warn(`[Beneos Cloud] FilePicker.upload returned no path for ${label || file?.name}`, { result, folder, filename: file?.name })
     ui.notifications?.warn?.(
       game.i18n.format("BENEOS.Cloud.Notification.UploadFailed", { filename: file?.name || label || "unknown" })
-      || `Beneos: upload of ${file?.name || label || "asset"} did not produce a file on disk`
     )
     return null
   }
@@ -739,9 +738,8 @@ async function _beneosValidateInstalledAsset(kind, key, source = 1, { streamt = 
     try {
       ui.notifications?.warn?.(
         game.i18n.format("BENEOS.Cloud.Notification.PostInstallIncomplete", {
-          kind, key, count: missing.length, total: gesamt, aspects: missing.join(", ")
+          kind: artText(kind, game.i18n), key, count: missing.length, total: gesamt, aspects: aspekteText(missing, game.i18n)
         })
-        || `Beneos: ${kind} '${key}' install incomplete, ${missing.length}/${gesamt} aspect(s) missing: ${missing.join(", ")}`
       )
     } catch (e) { /* notifications not ready */ }
   }
@@ -1011,9 +1009,8 @@ function _beneosReportCloudMetadata(kind, key, payload) {
   try {
     ui.notifications?.warn?.(
       game.i18n.format("BENEOS.Cloud.Notification.ServerMissingAspects", {
-        kind, key, count: missing.length, aspects: missing.join(", ")
+        kind: artText(kind, game.i18n), key, count: missing.length, aspects: aspekteText(missing, game.i18n)
       })
-      || `Beneos: cloud could not deliver ${missing.length} aspect(s) for ${kind} '${key}': ${missing.join(", ")}`
     )
   } catch (e) { /* notifications not ready */ }
 }
@@ -1069,14 +1066,14 @@ export class BeneosOrphanCleanupMenu extends FormApplication {
   async render() {
     const cloud = game.beneos?.cloud
     if (!cloud) {
-      ui.notifications?.warn?.("Beneos cloud is not initialised yet")
+      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.Notification.NotReady"))
       return this
     }
     try {
       await cloud.runOrphanCleanup()
     } catch (err) {
       console.error("[Beneos Cloud] OrphanCleanup failed", err)
-      ui.notifications?.error?.(`Beneos cleanup failed: ${err?.message || "unknown"}`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Cleanup.Failed", { error: err?.message || game.i18n.localize("BENEOS.Cloud.Notification.UnknownError") }))
     }
     return this
   }
@@ -1098,7 +1095,7 @@ export class BeneosManualZipImportMenu extends foundry.applications.api.Applicat
       await BeneosZipImporter.pickAndImport()
     } catch (err) {
       console.error("[Beneos] Manual ZIP import failed", err)
-      ui.notifications?.error?.(`Beneos ZIP import failed: ${err?.message || "unknown"}`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Settings.ManualZipImport.Failed", { error: err?.message || game.i18n.localize("BENEOS.Cloud.Notification.UnknownError") }))
     }
     return this
   }
@@ -4264,7 +4261,7 @@ export class BeneosCloud {
   /**
    * Imports an additional world copy of the compendium actor without
    * touching any existing copies. Triggered by the "Install as new copy
-   * alongside" option in the update dialog. Adds a "(new copy)" suffix
+   * alongside" option in the update dialog. Adds the NewCopyName suffix ("(new copy)" in English)
    * to the name so the GM can distinguish the freshly imported version
    * from any pre-existing one(s).
    */
@@ -4288,15 +4285,15 @@ export class BeneosCloud {
       )
     } catch (err) {
       console.error("[Beneos Cloud] _installAsNewCopy importFromCompendium failed", err)
-      ui.notifications?.error?.(`Beneos: import of new copy failed (${err?.message || "unknown"})`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Cloud.Update.NewCopyFailed", { error: err?.message || game.i18n.localize("BENEOS.Cloud.Notification.UnknownError") }))
       return
     }
     if (!additionalCopy) {
-      ui.notifications?.error?.("Beneos: import of new copy returned no actor")
+      ui.notifications?.error?.(game.i18n.localize("BENEOS.Cloud.Update.NewCopyNoActor"))
       return
     }
     try {
-      await additionalCopy.update({ name: `${imported.name} (new copy)` })
+      await additionalCopy.update({ name: game.i18n.format("BENEOS.Cloud.Update.NewCopyName", { name: imported.name }) })
     } catch (err) {
       console.warn("[Beneos Cloud] _installAsNewCopy rename failed", err)
     }
@@ -4400,11 +4397,10 @@ export class BeneosCloud {
       }
       tokensRemoved += tokenIds.filter(id => !sceneUpdate.scene.tokens?.get(id)).length
     }
-
     // 3) Fresh import from the just-updated compendium entry.
     if (!actorPack) {
       console.warn("[Beneos Cloud] _resetAndReinstall missing actorPack — fresh import skipped")
-      ui.notifications?.warn?.("Beneos: existing copies removed, but fresh import skipped (missing pack reference). Please install again from the Cloud Search Engine.")
+      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.Update.FreshImportSkipped"))
       return
     }
     const worldLeaf = beneosSegments
@@ -4418,7 +4414,7 @@ export class BeneosCloud {
       )
     } catch (err) {
       console.error("[Beneos Cloud] _resetAndReinstall fresh import failed", err)
-      ui.notifications?.error?.(`Beneos: fresh import failed (${err?.message || "unknown"})`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Cloud.Update.FreshImportFailed", { error: err?.message || game.i18n.localize("BENEOS.Cloud.Notification.UnknownError") }))
       return
     }
     if (freshCopy) {
@@ -4668,7 +4664,7 @@ export class BeneosCloud {
         try { await _beneosRefreshOpenPackWindows(actorPack) } catch (e) { /* refresh failed */ }
       } catch (err) {
         console.error("[Beneos Cloud] OrphanCleanup relink failed", err)
-        ui.notifications?.error?.(`Beneos relink failed: ${err?.message || "unknown"}`)
+        ui.notifications?.error?.(game.i18n.format("BENEOS.Cleanup.RelinkFailed", { error: err?.message || game.i18n.localize("BENEOS.Cloud.Notification.UnknownError") }))
         return
       }
       ui.notifications?.info?.(game.i18n.format("BENEOS.Cleanup.RelinkDone", { count: updates.length }))
@@ -4694,7 +4690,7 @@ export class BeneosCloud {
       try { await _beneosRefreshOpenPackWindows(actorPack) } catch (e) { /* refresh failed */ }
     } catch (err) {
       console.error("[Beneos Cloud] OrphanCleanup delete failed", err)
-      ui.notifications?.error?.(`Beneos cleanup failed: ${err?.message || "unknown"}`)
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Cleanup.Failed", { error: err?.message || game.i18n.localize("BENEOS.Cloud.Notification.UnknownError") }))
       return
     }
     ui.notifications?.info?.(game.i18n.format("BENEOS.Cleanup.Done", { count: ids.length }))
@@ -5060,7 +5056,6 @@ export class BeneosCloud {
               try {
                 ui.notifications?.warn?.(
                   game.i18n.format("BENEOS.Cloud.Notification.TopDownMissing", { name: actorData.name })
-                  || `Beneos: Top-Down variant unavailable for ${actorData.name}, falling back to 2.5D.`
                 )
               } catch (e) { /* notifications not ready yet */ }
             }
@@ -5439,14 +5434,12 @@ export class BeneosCloud {
               game.i18n.format("BENEOS.Cloud.Notification.BatchPartial", {
                 ok: total - errs.length, total, failed: errs.length
               })
-              || `Beneos: batch finished — ${total - errs.length}/${total} clean, ${errs.length} with missing aspects. See console for details.`
             )
           } catch (e) { /* notifications not ready */ }
         } else if (total > 0) {
           try {
             ui.notifications?.info?.(
               game.i18n.format("BENEOS.Cloud.Notification.BatchAllClean", { total })
-              || `Beneos: batch finished — all ${total} asset(s) installed without missing aspects.`
             )
           } catch (e) { /* notifications not ready */ }
         }
