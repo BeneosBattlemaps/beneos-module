@@ -353,4 +353,20 @@ abschnitt("Abbruchmeldung in allen Sprachen (stre-T-837)")
   gleich(`S1 Sprachen: ${schluessel} in allen ${modul.languages.length} Dateien`, fehler.join(", "), "")
 }
 
+abschnitt("Stil: eigener Grund und eigene Schriftfarben (stre-T-1377)")
+{
+  // Die Kontrastwerte misst der Browser. Hier steht nur, dass das Fenster sich
+  // nicht auf die Vererbung verlaesst: der Foundry-Kern faerbt dd und h3 selbst.
+  const { readFileSync } = await import("node:fs")
+  const quelle = readFileSync(new URL("./stream-umstellung-window.mjs", import.meta.url), "utf8")
+  const stil = quelle.match(/style\.textContent = `([\s\S]*?)`/)?.[1] ?? ""
+  const regel = (selektor) => stil.split("}").find((r) => r.split("{")[0].split(",").some((s) => s.trim() === selektor)) ?? ""
+  const farbe = (selektor) => regel(selektor).match(/(?:^|[;{\s])color:\s*var\((--bc-[a-z-]+)\)/)?.[1] ?? ""
+  gleich("T1 Grund des Fensters", /background:\s*var\(--bc-bg-panel\)/.test(regel(".beneos-umstellung-window .window-content")), true)
+  gleich("T2 Zahlen tragen eigene Farbe", farbe(".beneos-um-zahlen dd"), "--bc-text")
+  gleich("T3 Ueberschrift traegt eigene Farbe", farbe(".beneos-um h3"), "--bc-text")
+  gleich("T4 Knopf beim Ueberfahren", farbe(".beneos-um button:hover"), "--bc-text")
+  gleich("T5 gesperrter Knopf sieht gesperrt aus", farbe(".beneos-um button:disabled"), "--bc-text-dim")
+}
+
 ende()

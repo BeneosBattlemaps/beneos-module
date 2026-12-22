@@ -222,12 +222,28 @@ function stilSetzen() {
   stilGesetzt = true
   const style = document.createElement("style")
   style.textContent = `
-    .beneos-umstellung-window .window-content { padding: 12px 14px; }
+    .beneos-umstellung-window .window-content {
+      padding: 12px 14px;
+      background: var(--bc-bg-panel); color: var(--bc-text); font-family: var(--bc-font-body); font-weight: var(--bc-w-body);
+    }
+    .beneos-um h3 { color: var(--bc-text); }
+    .beneos-um button {
+      background: var(--bc-card); color: var(--bc-text);
+      border: 1px solid var(--bc-border-control); border-radius: var(--bc-edge);
+      font-family: var(--bc-font-control); font-weight: var(--bc-w-control); box-shadow: none;
+      transition: background-color var(--bc-dur-fast) var(--bc-ease), border-color var(--bc-dur-fast) var(--bc-ease);
+    }
+    .beneos-um button:hover { background: var(--bc-card-hover); color: var(--bc-text); border-color: var(--bc-accent); }
+    .beneos-um button:active { background: var(--bc-bg-pressed); }
+    .beneos-um button:focus-visible { outline: 2px solid var(--bc-accent); outline-offset: 2px; }
+    .beneos-um button:disabled, .beneos-um button:disabled:hover, .beneos-um button:disabled:active {
+      background: var(--bc-card); color: var(--bc-text-dim); border-color: var(--bc-border); cursor: default;
+    }
     .beneos-um { display: flex; flex-direction: column; gap: 10px; }
     .beneos-um p { margin: 0; }
     .beneos-um-zahlen { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; }
     .beneos-um-zahlen dt { color: var(--bc-text-muted); }
-    .beneos-um-zahlen dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+    .beneos-um-zahlen dd { margin: 0; color: var(--bc-text); text-align: right; font-variant-numeric: tabular-nums; }
     .beneos-um-lokal h3 { margin: 0 0 4px; font-size: 1em; }
     .beneos-um-lokal ul { margin: 0; padding-left: 18px; }
     .beneos-um-lauf { color: var(--bc-text-muted); }
