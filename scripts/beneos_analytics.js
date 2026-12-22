@@ -190,7 +190,7 @@ export class BeneosAnalytics {
       const raw = window.localStorage?.getItem(BACKUP_KEY)
       if (raw) {
         const arr = JSON.parse(raw)
-        if (Array.isArray(arr) && arr.length) this.queue.unshift(...arr)
+        if (Array.isArray(arr) && arr.length) this.queue.unshift(...arr.map(e => this._ohneFigurennamen(e)))
         window.localStorage.removeItem(BACKUP_KEY)
       }
     } catch (_) { /* corrupt backup, ignore */ }
@@ -726,8 +726,9 @@ export class BeneosAnalytics {
   /********************************************************************************** */
   // Combat encounter summaries: ONE combat_encounter event per fight, carrying
   // rounds-in-initiative per Beneos creature plus the full (capped) roster for
-  // co-occurrence. Player characters are NEVER named: they enter the roster as
-  // the literal "player-character". Foreign NPC names are sanitized.
+  // co-occurrence. No figure is ever named: player characters enter the roster
+  // as the literal "player-character", everything that is not a Beneos asset as
+  // "npc" (MO-232; the server expects exactly these two words).
   static _combatRosterKey(combatant) {
     try {
       const actor = combatant?.actor
@@ -737,12 +738,26 @@ export class BeneosAnalytics {
       const token = BeneosUtility.getToken?.(combatant.tokenId) ?? combatant?.token
       const beneosKey = this.beneosAssetId(token) || this.beneosAssetId(actor)
       if (beneosKey) return { key: String(beneosKey).slice(0, 64), beneos: true }
-      // Foreign NPC: lowercase, strip copy suffixes/digits, keep it short.
-      let name = String(actor?.name || combatant?.name || "npc").toLowerCase()
-      name = name.replace(/\(\d+\)\s*$/, "").replace(/\s+\d+\s*$/, "")
-      name = name.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24)
-      return { key: name || "npc", beneos: false }
+      return { key: "npc", beneos: false }
     } catch (_) { return { key: "npc", beneos: false } }
+  }
+
+  // MO-232: a backup written by an earlier version still carries shortened
+  // names of non-player characters. Only a key listed under `beneos` in the
+  // same event is known to be a catalog key; everything else leaves as "npc".
+  static _ohneFigurennamen(ereignis) {
+    const nutzlast = ereignis?.payload
+    if (ereignis?.event_type !== "combat_encounter" || nutzlast?.roster === undefined) return ereignis
+    const katalog = new Set([].concat(nutzlast.beneos).map(eintrag => eintrag?.a))
+    const roster = new Map()
+    for (const eintrag of [].concat(nutzlast.roster)) {
+      if (!eintrag?.k) continue
+      const k = eintrag.k === "player-character" || katalog.has(eintrag.k) ? eintrag.k : "npc"
+      const bisher = roster.get(k)
+      if (!bisher) roster.set(k, { k, n: eintrag.n, r: eintrag.r })
+      else { bisher.n += eintrag.n; bisher.r = Math.max(bisher.r, eintrag.r) }
+    }
+    return { ...ereignis, payload: { ...nutzlast, roster: [...roster.values()] } }
   }
 
   static combatantAdded(combatant) {

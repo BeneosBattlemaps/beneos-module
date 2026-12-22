@@ -44,7 +44,8 @@
     "scripts/stream/stream-settings.mjs",
     "scripts/stream/stream-tormaske.mjs",
     "scripts/stream/stream-zeichen.mjs",
-    "scripts/zahlform.mjs"
+    "scripts/zahlform.mjs",
+    "tools/lib/foundry-attrappe.mjs"
    ]
   },
   "scripts/analytics-scene-pack.test.mjs": {
@@ -4151,6 +4152,7 @@
     "scripts/beneos-asset-path-repair.js",
     "scripts/beneos-asset-watcher.js",
     "scripts/beneos-scenepacker.js",
+    "scripts/beneos_analytics.js",
     "scripts/beneos_cloud.js",
     "scripts/beneos_module.js",
     "scripts/beneos_search_engine.js",

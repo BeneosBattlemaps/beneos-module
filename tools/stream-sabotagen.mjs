@@ -319,6 +319,7 @@ const SATZ_AUSSERHALB = {
   spaeterschluessel: "scripts/stream/stream-spaeter-schluessel.test.mjs",
   // Zwei Pruefsaetze in einem Lauf, Fenster und Platte (MO-177).
   "update-fenster": "tools/update-fenster-satz.mjs",
+  "kampfnamen": "scripts/analytics-pc-name.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -4208,6 +4209,20 @@ const SABOTAGEN = [
   { satz: "update-fenster", ziel: ["W12 serverOffline waehrend des Wartens: false unter 3,5 s"], ersetze: [[AW, "    if (istOffline()) return false\n    if (performance.now()", "    if (performance.now()"]] }, // MO-177 Offline im Warten nicht beachtet
   { satz: "update-fenster", ziel: ["W4 langsamer Login, Uhr springt 16 s: ein Fenster mit Konto", "W4 langsamer Login, Uhr echt: ein Fenster mit Konto", "W8 Blockade 1 s, danach angemeldet, Uhr springt 15 s: ein Fenster", "W8 Blockade 1 s, danach angemeldet, Uhr echt: ein Fenster"], ersetze: [[WN, "loggedIn = (await game.beneos?.cloud?.warteAufAnmeldung?.({", "loggedIn = (game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Fenster fragt nur einmal isLoggedIn
   { satz: "update-fenster", ziel: ["Z1 langsamer Login, Uhr springt 20 s: genau eine Laenderanfrage und ein Dialog", "Z1 langsamer Login, Uhr echt: genau eine Laenderanfrage und ein Dialog"], ersetze: [[CP, "const angemeldet = await game.beneos?.cloud?.warteAufAnmeldung?.({", "const angemeldet = game.beneos?.cloud?.isLoggedIn?.({"]] }, // MO-177 Laenderdialog fragt nur einmal isLoggedIn
+  // MO-232: keine Figur beim Namen, weder im laufenden Kampf noch aus dem Rueckstau.
+  { satz: "kampfnamen", ziel: ["N1 ein fremder NSC geht als npc, ohne Namen", "N2 ein unbekannter Actor-Typ geht als npc, ohne Namen", "N3 ein Actor ohne Typ geht als npc, ohne Namen", "E2 die Nutzlast traegt keinen Figurennamen"], ersetze: [["scripts/beneos_analytics.js", "return { key: \"npc\", beneos: false }\n    } catch (_)", "return { key: String(actor?.name || combatant?.name || \"npc\").toLowerCase(), beneos: false }\n    } catch (_)"]] },
+  { satz: "kampfnamen", ziel: ["N4 ein Kaempfer ohne Actor geht als npc, ohne Namen", "E2 die Nutzlast traegt keinen Figurennamen"], ersetze: [["scripts/beneos_analytics.js", "return { key: \"npc\", beneos: false }\n    } catch (_)", "return { key: actor ? \"npc\" : String(combatant?.name), beneos: false }\n    } catch (_)"]] },
+  { satz: "kampfnamen", ziel: ["P1 jeder PC-Typ ohne Spielerbesitz geht als player-character", "P2 Gross- und Kleinschreibung des Typs aendert nichts"], ersetze: [["scripts/beneos_analytics.js", "if (PC_ACTOR_TYPES.has(String(actor?.type || \"\").toLowerCase()) || actor?.hasPlayerOwner) return", "if (actor?.hasPlayerOwner) return"]] },
+  { satz: "kampfnamen", ziel: ["G1 ein NPC mit Spielerbesitz bleibt player-character"], ersetze: [["scripts/beneos_analytics.js", "toLowerCase()) || actor?.hasPlayerOwner) return", "toLowerCase())) return"]] },
+  { satz: "kampfnamen", ziel: ["B1 eine Beneos-Kreatur behaelt ihren Katalogschluessel"], ersetze: [["scripts/beneos_analytics.js", "if (beneosKey) return { key:", "if (false) return { key:"]] },
+  { satz: "kampfnamen", ziel: ["R1 kein frei vergebener Name geht hinaus", "R2 fremde Eintraege fallen unter npc zusammen, Katalog und Spieler bleiben", "R4 ohne Beneos-Liste im Ereignis ist jeder Schluessel im Zweifel npc", "R5 ein Roster in fremder Form traegt keinen Namen hinaus"], ersetze: [["scripts/beneos_analytics.js", "...arr.map(e => this._ohneFigurennamen(e))", "...arr"]] },
+  { satz: "kampfnamen", ziel: ["R1 kein frei vergebener Name geht hinaus", "R4 ohne Beneos-Liste im Ereignis ist jeder Schluessel im Zweifel npc"], ersetze: [["scripts/beneos_analytics.js", "eintrag.k === \"player-character\" || katalog.has(eintrag.k) ? eintrag.k : \"npc\"", "eintrag.k"]] },
+  { satz: "kampfnamen", ziel: ["R2 fremde Eintraege fallen unter npc zusammen, Katalog und Spieler bleiben"], ersetze: [["scripts/beneos_analytics.js", "bisher.n += eintrag.n; ", ""]] },
+  { satz: "kampfnamen", ziel: ["R3 andere Ereignisse bleiben unberuehrt"], ersetze: [["scripts/beneos_analytics.js", "if (ereignis?.event_type !== \"combat_encounter\" || nutzlast?.roster === undefined) return ereignis", "if (false) return ereignis"]] },
+  { satz: "kampfnamen", ziel: ["R6 und wird trotzdem gesendet"], ersetze: [["scripts/beneos_analytics.js", "if (!eintrag?.k) continue", "if (false) continue"]] },
+  { satz: "kampfnamen", ziel: ["R7 aus einem unlesbaren Backup geht nichts hinaus"], ersetze: [["scripts/beneos_analytics.js", "} catch (_) { /* corrupt backup, ignore */ }", "} catch (_) { this.queue.push({ event_type: \"backup_raw\", payload: window.localStorage?.getItem(BACKUP_KEY) }) }"]] },
+  { satz: "kampfnamen", ziel: ["E1 combat_encounter wird gesendet"], ersetze: [["scripts/beneos_analytics.js", "if (!entries.some(e => e.isBeneos)) return", "if (entries.length > 0) return"]] },
+  { satz: "kampfnamen", ziel: ["E3 beide fremden Figuren stehen zusammen unter npc"], ersetze: [["scripts/beneos_analytics.js", "if (prev) { prev.n++; ", "if (prev) { "]] },
 ];
 
 /*
@@ -4771,7 +4786,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster", "kampfnamen"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {
