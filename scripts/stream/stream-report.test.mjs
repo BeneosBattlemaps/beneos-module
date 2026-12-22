@@ -69,11 +69,20 @@ let antwort = () => ({ status: 200 });
 globalThis.fetch = async (adresse, opt = {}) => {
   const a = String(adresse);
   if (!a.endsWith("/report")) return { status: 200, ok: true }; // Sonden von stream-online
-  const post = { zeit: jetzt, body: JSON.parse(opt.body), keepalive: opt.keepalive === true };
+  const post = { zeit: jetzt, body: JSON.parse(opt.body), keepalive: opt.keepalive === true,
+    begrenzt: opt.signal instanceof AbortSignal };
   posts.push(post);
   const r = await antwort(post, posts.length);
   if (r && r.wurf) throw new Error("Netzfehler");
-  return { status: r.status, ok: r.status >= 200 && r.status < 300 };
+  return {
+    status: r.status,
+    ok: r.status >= 200 && r.status < 300,
+    // Ohne `body` bleibt der Koerper leer, wie bei den aelteren Faellen.
+    json: async () => {
+      if (r.unlesbar) throw new SyntaxError("kein JSON");
+      return r.body;
+    },
+  };
 };
 
 // Der Entlade-Hoerer.
@@ -351,6 +360,149 @@ console.log("\nOhne Verbindung wird nicht gemeldet");
   await laufeBis(jetzt + 30000);
   gleich("offline, dann online: die Meldung geht ohne Folgemeldung raus",
     urlsIn(posts), [m.ohneSchluessel(adresse(1))]);
+}
+
+/* ------------------------------------------------ stre-T-1380: accepted */
+
+const ohneAdresse = (w) => !w.includes(SCHLUESSEL) && !w.includes("/a/") && !w.includes(TOR);
+const meldeViele = (m, n, ab = 0) => {
+  for (let i = ab; i < ab + n; i += 1) m.reportFailure({ reason: "http-404", url: adresse(i) });
+};
+const stapelAlles = (post) => ({ status: 200, body: { stored: true, accepted: post.body.entries.length } });
+
+console.log("\nDer Topf nimmt 20 von 50: der Rest in der naechsten Minute");
+{
+  const m = await neuerFall();
+  antwort = (post, n) => (n === 1 ? { status: 200, body: { stored: true, accepted: 20 } } : stapelAlles(post));
+  meldeViele(m, 50);
+  await laufeBis(START + 30000);
+  gleich("20 von 50: kein zweiter POST innerhalb der Minute", posts.length, 1);
+  await laufeBis(START + 3 * 60000);
+  gleich("20 von 50: der zweite POST liegt in der naechsten Minute",
+    posts[1] ? minuteVon(posts[1].zeit) : null, minuteVon(START + 60000));
+  gleich("20 von 50: er traegt die 30 uebrigen in der Reihenfolge",
+    posts[1] ? urlsIn([posts[1]]) : null, urlsIn([posts[0]]).slice(20));
+  gleich("20 von 50: danach kein weiterer POST", posts.length, 2);
+  gleich("20 von 50: keine Warnung", warnungen.length, 0);
+}
+
+console.log("\nZwei Minuten voll, dann Platz");
+{
+  const m = await neuerFall();
+  antwort = (post, n) => (n <= 2 ? { status: 200, body: { stored: true, accepted: 0 } } : stapelAlles(post));
+  meldeViele(m, 3);
+  await laufeBis(START + 10 * 60000);
+  gleich("zweimal accepted 0: drei POSTs in drei Minuten",
+    new Set(posts.map((p) => minuteVon(p.zeit))).size === posts.length && posts.length, 3);
+  gleich("zweimal accepted 0: der dritte traegt alle drei",
+    posts[2] ? posts[2].body.entries.length : null, 3);
+}
+
+console.log("\nDer Topf bleibt voll: nach fuenf Minuten verwerfen");
+{
+  const m = await neuerFall();
+  antwort = () => ({ status: 200, body: { stored: true, accepted: 0 } });
+  meldeViele(m, 3);
+  await laufeBis(START + 30 * 60000);
+  gleich("voll: fuenf Versuche, dann Ruhe", posts.length, 5);
+  gleich("voll: je Minute ein Versuch", new Set(posts.map((p) => minuteVon(p.zeit))).size, 5);
+  gleich("voll: genau eine Warnung mit der Zahl",
+    warnungen.length === 1 && warnungen[0].includes("3 failure report(s)"), true);
+  gleich("voll: die Warnung nennt weder Adresse noch Schluessel", warnungen.every(ohneAdresse), true);
+  antwort = stapelAlles;
+  meldeViele(m, 1, 9);
+  await laufeBis(jetzt + 2 * 60000);
+  gleich("voll: eine spaetere Meldung geht wieder raus", urlsIn(posts.slice(5)), [m.ohneSchluessel(adresse(9))]);
+}
+
+console.log("\nVoller Topf: wer spaeter dazukommt, faellt nicht mit");
+{
+  const m = await neuerFall();
+  antwort = (post, n) => (n <= 5 ? { status: 200, body: { stored: true, accepted: 0 } } : stapelAlles(post));
+  meldeViele(m, 3);
+  await laufeBis(START + 200000);
+  meldeViele(m, 47, 10);
+  await laufeBis(START + 10 * 60000);
+  gleich("spaeter dazu: die Warnung nennt nur die 3", warnungen.length === 1 && warnungen[0].includes("3 failure report(s)"), true);
+  gleich("spaeter dazu: die 47 kommen an",
+    posts[5] ? urlsIn(posts.slice(5)).length : null, 47);
+}
+
+console.log("\nVoller Topf, dann 503: der Zaehler beginnt neu");
+{
+  const m = await neuerFall();
+  antwort = (post, n) => {
+    if (n <= 4 || n === 9) return { status: 200, body: { stored: true, accepted: 0 } };
+    return n <= 8 ? { status: 503 } : stapelAlles(post);
+  };
+  meldeViele(m, 60);
+  await laufeBis(START + 20 * 60000);
+  gleich("nach 503: die letzten 10 kommen an", posts[9] ? urlsIn(posts.slice(9)).length : null, 10);
+}
+
+console.log("\nStreuung am Minutenbeginn und Zeitgrenze");
+{
+  const m = await neuerFall();
+  zufall = 0.5;
+  antwort = (post, n) => (n === 1 ? { status: 200, body: { stored: true, accepted: 0 } } : stapelAlles(post));
+  meldeViele(m, 1);
+  await laufeBis(START + 3 * 60000);
+  gleich("voller Topf mit Zufall 0,5: der zweite POST 10 s nach Minutenbeginn",
+    posts[1] ? posts[1].zeit % 60000 : null, 10000);
+  gleich("jeder POST traegt eine Zeitgrenze", posts.length === 2 && posts.every((p) => p.begrenzt), true);
+}
+
+console.log("\nDas Tor ohne Speicher: stored false");
+{
+  const m = await neuerFall();
+  antwort = () => ({ status: 200, body: { stored: false, reason: "no-report-store", accepted: 0 } });
+  meldeViele(m, 2);
+  await laufeBis(START + 30 * 60000);
+  gleich("stored false: genau ein POST", posts.length, 1);
+  gleich("stored false: genau eine Warnung mit der Zahl",
+    warnungen.length === 1 && warnungen[0].includes("2 failure report(s)"), true);
+  gleich("stored false: die Warnung nennt weder Adresse noch Schluessel", warnungen.every(ohneAdresse), true);
+}
+
+console.log("\nAntwort ohne brauchbares accepted: wie bisher");
+for (const [name, r] of [
+  ["ohne accepted", { body: { stored: true } }],
+  ["Koerper unlesbar", { unlesbar: true }],
+  ["accepted negativ", { body: { stored: true, accepted: -1 } }],
+  ["accepted groesser als der Stapel", { body: { stored: true, accepted: 4 } }],
+  ["accepted keine ganze Zahl", { body: { stored: true, accepted: 1.5 } }],
+  ["accepted als Text", { body: { stored: true, accepted: "1" } }],
+  ["Koerper null", { body: null }],
+]) {
+  const m = await neuerFall();
+  antwort = () => ({ status: 200, ...r });
+  meldeViele(m, 3);
+  await laufeBis(START + 10 * 60000);
+  meldeViele(m, 1, 9);
+  await laufeBis(jetzt + 60000);
+  gleich(`${name}: der Stapel gilt als zugestellt`,
+    posts.map((p) => p.body.entries.length), [3, 1]);
+}
+
+console.log("\nZwei Melder derselben Welt, zusammen ueber 50");
+{
+  const a = await neuerFall();
+  const b = await import(`./stream-report.mjs?fall=${fallNr}b`);
+  const toepfe = new Map();
+  antwort = (post) => {
+    const minute = minuteVon(post.zeit);
+    const topf = toepfe.get(minute) || [];
+    const frei = 50 - topf.length;
+    const rein = post.body.entries.slice(0, frei);
+    toepfe.set(minute, [...topf, ...rein]);
+    return { status: 200, body: { stored: true, accepted: rein.length } };
+  };
+  meldeViele(a, 40, 0);
+  meldeViele(b, 40, 100);
+  await laufeBis(START + 10 * 60000);
+  const gespeichert = [...toepfe.values()].flat().map((e) => e.url);
+  gleich("zwei Melder: 80 Meldungen gespeichert", gespeichert.length, 80);
+  gleich("zwei Melder: keine doppelt", new Set(gespeichert).size, 80);
 }
 
 console.warn = echteWarnung;

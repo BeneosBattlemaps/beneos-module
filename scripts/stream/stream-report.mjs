@@ -175,9 +175,15 @@ let flushing = false
  *     in denselben Topf, und eine kaputte Szene trifft sie im selben Moment.
  *   - Ein Stapel traegt hoechstens STAPEL_MAX Eintraege, und je UTC-Minute
  *     gehen hoechstens MINUTE_MAX hinaus. Das Tor deckelt nach dem
- *     Zusammenfuehren auf 50 je Welt und Minute und antwortet trotzdem 200;
- *     was darueber liegt, faellt dort still weg. Den Anteil anderer Clients
- *     derselben Welt kennt der Melder nicht, dieser Rest ist hingenommen.
+ *     Zusammenfuehren auf 50 je Welt, Minute und Standort und antwortet
+ *     trotzdem 200; wie viele Eintraege dieses POST im Topf stehen, nennt es
+ *     in `accepted` (stre-T-783). Seit stre-T-1380 verlassen nur diese die
+ *     Schlange. Der Rest geht in der naechsten Minute, denn die laufende ist
+ *     voll. Nimmt das Tor VOLL_MAX Minuten in Folge keinen einzigen Eintrag,
+ *     werden die Eintraege verworfen, die schon beim ersten dieser Versuche
+ *     dabei waren, sonst bliebe die Schlange voll und wiese neue Meldungen
+ *     ab. Ohne brauchbares `accepted` gilt der ganze Stapel als
+ *     zugestellt. `stored: false` (Tor ohne Speicher) verwirft den Stapel.
  *   - Ein Eintrag verlaesst die Schlange erst nach einer 2xx-Antwort. Bei 503
  *     oder einem Wurf wird bis zu VERSUCHE_MAX mal wiederholt, nach
  *     FENSTER_MS * 2^n (6, 12, 24 s) plus 0 bis VERSATZ_MS Zufall, danach
@@ -191,10 +197,20 @@ const STAPEL_MAX = 50
 const MINUTE_MAX = 50
 const SCHLANGE_MAX = 200
 const VERSUCHE_MAX = 3
+// Fuenf Minuten ohne eine einzige Annahme: laenger als ein Fehlerschwall, und
+// die Schlange bleibt nicht auf Dauer belegt.
+const VOLL_MAX = 5
+// Breit gestreut: alle Clients einer Welt warten auf denselben Minutenbeginn,
+// und gleichzeitige POSTs ueberschreiben sich im Topf des Tores.
+const MINUTE_VERSATZ_MS = 20000
+// Ohne Grenze hielte eine Antwort, die nie endet, `flushing` bis zum Neuladen.
+const ANTWORT_MS = 15000
 
 let zeitgeber = null
 let letzterPost = -Infinity
 let versuche = 0
+let vollInFolge = 0
+let vollAnzahl = 0
 let unterwegs = 0
 let budgetMinute = ""
 let budgetGesendet = 0
@@ -265,18 +281,28 @@ async function flush() {
   unterwegs = stapel.length
   letzterPost = Date.now()
   let status = 0
+  let daten = null
   try {
-    status = await sende(stapel)
+    ;({ status, daten } = await sende(stapel))
   } finally {
     flushing = false
     unterwegs = 0
   }
   if (erfolgreich(status)) {
-    queue.splice(0, stapel.length)
     versuche = 0
     // Waehrend des await laeuft kein zweiter flush, also kein budgetRest():
     // die Minute des Budgets ist noch die des Versands.
     budgetGesendet += stapel.length
+    const angenommen = angenommenVon(daten, stapel.length)
+    if (angenommen < stapel.length) {
+      teilweise(stapel.length, angenommen)
+      return
+    }
+    vollInFolge = 0
+    queue.splice(0, stapel.length)
+    if (daten?.stored === false) {
+      console.warn(`Beneos Stream | the gate has no report store, ${stapel.length} failure report(s) were dropped`)
+    }
   } else if (wiederholbar(status) && versuche < VERSUCHE_MAX) {
     versuche += 1
     // Auch hier der Zufallsversatz: Clients, die im selben Moment 503
@@ -284,6 +310,7 @@ async function flush() {
     planeNeu(FENSTER_MS * 2 ** versuche + Math.random() * VERSATZ_MS)
     return
   } else {
+    vollInFolge = 0
     queue.splice(0, stapel.length)
     versuche = 0
     // Ohne Adresse und ohne Schluessel: die Zeile steht in der Konsole des
@@ -293,7 +320,38 @@ async function flush() {
   if (queue.length) plane(fensterRest())
 }
 
-/** Ein POST an /report. Gibt den Status zurueck, 0 bei einem Wurf. */
+/**
+ * Wie viele Eintraege des Stapels im Topf stehen. `stored: false` kommt vor
+ * `accepted`: dort ist `accepted` 0, und ein Wiederholen aendert nichts. Ohne
+ * brauchbaren Wert gilt der ganze Stapel.
+ */
+function angenommenVon(daten, laenge) {
+  if (daten?.stored === false) return laenge
+  const n = daten?.accepted
+  return Number.isInteger(n) && n >= 0 ? n : laenge
+}
+
+/** Der Topf ist voll: Angenommenes geht, der Rest wartet auf die naechste Minute. */
+function teilweise(laenge, angenommen) {
+  queue.splice(0, angenommen)
+  if (angenommen > 0) {
+    vollInFolge = 0
+  } else {
+    // Wer erst spaeter dazukam, war noch keine VOLL_MAX Mal dabei.
+    if (vollInFolge === 0) vollAnzahl = laenge
+    vollInFolge += 1
+  }
+  if (vollInFolge >= VOLL_MAX) {
+    const anzahl = Math.min(vollAnzahl, laenge)
+    queue.splice(0, anzahl)
+    vollInFolge = 0
+    console.warn(`Beneos Stream | ${anzahl} failure report(s) were dropped because the report bucket stayed full`)
+  }
+  budgetGesendet = MINUTE_MAX
+  if (queue.length) planeNeu(Math.max(60000 - (Date.now() % 60000), fensterRest()) + Math.random() * MINUTE_VERSATZ_MS)
+}
+
+/** Ein POST an /report. Gibt Status (0 bei einem Wurf) und Antwortkoerper zurueck. */
 async function sende(stapel) {
   try {
     const antwort = await fetch(`${streamBase()}/report`, {
@@ -330,12 +388,20 @@ async function sende(stapel) {
         entries: stapel,
       }),
       keepalive: true,
+      signal: AbortSignal.timeout(ANTWORT_MS),
     })
-    return Number(antwort?.status) || 0
+    const status = Number(antwort?.status) || 0
+    let daten = null
+    try {
+      daten = await antwort.json()
+    } catch (_) {
+      // Ohne lesbaren Koerper gilt nur der Status.
+    }
+    return { status, daten }
   } catch (_) {
     // A report that cannot be sent is not worth breaking anything over. Der
     // Wurf zaehlt wie 503 und wird wiederholt.
-    return 0
+    return { status: 0, daten: null }
   }
 }
 

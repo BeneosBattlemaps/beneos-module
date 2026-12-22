@@ -3894,7 +3894,7 @@ const SABOTAGEN = [
   // Kein Zufall auf die Wiederholung.
   { satz: "melder", ziel: ["503 mit Zufall 0,5: der zweite Versuch kommt 6,5 s nach dem ersten"], ersetze: [[REPORT, "    planeNeu(FENSTER_MS * 2 ** versuche + Math.random() * VERSATZ_MS)", "    planeNeu(FENSTER_MS * 2 ** versuche)"]] },
   // Ein Erfolg nimmt den Stapel nicht aus der Schlange: er geht wieder.
-  { satz: "melder", ziel: ["503 einmal: danach kein weiterer POST"], ersetze: [[REPORT, "    queue.splice(0, stapel.length)\n    versuche = 0\n    // Waehrend des await", "    versuche = 0\n    // Waehrend des await"]] },
+  { satz: "melder", ziel: ["503 einmal: danach kein weiterer POST"], ersetze: [[REPORT, "    queue.splice(0, stapel.length)\n    if (daten?.stored === false) {", "    if (daten?.stored === false) {"]] },
   // Keine Versuchsgrenze.
   { satz: "melder", ziel: ["immer 503: ein Erstversuch und drei Wiederholungen"], ersetze: [[REPORT, "const VERSUCHE_MAX = 3", "const VERSUCHE_MAX = Infinity"]] },
   // Still verwerfen.
@@ -3917,6 +3917,25 @@ const SABOTAGEN = [
   { satz: "melder", ziel: ["pagehide: der naechste POST traegt nur die neue Meldung"], ersetze: [[REPORT, "  queue.splice(ab, stapel.length)\n", ""]] },
   // Der Entlade-POST schickt auch, was gerade unterwegs ist.
   { satz: "melder", ziel: ["pagehide waehrend eines POST: nur die Meldung, die nicht unterwegs ist"], ersetze: [[REPORT, "  const ab = flushing ? unterwegs : 0", "  const ab = 0"]] },
+  // stre-T-1380: accepted, stored und der volle Topf.
+  { satz: "melder", ziel: ["20 von 50: er traegt die 30 uebrigen in der Reihenfolge", "zwei Melder: 80 Meldungen gespeichert", "zwei Melder: keine doppelt"], ersetze: [[REPORT, "  queue.splice(0, angenommen)\n", "  queue.splice(0, laenge)\n"]] },
+  { satz: "melder", ziel: ["20 von 50: kein zweiter POST innerhalb der Minute", "20 von 50: der zweite POST liegt in der naechsten Minute"], ersetze: [[REPORT, "  budgetGesendet = MINUTE_MAX\n", ""], [REPORT, "    budgetGesendet += stapel.length\n", ""], [REPORT, "planeNeu(Math.max(60000 - (Date.now() % 60000), fensterRest()) + Math.random() * MINUTE_VERSATZ_MS)", "planeNeu(fensterRest())"]] },
+  { satz: "melder", ziel: ["stored false: genau ein POST"], ersetze: [[REPORT, "  if (daten?.stored === false) return laenge\n", ""]] },
+  { satz: "melder", ziel: ["accepted negativ: der Stapel gilt als zugestellt", "accepted keine ganze Zahl: der Stapel gilt als zugestellt", "accepted als Text: der Stapel gilt als zugestellt"], ersetze: [[REPORT, "Number.isInteger(n) && n >= 0 ? n : laenge", "n !== undefined ? Number(n) : laenge"]] },
+  { satz: "melder", ziel: ["voll: fuenf Versuche, dann Ruhe", "voll: genau eine Warnung mit der Zahl"], ersetze: [[REPORT, "  if (vollInFolge >= VOLL_MAX) {", "  if (false) {"]] },
+  { satz: "melder", ziel: ["stored false: genau eine Warnung mit der Zahl"], ersetze: [[REPORT, "console.warn(`Beneos Stream | the gate has no report store", "console.debug(`Beneos Stream | the gate has no report store"]] },
+  { satz: "melder", ziel: ["20 von 50: keine Warnung"], ersetze: [[REPORT, "  queue.splice(0, angenommen)\n", "  console.warn(\"x\")\n  queue.splice(0, angenommen)\n"]] },
+  { satz: "melder", ziel: ["20 von 50: danach kein weiterer POST"], ersetze: [[REPORT, "    vollInFolge = 0\n    queue.splice(0, stapel.length)\n    if", "    vollInFolge = 0\n    queue.splice(0, stapel.length - 1)\n    if"]] },
+  { satz: "melder", ziel: ["zweimal accepted 0: drei POSTs in drei Minuten", "zweimal accepted 0: der dritte traegt alle drei", "voll: je Minute ein Versuch"], ersetze: [[REPORT, "const VOLL_MAX = 5", "const VOLL_MAX = 2"]] },
+  { satz: "melder", ziel: ["voll: die Warnung nennt weder Adresse noch Schluessel"], ersetze: [[REPORT, "stayed full`)", "stayed full ${streamBase()}`)"]] },
+  { satz: "melder", ziel: ["voll: eine spaetere Meldung geht wieder raus"], ersetze: [[REPORT, "    queue.splice(0, anzahl)\n", ""]] },
+  { satz: "melder", ziel: ["stored false: die Warnung nennt weder Adresse noch Schluessel"], ersetze: [[REPORT, "the gate has no report store, ", "the gate ${streamBase()} has no report store, "]] },
+  { satz: "melder", ziel: ["ohne accepted: der Stapel gilt als zugestellt", "Koerper unlesbar: der Stapel gilt als zugestellt", "Koerper null: der Stapel gilt als zugestellt"], ersetze: [[REPORT, "Number.isInteger(n) && n >= 0 ? n : laenge", "Number.isInteger(n) && n >= 0 ? n : 0"]] },
+  { satz: "melder", ziel: ["accepted groesser als der Stapel: der Stapel gilt als zugestellt"], ersetze: [[REPORT, "Number.isInteger(n) && n >= 0 ? n : laenge", "Number.isInteger(n) && n >= 0 ? (n > laenge ? 0 : n) : laenge"]] },
+  { satz: "melder", ziel: ["spaeter dazu: die Warnung nennt nur die 3", "spaeter dazu: die 47 kommen an"], ersetze: [[REPORT, "Math.min(vollAnzahl, laenge)", "laenge"]] },
+  { satz: "melder", ziel: ["nach 503: die letzten 10 kommen an"], ersetze: [[REPORT, "    vollInFolge = 0\n    queue.splice(0, stapel.length)\n    versuche = 0", "    queue.splice(0, stapel.length)\n    versuche = 0"]] },
+  { satz: "melder", ziel: ["voller Topf mit Zufall 0,5: der zweite POST 10 s nach Minutenbeginn"], ersetze: [[REPORT, "Math.random() * MINUTE_VERSATZ_MS", "Math.random() * VERSATZ_MS"]] },
+  { satz: "melder", ziel: ["jeder POST traegt eine Zeitgrenze"], ersetze: [[REPORT, "      signal: AbortSignal.timeout(ANTWORT_MS),\n", ""]] },
   // Keine Entdopplung.
   { satz: "melder", ziel: ["dieselbe Adresse mit demselben Grund zaehlt einmal, ein anderer Grund extra"], ersetze: [[REPORT, "  if (seen.has(id)) return", "  if (false) return"]] },
   // Ohne Verbindung plant der Takt nicht weiter: die Meldung strandet.
