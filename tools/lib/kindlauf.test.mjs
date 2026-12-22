@@ -62,14 +62,21 @@ const TEMPSAUBER = skript("tempsauber.mjs", TEMPKIND('console.log("  ok   eins")
 // ihm (Job-Objekt von libuv), das Programm lebt als Waise weiter und haelt das
 // Kind-Temp als Arbeitsverzeichnis. Ein Node-Enkel taugt dafuer nicht: er
 // stirbt ueber das Job-Objekt mit, die Probe waere auch ohne Baumkill gruen.
-const HALTER_ZEICHEN = "-w 1327"
+// Das Zeichen traegt die PID dieses Laufs (stre-T-1147): unter PARALLEL 4 laufen
+// mehrere Kopien des Satzes zugleich, und ein festes Zeichen liess jeden Lauf die
+// Halter der anderen als eigene zaehlen und beenden. Gezeigt mit fremden
+// `ping -w 1327` neben einem Lauf: "der Halter lebt nach der Frist nicht mehr" rot.
+// Die PID allein als Frist von ping: 1327 davor sprengte bei siebenstelliger PID
+// den Wertebereich von -w (DWORD), und ohne Halter waere die Probe stumpf.
+const HALTER_ZEICHEN = `-n 40 -w ${process.pid}`
 const ENKEL = skript("enkel.mjs", 'import { spawn } from "node:child_process"\nimport { writeFileSync } from "node:fs"\nimport { tmpdir } from "node:os"\n' +
-  `const e = spawn("cmd.exe", ["/c", "ping -n 40 ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
+  `const e = spawn("cmd.exe", ["/c", "ping ${HALTER_ZEICHEN} 127.0.0.1"], { cwd: tmpdir(), stdio: "ignore",\n` +
   '  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))) })\n' +
   'writeFileSync(process.argv[2], JSON.stringify({ shell: e.pid, tmp: tmpdir() }))\nsetInterval(() => {}, 1000)\n')
-// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile.
+// PIDs lebender Halter dieser Probe, erkannt an ihrer Kommandozeile. Das
+// Leerzeichen nach dem Zeichen trennt `-w 1234` von `-w 12345`.
 const halter = () => String(spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
-  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN}*' } | ForEach-Object { $_.ProcessId }`],
+  `Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { $_.CommandLine -like '*${HALTER_ZEICHEN} *' } | ForEach-Object { $_.ProcessId }`],
   { cwd: tmpdir(), env: baustein?.ohneGit?.() ?? process.env, encoding: "utf8", windowsHide: true }).stdout).split(/\s+/).filter(Boolean).map(Number)
 
 const fahre = (datei, zeitgrenze) => baustein
@@ -435,6 +442,77 @@ try {
   p.gleich("Laeufer: --grundgrenze 300000 mit --zeitgrenze 1 toetet die Sabotagen an 1 ms",
     /NICHT PRUEFBAR S\d+ heilung: Zeitgrenze 1 ms/.test(g4.out), true)
 
+  // stre-T-1144: --nur-nr waehlt Sabotagen nach ihrer Laufnummer S###. Die
+  // Nummern liest die Probe aus der Bank, damit eine neue Sabotage weiter oben
+  // sie nicht verschiebt.
+  const { SABOTAGEN } = await import(pathToFileURL(join(WURZEL, "tools", "stream-sabotagen.mjs")).href)
+  const nrVon = (satz) => SABOTAGEN.findIndex((s) => s.satz === satz) + 1
+  const heilNr = nrVon("heilung")
+  const zurufNr = nrVon("doppelwache")
+  const kopf = (nr, satz) => `S${String(nr).padStart(3, "0")} ${satz}`
+  const n3 = await laeufer("--nur-nr", "abc")
+  p.gleich("P3 Laeufer: --nur-nr abc endet mit 64 und Meldung", n3.rc === 64 && n3.out.includes("--nur-nr"), true)
+  // "Parallel n" schreibt jeder Lauf, sobald seine Kopien stehen.
+  p.gleich("P3 Laeufer: --nur-nr abc faehrt keinen Satz", n3.out.includes("ohne Sabotage") || /^Parallel \d/m.test(n3.out), false)
+  const n4 = await laeufer("--nur-nr", String(zurufNr))
+  p.gleich("P4 Laeufer: eine Nummer eines Zuruf-Satzes ohne --satz endet mit 64 und nennt den Satz",
+    n4.rc === 64 && n4.out.includes("doppelwache") && n4.out.includes("--satz"), true)
+  const n4b = await laeufer("--satz", "leinwand", "--nur-nr", String(heilNr))
+  p.gleich("P4 Laeufer: eine Nummer ausserhalb von --satz endet mit 64", n4b.rc, 64)
+  const n5 = await laeufer("--nur-nr", `S${String(heilNr).padStart(4, "0")}`, "--zeitgrenze", "1", "--parallel", "1")
+  const nichtPruefbarS = [...n5.out.matchAll(/NICHT PRUEFBAR (S\d+ \S+): Zeitgrenze 1 ms/g)].map((m) => m[1])
+  p.gleich("P5 Laeufer: genau die gewaehlte Sabotage laeuft, unter ihrer vollen Laufnummer",
+    JSON.stringify(nichtPruefbarS), JSON.stringify([kopf(heilNr, "heilung")]))
+  p.gleich("P5 Laeufer: GEWAEHLT-Zeile mit Kopf und erstem Ziel",
+    n5.out.includes(`GEWAEHLT ${kopf(heilNr, "heilung")}: ${SABOTAGEN[heilNr - 1].ziel[0]}`), true)
+  p.gleich("P5 Laeufer: TEILLAUF-Zeile statt Deckungspruefung, kein UNBEWACHT",
+    /TEILLAUF: 1 von \d+ Sabotagen gewaehlt, Deckung nicht geprueft/.test(n5.out) && !n5.out.includes("UNBEWACHT"), true)
+  p.gleich("P5 Laeufer: nur der Satz der gewaehlten Sabotage laeuft im Grundlauf",
+    /^heilung: /m.test(n5.out) && !/^(leinwand|maske|geteilt): /m.test(n5.out), true)
+  p.gleich("P5 Laeufer: Austritt wie bisher, Toetung ist 2", n5.rc, 2)
+  // Die Schlusszeile ist die Teillauf-Marke, die jeder gekuerzte Beleg traegt;
+  // bricht der Grundlauf ab, ist sie die einzige.
+  const schluss = /Befunde \d+, nicht pruefbar \d+, TEILLAUF 1 von \d+\s*$/
+  p.gleich("P5 Laeufer: die Schlusszeile traegt TEILLAUF 1 von N", schluss.test(n5.out), true)
+  const n5g = await laeufer("--nur-nr", String(heilNr), "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("P5 Laeufer: auch nach abgebrochenem Grundlauf traegt die Schlusszeile TEILLAUF",
+    n5g.rc === 2 && n5g.out.includes("ohne Sabotage nicht gruen") && schluss.test(n5g.out), true)
+  p.gleich("P6 Gegenwert: ohne --nur-nr keine GEWAEHLT- und keine TEILLAUF-Zeile",
+    l1.out.includes("GEWAEHLT") || l1.out.includes("TEILLAUF"), false)
+
+  // stre-T-1145: --nur-kennung waehlt nach dem Feld kennung. Die GEWAEHLT-Zeile
+  // steht vor dem Grundlauf, darum misst --grundgrenze 1 die Wahl, ohne den
+  // Grundlauf von lesemenge (rund 90 s) abzuwarten.
+  const kennNr = SABOTAGEN.findIndex((s) => s.kennung === "L6") + 1
+  const gewaehlt = (out) => [...out.matchAll(/^GEWAEHLT (S\d+ \S+)(?: (L\d+))?: /gm)].map((m) => `${m[1]}${m[2] ? ` ${m[2]}` : ""}`)
+  // --zeitgrenze 1 dazu: faellt der Grundlauf auf die Sabotagegrenze zurueck
+  // (Sabotage "two base runs take grundGrenze"), stirbt er trotzdem an 1 ms,
+  // statt den ganzen Satz lesemenge zu fahren und an die Satzgrenze zu laufen.
+  const k4 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L6", "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
+  p.gleich("K4 Laeufer: --nur-kennung L6 waehlt genau die Sabotage mit diesem Feld, GEWAEHLT nennt Kopf und Kennung",
+    JSON.stringify(gewaehlt(k4.out)), JSON.stringify([`${kopf(kennNr, "lesemenge")} L6`]))
+  p.gleich("K4 Laeufer: --nur-kennung L6 ist ein Teillauf von genau einer Sabotage", schluss.test(k4.out), true)
+  // --grundgrenze 1, damit ein Laeufer, der den Schalter still uebergeht, nicht
+  // den ganzen Satz faehrt.
+  const k5 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L999", "--grundgrenze", "1", "--parallel", "1")
+  p.gleich("K5 Laeufer: --nur-kennung L999 endet mit 64 und nennt die Kennung",
+    k5.rc === 64 && k5.out.includes("L999") && !/^Parallel \d/m.test(k5.out), true)
+  const k6 = await laeufer("--satz", "lesemenge", "--nur-nr", String(kennNr), "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
+  p.gleich("K6 Gegenwert: --nur-nr mit der Laufnummer von L6 waehlt dieselbe Sabotage, die Laufnummern bleiben",
+    JSON.stringify(gewaehlt(k6.out)), JSON.stringify(gewaehlt(k4.out)))
+  const k7 = await laeufer("--satz", "lesemenge", "--nur-kennung", "L106-L109", "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
+  p.gleich("K7 Laeufer: ein Bereich ueber gestrichene Nummern nennt sie in FEHLT-Zeilen",
+    /^FEHLT L107: nicht in der Tabelle$/m.test(k7.out) && /^FEHLT L108: nicht in der Tabelle$/m.test(k7.out), true)
+  p.gleich("K7 Laeufer: der Bereich waehlt die vorhandenen L106 und L109, Austritt wie ohne Luecke",
+    gewaehlt(k7.out).map((g) => g.split(" ").pop()).join(",") === "L106,L109" && k7.rc === k4.rc, true)
+  const k8 = await laeufer("--alle-saetze", "--nur-kennung", "L6", "--zeitgrenze", "1")
+  p.gleich("K8 Laeufer: --nur-kennung mit --alle-saetze endet mit 64 und Meldung, kein Satz laeuft",
+    k8.rc === 64 && k8.out.includes("--nur-kennung does not apply to --alle-saetze") && !/^Parallel \d/m.test(k8.out), true)
+  const nrL7 = SABOTAGEN.findIndex((s) => s.kennung === "L7") + 1
+  const k9 = await laeufer("--satz", "lesemenge", "--nur-nr", String(nrL7), "--nur-kennung", "L6", "--grundgrenze", "1", "--zeitgrenze", "1", "--parallel", "1")
+  p.gleich("K9 Laeufer: --nur-nr und --nur-kennung zusammen waehlen die Vereinigung",
+    gewaehlt(k9.out).map((g) => g.split(" ").pop()).join(","), "L6,L7")
+
   // stre-T-015: die Benches melden mit anderen Praefixen und brauchen
   // Argumente. Die Vorgabe bleibt der Stand davor.
   p.abschnitt("eigene Praefixe, Argumente und Ausgabe")
@@ -480,6 +558,7 @@ try {
   p.gleich("base run: doppelwache keeps 1500000", grund("doppelwache"), 1500000)
   p.gleich("base run: vorpush keeps 600000", grund("vorpush"), 600000)
   p.gleich("base run: lesemenge gets 600000 (MO-101)", grund("lesemenge"), 600000)
+  p.gleich("base run: kindlauf gets 600000 (stre-T-1147)", grund("kindlauf"), 600000)
   p.gleich("base run: a prototype name is no set and gets 120000", grund("constructor"), 120000)
   p.gleich("sabotage run without --zeitgrenze: heilung keeps 120000", lauf("heilung", null), 120000)
   p.gleich("sabotage run: an explicit --zeitgrenze 1 wins for heilung", lauf("heilung", "1"), 1)
@@ -523,8 +602,9 @@ try {
   p.gleich("runner: five messages explain a run", meldungen, 5)
   p.gleich("runner: two base run messages name grundGrenze", grundMeldungen, 2)
   p.gleich("runner: three sabotage run messages name laufGrenze", laufMeldungen, 3)
-  p.gleich("runner: no local limit table and no grenzeFuer left",
-    /const GRENZE_SATZ\b|grenzeFuer/.test(quelle), false)
+  // Ob eine lokale Grenzentabelle zurueckkehrt, prueft seit MO-203 R1 in
+  // tools/lib/quelltext.test.mjs, und zwar nur im Code: die Probe hier las den
+  // ganzen Text und schlug bei jedem Kommentar und jedem Sabotage-Anker an.
 
   // MO-196: Parallelitaet und Heapgrenze als Schalter. Die Grenze haengt am
   // NODE_OPTIONS des Kindes an, nie ueberschrieben: so erben sie die Enkel, und
@@ -590,6 +670,11 @@ try {
   p.gleich("P7a ohne heapMb: kindUmgebung reicht NODE_OPTIONS genau durch", u7a.NODE_OPTIONS === HAKEN_FORM, true)
   const u7b = umg({ PATH: "x" }, null, null)
   p.gleich("P7b ohne heapMb und ohne NODE_OPTIONS: kindUmgebung setzt die Variable nicht", u7b.fehlt !== true && !("NODE_OPTIONS" in u7b), true)
+  // MO-173 an der Quelle: dieser Test setzt BENEOS_KINDLAUF_SPUR selbst, ein Kind
+  // erbt sie also auch ohne kindUmgebung. Erst eine Basis ohne sie zeigt, ob
+  // kindUmgebung den Spurpfad des Laeufers mitgibt.
+  p.gleich("Spur: kindUmgebung gibt den Spurpfad des Laeufers mit, auch wenn die Basis ihn nicht traegt (MO-173)",
+    u7b.BENEOS_KINDLAUF_SPUR, SPUR_GESAMT)
   p.gleich("P7c heapMb 128 ohne NODE_OPTIONS: kindUmgebung setzt genau die Grenze",
     umg({ PATH: "x" }, null, 128).NODE_OPTIONS, "--max-old-space-size=128")
   const u7d = umg({ Node_Options: "--trace-warnings", PATH: "x" }, null, 128)
@@ -646,6 +731,205 @@ try {
   const s13 = await laeufer("--alle-saetze", "--heapgrenze", "1536", "--zeitgrenze", "1")
   p.gleich("P13 --alle-saetze --heapgrenze 1536: Kopfzeile nacheinander, rc 2",
     s13.rc === 2 && s13.out.includes("Parallel 1 (nacheinander), Heapgrenze 1536 MB"), true)
+
+  // ------------------------------------------------- Speicherwache (MO-198)
+  // Die Wache ist klebend: nach der ersten Speichertoetung startet in diesem
+  // Prozess kein Aufruf mit speicherMb mehr. Darum laufen die Proben in einem
+  // eigenen Kindprozess, damit dieser Zustand keine andere Probe trifft.
+  // 9999999 MB liegt ueber jedem Gesamtspeicher: die Maschine gilt als knapp,
+  // ohne dass Speicher belegt wird. 1 MB ist der Gegenwert.
+  p.abschnitt("Speicherwache (MO-198)")
+  const schwelle = baustein?.speicherSchwelle ?? (() => { throw new Error("fehlt") })
+  p.gleich("W1 speicherSchwelle: null, 1, 9999999 geben 3072, 1, 9999999",
+    [null, "1", "9999999"].map((r) => String(wert(schwelle, r))).join(","), "3072,1,9999999")
+  p.gleich("W2 speicherSchwelle: leer, 0, 1e3, 0x10, 10000000, 1.5 werfen mit BENEOS_SPEICHER_MIN_MB needs",
+    ["", "0", "1e3", "0x10", "10000000", "1.5"].map((r) => meldung(schwelle, r).startsWith("BENEOS_SPEICHER_MIN_MB needs")).join(","),
+    "true,true,true,true,true,true")
+  const WACHE_PROBE = skript("wache-probe.mjs", [
+    'import { existsSync } from "node:fs"',
+    'import { join } from "node:path"',
+    "const [url, dir] = process.argv.slice(2)",
+    "const kl = await import(url)",
+    "const aus = { vorher: kl.wacheStand() }",
+    'const g = await kl.fahreKind(dir, "sauber.mjs", { speicherMb: 1 })',
+    "aus.gegen = { rc: g.rc, getoetet: g.getoetet, grund: g.grund, stand: kl.wacheStand() }",
+    // Takt-Weg: beim Start genug Speicher (Messnaht), erst wenn der Enkel
+    // seinen Halter gestartet hat, faellt die Messung auf 0.
+    "kl.wacheMessungFuerTest(() => Number.MAX_SAFE_INTEGER)",
+    'const rp = kl.fahreKind(dir, "enkel.mjs", { zeitgrenze: 120000, speicherMb: 9999999, args: [join(dir, "wache-enkel.json")] })',
+    'for (let i = 0; i < 400 && !existsSync(join(dir, "wache-enkel.json")); i++) await new Promise((f) => setTimeout(f, 50))',
+    "aus.vorMangel = kl.wacheStand()",
+    "kl.wacheMessungFuerTest(() => 0)",
+    // W7 ohne Uhr: nach der ersten Toetung, solange das Kind noch unter Wache
+    // steht, zwei Takte von Hand. Eine zweite Toetung zaehlt hoch.
+    "for (let i = 0; i < 800 && kl.wacheStand().toetungen === 0; i++) await new Promise((f) => setTimeout(f, 50))",
+    "const vorTakt = kl.wacheStand()",
+    "kl.wacheTaktJetzt(); kl.wacheTaktJetzt()",
+    "aus.takte = { bewacht: vorTakt.bewacht, vorher: vorTakt.toetungen, nachher: kl.wacheStand().toetungen }",
+    "const r = await rp",
+    "kl.wacheMessungFuerTest(null)",
+    "aus.tot = { getoetet: r.getoetet, grund: r.grund, ms: r.ms, art: kl.einordnen(r), erklaere: kl.erklaere(r, 120000), stand: kl.wacheStand() }",
+    'const s = await kl.fahreKind(dir, "enkel.mjs", { zeitgrenze: 120000, speicherMb: 1, args: [join(dir, "wache-zwei.json")] })',
+    'aus.sofort = { gestartet: existsSync(join(dir, "wache-zwei.json")), rc: s.rc, getoetet: s.getoetet, grund: s.grund, ms: s.ms, signal: s.signal, tempRest: s.tempRest,',
+    "  form: s.rot instanceof Set && s.gruen instanceof Set && s.doppelt instanceof Set && Array.isArray(s.stderr) && Array.isArray(s.ausgabe), art: kl.einordnen(s) }",
+    "aus.sofortMarke = { feld: s.gestartet, erklaere: kl.erklaere(s, 120000), echterLauf: r.gestartet }",
+    'const o = await kl.fahreKind(dir, "sauber.mjs", {})',
+    "aus.ohne = { rc: o.rc, getoetet: o.getoetet, grund: o.grund }",
+    "aus.ende = kl.wacheStand()",
+    "console.log(JSON.stringify(aus))",
+  ].join("\n") + "\n")
+  const wacheVorher = process.platform === "win32" ? halter() : []
+  const wp = baustein
+    ? spawnSync(process.execPath, ["--no-warnings", join(ordner, WACHE_PROBE), new URL("./kindlauf.mjs", import.meta.url).href, ordner],
+      { cwd: ordner, encoding: "utf8", timeout: 180000, env: { ...process.env, BENEOS_SPEICHER_MIN_MB: "1e3" } })
+    : null
+  let w = null
+  try { w = JSON.parse(String(wp?.stdout ?? "").trim().split("\n").pop()) } catch { w = { fehler: String(wp?.stderr ?? "").slice(0, 400) } }
+  p.gleich("W3 Import und Laeufe bei BENEOS_SPEICHER_MIN_MB=1e3: kindlauf liest die Umgebung nicht", wp?.status === 0 && !w?.fehler, true)
+  p.gleich("W3 vor dem ersten Lauf: keine Wache, kein Takt", JSON.stringify(w?.vorher), JSON.stringify({ bewacht: 0, takt: false, toetungen: 0, aus: false }))
+  p.gleich("W4 Gegenwert speicherMb 1: sauber, nicht getoetet, kein Grund", [w?.gegen?.rc, w?.gegen?.getoetet, w?.gegen?.grund].join(","), "0,false,")
+  p.gleich("W4 Gegenwert: danach kein Kind unter Wache, Takt aus", w?.gegen?.stand?.bewacht === 0 && w?.gegen?.stand?.takt === false, true)
+  p.gleich("W5 vor dem Mangel: Enkel gestartet und unter Wache, Takt laeuft, keine Toetung",
+    JSON.stringify(w?.vorMangel), JSON.stringify({ bewacht: 1, takt: true, toetungen: 0, aus: false }))
+  p.gleich("W5 speicherMb 9999999: getoetet mit grund SPEICHER, Art zeitgrenze",
+    [w?.tot?.getoetet, w?.tot?.grund, w?.tot?.art].join(","), "true,SPEICHER,zeitgrenze")
+  p.gleich("W5 speicherMb 9999999: beendet nach unter 40 s (Takt 2 s plus Baumerfassung)", typeof w?.tot?.ms === "number" && w.tot.ms < 40000, true)
+  p.gleich("W6 erklaere nennt den gemessenen Speicher und die Schwelle",
+    /^getoetet \(Speicher: [\d.]+ GB frei unter [\d.]+ GB\) nach /.test(String(w?.tot?.erklaere)), true)
+  p.gleich("W7 kein Doppeltoeten: zwei Takte nach der Toetung, Kind noch unter Wache, bleibt eine Toetung",
+    JSON.stringify(w?.takte), JSON.stringify({ bewacht: 1, vorher: 1, nachher: 1 }))
+  p.gleich("W7 nach dem Ende: genau eine Toetung", w?.tot?.stand?.toetungen, 1)
+  p.gleich("W8 der Takt endet, wenn kein Kind mehr unter Wache steht", w?.tot?.stand?.takt === false && w?.tot?.stand?.bewacht === 0, true)
+  p.gleich("W9 klebend: der naechste Aufruf mit speicherMb startet nicht, auch mit Schwelle 1", w?.sofort?.gestartet, false)
+  p.gleich("W9 klebend: volles Sofortergebnis", JSON.stringify(w?.sofort),
+    JSON.stringify({ gestartet: false, rc: 1, getoetet: true, grund: "SPEICHER", ms: 0, signal: null, tempRest: null, form: true, art: "zeitgrenze" }))
+  // K9 Befund 1: ein nicht gestarteter Aufruf darf nicht als gemessener,
+  // getoeteter Lauf "nach 0.0 s" erscheinen.
+  p.gleich("W14 Sofortergebnis traegt gestartet false, erklaere sagt nicht gestartet, ein echter Lauf traegt kein Feld",
+    [w?.sofortMarke?.feld, /^nicht gestartet \(Speicher: [\d.]+ GB frei unter [\d.]+ GB\)$/.test(String(w?.sofortMarke?.erklaere)), w?.sofortMarke?.echterLauf].join(","),
+    "false,true,")
+  p.gleich("W10 ohne speicherMb nicht klebend: der Lauf startet und ist sauber", [w?.ohne?.rc, w?.ohne?.getoetet, w?.ohne?.grund].join(","), "0,false,")
+  p.gleich("W10 am Ende: eine Toetung, Takt aus", w?.ende?.toetungen === 1 && w?.ende?.takt === false && w?.ende?.aus === true, true)
+  if (process.platform === "win32") {
+    const uebrigW = halter().filter((h) => !wacheVorher.includes(h))
+    p.gleich("W11 der native Halter des Enkels lebt nach der Speichertoetung nicht mehr", uebrigW.length, 0)
+  }
+  // Der Laeufer prueft den Wert beim Start, vor jeder Kopie (plan-v2 K4d).
+  const mitSpeicher = (roh, ...args) => mitLaeufer("tools/stream-sabotagen.mjs", roh, ...args)
+  const mitLaeufer = (laeufer, roh, ...args) => {
+    const temp = mkdtempSync(join(ordner, "temp-"))
+    return new Promise((fertig) => execFile(process.execPath, ["--no-warnings", laeufer, ...args],
+      { cwd: WURZEL, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, BENEOS_SPEICHER_MIN_MB: roh } },
+      (e, out) => fertig({ rc: e ? e.code : 0, out: String(out), kopien: readdirSync(temp).filter((n) => n.startsWith("stream-sabotage-")).length })))
+  }
+  const w12 = await mitSpeicher("1e3", "--satz", "heilung", "--zeitgrenze", "1")
+  p.gleich("W12 BENEOS_SPEICHER_MIN_MB=1e3: rc 64 mit Meldung, keine Sabotage gelaufen, keine Kopie angelegt",
+    w12.rc === 64 && w12.out.includes("BENEOS_SPEICHER_MIN_MB needs") && !w12.out.includes("NICHT PRUEFBAR S") && w12.kopien === 0, true)
+  // Liegt der Speicher schon beim Aufruf unter der Schwelle, startet der Lauf
+  // nicht, in einem frischen Prozess ohne Sperre und mit echter Messung. Ohne
+  // diese Pruefung entgingen Laeufe unter einem Takt der Wache (K4a, Nachtrag).
+  const KURZ_PROBE = skript("wache-kurz.mjs", [
+    'import { existsSync } from "node:fs"',
+    'import { join } from "node:path"',
+    "const [url, dir] = process.argv.slice(2)",
+    "const kl = await import(url)",
+    'const r = await kl.fahreKind(dir, "enkel.mjs", { zeitgrenze: 120000, speicherMb: 9999999, args: [join(dir, "wache-kurz.json")] })',
+    'console.log(JSON.stringify({ gestartet: existsSync(join(dir, "wache-kurz.json")), getoetet: r.getoetet, grund: r.grund, ms: r.ms, aus: kl.wacheStand().aus }))',
+  ].join("\n") + "\n")
+  const wk = baustein
+    ? spawnSync(process.execPath, ["--no-warnings", join(ordner, KURZ_PROBE), new URL("./kindlauf.mjs", import.meta.url).href, ordner],
+      { cwd: ordner, encoding: "utf8", timeout: 60000 })
+    : null
+  p.gleich("W13 Speicher schon beim Aufruf unter der Schwelle: der Lauf startet nicht, Sperre steht",
+    String(wk?.stdout ?? "").trim().split("\n").pop(), JSON.stringify({ gestartet: false, getoetet: true, grund: "SPEICHER", ms: 0, aus: true }))
+
+  // K9 Befunde 5 und 6: je ein frischer Prozess, denn Sperre und Zaehler
+  // gelten je Prozess. "offen": die Wurzel endet nach 1 s, ein Ping-Enkel haelt
+  // ihr stdout noch rund 3 s offen, close steht so lange aus. "uhr": die Uhr toetet
+  // zuerst, danach ein Takt im Mangel. "takt": der Takt toetet 300 ms vor der
+  // Zeitgrenze, die Uhr feuert, waehrend die Baumtoetung (rund 1,2 s) laeuft.
+  skript("offen.mjs", 'import { spawn } from "node:child_process"\nimport { writeFileSync } from "node:fs"\n' +
+    'spawn("cmd.exe", ["/c", "ping -n 5 -w 1328 127.0.0.1"], { stdio: "inherit" })\n' +
+    // Erst wenn cmd den Ping gestartet hat, ueberlebt er die Wurzel (Lauf 5:
+    // ohne Wartezeit kam close sofort, das Fenster war zu).
+    'setTimeout(() => { writeFileSync(process.argv[2], "{}"); process.exit(0) }, 1000)\n')
+  const FENSTER = skript("wache-fenster.mjs", [
+    'import { existsSync } from "node:fs"',
+    'import { join } from "node:path"',
+    "const [url, dir, art] = process.argv.slice(2)",
+    "const kl = await import(url)",
+    "const warte = (ms) => new Promise((f) => setTimeout(f, ms))",
+    "const bis = async (fn, n, ms) => { for (let i = 0; i < n && !fn(); i++) await warte(ms) }",
+    'const marke = join(dir, "fenster-" + art + ".json")',
+    "kl.wacheMessungFuerTest(() => Number.MAX_SAFE_INTEGER)",
+    "const aus = {}",
+    'if (art === "offen") {',
+    "  const kinder = new Set()",
+    '  const rp = kl.fahreKind(dir, "offen.mjs", { zeitgrenze: 120000, speicherMb: 9999999, kinder, args: [marke] })',
+    "  const kind = [...kinder][0]",
+    "  await bis(() => kind.exitCode !== null, 400, 25)",
+    "  kl.wacheMessungFuerTest(() => 0)",
+    "  kl.wacheTaktJetzt()",
+    "  aus.fenster = { exit: kind.exitCode, stand: kl.wacheStand() }",
+    "  const r = await rp",
+    "  aus.r = { rc: r.rc, getoetet: r.getoetet, grund: r.grund, lang: r.ms >= 3000 }",
+    '} else if (art === "uhr") {',
+    '  const rp = kl.fahreKind(dir, "enkel.mjs", { zeitgrenze: 3000, speicherMb: 9999999, args: [marke] })',
+    "  await bis(() => kl.uhrStand().toetungen === 1, 1000, 10)",
+    "  const vor = kl.wacheStand()",
+    "  kl.wacheMessungFuerTest(() => 0)",
+    "  kl.wacheTaktJetzt()",
+    "  aus.uhr = { bewacht: vor.bewacht, uhr: kl.uhrStand(), wache: kl.wacheStand().toetungen }",
+    "  const r = await rp",
+    '  aus.r = { getoetet: r.getoetet, speicher: r.grund === "SPEICHER" }',
+    "} else {",
+    "  const t0 = Date.now()",
+    '  const rp = kl.fahreKind(dir, "enkel.mjs", { zeitgrenze: 5000, speicherMb: 9999999, args: [marke] })',
+    "  await bis(() => existsSync(marke), 450, 10)",
+    "  const rechtzeitig = Date.now() - t0 < 4500",
+    "  await warte(Math.max(0, t0 + 4700 - Date.now()))",
+    "  kl.wacheMessungFuerTest(() => 0)",
+    "  kl.wacheTaktJetzt()",
+    "  const r = await rp",
+    "  aus.takt = { rechtzeitig, wache: kl.wacheStand().toetungen, uhr: kl.uhrStand() }",
+    "  aus.r = { getoetet: r.getoetet, grund: r.grund }",
+    "}",
+    "kl.wacheMessungFuerTest(null)",
+    "console.log(JSON.stringify(aus))",
+  ].join("\n") + "\n")
+  const fenster = (art) => {
+    const f = baustein
+      ? spawnSync(process.execPath, ["--no-warnings", join(ordner, FENSTER), new URL("./kindlauf.mjs", import.meta.url).href, ordner, art],
+        { cwd: ordner, encoding: "utf8", timeout: 60000 })
+      : null
+    try { return JSON.parse(String(f?.stdout ?? "").trim().split("\n").pop()) } catch { return { fehler: String(f?.stderr ?? "").slice(0, 400) } }
+  }
+  if (process.platform === "win32") {
+    const fo = fenster("offen")
+    p.gleich("W17 Wurzel beendet, close steht aus (Enkel haelt stdout): der Takt im Mangel setzt die Sperre, toetet nicht",
+      JSON.stringify(fo?.fenster), JSON.stringify({ exit: 0, stand: { bewacht: 1, takt: true, toetungen: 0, aus: true } }))
+    p.gleich("W17 das Ergebnis der Wurzel gilt: rc 0, nicht getoetet, kein Grund, close kam erst nach dem Enkel",
+      JSON.stringify(fo?.r), JSON.stringify({ rc: 0, getoetet: false, grund: null, lang: true }))
+  }
+  const fu = fenster("uhr")
+  p.gleich("W7c Uhr zuerst: ein Takt im Mangel danach toetet nicht noch einmal",
+    JSON.stringify(fu?.uhr), JSON.stringify({ bewacht: 1, uhr: { feuer: 1, toetungen: 1 }, wache: 0 }))
+  p.gleich("W7c Uhr zuerst: getoetet an der Zeitgrenze, nicht wegen Speicher", JSON.stringify(fu?.r), JSON.stringify({ getoetet: true, speicher: false }))
+  const ft = fenster("takt")
+  p.gleich("W7b Takt zuerst: die Uhr feuert waehrend der Baumtoetung und toetet nicht noch einmal",
+    JSON.stringify(ft?.takt), JSON.stringify({ rechtzeitig: true, wache: 1, uhr: { feuer: 1, toetungen: 0 } }))
+  p.gleich("W7b Takt zuerst: getoetet wegen Speicher", JSON.stringify(ft?.r), JSON.stringify({ getoetet: true, grund: "SPEICHER" }))
+
+  // K9 Befund 7: beide Laeufer mit gueltiger Schwelle, die sicher knapp ist.
+  const w15 = await mitSpeicher("9999999", "--satz", "heilung")
+  p.gleich("W15 stream-sabotagen bei 9999999: rc 2, Kopfzeile nennt die Grenze, Grundlauf nicht gestartet wegen Speicher",
+    w15.rc === 2 && w15.out.includes("Speichergrenze 9999999 MB") && w15.out.includes("nicht gestartet (Speicher:"), true)
+  const w16 = await mitLaeufer("tools/bench-sabotagen.mjs", "9999999", "--bench", "doppelnamen")
+  p.gleich("W16 bench-sabotagen bei 9999999: rc 2, Kopfzeile nennt die Grenze, Grundlauf nicht gestartet wegen Speicher",
+    w16.rc === 2 && w16.out.includes("Speichergrenze 9999999 MB") && w16.out.includes("NICHT PRUEFBAR doppelnamen: Grundlauf getoetet: nicht gestartet (Speicher:"), true)
+  const w16b = await mitLaeufer("tools/bench-sabotagen.mjs", "1e3", "--bench", "doppelnamen")
+  p.gleich("W16 bench-sabotagen bei 1e3: rc 64 mit Meldung, kein Benchlauf",
+    w16b.rc === 64 && w16b.out.includes("BENEOS_SPEICHER_MIN_MB needs") && !w16b.out.includes("Speichergrenze"), true)
 } finally {
   if (SPUR_VORHER === undefined) delete process.env.BENEOS_KINDLAUF_SPUR; else process.env.BENEOS_KINDLAUF_SPUR = SPUR_VORHER
   rmSync(ordner, { recursive: true, force: true })

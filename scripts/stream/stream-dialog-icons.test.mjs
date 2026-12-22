@@ -97,7 +97,8 @@ struktur("die Suche findet Intro und Offline-Rueckfrage",
 /* ---------- Verhalten ---------- */
 
 installiereFoundry({ einstellungen: { "beneos-stream-intro-seen": false, "beneos-stream-mode": true } })
-globalThis.game.user = { isGM: true }
+// `can` seit MO-209: die Offline-Rueckfrage kommt nur mit SETTINGS_MODIFY.
+globalThis.game.user = { isGM: true, can: () => true }
 foundry.utils.escapeHTML ??= (s) => String(s)
 
 // Was eingehaengt wird und was der Dialog bekommt, in Reihenfolge. Die Seite

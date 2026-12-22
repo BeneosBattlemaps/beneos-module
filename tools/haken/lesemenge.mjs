@@ -546,7 +546,7 @@ export const AUSLOESER = {
     // Ohne Lesemenge (unbestimmt): dieselben Pfade wie der alte Ausloeser in
     // wachen/stre.sh, als Inhalt. tools/haken/** deckt auch lesemenge.json,
     // aus der vorhaken.test Proben baut.
-    hinweis: ["tools/haken/**", "tools/doppelnamen-bench/**", "tools/v15-globale-bench/**", "tools/lib/foundry-attrappe.mjs", "tools/foundry-orte.mjs", ...SABOTAGE_BIBLIOTHEK],
+    hinweis: ["tools/haken/**", "tools/doppelnamen-bench/**", "tools/v15-globale-bench/**", "tools/lib/foundry-attrappe.mjs", "tools/lib/quelltext.mjs", "tools/foundry-orte.mjs", ...SABOTAGE_BIBLIOTHEK],
     // Laufzeit gemessen 17./18.12.2026 unter Last: 489 bis 801 s (stre-T-1126).
     grund: "faehrt den ganzen Haken in Wegwerfkopien, unter Last bis rund 800 s je Lauf",
   },

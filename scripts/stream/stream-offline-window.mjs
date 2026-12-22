@@ -13,7 +13,7 @@
  * nach so etwas sucht.
  */
 
-import { downloadMode, MODULE_ID } from "./stream-settings.mjs"
+import { downloadMode, MODULE_ID, offlineSchreibrecht } from "./stream-settings.mjs"
 import { alleKarten, vorratsstand, verfallsstand, kontingentMessen, VERFALL_TAGE,
          karteLoesen, pruefeVorrat, vorratHeilen, ziehKarteNach,
          heilbarkeit, meldeHeilung, meldeSperre } from "./stream-offline.mjs"
@@ -23,6 +23,19 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications?.api 
 
 function gb(n) { return (Number(n || 0) / 1073741824).toFixed(2) }
 function mb(n) { return Math.round(Number(n || 0) / 1048576) }
+
+/**
+ * Darf dieser Nutzer den Vorrat aendern? Ohne das Recht SETTINGS_MODIFY sagt
+ * es eine Meldung und gibt falsch (MO-209). Die Knoepfe fehlen dann schon im
+ * Fenster; die Wache steht trotzdem hier, weil ein offenes Fenster seine
+ * Knoepfe vom letzten Zeichnen behaelt.
+ */
+function schreibrechtOderMelden() {
+  if (offlineSchreibrecht()) return true
+  ui.notifications?.warn(game.i18n.localize("BENEOS.Stream.Offline.NoSettingsRight")
+    || "Only a Gamemaster who can modify configuration settings can change offline maps.")
+  return false
+}
 
 /**
  * Das Aussehen bringt das Fenster selbst mit, wie es der Verbindungspunkt
@@ -179,6 +192,8 @@ export class BeneosOfflineWindow extends HandlebarsApplicationMixin(ApplicationV
 
     return {
       dokuOffen: this.dokuOffen,
+      // MO-209: "Fetch now" und der Loeseknopf je Karte nur mit Schreibrecht.
+      schreibrecht: offlineSchreibrecht(),
       leer: karten.length === 0,
       karten,
       belegtGB: gb(vorrat.bytes),
@@ -205,6 +220,7 @@ export class BeneosOfflineWindow extends HandlebarsApplicationMixin(ApplicationV
   }
 
   static async _onRelease(event, target) {
+    if (!schreibrechtOderMelden()) return this.render()
     const { release, variant, karte } = target.dataset
     if (!release || !karte) return
     const r = await karteLoesen(release, variant || "", karte)
@@ -223,6 +239,7 @@ export class BeneosOfflineWindow extends HandlebarsApplicationMixin(ApplicationV
   }
 
   static async _onRepair() {
+    if (!schreibrechtOderMelden()) return this.render()
     const stand = await pruefeVorrat()
     if (!stand.fehlend.length) return this.render()
     // Erst fragen, was sich holen laesst, wie beim Weltstart. Ohne Speicher,

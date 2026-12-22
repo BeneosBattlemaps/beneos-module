@@ -137,7 +137,9 @@ fi
 #
 # Die Ortsliste fuer Foundry steht seit stre-T-019 in tools/foundry-orte.mjs
 # und gehoert damit zum Lesebereich, also in den Ausloeser.
-if waehle "tools/v15-globale-bench/bench.mjs" scripts module.json tools/v15-globale-bench tools/foundry-orte.mjs
+#
+# Seit MO-203 liegt ihr Zerleger in tools/lib/quelltext.mjs.
+if waehle "tools/v15-globale-bench/bench.mjs" scripts module.json tools/v15-globale-bench tools/foundry-orte.mjs tools/lib/quelltext.mjs
 then
   meld "pre-commit: Modulcode vorgemerkt, die Globalenwache laeuft mit"
   # KEINE ZAHL IN DIESER BESCHRIFTUNG. Sie stand hier als "Obergrenze 24" und
@@ -145,7 +147,7 @@ then
   # Eine Zahl an zwei Stellen laeuft auseinander, und die Beschriftung ist die
   # Stelle, die niemand nachmisst. Die Grenze steht in `bench.mjs` und nur da.
   fahre_weich "tools/v15-globale-bench/bench.mjs" \
-              "v15-globale-bench" tools/foundry-orte.mjs
+              "v15-globale-bench" tools/foundry-orte.mjs tools/lib/quelltext.mjs
 fi
 
 # Die zwei Benches, die Foundry selbst laden (stre-T-019). Bis dahin brachen

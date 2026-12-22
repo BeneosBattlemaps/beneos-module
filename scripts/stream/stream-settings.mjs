@@ -1136,6 +1136,25 @@ export function offlineVorratAus() {
 }
 
 /**
+ * Darf dieser Nutzer Offline-Daten aendern? (MO-209)
+ *
+ * Der Offline-Vorrat steht in Welteinstellungen (`offlineHeld`,
+ * `offlineShared`). Foundry laesst eine Welteinstellung nur schreiben, wenn
+ * der Nutzer das Recht SETTINGS_MODIFY hat (v13 `setting.mjs` :71-73 und
+ * :81-93, v14 :75-77 und :85-97). Ein Assistenz-Spielleiter hat `isGM`, das
+ * Recht aber nur, wenn der Weltbesitzer es ihm gibt. Ohne Recht scheitert das
+ * Speichern erst NACH dem Abruf, und die Karte liegt ohne Eintrag im Speicher.
+ * Deshalb fragt jede Stelle, die den Vorrat auf Nutzerwunsch aendert, vorher
+ * hier, und nicht nach `isGM` allein. Die automatischen Laeufe beim Weltstart
+ * und beim Raeumen pruefen nur `isGM` und verlassen sich darauf, dass ein
+ * abgewiesenes Schreiben `false` meldet (MO-164). Ein Spieler mit dem Recht bleibt draussen: das
+ * Kontingent haengt am Konto des Weltbesitzers.
+ */
+export function offlineSchreibrecht(nutzer = globalThis.game?.user) {
+  return Boolean(nutzer?.isGM) && nutzer?.can?.("SETTINGS_MODIFY") === true
+}
+
+/**
  * Liefert dieser Lauf TORADRESSEN oder DATEIEN?
  *
  * Die Frage gehoert hierher, neben `installMode()`, weil jeder

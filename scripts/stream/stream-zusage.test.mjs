@@ -1828,10 +1828,12 @@ abschnitt("MO-164: Ordnerdialog, Offline-Fenster und Zaehler nennen das gescheit
   const fahreFenster = async (ergebnis) => {
     const { raus, ui } = melder()
     const gezogen = []
-    const fn = new Function("karteLoesen", "ziehKarteNach", "ui", "alleKarten", "game", `${blockJ}\nreturn _onRelease`)(
+    // `schreibrechtOderMelden` mit Recht: die Wache aus MO-209 prueft
+    // stream-offline-kreatur.test.mjs, hier geht es um den Weg danach.
+    const fn = new Function("karteLoesen", "ziehKarteNach", "ui", "alleKarten", "game", "schreibrechtOderMelden", `${blockJ}\nreturn _onRelease`)(
       async () => ergebnis, async (k) => { gezogen.push(k.karte) }, ui,
       () => [{ release: "r", variant: "4K", karte: "k1", name: "Keller" }],
-      { i18n: { format: (k, d) => `${k}:${d?.name}`, localize: (k) => k } })
+      { i18n: { format: (k, d) => `${k}:${d?.name}`, localize: (k) => k } }, () => true)
     await fn.call({ render: () => "render" }, {}, { dataset: { release: "r", variant: "4k", karte: "k1" } })
     return { raus, gezogen }
   }
@@ -2024,6 +2026,41 @@ abschnitt("MO-194: Gemeinschaftsvorrat nicht speicherbar beim Zusagen")
     await game.settings.set("beneos-module", HELD, {})
     await game.settings.set("beneos-module", GETEILT, {})
     await game.settings.set("beneos-module", SEEN, {})
+  }
+}
+
+abschnitt("MO-202: gehalteneBytes ohne content-length")
+{
+  // Fehlt der Kopf content-length oder steht dort 0, zaehlt gehalteneBytes den
+  // abgelegten Koerper (stream-fetch.mjs, Kommentar ueber `gehalteneBytes`).
+  // Die Attrappe in offline-kreatur legt jede Datei MIT dem Kopf ab, dieser
+  // Zweig hatte darum keine Probe. Der Koerper ist ein ASCII-Text, also gleich
+  // viele Bytes wie Zeichen.
+  const { gehalteneBytes, vorratsSchluessel } = await import("./stream-fetch.mjs")
+  const ort = (n) => `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0001/4k/map_assets/${n}`
+  const B1 = ort("b1.webp"), B2 = ort("b2.webp"), B3 = ort("b3.webp"), B4 = ort("b4.webp")
+  const lege = (url, koerper, kopf) => ablage.set(vorratsSchluessel(url), new Response(koerper, { status: 200, headers: kopf }))
+  speicherFaellt(0)
+  ablage.clear()
+  try {
+    lege(B1, "x".repeat(77), { "x-beneos-keep": "1" })
+    lege(B2, "x".repeat(77), { "x-beneos-keep": "1", "content-length": "0" })
+    lege(B3, "x".repeat(5), { "x-beneos-keep": "1", "content-length": "80" })
+    lege(B4, "x".repeat(77), {})
+    // Vorbedingung: der Treffer von B1 traegt wirklich keinen content-length.
+    // Setzte die Laufzeit ihn selbst, fuehre B1 sonst still den Kopfzweig.
+    const b1Kopf = (await (await caches.open()).match(vorratsSchluessel(B1)))?.headers.get("content-length") ?? null
+    gleich("MO-202 B1 gehalten ohne content-length: gehalteneBytes zaehlt den Koerper, 77",
+      JSON.stringify([b1Kopf, await gehalteneBytes(B1)]), JSON.stringify([null, 77]))
+    const b2Kopf = (await (await caches.open()).match(vorratsSchluessel(B2)))?.headers.get("content-length") ?? null
+    gleich("MO-202 B2 gehalten mit content-length 0: gehalteneBytes zaehlt den Koerper, 77",
+      JSON.stringify([b2Kopf, await gehalteneBytes(B2)]), JSON.stringify(["0", 77]))
+    gleich("MO-202 B3 Gegenwert: mit content-length 80 gilt der Kopf, der Koerper wird nicht gezaehlt, 80",
+      await gehalteneBytes(B3), 80)
+    gleich("MO-202 B4 Gegenwert: ohne Dauerstempel null, auch ohne content-length",
+      await gehalteneBytes(B4), null)
+  } finally {
+    ablage.clear()
   }
 }
 
