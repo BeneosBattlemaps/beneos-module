@@ -7,16 +7,27 @@
  */
 
 /**
- * Die Eintraege im Beneos-Kompendium, die die neue Fassung ersetzt. Drei Stufen:
- *
- * 1. Das Flag traegt denselben Schluessel. Alle Treffer, nicht nur der erste,
- *    damit auch eine Dublette von frueher verschwindet.
- * 2. Altbestand ohne Flag: die Kennung, die sich die Registry gemerkt hat.
- * 3. Altbestand ohne Flag und ohne Registry: gleicher Name und gleiches Bild.
- *    Grenze: hat der Spielleiter selbst einen solchen Eintrag in das
- *    Beneos-Kompendium gelegt, wird er ersetzt, wie schon vor MO-172.
+ * Traegt das Dokument einen anderen Namen als den, den Beneos ihm gegeben hat?
+ * Massstab ist der Stempel `originalName`; `ersatzNamen` gilt nur ohne Stempel.
+ * Dieselbe Regel fuer Kompendium (MO-172) und Welt (MO-169).
+ */
+function istUmbenannt(daten, ersatzNamen = []) {
+  const stempel = daten.flags?.world?.beneos?.originalName
+  return !(stempel ? [stempel] : ersatzNamen).includes(daten.name)
+}
+
+/**
+ * Die Eintraege im Beneos-Kompendium, die die neue Fassung ersetzt.
  *
  * Ein Eintrag mit dem Flag eines ANDEREN Schluessels faellt nie heraus.
+ * Mit Stempel entscheidet allein er: derselbe Schluessel und der Name noch der
+ * gestempelte. Eine Abwandlung mit anderem Namen bleibt, auch wenn die Registry
+ * sie kennt.
+ * Ohne Stempel (Altbestand) wird ersetzt, was die Registry als eingespielten
+ * Eintrag kennt, oder was in Name UND Bild dem neuen Eintrag gleicht.
+ * Grenzen: alte Dubletten mit anderem Namen oder Bild bleiben stehen, und ein
+ * eingespielter Eintrag ohne Stempel wird auch dann ersetzt, wenn ihn jemand
+ * selbst umbenannt hat.
  *
  * @param {Iterable} index  Kompendiumsindex, gelesen mit `flags.world.beneos`
  * @param {object} neu      { feld: "itemKey"|"spellKey", schluessel, registryId, name, img }
@@ -25,10 +36,21 @@ export function alteEintraege(index, { feld, schluessel, registryId, name, img }
   return Array.from(index).filter((eintrag) => {
     const flag = eintrag.flags?.world?.beneos
     const eigener = flag?.[feld]
-    if (eigener) return eigener === schluessel
+    if (eigener && eigener !== schluessel) return false
+    if (flag?.originalName) return eigener === schluessel && !istUmbenannt(eintrag)
     if (registryId && eintrag._id === registryId) return true
-    return !flag && eintrag.name === name && eintrag.img === img
+    return (eigener || !flag) && eintrag.name === name && eintrag.img === img
   })
+}
+
+/**
+ * Die Kopie in der Welt, die fuer den Schluessel steht: zuerst die gestempelte
+ * unter ihrem Namen, sonst eine ohne Stempel. Eine umbenannte nie.
+ */
+export function unveraenderteKopie(dokumente, feld, schluessel) {
+  const treffer = Array.from(dokumente ?? []).filter((d) => d.flags?.world?.beneos?.[feld] === schluessel)
+  return treffer.find((d) => d.flags.world.beneos.originalName && !istUmbenannt(d))
+    ?? treffer.find((d) => !d.flags.world.beneos.originalName)
 }
 
 /** Die Bildadressen, an denen man den Lieferweg eines Items erkennt. */
@@ -57,6 +79,5 @@ export function weltkopieLage(kopie, neu, { altNamen, adressForm }) {
   const signatur = neu.flags?.world?.beneos?.contentSignature
   const weg = (daten) => bildAdressen(daten).map((a) => (a ? adressForm(a) : "")).join()
   if (signatur && alt.contentSignature === signatur && weg(kopie) === weg(neu)) return "gleich"
-  const eigeneNamen = alt.originalName ? [alt.originalName] : [...altNamen, neu.name]
-  return eigeneNamen.includes(kopie.name) ? "ersetzen" : "umbenannt"
+  return istUmbenannt(kopie, [...altNamen, neu.name]) ? "umbenannt" : "ersetzen"
 }

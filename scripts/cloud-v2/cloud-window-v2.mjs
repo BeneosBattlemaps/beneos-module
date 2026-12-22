@@ -29,6 +29,7 @@
 import { BeneosUtility } from "../beneos_utility.js"
 import { V2_FILTER_DEFS } from "./filter-defs.mjs"
 import { installiereNacheinander } from "./bulk-lauf.mjs"
+import { unveraenderteKopie } from "./neuinstallation.mjs"
 import { herkunftIconUrl, herkunftFarbe } from "./origin-schluessel.mjs"
 import { BeneosAnalytics } from "../beneos_analytics.js"
 import { BeneosCloudLogin } from "../beneos_cloud.js"
@@ -3401,6 +3402,8 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
       })
       if (!confirmed) return
     }
+    // Ein zweiter Sammellauf wuerde die Flag des ersten verschraenkt zuruecksetzen.
+    if (this._bulkInstall) return
     this.#showInstallProgress(keys.length)
     // Stage 14: honour the user's "Download only" choice for the lifetime
     // of this bulk run. The loop already awaits each import (Wave B-9-fix-47),
@@ -3579,7 +3582,7 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
     const type = btn?.dataset?.assetType
     if (!key || (type !== "item" && type !== "spell")) return
     const flagKey = type === "spell" ? "spellKey" : "itemKey"
-    let doc = game.items?.find?.(d => d.getFlag?.("world", "beneos")?.[flagKey] === key)
+    let doc = unveraenderteKopie(game.items, flagKey, key)
     if (!doc) {
       const packName = type === "spell" ? "world.beneos_module_spells" : "world.beneos_module_items"
       const id = type === "spell" ? BeneosUtility.getSpellId?.(key) : BeneosUtility.getItemId?.(key)

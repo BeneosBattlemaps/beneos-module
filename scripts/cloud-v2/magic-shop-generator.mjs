@@ -14,6 +14,7 @@
 
 import { BeneosUtility } from "../beneos_utility.js"
 import { itemTooltipHtml } from "./item-tooltip.mjs"
+import { unveraenderteKopie } from "./neuinstallation.mjs"
 import {
   RARITY_WEIGHTS, RARITY_ORDER, RARITY_COLOR_CLASS, TIER_SHIFT,
   weightedPick, randomChoice, extractRarity, itemTier,
@@ -502,7 +503,7 @@ export class BeneosMagicShopGenerator extends HandlebarsApplicationMixin(Applica
       ui.notifications?.warn?.(game.i18n.localize("BENEOS.LootGen.Notify.InstallFailed"))
       return
     }
-    const doc = game.items?.find?.(d => d.getFlag?.("world", "beneos")?.itemKey === key)
+    const doc = unveraenderteKopie(game.items, "itemKey", key)
     if (doc) doc.sheet.render(true)
     await this.render({ parts: ["body"] })
   }
@@ -782,7 +783,7 @@ export class BeneosMagicShopGenerator extends HandlebarsApplicationMixin(Applica
     //    existed) so we can move them into the shop folder tree.
     const worldDocs = []
     for (const x of tradeable) {
-      const doc = game.items?.find?.(d => d.getFlag?.("world", "beneos")?.itemKey === x.itemKey)
+      const doc = unveraenderteKopie(game.items, "itemKey", x.itemKey)
       if (doc) worldDocs.push({ doc, slot: x })
     }
 

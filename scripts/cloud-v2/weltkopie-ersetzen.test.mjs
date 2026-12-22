@@ -46,8 +46,15 @@ class Dokument {
     return this
   }
   async update(daten, optionen = {}) {
+    if (lauf.veto && optionen.recursive === false) return undefined
     this.aenderungen.push({ daten: kopie(daten), optionen })
     for (const [k, v] of Object.entries(daten)) {
+      if (k.includes(".")) {
+        const teile = k.split(".")
+        const ziel = teile.slice(0, -1).reduce((o, t) => (o[t] ??= {}), this._daten)
+        ziel[teile.at(-1)] = kopie(v)
+        continue
+      }
       // Wie Foundry: ohne `recursive: false` werden Objekte zusammengefuehrt.
       const mischen = optionen.recursive !== false && v && typeof v === "object" && !Array.isArray(v)
       this._daten[k] = mischen ? { ...this._daten[k], ...kopie(v) } : kopie(v)
@@ -61,7 +68,7 @@ class Dokument {
     return liste
   }
   async deleteEmbeddedDocuments(_typ, ids) { for (const id of ids) this._effekte.delete(id) }
-  async createEmbeddedDocuments(_typ, daten) { for (const d of daten) this._effekte.set(d._id, kopie(d)) }
+  async createEmbeddedDocuments(_typ, daten) { if (lauf.effektWurf) throw new Error("effects refused (Attrappe)"); for (const d of daten) this._effekte.set(d._id, kopie(d)) }
 }
 
 /** Kompendium mit Index; Flags stehen nur im Index, wenn sie erbeten werden. */
@@ -78,6 +85,7 @@ function stellePack(eintraege) {
     },
     async configure() {},
     async importDocument(doc) {
+      if (lauf.importWurf) throw new Error("import refused (Attrappe)")
       const neu = new Dokument({ ...kopie(doc), _id: neueKennung() })
       docs.set(neu.id, neu)
       return neu
@@ -105,6 +113,8 @@ function stelleLauf({ kompendium = [], welt = [], registry = null, art = "item",
   lauf.welt = new Map(welt.map((w) => [w._id, new Dokument(w)]))
   const werte = () => [...lauf.welt.values()]
   game.items = {
+    // Wie die Collection von Foundry: die Iteration liefert die Dokumente.
+    [Symbol.iterator]: () => werte()[Symbol.iterator](),
     find: (f) => werte().find(f),
     filter: (f) => werte().filter(f),
     get: (id) => lauf.welt.get(id),
@@ -129,6 +139,7 @@ globalThis.Item = {}
 const { BeneosCloud } = await import("../beneos_cloud.js")
 const { BeneosUtility } = await import("../beneos_utility.js")
 const { platzhalterAdresse, BEUTE_PRAEFIX } = await import("../stream/stream-settings.mjs")
+const { unveraenderteKopie } = await import("./neuinstallation.mjs")
 BeneosUtility.ensureBeneosFolderPath = async () => ({ id: "standardordner" })
 BeneosUtility.getSourceBucket = () => "x"
 BeneosUtility.getFolderBucket = () => "SRD"
@@ -157,15 +168,16 @@ function alt(art, id, { name = "Blade of Dawn", img = BILD(art), schluessel = K,
 
 async function installiere(art) {
   const cloud = new BeneosCloud()
-  // "Alles installieren" legt keine Weltkopien an und fasst keine an.
+  // Die Sammelinstallation des Fensters setzt die Flag und ruft den Installer
+  // ohne isBatch (bulk-lauf.mjs).
   if (lauf.batch) cloud.noWorldImport = true
   const eintrag = katalog(art, lauf.neu ?? {})
   const still = { w: console.warn, e: console.error, l: console.log }
   console.warn = () => {}; console.error = () => {}; console.log = () => {}
   let wurf = null
   try {
-    if (art === "spell") await cloud.importSpellToCompendium(eintrag, null, lauf.batch === true)
-    else await cloud.importItemToCompendium(eintrag, null, lauf.batch === true)
+    if (art === "spell") await cloud.importSpellToCompendium(eintrag, null, false)
+    else await cloud.importItemToCompendium(eintrag, null, false)
   } catch (f) { wurf = String(f?.stack || f?.message || f) }
   finally { console.warn = still.w; console.error = still.e; console.log = still.l }
   return wurf
@@ -179,26 +191,32 @@ async function fahre(art, lage) {
   lauf.neu = lage.neu
   lauf.batch = lage.batch
   lauf.loeschWurf = lage.loeschWurf === true
+  lauf.importWurf = lage.importWurf === true
+  lauf.effektWurf = lage.effektWurf === true
+  lauf.veto = lage.veto === true
   stelleLauf({ ...lage, art })
   return installiere(art)
 }
 
 // ------------------------------------------------------------ MO-172, Kompendium
 
+// Eintraege mit Stempel, wie der Installer sie seit MO-172 schreibt.
+const gestempelt = (art, id, opts = {}) => alt(art, id, { originalName: opts.name ?? "Blade of Dawn", ...opts })
+
 for (const art of ["item", "spell"]) {
   abschnitt(`MO-172 ${art}: alter Eintrag im Kompendium`)
-  let wurf = await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [alt(art, "alt1")] })
-  gleich(`${art} 1 neuer Name, alter Eintrag mit Flag: wirft nicht`, wurf, null)
+  let wurf = await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [gestempelt(art, "alt1")] })
+  gleich(`${art} 1 neuer Name, alter Eintrag mit Stempel: wirft nicht`, wurf, null)
   gleich(`${art} 1 danach genau ein Eintrag mit dem Schluessel`, imPack(art).length, 1)
 
-  await fahre(art, { kompendium: [alt(art, "alt1", { img: "alt/pfad.webp" })] })
+  await fahre(art, { kompendium: [gestempelt(art, "alt1", { img: "alt/pfad.webp" })] })
   gleich(`${art} 2 nur das Bild geaendert: genau ein Eintrag`, imPack(art).length, 1)
 
   const registry = { [art]: { [K]: { [art === "spell" ? "spellId" : "itemId"]: "altreg" } } }
   await fahre(art, { neu: { name: "Blade of Dusk" }, registry, kompendium: [alt(art, "altreg", { flag: false })] })
   gleich(`${art} 3 Altbestand ohne Flag, Registry: der alte Eintrag ist weg`, lauf.pack.docs.has("altreg"), false)
 
-  await fahre(art, { kompendium: [alt(art, "d1", { name: "Alt eins" }), alt(art, "d2", { name: "Alt zwei" })] })
+  await fahre(art, { kompendium: [gestempelt(art, "d1", { name: "Alt eins" }), gestempelt(art, "d2", { name: "Alt zwei" })] })
   gleich(`${art} 4 zwei alte Eintraege mit demselben Schluessel: beide weg`, imPack(art).length, 1)
 
   await fahre(art, { kompendium: [alt(art, "fremd", { schluessel: "0095_other" })] })
@@ -267,11 +285,12 @@ for (const art of ["item", "spell"]) {
 
   // Umbenennung der neuen Fassung: der Vergleichsname kommt aus dem alten
   // Kompendiumseintrag, den nur die Schluesselsuche findet.
-  await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [alt(art, "komp")], welt: [alt(art, "welt1")] })
+  const bekannt = { [art]: { [K]: { [art === "spell" ? "spellId" : "itemId"]: "komp" } } }
+  await fahre(art, { neu: { name: "Blade of Dusk" }, registry: bekannt, kompendium: [alt(art, "komp")], welt: [alt(art, "welt1")] })
   gleich(`${art} W9 alte Kopie ohne originalName wird aktualisiert`, lauf.welt.get("welt1")?.name, "Blade of Dusk")
   gleich(`${art} W9 ohne Hinweis`, hinweise(), 0)
 
-  await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [alt(art, "komp")], welt: [alt(art, "welt1", { name: "Mein Name" })] })
+  await fahre(art, { neu: { name: "Blade of Dusk" }, registry: bekannt, kompendium: [alt(art, "komp")], welt: [alt(art, "welt1", { name: "Mein Name" })] })
   gleich(`${art} W10 umbenannt ohne originalName bleibt`, lauf.welt.get("welt1")?.name, "Mein Name")
 
   await fahre(art, { ...bestand(), welt: [alt(art, "welt1"), alt(art, "welt2")] })
@@ -293,6 +312,78 @@ for (const art of ["item", "spell"]) {
 
   await fahre(art, { ...bestand(), batch: true })
   gleich(`${art} W14 Sammelinstallation aktualisiert keine Weltkopie`, lauf.welt.get("welt1")?.aenderungen.length, 0)
+}
+
+for (const art of ["item", "spell"]) {
+  abschnitt(`MO-172 ${art}: Stempel und Abwandlung`)
+  const idFeld = art === "spell" ? "spellId" : "itemId"
+  await fahre(art, { kompendium: [gestempelt(art, "alt1"), gestempelt(art, "ab", { name: "My Blade", originalName: "Blade of Dawn" })] })
+  gleich(`${art} S1 gestempelte Abwandlung mit anderem Namen bleibt`, lauf.pack.docs.has("ab"), true)
+  gleich(`${art} S1 der unveraenderte Eintrag ist ersetzt`, lauf.pack.docs.has("alt1"), false)
+  const neu = imPack(art).find((d) => d.id !== "ab")
+  gleich(`${art} S1 der neue Eintrag traegt seinen Namen als Stempel`, neu?.flags.world.beneos.originalName, neu?.name)
+
+  await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [gestempelt(art, "alt1")] })
+  gleich(`${art} S2 Beneos benennt um: der gestempelte alte Eintrag ist weg`, lauf.pack.docs.has("alt1"), false)
+
+  await fahre(art, { kompendium: [alt(art, "alt1", { name: "My Blade" })] })
+  gleich(`${art} S3 ohne Stempel, nicht in der Registry, anderer Name: bleibt`, lauf.pack.docs.has("alt1"), true)
+
+  await fahre(art, { neu: { name: "Blade of Dusk" }, registry: { [art]: { [K]: { [idFeld]: "altreg" } } }, kompendium: [alt(art, "altreg")] })
+  gleich(`${art} S4 ohne Stempel, von Beneos umbenannt: ueber die Registry ersetzt`, lauf.pack.docs.has("altreg"), false)
+
+  await fahre(art, { kompendium: [alt(art, "alt1")] })
+  gleich(`${art} S5 ohne Stempel, Name und Bild gleich: ersetzt`, lauf.pack.docs.has("alt1"), false)
+
+  await fahre(art, { registry: { [art]: { [K]: { [idFeld]: "ab" } } }, kompendium: [gestempelt(art, "ab", { name: "My Blade", originalName: "Blade of Dawn" })] })
+  gleich(`${art} S6 gestempelt und umbenannt, obwohl in der Registry: bleibt`, lauf.pack.docs.has("ab"), true)
+
+  await fahre(art, { importWurf: true, kompendium: [gestempelt(art, "alt1")] })
+  gleich(`${art} S7 Anlegen scheitert: der alte Eintrag bleibt`, lauf.pack.docs.has("alt1"), true)
+
+  abschnitt(`MO-169 ${art}: Weltkopie, Restfaelle`)
+  const imBehaelter = gestempelt(art, "welt1")
+  imBehaelter.system.container = "behaelter1"
+  await fahre(art, { welt: [imBehaelter] })
+  gleich(`${art} W15 die Kopie bleibt in ihrem Behaelter`, lauf.welt.get("welt1")?.system.container, "behaelter1")
+
+  await fahre(art, { welt: [gestempelt(art, "welt1")], effektWurf: true })
+  gleich(`${art} W16 Effekte scheitern: Signatur bleibt leer, damit der naechste Lauf es wiederholt`,
+    lauf.welt.get("welt1")?.flags.world.beneos.contentSignature, "")
+
+  await fahre(art, { welt: [gestempelt(art, "welt1")], veto: true })
+  gleich(`${art} W17 Aktualisierung abgelehnt: die Effekte bleiben`,
+    lauf.welt.get("welt1")?.toObject().effects.map((e) => e._id).join(), "alteff")
+
+  await fahre(art, { welt: [alt(art, "welt1", { name: "My Blade", originalName: "Blade of Dawn" })] })
+  gleich(`${art} W18 Hinweis zur umbenannten Kopie kommt als Warnung`, meldungen.filter((m) => m.art === "warn" && m.text.includes("WorldCopyRenamed")).length, 1)
+
+  abschnitt(`MO-169 ${art}: Suche in der Welt nach dem Schluessel`)
+  const feld = art === "spell" ? "spellKey" : "itemKey"
+  const dok = (id, opts) => new Dokument(alt(art, id, opts))
+  const umbenannt = dok("u", { name: "My Blade", originalName: "Blade of Dawn" })
+  const ohne = dok("o")
+  const rein = dok("r", { originalName: "Blade of Dawn" })
+  gleich(`${art} V1 gestempelt und unveraendert geht vor`, unveraenderteKopie([umbenannt, ohne, rein], feld, K)?.id, "r")
+  gleich(`${art} V2 sonst die ohne Stempel`, unveraenderteKopie([umbenannt, ohne], feld, K)?.id, "o")
+  gleich(`${art} V3 nie die umbenannte`, unveraenderteKopie([umbenannt], feld, K), undefined)
+
+  // Ziehen auf einen Bogen, waehrend die Welt nur eine umbenannte Kopie hat.
+  stelleLauf({ art, kompendium: [gestempelt(art, "komp")], welt: [alt(art, "welt1", { name: "My Blade", originalName: "Blade of Dawn" })],
+    registry: { [art]: { [K]: { [art === "spell" ? "spellId" : "itemId"]: "komp" } } } })
+  lauf.pack.getDocument = async (id) => lauf.pack.docs.get(id)
+  const bekommen = []
+  game.actors = { get: () => ({ items: [], classes: {}, createEmbeddedDocuments: async (_t, daten) => bekommen.push(...daten) }) }
+  const cloud = new BeneosCloud()
+  cloud.pendingItemDrops = new Map([[K, [{ actorId: "a1" }]]])
+  await cloud.drainPendingItemDrops(K, art)
+  gleich(`${art} V4 der Bogen bekommt die Beneos-Fassung, nicht die umbenannte`, bekommen.map((x) => x.name).join(), "Blade of Dawn")
+
+  bekommen.length = 0
+  lauf.welt.set("welt2", new Dokument(alt(art, "welt2", { originalName: "Blade of Dawn", signatur: "aus-der-welt" })))
+  cloud.pendingItemDrops = new Map([[K, [{ actorId: "a1" }]]])
+  await cloud.drainPendingItemDrops(K, art)
+  gleich(`${art} V5 gibt es eine unveraenderte Weltkopie, geht sie auf den Bogen`, bekommen.map((x) => x.flags.world.beneos.contentSignature).join(), "aus-der-welt")
 }
 
 ende()

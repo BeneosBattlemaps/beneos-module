@@ -40,7 +40,7 @@ import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } fro
 import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
 import { beuteErwartung } from "./stream/beute-pruefung.mjs"
 import { artText, aspekteText } from "./cloud-v2/aspekt-text.mjs"
-import { alteEintraege, weltkopieLage } from "./cloud-v2/neuinstallation.mjs"
+import { alteEintraege, unveraenderteKopie, weltkopieLage } from "./cloud-v2/neuinstallation.mjs"
 
 // FilePicker.upload(..., { notify: false }) used to swallow failures
 // (disk full, permissions, server reject) — the await would resolve,
@@ -2667,10 +2667,11 @@ export class BeneosCloud {
     // world's items collection (game.items) and carry a flag
     // world.beneos.itemKey (or spellKey) we can match on.
     const flagKey = kind === "spell" ? "spellKey" : "itemKey"
-    const worldItem = game.items?.find?.(i => {
-      const flag = i.getFlag?.("world", "beneos")
-      return flag?.[flagKey] === itemKey
-    })
+    // Gibt es nur eine umbenannte, kommt die Fassung aus dem Kompendium.
+    const eingespielt = kind === "spell" ? BeneosUtility.getSpellId(itemKey) : BeneosUtility.getItemId(itemKey)
+    const pack = game.packs?.get?.(kind === "spell" ? "world.beneos_module_spells" : "world.beneos_module_items")
+    const worldItem = unveraenderteKopie(game.items, flagKey, itemKey)
+      ?? (eingespielt ? await pack?.getDocument(eingespielt) : null)
     if (!worldItem) {
       console.error("BeneosModule: cannot resolve pending item drops; world item not found for", itemKey)
       this.pendingItemDrops.delete(itemKey)
@@ -3231,9 +3232,6 @@ export class BeneosCloud {
   }
 
   async importItemToCompendium(itemArray, event, isBatch = false) {
-    // Fix #C5: a single install must always world-import. Reset stale flag from a
-    // crashed earlier batch so this install behaves deterministically.
-    if (!isBatch) this.noWorldImport = false
     this.beneosItems = {}
     BeneosUtility.debugMessage("Importing item to compendium", itemArray)
 
@@ -3421,15 +3419,6 @@ export class BeneosCloud {
       if (item) {
         // Die alte Fassung ersetzen, auch nach neuem Namen oder Bild (MO-172).
         const alte = alteEintraege(itemRecords, { feld: "itemKey", schluessel: itemKey, registryId: BeneosUtility.beneosItems?.[itemKey]?.itemId, name: item.name, img: item.img })
-        if (alte.length) {
-          BeneosUtility.debugMessage("Deleting existing item", alte.map(a => a._id))
-          try {
-            await Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_items" })
-          }
-          catch (err) {
-            console.warn("[Beneos Cloud] Error deleting existing item", err)
-          }
-        }
         // Punkt 1 — Folder-Restruktur: build segment path per item.
         // BeneosDatabaseHolder exposes itemData.content directly (see
         // beneos_search_engine.js:515), no dedicated getItemDatabaseInfo.
@@ -3459,12 +3448,21 @@ export class BeneosCloud {
         // Fix #C3: only mark as installed when import actually succeeded, otherwise
         // the UI showed an "installed" badge for items that never made it to the compendium.
         if (imported?.id) {
+          if (alte.length) {
+            BeneosUtility.debugMessage("Deleting existing item", alte.map(a => a._id))
+            try {
+              await Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_items" })
+            }
+            catch (err) {
+              console.warn("[Beneos Cloud] Error deleting existing item", err)
+            }
+          }
           properName = imported.name
           if (itemCompendiumLeaf?.id && imported.folder?.id !== itemCompendiumLeaf.id) {
             try { await imported.update({ folder: itemCompendiumLeaf.id }) }
             catch (err) { BeneosUtility.debugMessage("Folder assign failed (compendium item)", err) }
           }
-          await imported.setFlag("world", "beneos", { itemKey, fullId: itemKey, idx: 1, installationDate: tNow, contentSignature: signatur })
+          await imported.setFlag("world", "beneos", { itemKey, fullId: itemKey, idx: 1, installationDate: tNow, contentSignature: signatur, originalName: imported.name })
           BeneosUtility.beneosItems[itemKey] = {
             itemName: imported.name,
             img: imported.img,
@@ -3525,8 +3523,6 @@ export class BeneosCloud {
   }
 
   async importSpellToCompendium(spellArray, event, isBatch = false) {
-    // Fix #C5: see importItemToCompendium for rationale.
-    if (!isBatch) this.noWorldImport = false
     this.beneosSpells = {}
 
     // Punkt 1 — Folder-Restruktur: per-spell path is computed inside the loop
@@ -3629,15 +3625,6 @@ export class BeneosCloud {
       if (spell) {
         // Die alte Fassung ersetzen, auch nach neuem Namen oder Bild (MO-172).
         const alte = alteEintraege(spellRecords, { feld: "spellKey", schluessel: spellKey, registryId: BeneosUtility.beneosSpells?.[spellKey]?.spellId, name: spell.name, img: spell.img })
-        if (alte.length) {
-          BeneosUtility.debugMessage("Deleting existing spell", alte.map(a => a._id))
-          try {
-            await Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_spells" })
-          }
-          catch (err) {
-            console.warn("[Beneos Cloud] Error deleting existing spell", err)
-          }
-        }
         // Punkt 1 — Folder-Restruktur: build segment path per spell
         // ("Beneos Spells / [SRD|Beneos Originals] / <School>"). School is
         // taken from the cloud DB; spell objects also expose it via
@@ -3656,12 +3643,21 @@ export class BeneosCloud {
         let imported = await insKompendiumImportieren(spellPack, spell, spellCompendiumLeaf?.id ? { folder: spellCompendiumLeaf.id } : undefined);
         // Fix #C3: only mark as installed when import actually succeeded.
         if (imported?.id) {
+          if (alte.length) {
+            BeneosUtility.debugMessage("Deleting existing spell", alte.map(a => a._id))
+            try {
+              await Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_spells" })
+            }
+            catch (err) {
+              console.warn("[Beneos Cloud] Error deleting existing spell", err)
+            }
+          }
           properName = imported.name
           if (spellCompendiumLeaf?.id && imported.folder?.id !== spellCompendiumLeaf.id) {
             try { await imported.update({ folder: spellCompendiumLeaf.id }) }
             catch (err) { BeneosUtility.debugMessage("Folder assign failed (compendium spell)", err) }
           }
-          await imported.setFlag("world", "beneos", { spellKey, fullId: spellKey, idx: 1, installationDate: tNow, contentSignature: signatur })
+          await imported.setFlag("world", "beneos", { spellKey, fullId: spellKey, idx: 1, installationDate: tNow, contentSignature: signatur, originalName: imported.name })
           BeneosUtility.beneosSpells[spellKey] = {
             itemName: imported.name,
             img: imported.img,
@@ -3863,8 +3859,7 @@ export class BeneosCloud {
     const kopien = game.items.filter(i => i.getFlag("world", "beneos")?.[feld] === schluessel)
     if (!kopien.length) {
       const ordner = await BeneosUtility.ensureBeneosFolderPath({ type: "Item", scope: "world" }, segmente)
-      const neu = await game.items.importFromCompendium(pack, imported.id, ordner?.id ? { folder: ordner.id } : {})
-      await neu?.setFlag("world", "beneos", { originalName: imported.name })
+      await game.items.importFromCompendium(pack, imported.id, ordner?.id ? { folder: ordner.id } : {})
       return
     }
     const vorlage = imported.toObject()
@@ -3873,7 +3868,7 @@ export class BeneosCloud {
       const lage = weltkopieLage(bisher, vorlage, { altNamen, adressForm: _beneosAdressForm })
       if (lage === "gleich") continue
       if (lage === "umbenannt") {
-        ui.notifications.info(game.i18n.format("BENEOS.Cloud.Notification.WorldCopyRenamed", { name: kopie.name }))
+        ui.notifications.warn(game.i18n.format("BENEOS.Cloud.Notification.WorldCopyRenamed", { name: kopie.name }))
         continue
       }
       const flags = {
@@ -3883,13 +3878,24 @@ export class BeneosCloud {
       }
       try {
         // `recursive: false`, sonst blieben Felder der alten Fassung stehen.
-        await kopie.update({ name: vorlage.name, img: vorlage.img, type: vorlage.type, system: vorlage.system, flags }, { recursive: false, diff: false })
+        // Der Behaelter gehoert der Welt, nicht der Fassung.
+        const system = bisher.system?.container ? { ...vorlage.system, container: bisher.system.container } : vorlage.system
+        const geschrieben = await kopie.update({ name: vorlage.name, img: vorlage.img, type: vorlage.type, system, flags }, { recursive: false, diff: false })
+        // Ein Modul kann die Aktualisierung ablehnen; dann bleiben auch die Effekte.
+        if (!geschrieben) {
+          console.warn("[Beneos Cloud] World item update refused for", kopie.name)
+          continue
+        }
       } catch (err) {
         console.warn("[Beneos Cloud] World item update failed for", kopie.name, err)
         continue
       }
       const probleme = await this._replaceEmbedded(kopie, "ActiveEffect", vorlage.effects)
-      if (probleme.length) console.warn("[Beneos Cloud] World item update finished with problems for", kopie.name, probleme)
+      if (probleme.length) {
+        console.warn("[Beneos Cloud] World item update finished with problems for", kopie.name, probleme)
+        // Ohne Signatur gilt die Kopie beim naechsten Lauf nicht als aktuell.
+        await kopie.update({ "flags.world.beneos.contentSignature": "" })
+      }
     }
   }
 

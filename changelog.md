@@ -7,6 +7,7 @@ All notable changes to this module will be documented in this file.
 ### Unreleased
 
 **Fixed**
+- Fixed: Installing several items or spells with "Download only" no longer adds them to your world.
 - Fixed: Reinstalling an item or spell now updates your copy in the world instead of adding a second one, and tells you when a renamed copy was left as it is.
 - Fixed: Reinstalling an item or spell that got a new name or picture no longer leaves the old version next to it in the Beneos compendium.
 - Fixed: Usage statistics no longer include the names of your non-player characters.
