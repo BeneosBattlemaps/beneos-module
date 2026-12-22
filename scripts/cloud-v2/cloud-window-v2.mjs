@@ -4532,16 +4532,28 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
           })
         } catch (_) { /* Analytics darf die Suche nie brechen. */ }
       }
+      // Gemeldet wird nur, wenn der Lauf noch zum Feld passt, das Zeichnen
+      // gelang und das Fenster offen ist (MO-219).
+      const gilt = (text) => this._textFilter === text && !this._sucheGescheitert && !!this.element
       const lauf = async (perEnter) => {
-        this._textFilter = textInput.value || ""
+        const text = textInput.value || ""
+        this._textFilter = text
+        this._sucheGescheitert = false
         // Wave B-5e-fix-4: filter change -> back to first page.
         this.#resetPagination()
         const leftBundles = this.#maybeAutoSwitchBmapView("text")   // Task 4
         // AWAITED on purpose. The render is what computes the match count, and
         // the event below reports it; firing the event first reported the
         // count of the PREVIOUS search.
-        await this.#renderResults(leftBundles ? ["sidebar", "results"] : ["results"])
-        melde(perEnter)
+        try {
+          // Der Maps-Reiter faengt Zeichenfehler selbst und loest mit false auf.
+          if (await this.#renderResults(leftBundles ? ["sidebar", "results"] : ["results"]) === false) throw new Error("Zeichnen gescheitert")
+        } catch (err) {
+          console.warn("[Beneos]", err)
+          if (this._textFilter === text) this._sucheGescheitert = true
+          return
+        }
+        if (gilt(text)) melde(perEnter)
       }
       textInput.addEventListener("keyup", (event) => {
         clearTimeout(this._textSearchTimer)
@@ -4551,8 +4563,12 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
           // nach einem noch laufenden Zeichnen, damit die Zaehlung zur Suche
           // gehoert. Der Listener haengt nach jedem Zeichnen ohne Seitenleiste
           // einmal mehr am Feld; auch der zweite wartet so auf den ersten Lauf.
-          if ((textInput.value || "") !== this._textFilter) this._sucheLauf = lauf(true)
-          else Promise.resolve(this._sucheLauf).then(() => melde(true))
+          // Scheiterte das Zeichnen und steht das Fenster noch, zeichnet Enter neu.
+          if ((textInput.value || "") !== this._textFilter || this._sucheGescheitert) this._sucheLauf = lauf(true)
+          else {
+            const text = this._textFilter
+            Promise.resolve(this._sucheLauf).then(() => { if (gilt(text)) melde(true) })
+          }
           return
         }
         this._textSearchTimer = setTimeout(() => { this._sucheLauf = lauf(false) }, 300)
@@ -5550,9 +5566,10 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
       return new Promise((resolve) => {
         requestAnimationFrame(() => {
           requestAnimationFrame(async () => {
+            let gelungen = true
             try { await this.render({ parts }) }
-            catch (err) { console.warn("[Beneos]", err) }
-            finally { this.#hideLoading(); resolve() }
+            catch (err) { console.warn("[Beneos]", err); gelungen = false }
+            finally { this.#hideLoading(); resolve(gelungen) }
           })
         })
       })
@@ -7771,6 +7788,8 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
   /* ========== Cleanup ========== */
 
   async _onClose(options) {
+    // Entprellte Laeufe duerfen nach dem Schliessen nichts mehr melden (MO-219).
+    for (const timer of [this._textSearchTimer, this._dropdownTimer, this._crTimer, this._goldTimer]) clearTimeout(timer)
     this.#stopQuoteCycle()
     this.#teardownVirtualization()
     if (this._lazyObservers) {

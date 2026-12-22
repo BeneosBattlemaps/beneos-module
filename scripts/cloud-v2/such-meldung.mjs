@@ -10,10 +10,11 @@
  *   - gemeldet wird ab SUCHE_MIN_ZEICHEN Zeichen, gezaehlt ohne Leerraum an
  *     den Raendern, oder auf Enter, dort auch kuerzer;
  *   - eine leere Eingabe wird nie gemeldet;
- *   - dieselbe Suche wie die zuletzt gemeldete wird nicht noch einmal gemeldet;
- *   - eine geaenderte Eingabe, die nicht gemeldet wird, laesst die alte Suche
- *     verfallen (`vergessen`): die sichtbare Liste gehoert dann nicht mehr zu
- *     ihr, und ein spaeterer Install soll nicht an ihrer Kennung haengen.
+ *   - dieselbe Suche wie die zuletzt gemeldete wird nicht noch einmal gemeldet,
+ *     verglichen ohne Gross-/Kleinschreibung und doppelten Leerraum;
+ *   - eine leere oder geaenderte Eingabe, die nicht gemeldet wird, laesst die
+ *     alte Suche verfallen (`vergessen`): die sichtbare Liste gehoert dann nicht
+ *     mehr zu ihr, und ein spaeterer Install soll nicht an ihrer Kennung haengen.
  *
  * Rein, ohne DOM und ohne Foundry. Bewacht von such-meldung.test.mjs.
  */
@@ -30,7 +31,11 @@ export const SUCHE_MIN_ZEICHEN = 3
  */
 export function suchmeldung({ text, perEnter = false, zuletzt = "" } = {}) {
   const t = String(text ?? "").trim()
-  const melden = t !== "" && t !== zuletzt && (perEnter || t.length >= SUCHE_MIN_ZEICHEN)
-  const vergessen = t !== zuletzt && !melden
+  const geaendert = vergleichsform(t) !== vergleichsform(zuletzt)
+  const melden = t !== "" && geaendert && (perEnter || t.length >= SUCHE_MIN_ZEICHEN)
+  const vergessen = !melden && (t === "" || geaendert)
   return { melden, vergessen, text: t }
 }
+
+/** Gross-/Kleinschreibung und doppelter Leerraum machen keine neue Suche (MO-219). */
+const vergleichsform = (s) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ")

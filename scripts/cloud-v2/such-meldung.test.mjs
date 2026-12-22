@@ -54,6 +54,13 @@ p.gleich("M7b goblin nach goblin: nicht vergessen", vergessen({ text: "goblin", 
 p.gleich("M8 gob nach goblin: melden", melden({ text: "gob", zuletzt: "goblin" }), true)
 p.gleich("M9 go nach goblin: vergessen", vergessen({ text: "go", zuletzt: "goblin" }), true)
 
+// MO-219 b6, c2: Schreibweise und Leerraum machen keine neue Suche; ein leeres
+// Feld laesst die Kennung verfallen, auch wenn in diesem Reiter nichts gemeldet war.
+p.gleich("M10 Goblin nach goblin: nicht melden, nicht vergessen",
+  JSON.stringify(frage({ text: "Goblin", zuletzt: "goblin" })), JSON.stringify({ melden: false, vergessen: false }))
+p.gleich("M11 rot  cerf nach rot cerf: nicht melden", melden({ text: "rot  cerf", zuletzt: "rot cerf" }), false)
+p.gleich("M12 leer nach leerem zuletzt (anderer Reiter): vergessen", vergessen({ text: "", zuletzt: "" }), true)
+
 // ------------------------------------------------------------- L: Listener
 // M6: E, das Cloud-Fenster laesst sich nicht importieren, die Lesung liefert nur den Code, aus dem die echten Methoden geschnitten und ausgefuehrt werden.
 const FENSTERQUELLE = readFileSync(new URL("./cloud-window-v2.mjs", import.meta.url), "utf8")
@@ -76,7 +83,15 @@ const bereich = (eigen) => new Proxy(eigen, {
 const PLATZHALTER = `
   #resetPagination() { this.seitenwechsel += 1 }
   #maybeAutoSwitchBmapView() { return false }
-  async #renderResults() { this.gezeichnet += 1; await null; this._lastMatchCount = this._textFilter.length }
+  async #renderResults() {
+    this.gezeichnet += 1
+    const laenge = this._textFilter.length
+    await (this.warten ? this.warten(this._textFilter) : null)
+    this._lastMatchCount = laenge
+    return this.ergebnis
+  }
+  #stopQuoteCycle() {}
+  #teardownVirtualization() {}
   #refreshFilterInfoIcons() {}
   #getMaxItemPrice() { return 0 }
   #formatGold() { return "" }
@@ -116,6 +131,7 @@ try {
       + "\n" + extractMethod(FENSTERQUELLE, "#analyticsZuletzt", { minZeilen: 1, maxZeilen: 30 })
     mitVergessen = true
   } catch (_) { /* fehlt vor dem Bau */ }
+  const schliesse = extractMethod(FENSTERQUELLE, "_onClose", { minZeilen: 3, maxZeilen: 40 })
   const aufrufe = `
   verdrahte() { return this.#wireSidebarListeners() }
   reset() { return this.#cleanFilters() }
@@ -126,6 +142,7 @@ ${listener}
 ${reset}
 ${kennung}
 ${vergiss}
+${schliesse}
 ${PLATZHALTER}
 ${aufrufe}
 } }`)(bereich(eigen))
@@ -279,6 +296,125 @@ p.abschnitt("Listener")
   f._analyticsSearch.ts -= 11 * 60 * 1000
   await taste(f, "goblin", "Enter")
   p.gleich("L10 goblin gemeldet, Kennung abgelaufen, Enter: zweites search_query", suchen().length, 2)
+}
+// MO-219: Kaltpruefung M7, Befunde c1, c2, c3, b1.
+/** Ein Zeichnen, das erst auf `frei()` endet. */
+function sperre() {
+  let frei
+  const zusage = new Promise((r) => { frei = r })
+  return { zusage, frei }
+}
+{
+  const f = fenster()
+  const erste = sperre()
+  const zweite = sperre()
+  f.warten = (t) => (t === "goblin" ? erste.zusage : zweite.zusage)
+  await taste(f, "goblin", "n")
+  await ticke()
+  await taste(f, "goblins", "s")
+  await ticke()
+  erste.frei()
+  await ruhe()
+  zweite.frei()
+  await ruhe()
+  p.gleich("L11 ueberlappende Laeufe: nur goblins, mit der Zaehlung von goblins",
+    JSON.stringify(suchen().map((e) => [e.query, e.result_count])), JSON.stringify([["goblins", 7]]))
+}
+{
+  const f = await goblinGemeldet()
+  f.searchMode = "item"
+  await taste(f, "", "Backspace")
+  await ticke()
+  p.gleich("L12 goblin gemeldet, Reiter gewechselt, Feld geleert: Suchkennung verfallen", f._analyticsSearch ?? null, null)
+}
+{
+  const f = fenster()
+  let abgelehnt = 0
+  const zaehle = () => { abgelehnt += 1 }
+  process.on("unhandledRejection", zaehle)
+  f.warten = () => Promise.reject(new Error("Zeichnen scheitert"))
+  await taste(f, "goblin", "n")
+  await ticke()
+  f.warten = null
+  await taste(f, "goblin", "Enter")
+  process.off("unhandledRejection", zaehle)
+  p.gleich("L13 Zeichnen scheitert, dann Enter: neu gezeichnet, einmal gemeldet, keine lose Ablehnung",
+    JSON.stringify({ abgelehnt, gezeichnet: f.gezeichnet, anzahl: suchen().length }),
+    JSON.stringify({ abgelehnt: 0, gezeichnet: 2, anzahl: 1 }))
+}
+{
+  const f = fenster()
+  await taste(f, "goblin", "n")
+  for (const name of ["_dropdownTimer", "_crTimer", "_goldTimer"]) f[name] = eigen.setTimeout(() => {})
+  await f._onClose()
+  p.gleich("L14 Fenster geschlossen: alle vier Timer abgeraeumt", wartend.size, 0)
+}
+{
+  const f = fenster()
+  const s = sperre()
+  f.warten = () => s.zusage
+  await taste(f, "goblin", "n")
+  await ticke()
+  f.element = null
+  s.frei()
+  await ruhe()
+  p.gleich("L15 Fenster waehrend des Zeichnens geschlossen: kein search_query", suchen().length, 0)
+}
+{
+  const f = await goblinGemeldet()
+  const kennung = f._analyticsSearch?.id ?? null
+  await taste(f, "Goblin", "n")
+  await ticke()
+  p.gleich("L16 goblin, dann Goblin: kein zweites search_query, Kennung bleibt",
+    JSON.stringify({ anzahl: suchen().length, gleich: (f._analyticsSearch?.id ?? null) === kennung }),
+    JSON.stringify({ anzahl: 1, gleich: true }))
+}
+
+{
+  // Haengt nicht an der Zaehlreihenfolge des Platzhalters: der ueberholte
+  // Enter-Lauf darf "go" nicht als Enter-Suche melden.
+  const f = fenster()
+  const s = sperre()
+  f.warten = (t) => (t === "goblin" ? s.zusage : null)
+  await taste(f, "goblin", "Enter")
+  await taste(f, "go", "o")
+  await ticke()
+  s.frei()
+  await ruhe()
+  p.gleich("L11b goblin und Enter, waehrend des Zeichnens go: kein search_query", suchen().length, 0)
+}
+{
+  const f = fenster()
+  f.verdrahte()
+  f.warten = () => Promise.reject(new Error("Zeichnen scheitert"))
+  // Am Stand ohne Fix bleibt die Ablehnung lose und risse den Pruefstand mit.
+  const still = () => {}
+  process.on("unhandledRejection", still)
+  await taste(f, "goblin", "Enter")
+  process.off("unhandledRejection", still)
+  p.gleich("L17 zweimal verdrahtet, Zeichnen scheitert: kein search_query", suchen().length, 0)
+}
+{
+  const f = fenster()
+  f.ergebnis = false
+  await taste(f, "goblin", "n")
+  await ticke()
+  p.gleich("L18 Zeichnen loest mit false auf: kein search_query", suchen().length, 0)
+}
+{
+  // Der echte #renderResults im Maps-Reiter.
+  const zeichne = extractMethod(FENSTERQUELLE, "#renderResults", { minZeilen: 3, maxZeilen: 40 })
+  const Maps = new Function("bereich", `with (bereich) { return class {
+  #raeumenAnstossen() {}
+  #showLoading() {}
+  #hideLoading() {}
+  zeichne() { return this.#renderResults(["results"]) }
+${zeichne}
+} }`)(bereich({ requestAnimationFrame: (fn) => fn(), console: { warn() {} } }))
+  const m = new Maps()
+  m.searchMode = "bmap"
+  m.render = () => Promise.reject(new Error("Zeichnen scheitert"))
+  p.gleich("L19 Maps-Reiter: gescheitertes Zeichnen loest mit false auf", await m.zeichne(), false)
 }
 
 p.ende()
