@@ -928,8 +928,8 @@ abschnitt("MO-209: Offline-Daten nur mit dem Recht SETTINGS_MODIFY")
     const w7 = warnungOhneRecht()
     gleich("Stelle 6 Fenster Loesen ohne Recht: Hinweis NoSettingsRight, Fenster neu gezeichnet",
       JSON.stringify([w6, r6]), JSON.stringify([1, "render"]))
-    gleich("Stelle 7 Fenster Fetch now ohne Recht: Hinweis NoSettingsRight, Fenster neu gezeichnet",
-      JSON.stringify([w7, r7]), JSON.stringify([1, "render"]))
+    gleich("Stelle 7 Fenster Fetch now ohne Recht: kein Hinweis NoSettingsRight, Fenster neu gezeichnet",
+      JSON.stringify([w7, r7]), JSON.stringify([0, "render"]))
     als(true, true)
     meldungen.length = 0
     await versuche(() => W.BeneosOfflineWindow._onRelease.call(fenster, {}, ziel))
@@ -945,12 +945,10 @@ abschnitt("MO-209: Offline-Daten nur mit dem Recht SETTINGS_MODIFY")
     gleich("Fenster: der Zusammenhang sagt schreibrecht, ohne Recht falsch, mit Recht wahr",
       JSON.stringify([kOhne, kMit]), JSON.stringify([false, true]))
     const hbs = readFileSync(new URL("../../templates/stream/offline-vorrat.hbs", import.meta.url), "utf8")
-    struktur("offline-vorrat.hbs: Fetch now steht in {{#if schreibrecht}}",
-      /\{\{#if schreibrecht\}\}\s*<button[^>]*data-action="repairMissing"/.test(hbs), true)
+    struktur("offline-vorrat.hbs: Fetch now haengt nicht am Schreibrecht",
+      /data-action="repairMissing"/.test(hbs) && !/\{\{#if schreibrecht\}\}\s*<button[^>]*data-action="repairMissing"/.test(hbs), true)
     struktur("offline-vorrat.hbs: der Loeseknopf je Karte steht in {{#if @root.schreibrecht}}",
       /\{\{#if @root\.schreibrecht\}\}\s*<button[^>]*data-action="releaseMap"/.test(hbs), true)
-    struktur("offline-vorrat.hbs: ohne Recht steht statt Fetch now der Hinweis NoSettingsRight",
-      /data-action="repairMissing"[\s\S]*?<\/button>\s*\{\{else\}\}\s*<p>\{\{localize "BENEOS\.Stream\.Offline\.NoSettingsRight"\}\}<\/p>\s*\{\{\/if\}\}/.test(hbs), true)
 
     // Stelle 8: der Dialog beim Weltstart.
     let dialoge = 0
@@ -967,10 +965,10 @@ abschnitt("MO-209: Offline-Daten nur mit dem Recht SETTINGS_MODIFY")
     als(true, true)
     dialoge = 0
     await versuche(() => o.meldeFehlendenVorrat(bericht))
-    gleich("Stelle 8 Weltstart: ohne Recht kein Dialog und falsch, mit Recht ein Dialog",
-      JSON.stringify([d8, e8, dialoge]), JSON.stringify([0, false, 1]))
-    gleich("Stelle 8 Weltstart: ohne Recht genau ein Hinweis NoSettingsRight, mit Recht keiner",
-      JSON.stringify([h8, hinweisOhneRecht() - h0 - h8]), JSON.stringify([1, 0]))
+    gleich("Stelle 8 Weltstart: ohne Recht derselbe Dialog wie mit Recht",
+      JSON.stringify([d8, e8, dialoge]), JSON.stringify([1, false, 1]))
+    gleich("Stelle 8 Weltstart: kein Hinweis NoSettingsRight statt des Dialogs",
+      JSON.stringify([h8, hinweisOhneRecht() - h0 - h8]), JSON.stringify([0, 0]))
 
     // Stelle 9: wer nachzieht.
     const usersVorher = game.users
@@ -1006,17 +1004,32 @@ abschnitt("MO-209: Offline-Daten nur mit dem Recht SETTINGS_MODIFY")
     const blockE5 = endeE5 >= 0 ? DI.slice(startE5 + KOPF_E5.length, endeE5) : ""
     const fahreE5 = async (zusagen, darf) => {
       const fehler = [], raus = [], gefragt = []
-      const self = { releaseDir: "r", variant: "4k", fail: (s) => fehler.push(s) }
+      const self = { releaseDir: "r", variant: "4k", fail: (s) => fehler.push(s), abgebrochen: false }
       const koerper = blockE5.replaceAll("this.#fail(", "self.fail(").replaceAll("return this", "return self").replaceAll("this.", "self.")
       const weg = await new Function("releaseHatZusagen", "offlineSchreibrecht", "ui", "localize", "self",
         `return (async () => {\n${koerper}\nreturn "weiter"\n})()`)(
         (...a) => { gefragt.push(a); return zusagen }, () => darf, { notifications: { warn: (t) => raus.push(t) } }, (k) => k, self)
-      return [weg === self ? "halt" : weg, fehler, raus, gefragt]
+      return [weg === self ? "halt" : weg, fehler, raus, gefragt, self.abgebrochen]
     }
-    gleich("E5 Deinstallieren mit Zusagen ohne Recht: halt vor dem Loeschen, Fehler und Hinweis NoSettingsRight",
-      JSON.stringify(await fahreE5(true, false)), JSON.stringify(["halt", ["offlineSchreibrecht"], [KEIN_RECHT], [["r", "4k"]]]))
+    const NICHTS_ENTFERNT = "BENEOS.Cloud.Uninstall.NoSettingsRight"
+    gleich("E5 Deinstallieren mit Zusagen ohne Recht: halt vor dem Loeschen, Fehler, Hinweis Nothing removed, abgebrochen",
+      JSON.stringify(await fahreE5(true, false)), JSON.stringify(["halt", ["offlineSchreibrecht"], [NICHTS_ENTFERNT], [["r", "4k"]], true]))
     gleich("Gegenwert E5: mit Recht oder ohne Zusagen geht es weiter",
       JSON.stringify([(await fahreE5(true, true))[0], (await fahreE5(false, false))[0]]), JSON.stringify(["weiter", "weiter"]))
+    // MO-218: auch der Abbruch ohne Manifest entfernt nichts und vermerkt es.
+    {
+      const von = DI.indexOf("    let target\n")
+      const bis = DI.indexOf("    // Everything another installed release still needs", von)
+      const block = von >= 0 && bis > von ? DI.slice(von, bis) : ""
+      const self = { releaseDir: "r", variant: "4k", fail: () => {}, abgebrochen: false }
+      const koerper = block.replaceAll("this.#fail(", "self.fail(").replaceAll("return this", "return self").replaceAll("this.", "self.")
+      const weg = await new Function("BeneosNativeBattlemapInstaller", "BeneosInstallState", "ui_", "localize", "modus", "self",
+        `return (async () => {\n${koerper}\nreturn "weiter"\n})()`)(
+        { describePack: async () => { throw new Error("aus") } }, { findTargets: () => null },
+        { error: () => {} }, (k) => k, "local", self)
+      gleich("MO-218 Deinstallieren ohne Manifest: halt, abgebrochen",
+        JSON.stringify([weg === self ? "halt" : weg, self.abgebrochen]), JSON.stringify(["halt", true]))
+    }
     const HELD = "beneos-stream-offline-held"
     const heldVorher = game.settings.get("beneos-module", HELD)
     try {
@@ -1036,8 +1049,8 @@ abschnitt("MO-209: Offline-Daten nur mit dem Recht SETTINGS_MODIFY")
     struktur("Stelle 3 Kontextmenue im Cloud-Fenster fragt offlineSchreibrecht()",
       /if \(!streamEnabled\(\) \|\| !offlineSchreibrecht\(\)\) return/.test(koerperVon("  #wireOfflineContextMenu() {")), true)
     const k4 = koerperVon("  static async _onReleaseOfflineFreigeben(event, target) {")
-    struktur("Stelle 4 Release-Kachel fragt offlineSchreibrecht() und meldet NoSettingsRight",
-      JSON.stringify([/if \(!offlineSchreibrecht\(\)\) \{\s*ui\.notifications\?\.warn\?\.\(game\.i18n\.localize\("BENEOS\.Stream\.Offline\.NoSettingsRight"\)/.test(k4),
+    struktur("Stelle 4 Release-Kachel fragt offlineSchreibrecht(), meldet NoSettingsRight und kehrt zurueck",
+      JSON.stringify([/if \(!offlineSchreibrecht\(\)\) \{\s*ui\.notifications\?\.warn\?\.\(game\.i18n\.localize\("BENEOS\.Stream\.Offline\.NoSettingsRight"\)\s*\|\|\s*"[^"]*"\)\s*return\s*\}/.test(k4),
         /game\.user\?\.isGM/.test(k4)]), JSON.stringify([true, false]))
     struktur("Stelle 5 canFreeOffline haengt an offlineSchreibrecht()",
       /canFreeOffline:\s+nurOffline && offlineSchreibrecht\(\),/.test(CW), true)
@@ -1047,6 +1060,349 @@ abschnitt("MO-209: Offline-Daten nur mit dem Recht SETTINGS_MODIFY")
     if (escapeVorher === undefined) delete foundry.utils.escapeHTML
     meldungen.length = 0
   }
+}
+
+/*
+ * MO-218: Nachtrag zu MO-209. Heilen braucht kein Schreibrecht (der Speicher
+ * liegt je Browser), nur die Welteinstellung; Entfernen eines Release mit
+ * Offline-Karten wird vor dem Dialog abgelehnt.
+ */
+abschnitt("MO-218: ohne Schreibrecht heilen, ohne Dauerschleife beim Weltstart")
+{
+  const W = await import("./stream-offline-window.mjs")
+  const { schluesselVonKennung } = await import("./stream-fetch.mjs")
+  const R8 = "beneos_bm_0001"
+  const BM8 = kartenDatei(R8, "k218-bm.webm")
+  const PIN = kartenDatei(R8, "map_assets/pin218.webp")
+  const S8 = szene("s218", BM8, [])
+  const HELD = "beneos-stream-offline-held", SHARED = "beneos-stream-offline-shared"
+  const szenen = game.scenes
+  const nutzerVorher = game.user
+  const altSet = game.settings.set
+  const api = foundry.applications.api
+  const dialogVorher = api.DialogV2
+  const escapeVorher = foundry.utils.escapeHTML
+  let geschrieben = 0
+  const ohneRecht = () => {
+    game.user = { id: "assi", isGM: true, active: true, can: () => false }
+    game.settings.set = async function (modul, n, wert) {
+      if (n === HELD || n === SHARED) { geschrieben++; throw new Error("EACCES: Welteinstellung nicht schreibbar") }
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  const mitRecht = () => { game.user = nutzerVorher; game.settings.set = altSet }
+  const liegt = async (u) => offlineGehalten([u])
+  const karteNeu = async () => {
+    mitRecht()
+    ablage.clear()
+    S8.notes = []
+    indexVergessen()
+    await game.settings.set("beneos-module", HELD, {})
+    await game.settings.set("beneos-module", SHARED, {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", Date.now())
+    const zu = await versuche(() => karteZusagen({ release: R8, variant: "4k", karte: "k218", name: "K218", urls: [BM8], bytes: 10, geteilt: [] }))
+    // Eine nach der Zusage gefundene geteilte Datei: in der Szene, nicht im Vorrat.
+    S8.notes = [{ texture: { src: PIN } }]
+    indexVergessen()
+    return zu?.ok
+  }
+  try {
+    szenen.get = (id) => szenen.find((s) => s.id === id)
+    szenen.push(S8)
+    foundry.utils.escapeHTML ??= (s) => String(s)
+    let dialoge = 0
+    api.DialogV2 = { confirm: async () => { dialoge++; return true } }
+
+    const zu = await karteNeu()
+    ohneRecht()
+    const stand = await versuche(() => pruefeVorrat())
+    gleich("MO-218 Vorbedingung: Zusage gelingt, die Karte ist unvollstaendig", JSON.stringify([zu, stand?.fehlend?.length]), JSON.stringify([true, 1]))
+    geschrieben = 0
+    const bericht = { stand, heilbar: { holbar: stand?.fehlend || [], gesperrt: [], grund: "", bytesHolbar: 0 } }
+    const geheilt = await versuche(() => o.meldeFehlendenVorrat(bericht))
+    gleich("MO-218 Weltstart ohne Recht: ein Dialog, die geteilte Datei ist geholt, kein Schreibversuch",
+      JSON.stringify([dialoge, geheilt?.wurf ?? geheilt, await liegt(PIN), geschrieben]), JSON.stringify([1, true, true, 0]))
+
+    // Diese Manifeste tragen kein sha256. Den Fall mit Pruefsumme faehrt der
+    // Abschnitt "MO-218: mit Pruefsumme im Manifest".
+    for (const lauf of [1, 2]) {
+      nimmAbrufe()
+      const w = await versuche(() => o.beimWeltstart({ berechtigt: true }))
+      const p = await versuche(() => pruefeVorrat())
+      gleich(`MO-218 Weltstart ${lauf} nach dem Heilen ohne Recht: 0 geloest, 0 fehlend, kein Abruf`,
+        JSON.stringify([w?.verwaist?.verwaist ?? w?.wurf ?? null, p?.fehlend?.length, await liegt(PIN),
+          nimmAbrufe().filter((a) => a.adresse.startsWith(`${BASIS}/a/`) && !a.adresse.includes("stream-manifest")).length]),
+        JSON.stringify([0, 0, true, 0]))
+    }
+
+    // Gegenprobe: nach dem Loesen der Karte faellt die Datei weiter.
+    mitRecht()
+    await versuche(() => karteLoesen(R8, "4k", "k218"))
+    indexVergessen()
+    await versuche(() => o.verwaisteLoesen())
+    gleich("MO-218 Gegenprobe: nach karteLoesen wird die geteilte Datei freigegeben", await liegt(PIN), false)
+
+    // Gehalten unter dem Schluessel mit Pruefsumme, in der Welt ohne Eintrag.
+    await karteNeu()
+    const MIT_SUMME = schluesselVonKennung("shared", "a".repeat(64), "pin218.webp")
+    ablage.set(MIT_SUMME, new Response("pin", { headers: { "x-beneos-keep": "1", "content-length": "3" } }))
+    ohneRecht()
+    const l = await versuche(() => o.verwaisteLoesen())
+    gleich("MO-218 geteilte Datei mit Pruefsumme im Schluessel ist ueber die Zusage gedeckt",
+      JSON.stringify([l?.verwaist, ablage.get(MIT_SUMME)?.headers.get("x-beneos-keep") ?? null]), JSON.stringify([0, "1"]))
+
+    // Mit Eintrag entscheidet dessen Pruefsumme, nicht der blosse Name.
+    await karteNeu()
+    await game.settings.set("beneos-module", SHARED, { [PIN]: { bytes: 3, karten: [`${R8}|4k|k218`], sha: "b".repeat(64) } })
+    const ALT_FREMD = schluesselVonKennung("shared", "c".repeat(64), "pin218.webp")
+    ablage.set(ALT_FREMD, new Response("pin", { headers: { "x-beneos-keep": "1", "content-length": "3" } }))
+    await versuche(() => o.verwaisteLoesen())
+    gleich("MO-218 mit Eintrag deckt die Zusage keine gleichnamige Datei fremder Pruefsumme",
+      ablage.get(ALT_FREMD)?.headers.get("x-beneos-keep") ?? null, null)
+
+    await karteNeu()
+    ablage.set(MIT_SUMME, new Response("pin", { headers: { "x-beneos-keep": "1", "content-length": "3" } }))
+    ohneRecht()
+
+    // Wirft der Index, wird nichts geloest.
+    game.scenes = { [Symbol.iterator]() { throw new Error("Index kaputt") }, get: () => null }
+    indexVergessen()
+    const k = await versuche(() => o.verwaisteLoesen())
+    game.scenes = szenen
+    gleich("MO-218 Index wirft: der Abgleich wird uebersprungen und loest nichts",
+      JSON.stringify([k?.uebersprungen ?? k?.wurf ?? null, ablage.get(MIT_SUMME)?.headers.get("x-beneos-keep") ?? null]),
+      JSON.stringify(["zusagen-unlesbar", "1"]))
+
+    // Ohne Verbindung sagt der Weg auch ohne Recht den Grund.
+    await karteNeu()
+    ohneRecht()
+    const s2 = await versuche(() => pruefeVorrat())
+    meldungen.length = 0
+    await versuche(() => o.meldeFehlendenVorrat({ stand: s2, heilbar: { holbar: [], gesperrt: s2?.fehlend || [], grund: "keine-verbindung", bytesHolbar: 0 } }))
+    const verbindung = () => meldungen.filter((m) => m.art === "warn" && m.text.includes("no connection")).length
+    gleich("MO-218 Weltstart ohne Recht und ohne Verbindung: der Grund wird gemeldet", verbindung(), 1)
+
+    // Fetch now im Fenster: Spielleiter ohne Recht kommt bis zum Holen.
+    meldungen.length = 0
+    await versuche(() => W.BeneosOfflineWindow._onRepair.call({ render: () => "render" }))
+    gleich("MO-218 Fetch now ohne Recht erreicht die Holbarkeit und meldet den Grund", verbindung(), 1)
+    game.user = { id: "spieler", isGM: false, active: true, can: () => true }
+    meldungen.length = 0
+    await versuche(() => W.BeneosOfflineWindow._onRepair.call({ render: () => "render" }))
+    gleich("MO-218 Fetch now eines Spielers tut nichts", verbindung(), 0)
+
+    // Gegenwert MIT Recht, Heilen und Weltstart: wie vor MO-218.
+    await karteNeu()
+    await game.settings.set("beneos-module", "beneos-stream-offline-seen", {})
+    const s3 = await versuche(() => pruefeVorrat())
+    dialoge = 0
+    const g3 = await versuche(() => o.meldeFehlendenVorrat({ stand: s3,
+      heilbar: { holbar: s3?.fehlend || [], gesperrt: [], grund: "", bytesHolbar: 0 } }))
+    const gesehen = () => Object.values(game.settings.get("beneos-module", "beneos-stream-offline-seen") || {})
+      .flatMap((w) => Object.values(w))
+    gleich("MO-218 Gegenwert mit Recht: ein Dialog, geholt, ein Welteintrag, Vermerk ohne Summe",
+      JSON.stringify([dialoge, g3?.wurf ?? g3, Object.keys(geteilt()).length, await liegt(PIN), gesehen().every((w) => w === 1)]),
+      JSON.stringify([1, true, 1, true, true]))
+    for (const lauf of [1, 2]) {
+      const w = await versuche(() => o.beimWeltstart({ berechtigt: true }))
+      const p = await versuche(() => pruefeVorrat())
+      gleich(`MO-218 Gegenwert mit Recht: Weltstart ${lauf}: 0 geloest, 0 fehlend, Eintrag bleibt`,
+        JSON.stringify([w?.verwaist?.verwaist ?? w?.wurf ?? null, p?.fehlend?.length, Object.keys(geteilt()).length]),
+        JSON.stringify([0, 0, 1]))
+    }
+  } finally {
+    mitRecht()
+    game.scenes = szenen
+    const i = szenen.indexOf(S8)
+    if (i >= 0) szenen.splice(i, 1)
+    delete szenen.get
+    api.DialogV2 = dialogVorher
+    if (escapeVorher === undefined) delete foundry.utils.escapeHTML
+    meldungen.length = 0
+    ablage.clear()
+    indexVergessen()
+    await game.settings.set("beneos-module", HELD, {})
+    await game.settings.set("beneos-module", SHARED, {})
+  }
+}
+
+abschnitt("MO-218: mit Pruefsumme im Manifest, ohne Recht geheilt, nach dem Neustart gefunden")
+{
+  const { createHash } = await import("node:crypto")
+  const { schluesselVonKennung, vorratsSchluessel } = await import("./stream-fetch.mjs")
+  // Die Attrappe liefert unter /a/ immer "karte"; der Vorrat prueft die Summe.
+  const SUMME = createHash("sha256").update("karte").digest("hex")
+  const FREMD = "d".repeat(64)
+  // RS wird in diesem Prozess geheilt, sein Manifest ist danach geladen. RN hat
+  // gar keins: so sieht ein Browser nach dem Neustart ohne Verbindung aus.
+  const RS = "beneos_bm_0241", RN = "beneos_bm_0242"
+  MANIFESTE[RS] = { entries: [{ key: "ks-bm.webm", bytes: 5 }, { key: "map_assets/pin241.webp", bytes: 5, sha256: SUMME }],
+    places: [{ id: "ks", name: "KS", files: ["ks-bm.webm"] }] }
+  const BMS = kartenDatei(RS, "ks-bm.webm"), PINS = kartenDatei(RS, "map_assets/pin241.webp")
+  const BMN = kartenDatei(RN, "kn-bm.webm"), PINN = kartenDatei(RN, "map_assets/pin242.webp")
+  const KS = `${RS}|4k|map_assets/pin241.webp`, KN = `${RN}|4k|map_assets/pin242.webp`
+  const HELD = "beneos-stream-offline-held", SHARED = "beneos-stream-offline-shared", SEEN = "beneos-stream-offline-seen"
+  const welt = String(game.world?.id || "")
+  const SS = szene("s241", BMS, []), SN = szene("s242", BMN, [])
+  const szenen = game.scenes
+  const nutzerVorher = game.user
+  const altSet = game.settings.set
+  const api = foundry.applications.api
+  const dialogVorher = api.DialogV2
+  const escapeVorher = foundry.utils.escapeHTML
+  const gesehenVorher = game.settings.get("beneos-module", SEEN)
+  const ohneRecht = () => {
+    game.user = { id: "assi", isGM: true, active: true, can: () => false }
+    game.settings.set = async function (modul, n, wert) {
+      if (n === HELD || n === SHARED) throw new Error("EACCES: Welteinstellung nicht schreibbar")
+      return altSet.call(this, modul, n, wert)
+    }
+  }
+  const mitRecht = () => { game.user = nutzerVorher; game.settings.set = altSet }
+  const vermerk = (k) => (game.settings.get("beneos-module", SEEN) || {})[k]?.[welt] ?? null
+  const gehaltenAntwort = () => new Response("karte", { headers: { "x-beneos-keep": "1", "content-length": "5" } })
+  // Ein frisches Modul: kein Manifest geladen, keine Summe im Sitzungsverzeichnis.
+  let lauf = 0
+  const nachNeustart = async (u) => (await import(`./stream-fetch.mjs?neustart=${++lauf}`)).offlineGehalten([u])
+  const heile = async (zusagen) => versuche(() => o.vorratHeilen(zusagen))
+  try {
+    szenen.get = (id) => szenen.find((s) => s.id === id)
+    szenen.push(SS, SN)
+    foundry.utils.escapeHTML ??= (s) => String(s)
+    let dialoge = 0
+    api.DialogV2 = { confirm: async () => { dialoge++; return false } }
+    mitRecht()
+    ablage.clear()
+    await game.settings.set("beneos-module", SEEN, {})
+    await game.settings.set("beneos-module", HELD, {})
+    await game.settings.set("beneos-module", SHARED, {})
+    await game.settings.set("beneos-module", "beneos-stream-offline-last-seen", Date.now())
+
+    // ---- Heilen ohne Recht ----
+    indexVergessen()
+    await versuche(() => karteZusagen({ release: RS, variant: "4k", karte: "ks", name: "KS", urls: [BMS], bytes: 5, geteilt: [] }))
+    SS.notes = [{ texture: { src: PINS } }]
+    indexVergessen()
+    const stand = await versuche(() => pruefeVorrat())
+    await game.settings.set("beneos-module", SEEN, { [KS]: { [welt]: 1 } })
+    ohneRecht()
+    await heile(stand?.fehlend || [])
+    gleich("MO-218 sha: ohne Recht geheilt merkt der Browser die Pruefsumme, auch ueber einen alten Vermerk 1",
+      JSON.stringify([stand?.fehlend?.length, vermerk(KS)]), JSON.stringify([1, SUMME]))
+    gleich("MO-218 sha: nach dem Neustart ohne Manifest wird die geheilte Datei ohne Netz gelesen",
+      await versuche(() => nachNeustart(PINS)), true)
+    mitRecht()
+    await heile(stand?.fehlend || [])
+    gleich("MO-218 sha: ein spaeterer Lauf ohne Summe ueberschreibt die gemerkte Summe nicht", vermerk(KS), SUMME)
+    await game.settings.set("beneos-module", SEEN, {})
+    await heile(stand?.fehlend || [])
+    gleich("MO-218 sha: mit Recht bleibt der Vermerk bei 1", vermerk(KS), 1)
+
+    // Die Summe im Vermerk gilt als "hier gehalten": der Verlust wird vermerkt.
+    ablage.clear()
+    await game.settings.set("beneos-module", SHARED, { [PINS]: { bytes: 5, karten: [`${RS}|4k|ks`], sha: SUMME } })
+    await game.settings.set("beneos-module", SEEN, { [KS]: { [welt]: SUMME } })
+    await versuche(() => o.geteilteLuecken())
+    gleich("MO-218 sha: ein Vermerk mit Summe zaehlt wie 1, der Verlust wird als fehlt vermerkt",
+      geteilt()[PINS]?.fehlt ?? geteilt()[KS]?.fehlt ?? null, true)
+
+    // ---- Zwei Weltstarts ohne Manifest: genau der Stand nach dem Heilen ----
+    const UNTER_SUMME = schluesselVonKennung("shared", SUMME, "pin242.webp")
+    const aufbau = async () => {
+      mitRecht()
+      ablage.clear()
+      ablage.set(vorratsSchluessel(BMN), gehaltenAntwort())
+      ablage.set(UNTER_SUMME, gehaltenAntwort())
+      SS.notes = []
+      SN.notes = [{ texture: { src: PINN } }]
+      indexVergessen()
+      await game.settings.set("beneos-module", HELD, { [`${RN}|4k|kn`]: { release: RN, variant: "4k", karte: "kn", name: "KN", urls: [BMN], bytes: 5 } })
+      await game.settings.set("beneos-module", SHARED, {})
+      await game.settings.set("beneos-module", SEEN, { [KN]: { [welt]: SUMME } })
+      ohneRecht()
+    }
+    const fragen = async () => {
+      const p = await versuche(() => pruefeVorrat())
+      dialoge = 0
+      await versuche(() => o.meldeFehlendenVorrat({ stand: p, heilbar: { holbar: p?.fehlend || [], gesperrt: [], grund: "", bytesHolbar: 0 } }))
+      return [p?.fehlend?.length, dialoge]
+    }
+    await aufbau()
+    for (const nr of [1, 2]) {
+      const w = await versuche(() => o.beimWeltstart({ berechtigt: true }))
+      gleich(`MO-218 sha: Weltstart ${nr} ohne Manifest: 0 geloest, 0 fehlend, kein Dialog`,
+        JSON.stringify([w?.verwaist?.verwaist ?? w?.wurf ?? null, ...await fragen()]), JSON.stringify([0, 0, 0]))
+    }
+    ablage.delete(UNTER_SUMME)
+    gleich("MO-218 sha Gegenprobe: ist die Datei wirklich weg, kommt der Dialog", JSON.stringify(await fragen()), JSON.stringify([1, 1]))
+
+    // ---- Wer beim Lesen gilt ----
+    await aufbau()
+    await game.settings.set("beneos-module", SEEN, { [KN]: { "andere-welt": SUMME } })
+    gleich("MO-218 sha: der Vermerk einer anderen Welt gilt nicht", await versuche(() => nachNeustart(PINN)), false)
+    await aufbau()
+    mitRecht()
+    await game.settings.set("beneos-module", SHARED, { [KN]: { bytes: 5, karten: [`${RN}|4k|kn`], sha: SUMME } })
+    await game.settings.set("beneos-module", SEEN, { [KN]: { [welt]: FREMD } })
+    gleich("MO-218 sha: der Welteintrag geht dem Browservermerk vor", await versuche(() => nachNeustart(PINN)), true)
+
+    // Der Vermerk deckt nichts: nach dem Loesen der Karte faellt der Stempel.
+    await aufbau()
+    mitRecht()
+    await versuche(() => karteLoesen(RN, "4k", "kn"))
+    indexVergessen()
+    await versuche(() => o.verwaisteLoesen())
+    gleich("MO-218 sha: nach karteLoesen bleibt kein Dauerstempel",
+      ablage.get(UNTER_SUMME)?.headers.get("x-beneos-keep") ?? null, null)
+  } finally {
+    mitRecht()
+    for (const s of [SS, SN]) { const i = szenen.indexOf(s); if (i >= 0) szenen.splice(i, 1) }
+    delete szenen.get
+    api.DialogV2 = dialogVorher
+    if (escapeVorher === undefined) delete foundry.utils.escapeHTML
+    delete MANIFESTE[RS]
+    meldungen.length = 0
+    ablage.clear()
+    indexVergessen()
+    await game.settings.set("beneos-module", SEEN, gesehenVorher)
+    await game.settings.set("beneos-module", HELD, {})
+    await game.settings.set("beneos-module", SHARED, {})
+  }
+}
+
+abschnitt("MO-218: die Release-Kachel prueft das Recht vor dem Bestaetigungsdialog")
+{
+  const { readFileSync } = await import("node:fs")
+  const CW = readFileSync(new URL("../cloud-v2/cloud-window-v2.mjs", import.meta.url), "utf8").replaceAll("\r\n", "\n")
+  const kopf = "  static async _onCloudReleaseUninstall(event, target) {\n"
+  const a = CW.indexOf(kopf)
+  const koerper = a >= 0 ? CW.slice(a + kopf.length, CW.indexOf("\n  }\n", a)).replaceAll("this.#refreshAfterBmapInstall", "self.refresh").replaceAll("this.render", "self.render") : ""
+  const AsyncFunction = (async () => {}).constructor
+  const fahre = async ({ zusagen, darf, abgebrochen = false }) => {
+    const spur = { dialog: 0, entfernt: 0, haken: 0, warnungen: [], gefragt: [] }
+    const uninstaller = {
+      confirm: async () => { spur.dialog++; return true },
+      uninstall: async () => { spur.entfernt++; return { abgebrochen } },
+    }
+    await new AsyncFunction("event", "target", "game", "ui", "BeneosInstallState", "globalThis", "Hooks",
+      "releaseHatZusagen", "offlineSchreibrecht", "self", koerper)(
+      { preventDefault() {}, stopPropagation() {} },
+      { dataset: { releaseDir: "r", packageId: "p", releaseVariant: "4k", releaseName: "R" } },
+      { user: { isGM: true }, i18n: { localize: (k) => k } },
+      { notifications: { warn: (t) => spur.warnungen.push(t), error: (t) => spur.warnungen.push(t) } },
+      { findByReleaseDir: () => [{}] },
+      { BeneosNativeUninstaller: uninstaller },
+      { callAll: () => { spur.haken++ } },
+      (...a) => { spur.gefragt.push(a); return zusagen }, () => darf, {})
+    return [spur.dialog, spur.entfernt, spur.haken, spur.warnungen, spur.gefragt]
+  }
+  const NICHTS = "BENEOS.Cloud.Uninstall.NoSettingsRight"
+  gleich("MO-218 Kachel mit Zusagen ohne Recht: kein Dialog, nichts entfernt, kein Haken, Hinweis",
+    JSON.stringify(await versuche(() => fahre({ zusagen: true, darf: false }))), JSON.stringify([0, 0, 0, [NICHTS], [["r", "4k"]]]))
+  gleich("MO-218 Kachel mit Recht: Dialog, entfernt, Haken",
+    JSON.stringify(await versuche(() => fahre({ zusagen: true, darf: true }))), JSON.stringify([1, 1, 1, [], [["r", "4k"]]]))
+  gleich("MO-218 Deinstallierer bricht ab: kein Haken releaseUninstalled",
+    JSON.stringify(await versuche(() => fahre({ zusagen: false, darf: false, abgebrochen: true }))), JSON.stringify([1, 1, 0, [], [["r", "4k"]]]))
 }
 
 ende()

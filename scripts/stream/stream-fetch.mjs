@@ -1062,7 +1062,7 @@ function gehaltenerGeteilterSchluessel(url, liesVorrat) {
   const name = routenName(t.pfad)
   if (!name) return ""
   const gesucht = `${t.release}|${t.variant}|${t.pfad}`
-  for (const [k, e] of Object.entries(liesVorrat() || {})) {
+  for (const [k, e] of liesVorrat()) {
     // Alt: der Schluessel ist eine Adresse. Neu: er ist die Kennung.
     let kennung = k
     if (/^https?:\/\//.test(k)) {
@@ -1076,10 +1076,22 @@ function gehaltenerGeteilterSchluessel(url, liesVorrat) {
   return ""
 }
 
-/* Der Gemeinschaftsvorrat, wie er gespeichert ist, oder {}. */
+/*
+ * Die Paare [Kennung oder Adresse, Eintrag] des Gemeinschaftsvorrats, danach
+ * die Summen, die dieser Browser fuer diese Welt selbst gemerkt hat (MO-218:
+ * ohne Schreibrecht geheilt, also ohne Welteintrag). Die Welt steht vorn.
+ */
 function gespeicherterVorrat() {
-  try { return game.settings.get(MODULE_ID, SETTING.offlineGeteilt) || {} }
-  catch (_) { return {} }
+  const paare = []
+  try { paare.push(...Object.entries(game.settings.get(MODULE_ID, SETTING.offlineGeteilt) || {})) }
+  catch (_) { /* nicht lesbar, dann nur der Browservermerk */ }
+  try {
+    const welt = String(game.world?.id || "")
+    for (const [k, w] of Object.entries(game.settings.get(MODULE_ID, SETTING.offlineGesehen) || {})) {
+      if (pruefsummeOderLeer(w?.[welt])) paare.push([k, { sha: w[welt] }])
+    }
+  } catch (_) { /* nicht lesbar, dann nur die Welt */ }
+  return paare
 }
 
 /**

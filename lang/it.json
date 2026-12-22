@@ -2418,6 +2418,7 @@
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Non è stato possibile controllare tutte le altre release installate, quindi i file scaricati sono stati lasciati intatti. I documenti del mondo sono stati rimossi.",
   "BENEOS.Cloud.Uninstall.SharedUnknownNamed": "Impossibile controllare queste release installate, quindi nessun file scaricato è stato rimosso: {releases}. I documenti del mondo sono stati rimossi.",
   "BENEOS.Cloud.Uninstall.GmOnly": "Solo un Game Master può rimuovere una release dal mondo.",
+  "BENEOS.Cloud.Uninstall.NoSettingsRight": "Questa uscita contiene mappe offline. Solo un GM autorizzato a modificare le impostazioni di configurazione può rimuoverla. Non è stato rimosso nulla.",
   "BENEOS.Cloud.Uninstall.NoTarget": "Non è stato possibile stabilire quale release rimuovere.",
   "BENEOS.Cloud.Uninstall.Failed": "Rimozione della release non riuscita. Vedi la console del browser.",
   "BENEOS.Cloud.SessionExpired": "Beneos Cloud non riconosce più l'accesso di questo mondo, quindi l'accesso Patreon memorizzato è stato rimosso. Apri la finestra Beneos Cloud e accedi di nuovo per ripristinarlo.",

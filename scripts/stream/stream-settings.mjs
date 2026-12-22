@@ -335,8 +335,8 @@ export function registerStreamSettings() {
     name: "Offline shared assets",
     ...world, type: Object, default: {},
   })
-  // Form: { "<kennung>": 1 }, die Dateien des Gemeinschaftsvorrats, die dieser
-  // Browser zuletzt nachweislich gehalten hat. Scope client: Foundry legt sie
+  // Form: { "<kennung>": { "<weltId>": 1 | sha256 } }, die Dateien des
+  // Gemeinschaftsvorrats, die dieser Browser zuletzt nachweislich gehalten hat. Scope client: Foundry legt sie
   // im localStorage ab, je Ursprung wie der Cache Storage, den sie beschreibt.
   // Nur wer eine Datei gehalten und verloren hat, darf sie in der Welt als
   // fehlend vermerken (stre-T-1081).
@@ -1139,13 +1139,14 @@ export function offlineVorratAus() {
  * Darf dieser Nutzer Offline-Daten aendern? (MO-209)
  *
  * Der Offline-Vorrat steht in Welteinstellungen (`offlineHeld`,
- * `offlineShared`). Foundry laesst eine Welteinstellung nur schreiben, wenn
+ * `offlineGeteilt`). Foundry laesst eine Welteinstellung nur schreiben, wenn
  * der Nutzer das Recht SETTINGS_MODIFY hat (v13 `setting.mjs` :71-73 und
  * :81-93, v14 :75-77 und :85-97). Ein Assistenz-Spielleiter hat `isGM`, das
  * Recht aber nur, wenn der Weltbesitzer es ihm gibt. Ohne Recht scheitert das
  * Speichern erst NACH dem Abruf, und die Karte liegt ohne Eintrag im Speicher.
  * Deshalb fragt jede Stelle, die den Vorrat auf Nutzerwunsch aendert, vorher
- * hier, und nicht nach `isGM` allein. Die automatischen Laeufe beim Weltstart
+ * hier, und nicht nach `isGM` allein. Ausnahme ist das Heilen (MO-218): holen
+ * darf jeder Spielleiter, ohne Recht entsteht nur kein Eintrag. Die automatischen Laeufe beim Weltstart
  * und beim Raeumen pruefen nur `isGM` und verlassen sich darauf, dass ein
  * abgewiesenes Schreiben `false` meldet (MO-164). Ein Spieler mit dem Recht bleibt draussen: das
  * Kontingent haengt am Konto des Weltbesitzers.

@@ -53,7 +53,7 @@ import { ansicht } from "../stream/stream-posen.mjs"
 import { streamState } from "../stream/stream-online.mjs"
 import {
   releaseOfflineStand, vorratsanzeige, betriebsanzeige,
-  vorratsstand, vorratsHinweis, kontingent, kontingentMessen, szenenZuRelease, alleKarten, releaseLoesen,
+  vorratsstand, vorratsHinweis, kontingent, kontingentMessen, szenenZuRelease, alleKarten, releaseLoesen, releaseHatZusagen,
 } from "../stream/stream-offline.mjs"
 import { releaseOfflineSchalten } from "../stream/stream-scene-ui.mjs"
 import { BeneosOfflineWindow } from "../stream/stream-offline-window.mjs"
@@ -5901,6 +5901,14 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
       return
     }
 
+    // MO-218: die Rechtefrage vor dem Dialog, sonst bestaetigt der Nutzer ein
+    // Entfernen, das der Deinstallierer gleich danach verweigert.
+    if (releaseHatZusagen(releaseDir, variant) && !offlineSchreibrecht()) {
+      ui.notifications?.warn?.(game.i18n.localize("BENEOS.Cloud.Uninstall.NoSettingsRight")
+        || "This release has offline maps. Only a Gamemaster who can modify configuration settings can remove it. Nothing was removed.")
+      return
+    }
+
     // releaseDir + variant reichen den Installationsvermerk an den Dialog: ein
     // gestreamtes Release darf keinen Speicherplatz versprechen, den es nie
     // belegt hat.
@@ -5915,6 +5923,8 @@ export class BeneosCloudWindowV2 extends HandlebarsApplicationMixin(ApplicationV
         || "Removing the release failed. See the browser console.")
       return
     }
+
+    if (inst?.abgebrochen) return inst
 
     try { await this.#refreshAfterBmapInstall?.(releaseDir) } catch (_) {}
     try { Hooks.callAll("beneos.releaseUninstalled", { releaseDir, displayName, variant }) } catch (_) {}

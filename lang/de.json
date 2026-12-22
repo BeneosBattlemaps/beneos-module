@@ -2418,6 +2418,7 @@
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Nicht alle anderen installierten Releases konnten geprüft werden, deshalb blieben die heruntergeladenen Dateien unangetastet. Die Weltdokumente wurden entfernt.",
   "BENEOS.Cloud.Uninstall.SharedUnknownNamed": "Diese installierten Releases konnten nicht geprüft werden, deshalb wurden keine heruntergeladenen Dateien entfernt: {releases}. Die Weltdokumente wurden entfernt.",
   "BENEOS.Cloud.Uninstall.GmOnly": "Nur ein Spielleiter kann ein Release aus der Welt entfernen.",
+  "BENEOS.Cloud.Uninstall.NoSettingsRight": "Dieses Release hat Offline-Karten. Nur eine Spielleitung mit dem Recht, Konfigurationseinstellungen zu ändern, kann es entfernen. Es wurde nichts entfernt.",
   "BENEOS.Cloud.Uninstall.NoTarget": "Es war nicht feststellbar, welches Release entfernt werden soll.",
   "BENEOS.Cloud.Uninstall.Failed": "Das Entfernen des Releases ist fehlgeschlagen. Siehe Browser-Konsole.",
   "BENEOS.Cloud.SessionExpired": "Die Beneos Cloud kennt die Anmeldung dieser Welt nicht mehr, der gespeicherte Patreon-Zugang wurde deshalb entfernt. Melde dich im Beneos-Cloud-Fenster neu an, um ihn wiederherzustellen.",

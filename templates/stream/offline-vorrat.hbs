@@ -71,13 +71,9 @@
   <section class="beneos-ov-fehlend">
     <p><strong>{{localize "BENEOS.Stream.Offline.Panel.MissingLead" n=fehlend mb=fehlendMB}}</strong>
        {{localize "BENEOS.Stream.Offline.MissingWhy"}}</p>
-    {{#if schreibrecht}}
     <button type="button" data-action="repairMissing">
       {{localize "BENEOS.Stream.Offline.FetchNow"}}
     </button>
-    {{else}}
-    <p>{{localize "BENEOS.Stream.Offline.NoSettingsRight"}}</p>
-    {{/if}}
   </section>
   {{/if}}
 

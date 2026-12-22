@@ -204,8 +204,9 @@ export class BeneosNativeUninstaller {
     // Deshalb wird es VOR dem ersten Loeschen gesagt, und nichts wird entfernt.
     if (releaseHatZusagen(this.releaseDir, this.variant) && !offlineSchreibrecht()) {
       this.#fail("offlineSchreibrecht", new Error("offline maps of this release need SETTINGS_MODIFY to be released"))
-      ui_?.warn?.(localize("BENEOS.Stream.Offline.NoSettingsRight",
-        "Only a Gamemaster who can modify configuration settings can change offline maps."))
+      ui_?.warn?.(localize("BENEOS.Cloud.Uninstall.NoSettingsRight",
+        "This release has offline maps. Only a Gamemaster who can modify configuration settings can remove it. Nothing was removed."))
+      this.abgebrochen = true
       return this
     }
 
@@ -269,6 +270,7 @@ export class BeneosNativeUninstaller {
             + "Nothing was changed. Please try again when you are online.")
           : localize("BENEOS.Cloud.Uninstall.ManifestFailed",
               "Could not read the release manifest. Nothing was changed."))
+        this.abgebrochen = true
         return this
       }
     }

@@ -192,7 +192,7 @@ export class BeneosOfflineWindow extends HandlebarsApplicationMixin(ApplicationV
 
     return {
       dokuOffen: this.dokuOffen,
-      // MO-209: "Fetch now" und der Loeseknopf je Karte nur mit Schreibrecht.
+      // MO-209: der Loeseknopf je Karte nur mit Schreibrecht (seit MO-218 nur er).
       schreibrecht: offlineSchreibrecht(),
       leer: karten.length === 0,
       karten,
@@ -239,7 +239,8 @@ export class BeneosOfflineWindow extends HandlebarsApplicationMixin(ApplicationV
   }
 
   static async _onRepair() {
-    if (!schreibrechtOderMelden()) return this.render()
+    // MO-218: Holen darf jeder Spielleiter, nur Loesen braucht das Schreibrecht.
+    if (!game.user?.isGM) return this.render()
     const stand = await pruefeVorrat()
     if (!stand.fehlend.length) return this.render()
     // Erst fragen, was sich holen laesst, wie beim Weltstart. Ohne Speicher,

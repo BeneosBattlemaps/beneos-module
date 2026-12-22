@@ -2418,6 +2418,7 @@
   "BENEOS.Cloud.Uninstall.SharedUnknown": "Não foi possível verificar todas as outras versões instaladas, pelo que os ficheiros descarregados ficaram intactos. Os documentos do mundo foram removidos.",
   "BENEOS.Cloud.Uninstall.SharedUnknownNamed": "Não foi possível verificar estas versões instaladas, pelo que nenhum ficheiro descarregado foi removido: {releases}. Os documentos do mundo foram removidos.",
   "BENEOS.Cloud.Uninstall.GmOnly": "Apenas um Mestre de Jogo pode remover uma versão do mundo.",
+  "BENEOS.Cloud.Uninstall.NoSettingsRight": "Este lançamento tem mapas offline. Apenas um Mestre de Jogo com permissão para modificar as definições de configuração o pode remover. Nada foi removido.",
   "BENEOS.Cloud.Uninstall.NoTarget": "Não foi possível determinar que versão remover.",
   "BENEOS.Cloud.Uninstall.Failed": "A remoção da versão falhou. Consulta a consola do navegador.",
   "BENEOS.Cloud.SessionExpired": "A Beneos Cloud já não reconhece a sessão deste mundo, pelo que o acesso do Patreon guardado foi removido. Abre a janela da Beneos Cloud e inicia sessão novamente para o restaurar.",

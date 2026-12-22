@@ -459,6 +459,9 @@ async function schreibGeteilt(alle) {
  * werden (Kalt-Review stre-T-1081, B1).
  *
  * JE WELT (Kalt-Review stre-T-1081, B2). Form `{ <kennung>: { <weltId>: 1 } }`.
+ * Statt 1 steht die Pruefsumme, wenn ohne Schreibrecht geheilt wurde (MO-218):
+ * dann gibt es keinen Welteintrag, und der Lesepfad findet die Datei nach einem
+ * Neustart nur ueber diesen Vermerk (`gespeicherterVorrat` in stream-fetch).
  * Der localStorage gilt fuer alle Welten dieses Servers, offline-shared nur fuer
  * eine. Loest eine Welt ihre letzte Karte mit einer Datei, streicht sie nur
  * ihren eigenen Vermerk: eine andere Welt, die die Datei weiter fuehrt, hat sie
@@ -482,7 +485,9 @@ function liesGesehen() {
 /** Hat dieser Browser die Datei in DIESER Welt gehalten? */
 function gesehenHier(alle, k) {
   const w = alle[k]
-  return !!w && typeof w === "object" && w[gesehenWelt()] === 1
+  if (!w || typeof w !== "object") return false
+  const wert = w[gesehenWelt()]
+  return wert === 1 || /^[a-f0-9]{64}$/.test(String(wert || ""))
 }
 
 /**
@@ -492,14 +497,16 @@ function gesehenHier(alle, k) {
  * andere Welt kennt, bleiben stehen.
  * Scheitert das Schreiben, versucht es der naechste Lauf wieder.
  */
-async function schreibGesehen(aufnehmen = [], streichen = []) {
+async function schreibGesehen(aufnehmen = [], streichen = [], summen = new Map()) {
   const alle = liesGesehen()
   const welt = gesehenWelt()
   let geaendert = false
   for (const k of aufnehmen) {
-    if (!k || gesehenHier(alle, k)) continue
+    const wert = summen.get(k) || 1
+    // Ein Lauf ohne Summe ueberschreibt eine gemerkte Summe nicht.
+    if (!k || (gesehenHier(alle, k) && (wert === 1 || alle[k][welt] === wert))) continue
     const w = alle[k] && typeof alle[k] === "object" ? alle[k] : {}
-    alle[k] = { ...w, [welt]: 1 }
+    alle[k] = { ...w, [welt]: wert }
     geaendert = true
   }
   for (const k of streichen) {
@@ -517,8 +524,12 @@ async function schreibGesehen(aufnehmen = [], streichen = []) {
 }
 
 /** Diese Adressen liegen nachweislich in diesem Browser. */
-async function merkeGehalten(urls) {
-  await schreibGesehen((urls || []).filter(Boolean).map(gesehenKennung))
+async function merkeGehalten(urls, mitSumme = false) {
+  const liste = (urls || []).filter(Boolean)
+  const summen = new Map(mitSumme
+    ? liste.map(u => [gesehenKennung(u), sitzungsSumme(u)]).filter(([, sha]) => sha)
+    : [])
+  await schreibGesehen(liste.map(gesehenKennung), [], summen)
 }
 
 /*
@@ -2817,6 +2828,19 @@ export async function verwaisteLoesen({ zusatzVorrat = {} } = {}) {
     // Mit der Pruefsumme des Eintrags, falls er eine traegt (stre-T-174).
     vorrat = liesGeteilt()
     for (const d of deckungDesVorrats(vorrat)) gedeckt.add(d)
+    // MO-218: Eine geteilte Datei, die eine Zusage braucht und die keinen
+    // Eintrag im Vorrat hat, ist gedeckt, nach derselben Regel wie
+    // `pruefeVorrat`. Sonst naehme dieser Lauf einer ohne Schreibrecht
+    // geheilten Datei den Dauerstempel, und die Pruefung fragte bei jedem
+    // Weltstart erneut. Mit Eintrag entscheidet allein der Eintrag samt Summe.
+    const zusagen = Object.values(zusagenStreng())
+    const index = zusagen.length ? geteilterIndex() : new Map()
+    const eingetragen = new Set(Object.keys(vorrat).map(u => kennungVon(u) || u))
+    for (const e of zusagen) {
+      for (const u of geteilteAdressenDerKarte(e, vorrat, index)) {
+        if (!eingetragen.has(kennungVon(u) || u)) gedeckt.add(adresseNormal(u))
+      }
+    }
     // Eintraege, die `kreaturenAbgleichen` in diesem Weltstart nicht speichern
     // konnte: sie decken wie gespeicherte (Kalt-Review MO-194).
     for (const d of deckungDesVorrats(zusatzVorrat || {})) gedeckt.add(d)
@@ -3142,9 +3166,14 @@ export async function vorratHeilen(fehlend, onProgress) {
       && (!eigene.length || await offlineGehalten(eigene))
     if (liegt && !r.fehlgeschlagen && !geteiltFehlt) summe.karten++
   }
-  if (geaendert) await schreibGeteilt(vorrat)
+  // MO-218: Geheilt wird von jedem Spielleiter, der Speicher liegt je Browser.
+  // Nur die Welteinstellung braucht das Recht. Was deshalb ohne Eintrag bleibt,
+  // deckt `verwaisteLoesen` ueber die Zusage der Karte, und gelesen wird es
+  // nach einem Neustart ueber die Summe im Browservermerk.
+  if (geaendert && offlineSchreibrecht()) await schreibGeteilt(vorrat)
   // Geheilt heisst gehalten: auch diesen Stand merkt sich der Browser (stre-T-1081).
-  await merkeGehalten(gehaltenGesehen)
+  // Ohne Recht fehlt der Welteintrag, die Summe merkt dann dieser Browser.
+  await merkeGehalten(gehaltenGesehen, !offlineSchreibrecht())
   return summe
 }
 
@@ -3370,15 +3399,6 @@ export async function meldeFehlendenVorrat(bericht) {
   //   etwas holbar          Dialog, aber nur ueber das Holbare
   const heilbar = bericht?.heilbar || { holbar: alleFehlend, gesperrt: [], grund: "", bytesHolbar: 0 }
   if (!alleFehlend.length && !heilbar.gesperrt.length) return false
-
-  // MO-209: Heilen schreibt den Vorrat neu. Ohne das Recht SETTINGS_MODIFY
-  // scheiterte das Speichern erst nach dem Abruf, also wird gar nicht gefragt,
-  // aber gesagt, woran es liegt: Auffuellen kann nur ein Spielleiter mit Recht.
-  if (!offlineSchreibrecht()) {
-    console.log(`Beneos Stream | ${alleFehlend.length} Offline-Karte(n) fehlen, Heilen braucht das Recht SETTINGS_MODIFY`)
-    ui.notifications?.info?.(game.i18n.localize("BENEOS.Stream.Offline.NoSettingsRight"))
-    return false
-  }
 
   const fehlend = heilbar.holbar || []
   if (!fehlend.length) {
