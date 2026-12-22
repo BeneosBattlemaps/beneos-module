@@ -66,6 +66,18 @@ console.error = () => {}
 console.warn = () => {}
 
 const { BeneosCloud } = await import("../beneos_cloud.js")
+const { BeneosUtility } = await import("../beneos_utility.js")
+
+// Die Registry, wie der Installationslauf sie vor dem Dialog schon geschrieben
+// hat: mit der neuen Katalog-Signatur.
+function registry() {
+  BeneosUtility.beneosTokens = {
+    "goblin-1": { tokenKey: "goblin", contentSignature: "neu" },
+    "goblin-2": { tokenKey: "Goblin", contentSignature: "neu" },
+    "ork-1": { tokenKey: "ork", contentSignature: "neu" },
+  }
+}
+const signaturen = () => Object.values(BeneosUtility.beneosTokens).map((t) => t.contentSignature)
 
 // Eine Szene mit drei Token der Kreatur; tokenLoeschung "wirft" laesst alle stehen.
 function szene(tokenLoeschung) {
@@ -82,7 +94,7 @@ function szene(tokenLoeschung) {
 }
 
 async function reset({ actors = "ok", tokens = "ok", antwort = "yes" } = {}) {
-  welt.clear(); welt.set("a1", { id: "a1" }); welt.set("a2", { id: "a2" })
+  welt.clear(); welt.set("a1", { id: "a1" }); welt.set("a2", { id: "a2" }); registry()
   importe = 0; meldungen = []; actorLoeschung = actors; dialogAntwort = antwort
   const s = szene(tokens)
   const c = Object.create(BeneosCloud.prototype)
@@ -103,6 +115,7 @@ test("R1: Actor-Loeschung scheitert: kein Neuimport, ResetIncomplete mit 2, kein
   assert.equal(unvollstaendig().length, 1, lage())
   assert.match(unvollstaendig()[0], /"actors":2/, lage())
   assert.match(unvollstaendig()[0], /"name":"Goblin"/, lage())
+  assert.equal(r.token, 3, "Abbruch loescht keine Szenen-Token")
 })
 
 test("R2: nur einer von zwei Actors geloescht: kein Neuimport, ResetIncomplete mit 1", async () => {
@@ -111,6 +124,7 @@ test("R2: nur einer von zwei Actors geloescht: kein Neuimport, ResetIncomplete m
   assert.equal(importe, 0, lage())
   assert.equal(fertig().length, 0, lage())
   assert.match(unvollstaendig()[0] || "", /"actors":1/, lage())
+  assert.equal(r.token, 3, "Abbruch loescht keine Szenen-Token")
 })
 
 test("R3: beide Loeschungen scheitern: kein Neuimport, keine vollen Zahlen", async () => {
@@ -127,6 +141,19 @@ test("R4: nur die Token-Loeschung scheitert: Neuimport, ResetDone nennt 0 Token 
   assert.equal(fertig().length, 1, lage())
   assert.match(fertig()[0], /"actors":2/, lage())
   assert.match(fertig()[0], /"tokens":0/, lage())
+})
+
+test("R5: nach dem Abbruch gilt die Kreatur nicht als aktuell, ein zweiter Versuch laeuft wieder an", async () => {
+  await reset({ actors: "wirft" })
+  assert.notEqual(BeneosUtility.getTokenInstallHash("goblin"), "neu", lage())
+  assert.ok(BeneosUtility.getTokenInstallHash("goblin"), "leer hiesse: kein Update-Hinweis auf der Karte")
+  assert.equal(signaturen()[1], signaturen()[0], "alle Varianten der Kreatur")
+  assert.equal(signaturen()[2], "neu", "fremde Kreatur bleibt")
+})
+
+test("G3: erfolgreicher Reset laesst die Signaturen stehen", async () => {
+  await reset()
+  assert.deepEqual(signaturen(), ["neu", "neu", "neu"])
 })
 
 test("G1: alles geloescht: Neuimport, ResetDone mit 2 Actors und 3 Token", async () => {

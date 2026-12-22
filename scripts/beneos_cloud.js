@@ -4356,21 +4356,7 @@ export class BeneosCloud {
     }
     if (confirmResult !== "yes") return
 
-    // 1) Delete scene tokens that reference any of the existing world actors.
-    // MO-158: counted by what is gone afterwards, not by what was asked for.
-    let tokensRemoved = 0
-    for (const sceneUpdate of (sceneUpdates || [])) {
-      const tokenIds = sceneUpdate.updates.map(u => u._id)
-      if (!tokenIds.length) continue
-      try {
-        await sceneUpdate.scene.deleteEmbeddedDocuments("Token", tokenIds)
-      } catch (err) {
-        console.warn(`[Beneos Cloud] _resetAndReinstall: scene-token delete failed on "${sceneUpdate.scene.name}"`, err)
-      }
-      tokensRemoved += tokenIds.filter(id => !sceneUpdate.scene.tokens?.get(id)).length
-    }
-
-    // 2) Delete existing world actors.
+    // 1) Delete existing world actors.
     const worldActorIds = existingWorldActors.map(a => a.id)
     if (worldActorIds.length) {
       try {
@@ -4381,15 +4367,38 @@ export class BeneosCloud {
     }
     // MO-158: an old actor that is still in the world blocks the fresh import,
     // or the creature would sit there twice. Until MO-158 the import ran anyway
-    // and ResetDone reported every actor as replaced. A scene token that stayed
-    // does not block: it duplicates nothing, ResetDone gives the real count.
+    // and ResetDone reported every actor as replaced. The scene tokens are only
+    // removed below, so an aborted reset leaves them in place.
     const actorsLeft = worldActorIds.filter(id => game.actors.get(id)).length
     if (actorsLeft) {
+      // The install run has already recorded the new catalog signature and saves
+      // it afterwards. Left like that, the next click skips the creature as
+      // current and "try again" is impossible. Not empty: the card must still
+      // offer the update.
+      const wanted = String(tokenKey || "").toLowerCase()
+      for (const entry of Object.values(BeneosUtility.beneosTokens || {})) {
+        if (String(entry?.tokenKey || "").toLowerCase() === wanted) entry.contentSignature = "reset-incomplete"
+      }
       ui.notifications?.error?.(game.i18n.format("BENEOS.Cloud.Update.ResetIncomplete", {
         actors: actorsLeft,
         name: imported.name
       }))
       return
+    }
+
+    // 2) Delete scene tokens that reference any of the old world actors.
+    // MO-158: counted by what is gone afterwards, not by what was asked for. A
+    // token that stayed does not block: it duplicates nothing.
+    let tokensRemoved = 0
+    for (const sceneUpdate of (sceneUpdates || [])) {
+      const tokenIds = sceneUpdate.updates.map(u => u._id)
+      if (!tokenIds.length) continue
+      try {
+        await sceneUpdate.scene.deleteEmbeddedDocuments("Token", tokenIds)
+      } catch (err) {
+        console.warn(`[Beneos Cloud] _resetAndReinstall: scene-token delete failed on "${sceneUpdate.scene.name}"`, err)
+      }
+      tokensRemoved += tokenIds.filter(id => !sceneUpdate.scene.tokens?.get(id)).length
     }
 
     // 3) Fresh import from the just-updated compendium entry.

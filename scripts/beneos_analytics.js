@@ -731,7 +731,7 @@ export class BeneosAnalytics {
   static _combatRosterKey(combatant) {
     try {
       const actor = combatant?.actor
-      // MO-158: every player-character type, not only dnd5e "character"; a
+      // MO-158: every type in PC_ACTOR_TYPES, not only dnd5e "character"; a
       // GM-run "hero" or "pc" went out under its (shortened) name.
       if (PC_ACTOR_TYPES.has(String(actor?.type || "").toLowerCase()) || actor?.hasPlayerOwner) return "player-character"
       const token = BeneosUtility.getToken?.(combatant.tokenId) ?? combatant?.token

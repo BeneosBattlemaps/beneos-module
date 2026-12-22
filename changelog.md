@@ -25,7 +25,7 @@ All notable changes to this module will be documented in this file.
 - Fixed: After a short Beneos Cloud outage at world start, the module signs in again by itself once the cloud is back.
 - Fixed: An install during a short Beneos Cloud outage now says the cloud is briefly unavailable instead of reporting an import error.
 - Fixed: Reinstalling a creature no longer creates a duplicate when its old copy could not be removed.
-- Fixed: Usage statistics never include the name of a player character, whatever game system the world uses.
+- Fixed: Usage statistics no longer include character names from game systems that call player characters "hero" or "pc".
 
 ### 14.5.0-beta.13 # 2026-12-05
 
