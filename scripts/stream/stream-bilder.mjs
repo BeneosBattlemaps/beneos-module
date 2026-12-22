@@ -61,15 +61,17 @@
  *
  * **Keine Bearbeitenflaeche**, siehe `imEditor()`. Im Editor zeigt seit
  * stre-T-116 statt dessen die Knotenansicht `bildAnsicht` das echte Bild, nur
- * in ihrem eigenen DOM; das Dokument behaelt Form (a).
+ * in ihrem eigenen DOM; das Dokument behaelt Form (a). Leseflaechen mit den
+ * Klassen `.editor` und `.editor-content` gehen seit stre-T-1462 mit, und jedes
+ * getauschte Bild traegt `data-beneos-src`, damit eine Kopie heilbar bleibt.
  */
 
-import { istPlatzhalter, assetUrl, streamKey, streamMode, zerlegeAdresse } from "./stream-settings.mjs"
+import { istPlatzhalter, assetUrl, streamKey, streamMode, zerlegeAdresse, schluesselfreiAdresse } from "./stream-settings.mjs"
 import { medienAdresse } from "./stream-zeichen.mjs"
 import { ours, sammelSchluessel } from "./stream-fetch.mjs"
 import { reportFailure } from "./stream-report.mjs"
 import { isOffline } from "./stream-online.mjs"
-import { formAAdresse, MEDIEN_PAARE, platzhalterMit, srcsetTeile, srcsetTausch } from "./stream-html.mjs"
+import { formAAdresse, MEDIEN_PAARE, platzhalterMit, srcsetTeile, srcsetTausch, htmlSchluesselfrei } from "./stream-html.mjs"
 import { maskiere } from "./stream-tormaske.mjs"
 
 /**
@@ -135,9 +137,19 @@ function istUnsere(adresse) {
   return ours(adresse) && !!zerlegeAdresse(adresse)
 }
 
-/** Steht dieses Element in einer Flaeche, die der Kunde bearbeitet? */
+/**
+ * Steht dieses Element in einer Flaeche, die der Kunde bearbeitet?
+ *
+ * Die Klassen `.editor` und `.editor-content` sagen nichts (stre-T-1462): sie
+ * stehen auch in Lesekarten und in der Akteur-Biografie, ebenso in inaktiven
+ * `prose-mirror[toggled]`. Bearbeitet wird, was offen ist (`[open]`), was immer
+ * aktiv ist (kein `toggled`, auch vor dem Aufbau), ProseMirror selbst, ein
+ * echtes `contenteditable` und der alte V1-Weg mit `data-edit`.
+ */
+const EDITOR = 'prose-mirror[open], prose-mirror:not([toggled]), .ProseMirror, '
+  + '[contenteditable]:not([contenteditable="false"]), .editor-content[data-edit]'
 function imEditor(el) {
-  return !!el.closest("[contenteditable], prose-mirror, .editor-content, .ProseMirror, .editor")
+  return !!el.closest(EDITOR)
 }
 
 /**
@@ -318,6 +330,13 @@ export function naechsterStand(vorher, jetzt) {
   }
 }
 
+/** Die schluesselfreie Form fuer ein Attribut, sonst `null`. */
+function freieForm(adresse) {
+  const frei = schluesselfreiAdresse(adresse, { zone: true })
+  // Ein leeres Stueck vor dem Schluessel schoebe ihn an die Release-Stelle.
+  return istPlatzhalter(frei) && !frei.includes(streamKey()) ? frei : null
+}
+
 /**
  * Was in dieser Flaeche zu tauschen ist, und was dort schon getauscht ist.
  *
@@ -337,7 +356,14 @@ function zuTauschende(wurzel, nurFormA = false, lebt = () => true) {
       // weiter gehalten, sonst gibt dieser Durchlauf sie frei und das Bild im
       // offenen Fenster stirbt.
       const adresse = blobZuAdresse.get(src)
-      if (adresse) { if (lebt(el)) schonGesetzt.add(adresse); continue }
+      if (adresse) {
+        if (lebt(el)) schonGesetzt.add(adresse)
+        // Etwa das Popout aus dem Journal: es bekommt das `blob:` mit, das
+        // Attribut nicht (stre-T-1462).
+        const nach = !daten && !imEditor(el) ? freieForm(adresse) : null
+        if (nach) el.setAttribute("data-beneos-src", nach)
+        continue
+      }
       // Ein fremdes blob: mit Attribut ist ein kopiertes Bild aus einer
       // anderen Anzeige; getauscht wird es unten nach dem Attribut.
       if (!daten) continue
@@ -362,9 +388,14 @@ function zuTauschende(wurzel, nurFormA = false, lebt = () => true) {
     // Bearbeitungsmodus). Den Schluessel nimmt das Schreibnetz in
     // `stream-leinwand.mjs` wieder heraus.
     if (el.hasAttribute?.("data-edit")) { uebersprungen++; continue }
+    // DER KOPIERWEG (stre-T-1462). Ein `blob:` ohne `data-beneos-src`, in einen
+    // Editor kopiert, bliebe im Dokument; mit der freien Form holt das
+    // Speichernetz Form (a) zurueck. Ohne freie Form deshalb kein `blob:`.
+    const frei = freieForm(quelle)
+    if (!frei) { uebersprungen++; continue }
     // `formA` heisst hier: die Adresse ist schluesselfrei und laedt nicht
     // direkt; der Fehlerzweig braucht dann die Toradresse.
-    elemente.push({ el, adresse: quelle, formA: !!formA || istPlatzhalter(quelle) })
+    elemente.push({ el, adresse: quelle, frei, formA: !!formA || istPlatzhalter(quelle) })
   }
   return { elemente, schonGesetzt, uebersprungen }
 }
@@ -471,7 +502,7 @@ async function tauschLauf(wurzel, fenster) {
   let angefasst = 0
   let fehlgeschlagen = 0
 
-  await Promise.all(elemente.map(async ({ el, adresse, formA }) => {
+  await Promise.all(elemente.map(async ({ el, adresse, frei, formA }) => {
     try {
       const blobAdresse = await blobFuer(adresse)
       const eintrag = bildBlobs.get(adresse)
@@ -490,6 +521,7 @@ async function tauschLauf(wurzel, fenster) {
       }
       eintrag.halter.add(fenster)
       jetzt.add(adresse)
+      el.setAttribute("data-beneos-src", frei)
       el.setAttribute("src", blobAdresse)   // erst setzen, Freigabe folgt unten
       angefasst++
     } catch (e) {
@@ -808,7 +840,12 @@ export function installStreamBilder() {
     if (!streamKey()) return
     const Plugin = globalThis.ProseMirror?.Plugin
     if (typeof Plugin !== "function" || !plugins || typeof plugins !== "object") return
-    plugins.beneosBildAnsicht = new Plugin({ props: { nodeViews: { image: (node) => bildAnsicht(node) } } })
+    plugins.beneosBildAnsicht = new Plugin({ props: {
+      nodeViews: { image: (node) => bildAnsicht(node) },
+      // Eingefuegtes wird schon hier Form (a) (stre-T-1462): v13 verliert bei
+      // verlinkten Bildern das Attribut, und Playlisten haben kein Speichernetz.
+      transformPastedHTML: (html) => htmlSchluesselfrei(html).html,
+    } })
   })
 
   console.log("Beneos Stream | Bilder in Oberflaechen gehen ueber den Abrufweg")
@@ -849,6 +886,7 @@ function bildAnsicht(node) {
       }
       eintrag.halter.add(halter)
       gehalten = true
+      dom.setAttribute("data-beneos-src", adresse)
       dom.setAttribute("src", blobAdresse)
     }).catch((e) => { melde(adresse, e?.message ?? String(e)) })
   }

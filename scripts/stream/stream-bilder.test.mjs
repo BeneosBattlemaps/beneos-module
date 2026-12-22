@@ -472,6 +472,8 @@ abschnitt("Editor, stre-T-116: das echte Bild nur in der Ansicht, nie im Dokumen
     await warte(ansichtDialog.dom)
     gleich("Editor: nach dem Bilddialog zeigt die Ansicht ein Blob aus dem Fragment",
       String(ansichtDialog.dom.getAttribute("src")).startsWith("blob:"), true)
+    gleich("Editor: nach dem Bilddialog traegt die Ansicht die freie Form als Attribut",
+      ansichtDialog.dom.getAttribute("data-beneos-src"), handout)
     ansichtDialog.destroy?.()
     nimmAbrufe()
   }
@@ -808,6 +810,182 @@ abschnitt("Bildseite: beneos:// erreicht das HTML nie (stre-T-846)")
   const gewickelt = JournalEntryPageImageSheet.prototype._prepareContext
   bilder.wickleBildseite(JournalEntryPageImageSheet.prototype)
   gleich("ein zweiter Einbau wickelt nicht doppelt", JournalEntryPageImageSheet.prototype._prepareContext, gewickelt)
+}
+
+// ===========================================================================
+abschnitt("stre-T-1462: nur echte Editorflaechen bleiben unangetastet, Kopien tragen die freie Form")
+{
+  const { htmlSchluesselfrei } = await import("./stream-html.mjs")
+  const { maskiere } = await import("./stream-tormaske.mjs")
+  // Ein kleines, aber echtes Selektorverhalten: Tag, Klasse, Attribut, :not,
+  // Kommaliste, Vorfahrenkette. Ein unbekannter Selektor bricht ab, statt
+  // still nichts zu treffen.
+  const TEIL = /^(?::not\(\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]\)|\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]|\.([\w-]+)|([a-zA-Z][\w-]*))/
+  function passt(el, selektor) {
+    let rest = selektor
+    while (rest) {
+      const m = TEIL.exec(rest)
+      if (!m) throw new Error(`Attrappe kennt den Selektor nicht: ${selektor}`)
+      const [ganz, nichtName, nichtWert, name, wert, klasse, tag] = m
+      const hat = (n, w) => el.hasAttribute(n) && (w === undefined || el.getAttribute(n) === w)
+      if (nichtName && hat(nichtName, nichtWert)) return false
+      if (name && !hat(name, wert)) return false
+      if (klasse && !el.klassen.includes(klasse)) return false
+      if (tag && el.tagName !== tag.toUpperCase()) return false
+      rest = rest.slice(ganz.length)
+    }
+    return true
+  }
+  function knoten(spec, eltern = null, werte = {}) {
+    const attr = new Map(Object.entries(werte))
+    const klassen = []
+    let tag = "div", rest = spec
+    while (rest) {
+      const m = TEIL.exec(rest)
+      if (!m) throw new Error(`Attrappe kennt die Beschreibung nicht: ${spec}`)
+      if (m[3]) attr.set(m[3], m[4] ?? "")
+      if (m[5]) klassen.push(m[5])
+      if (m[6]) tag = m[6]
+      rest = rest.slice(m[0].length)
+    }
+    const el = {
+      nodeType: 1, isConnected: true, tagName: tag.toUpperCase(), klassen, parentElement: eltern,
+      getAttribute: (k) => attr.get(k) ?? null,
+      setAttribute: (k, v) => { attr.set(k, String(v)) },
+      hasAttribute: (k) => attr.has(k),
+      load() {},
+      closest(selektoren) {
+        const liste = selektoren.split(",").map((s) => s.trim())
+        for (let k = el; k; k = k.parentElement) if (liste.some((s) => passt(k, s))) return k
+        return null
+      },
+    }
+    return el
+  }
+  const kette = (specs) => specs.reduce((eltern, spec) => knoten(spec, eltern), null)
+  async function zeige(el) {
+    const f = fenster([el])
+    await haken.rufe("renderJournalEntrySheet", f.app, f.wurzel)
+    await warte(el)
+    const gezeigt = { src: String(el.getAttribute("src")), daten: el.getAttribute("data-beneos-src") }
+    await haken.rufe("closeJournalEntrySheet", f.app)
+    return gezeigt
+  }
+
+  const LESEN = [
+    ["Item-Blatt, Beschreibungskarte", ["div.editor.editor-content.wrapper"]],
+    ["Item-Blatt, eine Beschreibung, nicht editierbar", ["div.editor.editor-content"]],
+    ["Akteur, Biografie", ["div.editor", "div.editor-content"]],
+    ["Kern-Blatt, toggled und inaktiv", ["prose-mirror[toggled].inactive", "div.editor-content"]],
+    ["Journal Textseite, Lesen", ["section.journal-page-content"]],
+    ["Gegenstand aufgeklappt", ["div.item-summary"]],
+    ["Tooltip", ["section.description"]],
+    ["contenteditable=false", ['div[contenteditable="false"]']],
+  ]
+  for (const [name, specs] of LESEN) {
+    const g = await zeige(knoten("img", kette(specs), { src: PLATZHALTER_BILD, "data-beneos-src": handout }))
+    gleich(`Lesen, ${name}: das Bild wird getauscht`, g.src.startsWith("blob:"), true)
+  }
+  const BEARBEITEN = [
+    ["eine editierbare Beschreibung", ["prose-mirror[open]"]],
+    ["immer aktiv, noch ohne open", ["prose-mirror", "div.editor-content"]],
+    ["Kern-Blatt, toggled nach dem Klick", ["prose-mirror[toggled][open]", "div.editor-content"]],
+    ["Journal Textseite, Bearbeiten", ["prose-mirror[collaborate]"]],
+    ["V1, data-edit", ["div.editor", "div.editor-content[data-edit]"]],
+    ["ProseMirror ohne Huelle", ["div.ProseMirror"]],
+    ["contenteditable=true", ['div[contenteditable="true"]']],
+    ["contenteditable leer", ['div[contenteditable=""]']],
+  ]
+  nimmAbrufe()
+  for (const [name, specs] of BEARBEITEN) {
+    const el = knoten("img", kette(specs), { src: PLATZHALTER_BILD, "data-beneos-src": handout })
+    const f = fenster([el])
+    await haken.rufe("renderJournalEntrySheet", f.app, f.wurzel)
+    await new Promise((r) => setTimeout(r, 20))
+    gleich(`Bearbeiten, ${name}: unangetastet`, el.getAttribute("src"), PLATZHALTER_BILD)
+    await haken.rufe("closeJournalEntrySheet", f.app)
+  }
+  gleich("aus Bearbeitungsflaechen wird nichts abgerufen", nimmAbrufe().length, 0)
+
+  // Der Kopierweg: ein blob: ohne data-beneos-src kaeme beim Einfuegen in ein
+  // Dokument, und kein Netz koennte es zurueckholen.
+  const alt = await zeige(knoten("img", null, { src: tor }))
+  gleich("Kopie: eine Toradresse wird getauscht", alt.src.startsWith("blob:"), true)
+  gleich("Kopie: und traegt die freie Form als Attribut",
+    alt.daten, settings.platzhalterAdresse("beneos_bm_0042", "4k", "map_assets/kompass.webp"))
+  const eingefuegt = htmlSchluesselfrei(`<p><img src="${alt.src}" data-beneos-src="${alt.daten}"></p>`).html
+  gleich("Kopie: das Speichernetz macht daraus wieder Form (a), ohne blob: und Schluessel",
+    `${eingefuegt.includes(PLATZHALTER_BILD)}/${eingefuegt.includes("blob:")}/${eingefuegt.includes(SCHLUESSEL)}`, "true/false/false")
+  const veraltet = await zeige(knoten("img", null, { src: tor, "data-beneos-src": handout }))
+  gleich("Kopie: ein veraltetes Attribut neben der Toradresse wird ersetzt",
+    veraltet.daten, settings.platzhalterAdresse("beneos_bm_0042", "4k", "map_assets/kompass.webp"))
+  const roh = await zeige(knoten("img", null, { src: handout }))
+  gleich("Kopie: eine Bildseite mit beneos:// traegt das Attribut", roh.daten, handout)
+  const fragment = await zeige(knoten("img", null, { src: `${PLATZHALTER_BILD}#${handout}` }))
+  gleich("Kopie: nach dem Bilddialog kommt das Attribut aus dem Fragment", fragment.daten, handout)
+  // Gegenwert: keine freie Form, dann auch kein blob:. Ein Kreaturenrelease im
+  // Raum `a` kaeme als anderes Ziel zurueck.
+  const schief = tor.replace("beneos_bm_0042", "beneos_ct_0042")
+  const unfrei = await zeige(knoten("img", null, { src: schief }))
+  gleich("Kopie: ohne freie Form bleibt die Adresse, ohne Attribut",
+    `${unfrei.src === schief}/${unfrei.daten}`, "true/null")
+  nimmAbrufe()
+
+  // Das Popout aus dem Journal bekommt das blob: schon mit, ohne Attribut.
+  const quellBild = knoten("img", null, { src: tor })
+  const quellFenster = fenster([quellBild])
+  await haken.rufe("renderJournalEntrySheet", quellFenster.app, quellFenster.wurzel)
+  await warte(quellBild)
+  const popout = knoten("img", null, { src: quellBild.getAttribute("src") })
+  const popoutFenster = fenster([popout])
+  await haken.rufe("renderImagePopout", popoutFenster.app, popoutFenster.wurzel)
+  await new Promise((r) => setTimeout(r, 20))
+  gleich("Kopie: ein schon getauschtes Bild im Popout bekommt die freie Form",
+    popout.getAttribute("data-beneos-src"), settings.platzhalterAdresse("beneos_bm_0042", "4k", "map_assets/kompass.webp"))
+  await haken.rufe("closeImagePopout", popoutFenster.app)
+  await haken.rufe("closeJournalEntrySheet", quellFenster.app)
+  // Ein leeres Stueck vor dem Schluessel: er darf nicht als Releasename in das Attribut.
+  const doppelt = await zeige(knoten("img", null, { src: tor.replace("/a/", "/a//") }))
+  gleich("Kopie: kein Schluessel im Attribut, auch bei doppeltem Schraegstrich",
+    String(doppelt.daten).includes(SCHLUESSEL), false)
+  nimmAbrufe()
+
+  // Einfuegen in einen Editor: verlinkte Bilder verlieren in v13 das Attribut,
+  // und manche Dokumentarten haben kein Speichernetz. Also schon beim Einfuegen.
+  globalThis.ProseMirror = { Plugin: class { constructor(spec) { this.spec = spec } } }
+  const plugins = {}
+  for (const h of haken.liste.filter((x) => x.name === "createProseMirrorEditor")) await h.fn("ProseMirror.z", plugins, {})
+  delete globalThis.ProseMirror
+  const einfuegen = plugins.beneosBildAnsicht?.spec?.props?.transformPastedHTML
+  const geklebt = einfuegen ? einfuegen(`<a href="https://example.com/"><img src="blob:x" data-beneos-src="${handout}"></a>`) : ""
+  gleich("Einfuegen: aus blob: wird Form (a) mit der Adresse im Fragment",
+    `${geklebt.includes(`src="${PLATZHALTER_BILD}#${handout}"`)}/${geklebt.includes("blob:")}`, "true/false")
+
+  // Link und Video: dieselbe Grenze wie beim Bild.
+  const ROH = "beneos://a/beneos_bm_0113/4k/karte.webp"
+  const offen = []
+  const altOpen = globalThis.open
+  globalThis.open = (...a) => { offen.push(a) }
+  const klickIn = (specs) => {
+    offen.length = 0
+    const a = knoten("a", kette(specs), { "data-beneos-href": ROH })
+    const e = { type: "click", button: 0, target: a, defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true }, stopPropagation() {} }
+    for (const x of hoerer.filter((y) => y.typ === "click")) x.fn(e)
+    return offen.length
+  }
+  gleich("Link in der Beschreibungskarte oeffnet", klickIn(["div.editor.editor-content.wrapper"]), 1)
+  gleich("Link im offenen Editor oeffnet nicht", klickIn(["prose-mirror[open]", "div.editor-content"]), 0)
+  globalThis.open = altOpen
+
+  const film = settings.platzhalterAdresse("beneos_bm_0042", "4k", "map_assets/film.webm")
+  const filmEcht = settings.leinwandAdresse(film)
+  const videoIn = (specs) => {
+    const v = knoten("video", kette(specs), { src: maskiere(filmEcht), "data-beneos-src": film })
+    return bilder.medienAnzeigen({ nodeType: 1, querySelectorAll: () => [v], querySelector: () => null }, { rendered: true })
+  }
+  gleich("Video in der Akteur-Biografie bekommt die Adresse", videoIn(["div.editor", "div.editor-content"]), 1)
+  gleich("Video im offenen Editor nicht", videoIn(["prose-mirror[open]"]), 0)
 }
 
 console.log("Nicht geprueft, ausdruecklich benannt:")
