@@ -285,7 +285,7 @@ function loslassen(fenster, adressen) {
     const eintrag = bildBlobs.get(adresse)
     if (!eintrag) continue
     eintrag.halter.delete(fenster)
-    if (eintrag.halter.size) continue
+    if (eintrag.halter.size || eintrag.wartend) continue
     if (eintrag.blob) {
       blobZuAdresse.delete(eintrag.blob)
       try { URL.revokeObjectURL(eintrag.blob) } catch (_) { /* schon weg */ }
@@ -504,7 +504,18 @@ async function tauschLauf(wurzel, fenster) {
 
   await Promise.all(elemente.map(async ({ el, adresse, frei, formA }) => {
     try {
-      const blobAdresse = await blobFuer(adresse)
+      // Angemeldet, solange gewartet wird (stre-T-1463): Blatt und Tooltip
+      // warten oft auf denselben Abruf. Abgemeldet wird erst hier, im selben
+      // Zug wie das Eintragen des Halters.
+      const versprechen = blobFuer(adresse)
+      const angemeldet = bildBlobs.get(adresse)
+      if (angemeldet) angemeldet.wartend = (angemeldet.wartend || 0) + 1
+      let blobAdresse
+      try {
+        blobAdresse = await versprechen
+      } finally {
+        if (angemeldet) angemeldet.wartend--
+      }
       const eintrag = bildBlobs.get(adresse)
       // Zwischenzeitlich freigegeben, Fenster zu, oder Element nicht mehr im
       // Dokument: nichts eintragen und nichts setzen, sonst bliebe ein Halter
@@ -807,6 +818,72 @@ export function wickleBildseite(proto) {
   }
 }
 
+/*
+ * ZWEI FLAECHEN VON dnd5e OHNE RENDER-HAKEN (stre-T-1463, dnd5e 5.3.3).
+ *
+ * Der im Akteurblatt aufgeklappte Gegenstand entsteht in
+ * `InventoryElement#_onToggleExpand` (`.item-summary`, erst nach einem
+ * `await`), der Tooltip in `Tooltips5e#_onHoverContentLink` (`innerHTML` in
+ * `#tooltip`). Beide Methoden werden einmal gewickelt, Muster wie
+ * `wickleBildseite`.
+ */
+const MARKE_INVENTAR = Symbol.for("beneos.stream.bilder.inventar")
+const MARKE_TOOLTIP = Symbol.for("beneos.stream.bilder.tooltip")
+
+/** Halter ist das Blatt; losgelassen wird wie sonst bei seinem Schliessen. */
+export function wickleInventar(proto) {
+  if (!proto || Object.hasOwn(proto, MARKE_INVENTAR)) return
+  const original = proto._onToggleExpand
+  if (typeof original !== "function") return
+  Object.defineProperty(proto, MARKE_INVENTAR, { value: true })
+  proto._onToggleExpand = async function beneosAufklappen(...args) {
+    const ergebnis = await original.apply(this, args)
+    // Ohne `expandedSections` ist es ein V1-Blatt; dessen Schliessen hoert
+    // hier niemand, es hielte die Bytes bis zum Neuladen.
+    const app = this.app
+    const wurzel = app?.expandedSections ? wurzelVon(app, null) : null
+    if (wurzel) {
+      // Die GANZE Wurzel, sonst gaebe der Durchlauf den Rest des Blatts frei.
+      beneosBildAusVorrat(wurzel, app, { nachDemLaufenden: true }).catch(() => { /* oben gemeldet */ })
+      try { medienAnzeigen(wurzel, app) } catch (_) { /* wie im Flaechenhaken */ }
+    }
+    return ergebnis
+  }
+}
+
+/**
+ * Der Tooltip ist kein Fenster: `#tooltip` bleibt samt Inhalt stehen, nur die
+ * Klasse `active` faellt. Darum ein eigener Halter und ein Beobachter auf
+ * genau dieses eine Element.
+ */
+export function wickleTooltips(tooltips) {
+  const proto = tooltips && Object.getPrototypeOf(tooltips)
+  if (!proto || Object.hasOwn(proto, MARKE_TOOLTIP)) return
+  const original = proto._onHoverContentLink
+  const el = tooltips.tooltip
+  if (typeof original !== "function" || !el || typeof globalThis.MutationObserver !== "function") return
+  Object.defineProperty(proto, MARKE_TOOLTIP, { value: true })
+  // Gebraucht, solange er offen ist oder ein festgestellter Tooltip steht
+  // (Mittelklick): Foundry verschiebt die Knoten dorthin, auch noch ladende.
+  const gebraucht = () => el.classList.contains("active")
+    || !!globalThis.document?.querySelector?.(".locked-tooltip")
+  const halter = { get rendered() { return gebraucht() } }
+  new globalThis.MutationObserver(() => {
+    if (!gebraucht()) bilderLoslassen(halter)
+  }).observe(el, { attributeFilter: ["class"] })
+  // Der Tooltip fuer passive Proben und Sprachen geht an der ersten vorbei.
+  for (const name of ["_onHoverContentLink", "_onHoverPassive"]) {
+    const vorher = proto[name]
+    if (typeof vorher !== "function") continue
+    proto[name] = async function beneosTooltip(...args) {
+      const ergebnis = await vorher.apply(this, args)
+      beneosBildAusVorrat(el, halter).catch(() => { /* oben gemeldet */ })
+      try { medienAnzeigen(el, halter) } catch (_) { /* die Bilder gehen vor */ }
+      return ergebnis
+    }
+  }
+}
+
 export function installStreamBilder() {
   const bildseite = globalThis.foundry?.applications?.sheets?.journal?.JournalEntryPageImageSheet
   if (typeof bildseite === "function") wickleBildseite(bildseite.prototype)
@@ -846,6 +923,13 @@ export function installStreamBilder() {
       // verlinkten Bildern das Attribut, und Playlisten haben kein Speichernetz.
       transformPastedHTML: (html) => htmlSchluesselfrei(html).html,
     } })
+  })
+
+  // Erst bei `ready` gibt es `game.dnd5e.tooltips` sicher. In anderen Systemen
+  // fehlen beide, und ohne Schluessel tauscht `beneosBildAusVorrat` nichts.
+  Hooks.once("ready", () => {
+    wickleInventar(globalThis.customElements?.get?.("dnd5e-inventory")?.prototype)
+    wickleTooltips(globalThis.game?.dnd5e?.tooltips)
   })
 
   console.log("Beneos Stream | Bilder in Oberflaechen gehen ueber den Abrufweg")

@@ -654,6 +654,15 @@ const SABOTAGEN = [
   { satz: "geteilt", ziel: ["ein Name mit Leerzeichen: kein Dreiklang"], ersetze: [[FETCH, "!/^[A-Za-z0-9._-]+$/.test(name)", "!/^[A-Za-z0-9._ -]+$/.test(name)"]] },
   // ---------------------------------------------------------------- bilder
   // Die Flaechenliste.
+  // stre-T-1463: aufgeklappter Gegenstand und Tooltip in dnd5e.
+  { kennung: "L202", satz: "bilder", ziel: ["das aufgeklappte Bild wird eine Blob-Adresse"], ersetze: [[BILDER, "    wickleInventar(globalThis.customElements?.get?.(\"dnd5e-inventory\")?.prototype)\n", ""]] },
+  { kennung: "L203", satz: "bilder", ziel: ["das Bild im Tooltip wird eine Blob-Adresse","beobachtet wird nur das Tooltip-Element, nur seine Klasse","solange der Tooltip offen ist, bleibt es gehalten","ein festgestellter Tooltip behaelt sein Bild"], ersetze: [[BILDER, "    wickleTooltips(globalThis.game?.dnd5e?.tooltips)\n", ""]] },
+  { kennung: "L204", satz: "bilder", ziel: ["Tooltip zu: freigegeben","ohne festgestellten Tooltip wird freigegeben"], ersetze: [[BILDER, "    if (!gebraucht()) bilderLoslassen(halter)\n", ""]] },
+  { kennung: "L205", satz: "bilder", ziel: ["ein festgestellter Tooltip behaelt sein Bild"], ersetze: [[BILDER, "\n    || !!globalThis.document?.querySelector?.(\".locked-tooltip\")", ""]] },
+  { kennung: "L206", satz: "bilder", ziel: ["Tooltip vor dem Abruf zu: nichts gehalten","und die Adresse bleibt"], ersetze: [[BILDER, "get rendered() { return gebraucht() }", "get rendered() { return true }"]] },
+  { kennung: "L208", satz: "bilder", ziel: ["der geschlossene Tooltip nimmt dem Blatt das Bild nicht"], ersetze: [[BILDER, "      if (angemeldet) angemeldet.wartend = (angemeldet.wartend || 0) + 1\n", ""], [BILDER, "        if (angemeldet) angemeldet.wartend--\n", ""]] },
+  { kennung: "L209", satz: "bilder", ziel: ["das Portraet im passiven Tooltip wird eine Blob-Adresse"], ersetze: [[BILDER, "[\"_onHoverContentLink\", \"_onHoverPassive\"]", "[\"_onHoverContentLink\"]"]] },
+  { kennung: "L207", satz: "bilder", ziel: ["V1-Blatt: nichts gehalten"], ersetze: [[BILDER, "app?.expandedSections ? wurzelVon(app, null) : null", "wurzelVon(app, null)"]] },
   { satz: "bilder", ziel: ["die sechs render-Haken sind die gemessenen","der stumme Name renderItemSheetV2 ist nicht angemeldet"], ersetze: [[BILDER, "  [\"renderItemSheet5e\", \"closeItemSheet5e\"],", "  [\"renderItemSheetV2\", \"closeItemSheetV2\"],"]] },
   { satz: "bilder", ziel: ["renderImagePopout hat seinen Schliesshaken"], ersetze: [[BILDER, "  [\"renderImagePopout\", \"closeImagePopout\"],", "  [\"renderImagePopout\", \"closeImagePopoutV2\"],"]] },
   { satz: "bilder", ziel: ["genau zwoelf Haken","sechs davon render, sechs schliessen","die sechs render-Haken sind die gemessenen"], ersetze: [[BILDER, "  [\"renderActorSheetV2\", \"closeActorSheetV2\"],", ""]] },
@@ -1038,7 +1047,7 @@ const SABOTAGEN = [
   { satz: "geteilt", ziel: ["[Struktur] keine Moduldatei ruft eine Pruefsatznaht"], ersetze: [["scripts/stream/zz-naht-rufer.mjs", null, "import { vorratsSchluesselMitVorratFuerPruefsatz } from \"./stream-fetch.mjs\"\nexport const schluessel = (u) => vorratsSchluesselMitVorratFuerPruefsatz(u)\n"]] },
   { satz: "beute", ziel: ["item-sheet-extender: die Vorlage bekommt den fertigen Kontext mit der Toradresse"], ersetze: [[SHEET, "    const ctx = await ItemSheetExtender._buildContext(loot, item);", "    const ctx = ItemSheetExtender._buildContext(loot, item);"]] },
   { satz: "beute", ziel: ["item-companion: die Vorlage bekommt den fertigen Kontext mit der Toradresse"], ersetze: [[COMP, "    const ctx = await this._context();", "    const ctx = this._context();"]] },
-  { satz: "bilder", ziel: ["das erste Fenster zu: die Adresse des zweiten bleibt gehalten"], ersetze: [[BILDER, "    if (eintrag.halter.size) continue\n", "\n"]] },
+  { satz: "bilder", ziel: ["das erste Fenster zu: die Adresse des zweiten bleibt gehalten"], ersetze: [[BILDER, "    if (eintrag.halter.size || eintrag.wartend) continue\n", "\n"]] },
   { satz: "beute", ziel: ["item-sheet-extender: der Rufer erreicht die Vorlage","item-sheet-extender: die Vorlage bekommt den fertigen Kontext mit der Toradresse"], ersetze: [[SHEET, "    if (!(root instanceof HTMLElement) && !(root instanceof DocumentFragment)) return;", "    if (!(root instanceof DocumentFragment)) return;"]] },
   { satz: "beute", ziel: ["item-companion: der Rufer erreicht die Vorlage","item-companion: die Vorlage bekommt den fertigen Kontext mit der Toradresse"], ersetze: [[COMP, "    const renderFn = foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate;", "    const renderFn = globalThis.renderTemplate;"]] },
   { satz: "bilder", ziel: ["und holt die Adresse kein zweites Mal"], ersetze: [[BILDER, "  if (vorhanden) return vorhanden.versprechen\n", "\n"]] },

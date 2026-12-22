@@ -91,7 +91,7 @@ globalThis.foundry.applications.sheets = { journal: { JournalEntryPageImageSheet
 const bildseiteVorEinbau = JournalEntryPageImageSheet.prototype._prepareContext
 bilder.installStreamBilder()
 // Der Editorhaken (stre-T-116, Bau 6) ist keine Flaeche; er wird unten geprueft.
-const namen = haken.namen().filter((n) => n !== "createProseMirrorEditor")
+const namen = haken.namen().filter((n) => n !== "createProseMirrorEditor" && n !== "ready")
 const auf = namen.filter((n) => n.startsWith("render"))
 const zu = namen.filter((n) => n.startsWith("close") || n.startsWith("delete"))
 
@@ -986,6 +986,145 @@ abschnitt("stre-T-1462: nur echte Editorflaechen bleiben unangetastet, Kopien tr
   }
   gleich("Video in der Akteur-Biografie bekommt die Adresse", videoIn(["div.editor", "div.editor-content"]), 1)
   gleich("Video im offenen Editor nicht", videoIn(["prose-mirror[open]"]), 0)
+}
+
+// ===========================================================================
+abschnitt("Die zwei dnd5e-Flaechen ohne Render-Haken (stre-T-1463)")
+{
+  // Aufgeklappter Gegenstand im Akteurblatt: `InventoryElement#_onToggleExpand`
+  // fuegt `.item-summary` nach einem `await` ein (dnd5e 5.3.3, :64861).
+  const bild = bildElement(tor)
+  const spaet = []
+  const blatt = fenster(spaet)
+  blatt.app.expandedSections = new Map()
+  class Inventar {
+    constructor(app) { this.app = app }
+    async _onToggleExpand() { await null; spaet.push(bild); return "offen" }
+  }
+  // Tooltip: `Tooltips5e#_onHoverContentLink` setzt `innerHTML` in `#tooltip`
+  // (:82172). Kein Fenster, also ein eigener Weg zum Loslassen.
+  const klassen = new Set()
+  const tipBilder = []
+  const tip = {
+    nodeType: 1,
+    classList: { contains: (k) => klassen.has(k) },
+    querySelectorAll: (s) => (s === "img" ? tipBilder : []),
+    querySelector: () => null,
+  }
+  const beobachter = []
+  const altMO = globalThis.MutationObserver
+  const altCE = globalThis.customElements
+  globalThis.MutationObserver = class {
+    constructor(fn) { this.fn = fn }
+    observe(ziel, optionen) { beobachter.push({ fn: this.fn, ziel, optionen }) }
+  }
+  globalThis.customElements = { get: (n) => (n === "dnd5e-inventory" ? Inventar : undefined) }
+  class Tipps {
+    get tooltip() { return tip }
+    async _onHoverContentLink(doc) { await null; tipBilder.length = 0; tipBilder.push(doc) }
+    async _onHoverPassive(bild) { await null; tipBilder.length = 0; tipBilder.push(bild) }
+  }
+  const tipps = new Tipps()
+  globalThis.game.dnd5e = { tooltips: tipps }
+  await haken.rufe("ready")
+
+  gleich("vor dem Aufklappen haelt niemand etwas", bilder.bilderBlobStand().eintraege, 0)
+  const rueck = await new Inventar(blatt.app)._onToggleExpand({})
+  await warte(bild)
+  gleich("das aufgeklappte Bild wird eine Blob-Adresse", String(bild.getAttribute("src")).startsWith("blob:"), true)
+  gleich("der Rueckgabewert von dnd5e bleibt", rueck, "offen")
+  await haken.rufe("closeActorSheetV2", blatt.app)
+  gleich("das Schliessen des Blatts gibt es frei", bilder.bilderBlobStand().eintraege, 0)
+
+  const tipBild = bildElement(tor)
+  klassen.add("active")
+  await tipps._onHoverContentLink(tipBild)
+  await warte(tipBild)
+  gleich("das Bild im Tooltip wird eine Blob-Adresse", String(tipBild.getAttribute("src")).startsWith("blob:"), true)
+  gleich("beobachtet wird nur das Tooltip-Element, nur seine Klasse",
+    `${beobachter.length}/${beobachter[0]?.ziel === tip}/${beobachter[0]?.optionen?.attributeFilter?.join()}`, "1/true/class")
+  beobachter[0]?.fn([])
+  gleich("solange der Tooltip offen ist, bleibt es gehalten", bilder.bilderBlobStand().eintraege, 1)
+  klassen.delete("active")
+  beobachter[0]?.fn([])
+  gleich("Tooltip zu: freigegeben", bilder.bilderBlobStand().eintraege, 0)
+
+  // Mittelklick: Foundry kopiert den Tooltip und schliesst ihn sofort.
+  const altFrage = globalThis.document.querySelector
+  const festBild = bildElement(tor)
+  klassen.add("active")
+  await tipps._onHoverContentLink(festBild)
+  await warte(festBild)
+  globalThis.document.querySelector = (s) => (String(s).includes(".locked-tooltip") ? festBild : null)
+  klassen.delete("active")
+  beobachter[0]?.fn([])
+  gleich("ein festgestellter Tooltip behaelt sein Bild", bilder.bilderBlobStand().eintraege, 1)
+  globalThis.document.querySelector = altFrage
+  beobachter[0]?.fn([])
+  gleich("ohne festgestellten Tooltip wird freigegeben", bilder.bilderBlobStand().eintraege, 0)
+
+  // Zu, waehrend der Abruf noch laeuft: nichts setzen und nichts halten.
+  const spaetBild = bildElement(tor)
+  klassen.add("active")
+  await tipps._onHoverContentLink(spaetBild)
+  klassen.delete("active")
+  beobachter[0]?.fn([])
+  for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 5))
+  gleich("Tooltip vor dem Abruf zu: nichts gehalten", bilder.bilderBlobStand().eintraege, 0)
+  gleich("und die Adresse bleibt", spaetBild.getAttribute("src"), tor)
+
+  // Blatt und Tooltip warten auf denselben Abruf, der Tooltip geht vorher zu.
+  const beide = settings.assetUrl("beneos_bm_0042", "4k", "map_assets/geteilt.webp")
+  const blattBild = bildElement(beide)
+  const zweiBlatt = fenster([blattBild])
+  klassen.add("active")
+  await haken.rufe("renderActorSheetV2", zweiBlatt.app, zweiBlatt.wurzel)
+  await tipps._onHoverContentLink(bildElement(beide))
+  klassen.delete("active")
+  beobachter[0]?.fn([])
+  await warte(blattBild)
+  gleich("der geschlossene Tooltip nimmt dem Blatt das Bild nicht", String(blattBild.getAttribute("src")).startsWith("blob:"), true)
+  await haken.rufe("closeActorSheetV2", zweiBlatt.app)
+  gleich("und das Blatt gibt es danach frei", bilder.bilderBlobStand().eintraege, 0)
+
+  // Mittelklick vor dem Laden: Foundry verschiebt die Knoten in den festen Tooltip.
+  const altFrage2 = globalThis.document.querySelector
+  const lahm = bildElement(settings.assetUrl("beneos_bm_0042", "4k", "map_assets/lahm.webp"))
+  klassen.add("active")
+  await tipps._onHoverContentLink(lahm)
+  globalThis.document.querySelector = (s) => (String(s).includes(".locked-tooltip") ? lahm : null)
+  klassen.delete("active")
+  beobachter[0]?.fn([])
+  await warte(lahm)
+  gleich("vor dem Laden festgestellt: das Bild kommt trotzdem", String(lahm.getAttribute("src")).startsWith("blob:"), true)
+  globalThis.document.querySelector = altFrage2
+  beobachter[0]?.fn([])
+
+  // Passive Proben und Sprachen gehen an `_onHoverContentLink` vorbei.
+  const portraet = bildElement(tor)
+  klassen.add("active")
+  await tipps._onHoverPassive(portraet)
+  await warte(portraet)
+  gleich("das Portraet im passiven Tooltip wird eine Blob-Adresse", String(portraet.getAttribute("src")).startsWith("blob:"), true)
+  klassen.delete("active")
+  beobachter[0]?.fn([])
+  gleich("und geht mit dem Tooltip", bilder.bilderBlobStand().eintraege, 0)
+
+  // Ein V1-Blatt meldet sein Schliessen hier nicht, also wird nichts gehalten.
+  const altBild = bildElement(tor)
+  const altBlatt = fenster([altBild])
+  await new Inventar(altBlatt.app)._onToggleExpand({})
+  for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 5))
+  gleich("V1-Blatt: nichts gehalten", bilder.bilderBlobStand().eintraege, 0)
+
+  const einmal = Inventar.prototype._onToggleExpand
+  bilder.wickleInventar(Inventar.prototype)
+  bilder.wickleTooltips(tipps)
+  gleich("gewickelt wird nur einmal", `${Inventar.prototype._onToggleExpand === einmal}/${beobachter.length}`, "true/1")
+
+  delete globalThis.game.dnd5e
+  globalThis.MutationObserver = altMO
+  globalThis.customElements = altCE
 }
 
 console.log("Nicht geprueft, ausdruecklich benannt:")
