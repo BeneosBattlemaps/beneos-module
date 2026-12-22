@@ -33,6 +33,7 @@ import { wartehinweis, installWartehinweis } from "./kompendium-wartehinweis.mjs
 import { kontoWechsel } from "./cloud-v2/konto-wechsel.mjs"
 import { nichtVeroeffentlicht } from "./cloud-v2/nicht-veroeffentlicht.mjs"
 import { anmeldungVerloren, anmeldungUnbekannt } from "./cloud-v2/anmeldung-verloren.mjs"
+import { antwortLage } from "./cloud-v2/antwort-lage.mjs"
 import { otpFehlerSchluessel } from "./cloud-v2/otp-fehler.mjs"
 import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } from "./stream/kreatur-ziele.mjs"
 // Nicht pack.importDocument: Monk's Enhanced Journal 14.02 bricht es auf V14, siehe die Datei.
@@ -985,6 +986,9 @@ function _beneosRefusalMessage(kind, data, key = "") {
   const reason = String(data?.reason || "")
   let text
   if (nichtVeroeffentlicht(data)) text = game.i18n.localize("BENEOS.Cloud.Notification.RefusedNotPublished")
+  // MO-140: 503 reason temporary (clou-T-858) is a passing server fault, not a
+  // refusal of this asset; it used to read "Error importing token".
+  else if (antwortLage(data) === "voruebergehend") text = game.i18n.localize("BENEOS.Cloud.Notification.LoginServerOffline")
   else if (reason === "loyalty") text = game.i18n.localize("BENEOS.Cloud.Notification.RefusedLoyalty")
   else if (reason === "tier") text = game.i18n.localize("BENEOS.Cloud.Notification.RefusedTier")
   else text = game.i18n.localize(`BENEOS.Cloud.Notification.ImportError${kind}`)
@@ -1825,6 +1829,12 @@ export class BeneosCloud {
   // false because they prove the server is up. Auto-recovers via
   // the periodic re-probe in startServerProbeLoop().
   serverOffline = false
+  // MO-140: the last world-start check got no answer (network error or 5xx);
+  // markServerStatus signs in again when the server is back.
+  _anmeldungNachholen = false
+  // Such sign-ins since the last confirmed one. Capped, so a server that
+  // answers the probe but fails the sign-in is not asked every minute.
+  _nachholVersuche = 0
   _serverProbeHandle = null
   // Fix #B1: pre-shape so is*Available() can short-circuit cleanly before
   // checkAvailableContent() resolves. Previously this was [], but downstream
@@ -1852,6 +1862,26 @@ export class BeneosCloud {
       this.serverOffline = false
     }
     if (wasOffline !== this.serverOffline) this._notifyServerStateChange()
+    // MO-140: the world-start check found the server down or failing (network
+    // error, 5xx, since clou-T-858 also 503 "temporary"), so the world never
+    // signed in. The footer promises that sign-in resumes when the server is
+    // back (BENEOS.Cloud.Footer.ServerOfflineTooltip); until MO-140 only the
+    // chip turned green and the world stayed signed out until a reload.
+    if (wasOffline && !this.serverOffline && this._anmeldungNachholen && !this.isLoggedIn()
+        && (this._nachholVersuche || 0) < 5) {
+      this._anmeldungNachholen = false
+      this._nachholVersuche = (this._nachholVersuche || 0) + 1
+      this.loginAttempt({ nachgeholt: true })
+    }
+  }
+
+  // MO-140: the answer of an import call. A 5xx can come from a proxy as HTML;
+  // that is the same short outage as reason "temporary", not a failed import.
+  async _antwortDaten(response) {
+    this.markServerStatus(response, null)
+    if (!(response.status >= 500)) return response.json()
+    const daten = await response.json().catch(() => null)
+    return { ...daten, result: "error", reason: daten?.reason || "temporary" }
   }
 
   // Stage 9: re-render the open V2 cloud window so the footer chip
@@ -1876,7 +1906,8 @@ export class BeneosCloud {
     this._serverProbeDelayMs = 60000
     const scheduleNext = () => {
       this._serverProbeHandle = setTimeout(() => {
-        this._serverProbeHandle = null
+        // MO-140: the handle stays set while the probe runs; a sign-in started
+        // by the probe calls startServerProbeLoop and must not add a loop.
         if (!this.serverOffline) {
           this._serverProbeDelayMs = 60000
           scheduleNext()
@@ -1961,6 +1992,7 @@ export class BeneosCloud {
   _anmeldungEntscheiden(wert) {
     const aufloesen = this._anmeldungAufloesen
     this._anmeldungAufloesen = null
+    if (wert === true) this._nachholVersuche = 0
     aufloesen?.(wert === true)
   }
 
@@ -1973,7 +2005,7 @@ export class BeneosCloud {
     return warteAufAnmeldung(this, optionen)
   }
 
-  loginAttempt() {
+  loginAttempt({ nachgeholt = false } = {}) {
     // MO-177: one promise per attempt, created before anything else, so a
     // caller can wait for the OUTCOME (true or false, never a rejection)
     // instead of polling isLoggedIn() against a clock. A previous attempt
@@ -1981,9 +2013,11 @@ export class BeneosCloud {
     const vorher = this._anmeldungAufloesen
     this.anmeldungEntschieden = new Promise((resolve) => { this._anmeldungAufloesen = resolve })
     vorher?.(this.anmeldungEntschieden)
-    let userId, url, init
+    let userId, url, init, epoche
     try {
       this.setLoginStatus(false)
+      // MO-140: a sign-in by hand may overtake this check, see the refusal below.
+      epoche = this.anmeldeEpoche()
       // Stage 9: fire up the periodic re-probe loop on first attempt.
       // It only actually probes while serverOffline is true, so it's a
       // no-op cost when the server is reachable.
@@ -2008,6 +2042,10 @@ export class BeneosCloud {
     // serverOffline flag stays accurate at init time too.
     fetch(url, init)
       .then(response => {
+        // MO-140: an unanswered check is retried once the server is back
+        // (markServerStatus). Set before markServerStatus sees the status.
+        // A 4xx is an answer; only a 5xx leaves the check unanswered.
+        game.beneos.cloud._anmeldungNachholen = response.status >= 500
         game.beneos.cloud.markServerStatus(response, null)
         if (!response.ok) {
           console.warn(`BENEOS Cloud loginAttempt HTTP ${response.status} ${response.statusText}`)
@@ -2018,8 +2056,18 @@ export class BeneosCloud {
       .then(async data => {
         BeneosUtility.debugMessage("BENEOS Cloud login data", data)
         if (data.result == 'OK') {
+          // MO-140: a sign-in by hand that finished meanwhile keeps its state.
+          if (this.anmeldeEpoche() !== epoche && this.isLoggedIn()) return
           game.beneos.cloud.setLoginStatus(true)
           this._anmeldungEntscheiden(true)
+          // MO-140: a world that signs in after an outage fetches its stream key
+          // now, like a sign-in by hand does.
+          // Worded unlike pollForAccess: the stream sabotages anchor that text.
+          const stream = nachgeholt ? globalThis.BeneosStream : null
+          stream?.schluesselNachAnmeldung?.()
+            .then((geholt) => { if (geholt) game.beneos.cloudWindowV2?.releasesNeuLaden?.() })
+            // No error text: it can carry an address with the key.
+            .catch(() => console.warn("Beneos Stream | Schluessel nach der Anmeldung nicht geholt"))
           // F7: re-point the ScenePacker session + drop stale browse caches so
           // the storefront reflects the new entitlement without a reload.
           game.beneos.cloud.refreshCloudBrowseSession()
@@ -2037,6 +2085,9 @@ export class BeneosCloud {
           // Fix #B2: await the available-content fetch so the search UI sees the
           // populated map on the next render, not an empty placeholder.
           await game.beneos.cloud.checkAvailableContent()
+          // MO-140: a sign-in after an outage can meet an open cloud window.
+          const v2 = game.beneos.cloudWindowV2
+          if (v2?.rendered) v2.render({ parts: ["home", "sidebar", "results", "footer"] })
         } else {
           // The cloud answered, and it does not know this Foundry ID any more.
           // That happens for real users: the cloud keeps only the 15 newest
@@ -2050,9 +2101,18 @@ export class BeneosCloud {
           // Only an ANSWERED request lands here. Network failures and HTTP
           // errors are thrown above and handled in .catch, so being offline
           // never wipes a valid entitlement.
+          //
+          // MO-140: only a lost binding withdraws (antwort-lage.mjs). Any
+          // other refusal used to withdraw as well; it now keeps the stored
+          // entitlement and only stays signed out for this session.
           // MO-177: decided before the settings are written; nobody waits for those.
           this._anmeldungEntscheiden(false)
-          await game.beneos.cloud.clearStaleEntitlement(data?.information || "")
+          // A sign-in since this check was sent wins over its answer (MO-142).
+          if (antwortLage(data) === "bindung" && this.anmeldeEpoche() === epoche) {
+            await game.beneos.cloud.clearStaleEntitlement(data?.information || "")
+          } else {
+            console.warn(`BENEOS Cloud loginAttempt refused: ${data?.reason || data?.information || "no detail"}`)
+          }
         }
       })
       .catch(err => {
@@ -2062,6 +2122,9 @@ export class BeneosCloud {
         // Stage 9: only mark offline on TRUE network errors (no
         // response object at all). A "HTTP <n>" error was already
         // marked above via markServerStatus on the response.
+        // A 200 that is no JSON (maintenance page) is not retried: the probe
+        // would succeed every time and start this check again and again.
+        game.beneos.cloud._anmeldungNachholen = !(err instanceof SyntaxError)
         game.beneos.cloud.markServerStatus(null, err)
         console.warn("BENEOS Cloud loginAttempt network error:", err)
       })
@@ -5493,7 +5556,9 @@ export class BeneosCloud {
     // Ueber die globale FIFO (enqueueInstall), damit parallele Einzel-Klicks
     // auf verschiedene Assets sich nicht im Compendium-Lock ueberholen.
     return this.enqueueInstall(() => fetch(url, init)
-      .then(response => response.json())
+      // MO-140: a 5xx (since clou-T-858 also 503 reason temporary) marks the
+      // server offline like every other cloud call, a 2xx/4xx clears it.
+      .then(response => this._antwortDaten(response))
       .then(async function (data) {
         if (data.result == 'OK') {
           game.beneos.cloud.importAsset = "Token"
@@ -5564,7 +5629,9 @@ export class BeneosCloud {
       { get_item: 1, itemKey, ..._beneosBildformFelder(), ...this._erwerbsFelder(opts) }, userId, { init: { credentials: 'same-origin' } })
     // Globale FIFO, siehe importTokenFromCloud.
     return this.enqueueInstall(() => fetch(url, init)
-      .then(response => response.json())
+      // MO-140: a 5xx (since clou-T-858 also 503 reason temporary) marks the
+      // server offline like every other cloud call, a 2xx/4xx clears it.
+      .then(response => this._antwortDaten(response))
       .then(async function (data) {
         if (data.result == 'OK') {
           game.beneos.cloud.importAsset = "Item"
@@ -5612,7 +5679,9 @@ export class BeneosCloud {
       { get_spell: 1, spellKey, ..._beneosBildformFelder(), ...this._erwerbsFelder(opts) }, userId, { init: { credentials: 'same-origin' } })
     // Globale FIFO, siehe importTokenFromCloud.
     return this.enqueueInstall(() => fetch(url, init)
-      .then(response => response.json())
+      // MO-140: a 5xx (since clou-T-858 also 503 reason temporary) marks the
+      // server offline like every other cloud call, a 2xx/4xx clears it.
+      .then(response => this._antwortDaten(response))
       .then(async function (data) {
         if (data.result == 'OK') {
           game.beneos.cloud.importAsset = "Spell"
@@ -5658,7 +5727,7 @@ export class BeneosCloud {
 
     try {
       let response = await fetch(url, init)
-      let data = await response.json()
+      let data = await this._antwortDaten(response)   // MO-140, like the other imports
 
       if (data.result == 'OK') {
         // Dump result for debug
@@ -5750,7 +5819,14 @@ export class BeneosCloud {
         }
       } else {
         console.warn("[Beneos Cloud] Error in importing Battlemap from BeneosCloud", data, filename)
-        ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.ImportErrorBattlemap"))
+        const lage = antwortLage(data, response.status)
+        // MO-140: a lost binding is re-checked like the token import (MO-142);
+        // a confirmed loss already told the GM to sign in again.
+        if (!(lage === "bindung" && await this.bindungPruefen())) {
+          ui.notifications.error(game.i18n.localize(lage === "voruebergehend"
+            ? "BENEOS.Cloud.Notification.LoginServerOffline"
+            : "BENEOS.Cloud.Notification.ImportErrorBattlemap"))
+        }
       }
     } catch (err) {
       console.warn("[Beneos Cloud] Error in downloading Battlemap from BeneosCloud", err)

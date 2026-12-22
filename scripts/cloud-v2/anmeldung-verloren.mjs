@@ -1,3 +1,5 @@
+import { antwortLage } from "./antwort-lage.mjs"
+
 /**
  * Entscheidet, ob und wie eine Welt dem GM meldet, dass Beneos Cloud ihre
  * Foundry-Kennung nicht mehr kennt (MO-046).
@@ -44,12 +46,13 @@ export function anmeldungVerloren({ hatteZugang, foundryId, gemeldetFuer }) {
  * (foundry-manager.php). Eine solche Antwort allein entzieht noch nichts: das
  * Modul fragt dann frisch mit check=1 nach (BeneosCloud.bindungPruefen).
  *
- * Until clou-T-853, a server-side failure in the quarantine check also answers
- * 'User not found'; the client cannot tell it apart. MO-140 switches to reason binding_lost.
+ * MO-140: seit clou-T-853/T-858 entscheidet `reason` (binding_lost, quarantined
+ * oder device_key); ein Fehler beim Pruefen kommt als 503 mit reason temporary
+ * und zaehlt nicht. Der Wortlaut gilt nur noch, wenn `reason` fehlt (antwort-lage.mjs).
  *
  * @param {object|null|undefined} daten  die JSON-Antwort der Cloud
  * @returns {boolean}
  */
 export function anmeldungUnbekannt(daten) {
-  return String(daten?.information || "").startsWith("User not found")
+  return antwortLage(daten) === "bindung"
 }

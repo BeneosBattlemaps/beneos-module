@@ -22,6 +22,8 @@ All notable changes to this module will be documented in this file.
 - Fixed: Removing a map from offline use now tells you when the change could not be saved, and the map stays available offline.
 - Fixed: Uninstalling a release or letting the offline store expire no longer loses track of offline maps when saving fails; the next world start tries again.
 - Fixed: Keeping a map offline now reports failure when the world cannot save it, instead of reporting success while the map's symbols and creatures stayed unprotected.
+- Fixed: After a short Beneos Cloud outage at world start, the module signs in again by itself once the cloud is back.
+- Fixed: An install during a short Beneos Cloud outage now says the cloud is briefly unavailable instead of reporting an import error.
 
 ### 14.5.0-beta.13 # 2026-12-05
 

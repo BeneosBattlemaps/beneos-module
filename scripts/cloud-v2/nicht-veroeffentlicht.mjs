@@ -1,3 +1,5 @@
+import { antwortLage } from "./antwort-lage.mjs"
+
 /**
  * nicht-veroeffentlicht.mjs
  *
@@ -6,12 +8,13 @@
  * (foundry-manager.php get_token, get_item, get_spell, get_asset_pdf). Ein
  * `reason` fehlt dort bis clou-T-845; danach kommt `reason: "not_published"`.
  * Beide Formen werden erkannt, damit der Wechsel auf dem Server ohne
- * Modul-Update greift. Der Textvergleich bleibt, bis T-845 live ist.
+ * Modul-Update greift. T-845 ist live; seit MO-140 entscheidet `reason`, der
+ * Textvergleich gilt nur noch fuer eine Antwort ohne `reason`.
  *
  * Genutzt von _beneosRefusalMessage (Token, Item, Spell) und vom PDF-Abruf
  * im Codex, damit alle vier Wege denselben Kundentext zeigen.
  */
 export function nichtVeroeffentlicht(daten) {
-  return String(daten?.reason || "") === "not_published"
-    || String(daten?.information || "") === "Asset not published"
+  // MO-140: reason zuerst, der Wortlaut nur ohne reason (antwort-lage.mjs).
+  return antwortLage(daten) === "nicht_veroeffentlicht"
 }

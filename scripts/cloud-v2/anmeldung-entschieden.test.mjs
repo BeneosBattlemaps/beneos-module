@@ -50,7 +50,9 @@ function wolke() {
   return c
 }
 const OK = { result: "OK", patreon_status: "no_patreon", token_patron: false, battlemap_patron: false }
-const UNBEKANNT = { result: "KO", information: "user not found" }
+// MO-140: die Form, die foundry-manager.php fm_nutzer_fehlt sendet. Nur ein
+// Bindungsverlust entzieht noch, die fruehere Attrappe mit KO gab es nie.
+const UNBEKANNT = { result: "error", information: "User not found in Beneos Cloud", reason: "binding_lost" }
 function antwort(daten) { globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => daten }) }
 function frisch(kennung = "welt-1") {
   ablage.clear()

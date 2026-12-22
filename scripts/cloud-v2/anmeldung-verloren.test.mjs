@@ -87,7 +87,10 @@ function antwort(daten) {
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => daten })
 }
 const OK = { result: "OK", patreon_status: "no_patreon", token_patron: false, battlemap_patron: false }
-const UNBEKANNT = { result: "KO", information: "user not found" }
+// MO-140: Wortlaut und Grund wie foundry-manager.php fm_nutzer_fehlt. Seitdem
+// entzieht nur eine verlorene Bindung; die fruehere Attrappe "user not found"
+// gibt es auf dem Server nicht und galt nur, weil jede Absage entzog.
+const UNBEKANNT = { result: "error", information: "User not found in Beneos Cloud", reason: "binding_lost" }
 async function ruhe() { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
 function frisch({ status = "no_patreon", token = false, battlemap = false, merker } = {}) {
   ablage.clear(); hinweise.length = 0; schreibvorgaenge.length = 0

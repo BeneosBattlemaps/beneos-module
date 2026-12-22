@@ -12,6 +12,7 @@
 import { BeneosUtility } from "../beneos_utility.js"
 import { foundryManagerAnfrage } from "../cloud-v2/anmelde-anfrage.mjs"
 import { nichtVeroeffentlicht } from "../cloud-v2/nicht-veroeffentlicht.mjs"
+import { antwortLage } from "../cloud-v2/antwort-lage.mjs"
 
 /** Cloud host, following the world's dev-server override like every other call. */
 function apiBase() {
@@ -66,19 +67,26 @@ export async function requestPdfUrl({ foundryId, assetKey }) {
   const { url, init } = foundryManagerAnfrage(apiBase(), { get_asset_pdf: 1, assetKey }, foundryId,
     { init: { credentials: "omit", mode: "cors" } })
   const res = await fetch(url, init)
+  game.beneos?.cloud?.markServerStatus?.(res, null)   // MO-140, like the imports
   if (!res.ok) {
     // MO-133: the cloud names the refusal in the body, so read it before
     // falling back to the status. An unreadable body keeps "HTTP <status>".
     const abgelehnt = await res.json().catch(() => null)
     if (nichtVeroeffentlicht(abgelehnt)) throw nichtVeroeffentlichtFehler()
-    throw new Error(`HTTP ${res.status}`)
+    throw mitLage(new Error(`HTTP ${res.status}`), antwortLage(abgelehnt, res.status))
   }
   const data = await res.json()
   if (data?.result !== "OK") {
     if (nichtVeroeffentlicht(data)) throw nichtVeroeffentlichtFehler()
-    throw new Error(data?.information ?? "Request failed")
+    throw mitLage(new Error(data?.information ?? "Request failed"), antwortLage(data, res.status))
   }
   return data.data
+}
+
+/** MO-140: carries the kind of refusal (antwort-lage.mjs) to downloadCreaturePdf,
+ *  which re-checks a lost binding and names a passing server fault. */
+function mitLage(err, lage) {
+  return Object.assign(err, { lage })
 }
 
 /** The refusal for an asset with `published = 0`; downloadCreaturePdf shows
@@ -146,6 +154,13 @@ export async function downloadCreaturePdf(tokenKey) {
     console.error("[beneos-codex] PDF install failed", err)
     if (err?.nichtVeroeffentlicht) {
       ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.RefusedNotPublished"))
+      return false
+    }
+    // MO-140: a lost binding is re-checked like the token import (MO-142); a
+    // confirmed loss already told the GM to sign in again.
+    if (err?.lage === "bindung" && await game.beneos?.cloud?.bindungPruefen?.()) return false
+    if (err?.lage === "voruebergehend") {
+      ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.LoginServerOffline"))
       return false
     }
     ui.notifications.error(game.i18n.format(
