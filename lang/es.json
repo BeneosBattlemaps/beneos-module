@@ -893,6 +893,7 @@
   "BENEOS.Cloud.Notification.ImportingMultipleForActorSheet": "BeneosModule: importando {count} assets desde Beneos Cloud. Se añadirán al personaje cuando estén listos.",
   "BENEOS.Cloud.Notification.MoulinetteNoTerms": "Esta battlemap no tiene información de descarga de Moulinette; abriendo Moulinette sin filtro previo.",
   "BENEOS.Cloud.Notification.NotReady": "Beneos Cloud no está disponible. Por favor, recarga el mundo.",
+  "BENEOS.Cloud.Notification.WorldCopyRenamed": "Has cambiado el nombre de «{name}», así que la nueva versión solo está en el compendio de Beneos.",
   "BENEOS.Cloud.Notification.UnknownError": "error desconocido",
   "BENEOS.Cloud.WindowTitle": "Beneos Cloud",
   "BENEOS.News.Title": "Beneos Cloud · Últimas noticias",

@@ -893,6 +893,7 @@
   "BENEOS.Cloud.Notification.ImportingMultipleForActorSheet": "BeneosModule: импорт {count} ресурсов из Beneos Cloud. Они будут добавлены к персонажу после готовности.",
   "BENEOS.Cloud.Notification.MoulinetteNoTerms": "Эта боевая карта не содержит информацию о загрузке Moulinette, открытие Moulinette без предварительного фильтра.",
   "BENEOS.Cloud.Notification.NotReady": "Beneos Cloud недоступен. Пожалуйста, перезагрузите мир.",
+  "BENEOS.Cloud.Notification.WorldCopyRenamed": "Вы переименовали «{name}», поэтому новая версия есть только в компендиуме Beneos.",
   "BENEOS.Cloud.Notification.UnknownError": "неизвестная ошибка",
   "BENEOS.Cloud.WindowTitle": "Beneos Cloud",
   "BENEOS.News.Title": "Beneos Cloud · Последние новости",

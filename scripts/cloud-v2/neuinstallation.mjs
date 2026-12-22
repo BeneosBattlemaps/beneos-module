@@ -2,8 +2,8 @@
  * neuinstallation.mjs
  *
  * Was eine Neuinstallation eines Items oder Zaubers als ALTE Fassung erkennt
- * (MO-172). Reine Funktionen ohne Foundry, gefahren in
- * weltkopie-ersetzen.test.mjs.
+ * (MO-172) und was dabei mit einer Kopie in der Welt geschieht (MO-169). Reine
+ * Funktionen ohne Foundry, gefahren in weltkopie-ersetzen.test.mjs.
  */
 
 /**
@@ -29,4 +29,34 @@ export function alteEintraege(index, { feld, schluessel, registryId, name, img }
     if (registryId && eintrag._id === registryId) return true
     return !flag && eintrag.name === name && eintrag.img === img
   })
+}
+
+/** Die Bildadressen, an denen man den Lieferweg eines Items erkennt. */
+function bildAdressen(daten) {
+  const karten = daten.flags?.["beneos-module"]?.loot?.render
+  return [daten.img, karten?.frontCardWebp, karten?.backCardWebp]
+}
+
+/**
+ * Was mit EINER Kopie in der Welt geschieht.
+ *
+ * "gleich": derselbe Inhalt auf demselben Lieferweg, nichts schreiben. Die
+ * Signatur allein genuegt nicht, sie sagt nichts ueber Stream oder Download.
+ * "umbenannt": der Name gehoert dem Spielleiter, die Kopie bleibt unberuehrt.
+ * Altbestand ohne originalName gilt als unbenannt, wenn er einen Namen traegt,
+ * den Beneos selbst vergeben hat.
+ * "ersetzen": sonst.
+ *
+ * @param {object} kopie  Daten der Weltkopie
+ * @param {object} neu    Daten des neuen Kompendiumseintrags
+ * @param {object} umfeld { altNamen: Namen der ersetzten Eintraege,
+ *                          adressForm: (adresse) => Lieferweg }
+ */
+export function weltkopieLage(kopie, neu, { altNamen, adressForm }) {
+  const alt = kopie.flags?.world?.beneos ?? {}
+  const signatur = neu.flags?.world?.beneos?.contentSignature
+  const weg = (daten) => bildAdressen(daten).map((a) => (a ? adressForm(a) : "")).join()
+  if (signatur && alt.contentSignature === signatur && weg(kopie) === weg(neu)) return "gleich"
+  const eigeneNamen = alt.originalName ? [alt.originalName] : [...altNamen, neu.name]
+  return eigeneNamen.includes(kopie.name) ? "ersetzen" : "umbenannt"
 }

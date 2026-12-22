@@ -87,11 +87,13 @@ function stellePack(eintraege) {
 
 const lauf = { welt: new Map(), pack: null, loeschWurf: false, registryGespeichert: null }
 
-function stelleLauf({ kompendium = [], welt = [], registry = null, art = "item" } = {}) {
+function stelleLauf({ kompendium = [], welt = [], registry = null, art = "item", bogen = null } = {}) {
   installiereFoundry({ einstellungen: {} })
   meldungen.length = 0
   game.system = { id: "dnd5e" }
   game.beneos = { databaseHolder: {} }
+  // Ein Item auf einem Charakterbogen, das der Lauf nicht anfassen darf.
+  game.actors = bogen ? [{ items: [bogen] }] : []
   lauf.pack = stellePack(kompendium)
   const packName = art === "spell" ? "world.beneos_module_spells" : "world.beneos_module_items"
   game.packs = new Map([[packName, lauf.pack]])
@@ -126,6 +128,7 @@ installiereFoundry({ einstellungen: {} })
 globalThis.Item = {}
 const { BeneosCloud } = await import("../beneos_cloud.js")
 const { BeneosUtility } = await import("../beneos_utility.js")
+const { platzhalterAdresse, BEUTE_PRAEFIX } = await import("../stream/stream-settings.mjs")
 BeneosUtility.ensureBeneosFolderPath = async () => ({ id: "standardordner" })
 BeneosUtility.getSourceBucket = () => "x"
 BeneosUtility.getFolderBucket = () => "SRD"
@@ -134,10 +137,10 @@ const K = "0094_test_blade"
 const BILD = (art) => `beneos_assets/cloud/${art}s/${K}/${K}-icon.webp`
 
 /** Die neue Fassung aus dem Katalog. */
-function katalog(art, { name = "Blade of Dawn", signatur = "sig-neu" } = {}) {
+function katalog(art, { name = "Blade of Dawn", signatur = "sig-neu", flags = {} } = {}) {
   const bild = (filename) => ({ filename, image64: "QUJD" })
   const json = { name, type: art === "spell" ? "spell" : "loot", img: "", system: { description: { value: "new text" }, level: 1 },
-    effects: [{ _id: "eff1", name: "Glow", img: "x.webp" }], flags: {} }
+    effects: [{ _id: "eff1", name: "Glow", img: "x.webp" }], flags: kopie(flags) }
   const images = { front: bild(`${K}-front.webp`), back: bild(`${K}-back.webp`), icon: bild(`${K}-icon.webp`) }
   return art === "spell"
     ? { [K]: { spellJSON: json, spellImage: images, contentSignature: signatur } }
@@ -154,6 +157,8 @@ function alt(art, id, { name = "Blade of Dawn", img = BILD(art), schluessel = K,
 
 async function installiere(art) {
   const cloud = new BeneosCloud()
+  // "Alles installieren" legt keine Weltkopien an und fasst keine an.
+  if (lauf.batch) cloud.noWorldImport = true
   const eintrag = katalog(art, lauf.neu ?? {})
   const still = { w: console.warn, e: console.error, l: console.log }
   console.warn = () => {}; console.error = () => {}; console.log = () => {}
@@ -218,6 +223,76 @@ for (const art of ["item", "spell"]) {
   wurf = await fahre(art, { loeschWurf: true, kompendium: [alt(art, "alt1")] })
   gleich(`${art} 10 Loeschen scheitert: die Installation laeuft weiter`, wurf, null)
   gleich(`${art} 10 der neue Eintrag traegt den Schluessel`, imPack(art).some((d) => d.getFlag("world", "beneos").contentSignature === "sig-neu"), true)
+}
+
+// ------------------------------------------------------------ MO-169, Weltkopie
+
+const HINWEIS = "BENEOS.Cloud.Notification.WorldCopyRenamed"
+const hinweise = () => meldungen.filter((m) => m.text.startsWith(HINWEIS)).length
+
+for (const art of ["item", "spell"]) {
+  abschnitt(`MO-169 ${art}: Kopie in der Welt`)
+  const bestand = () => ({ kompendium: [alt(art, "komp", {})], welt: [alt(art, "welt1", { originalName: "Blade of Dawn" })] })
+
+  let wurf = await fahre(art, bestand())
+  gleich(`${art} W1 wirft nicht`, wurf, null)
+  gleich(`${art} W1 genau eine Kopie mit dem Schluessel`, inWelt(art).length, 1)
+  const d = lauf.welt.get("welt1")
+  gleich(`${art} W2 sie traegt die neue Signatur`, d?.getFlag("world", "beneos")?.contentSignature, "sig-neu")
+  gleich(`${art} W2 neuer Text`, d?.system.description.value, "new text")
+  gleich(`${art} W2 alte Systemfelder sind weg`, "altesFeld" in (d?.system ?? {}), false)
+  gleich(`${art} W3 Kennung und Ordner bleiben`, `${d?.id}|${d?.folder?.id}`, "welt1|eigener-ordner")
+  gleich(`${art} W3 Rechte bleiben`, d?.toObject().ownership.spieler, 3)
+  gleich(`${art} W3 Effekte sind ersetzt`, d?.toObject().effects.map((e) => e._id).join(","), "eff1")
+  gleich(`${art} W3 Name ist der der neuen Fassung`, d?.name, "Blade of Dawn")
+
+  await fahre(art, { ...bestand(), welt: [alt(art, "welt1", { originalName: "Blade of Dawn", extra: { "midi-qol": { x: 1 } } })] })
+  gleich(`${art} W4 Flags anderer Module bleiben`, lauf.welt.get("welt1")?.flags["midi-qol"]?.x, 1)
+
+  await fahre(art, { ...bestand(), welt: [alt(art, "welt1"), alt(art, "anders", { schluessel: "0095_other" })] })
+  gleich(`${art} W5 fremder Schluessel bleibt unveraendert`, lauf.welt.get("anders")?.aenderungen.length, 0)
+
+  const eingebettet = new Dokument(alt(art, "bogen1"))
+  await fahre(art, { ...bestand(), bogen: eingebettet })
+  gleich(`${art} W6 Item auf dem Charakterbogen bleibt`, eingebettet.aenderungen.length, 0)
+
+  await fahre(art, {})
+  gleich(`${art} W7 Erstinstallation legt genau eine an`, inWelt(art).length, 1)
+  gleich(`${art} W7 mit originalName`, inWelt(art)[0]?.getFlag("world", "beneos")?.originalName, "Blade of Dawn")
+
+  await fahre(art, { ...bestand(), welt: [alt(art, "welt1", { name: "Grimbeard's Blade", originalName: "Blade of Dawn" })] })
+  gleich(`${art} W8 umbenannte Kopie unberuehrt`, lauf.welt.get("welt1")?.aenderungen.length, 0)
+  gleich(`${art} W8 keine zweite Kopie`, inWelt(art).length, 1)
+  gleich(`${art} W8 der Lauf meldet es`, hinweise(), 1)
+
+  // Umbenennung der neuen Fassung: der Vergleichsname kommt aus dem alten
+  // Kompendiumseintrag, den nur die Schluesselsuche findet.
+  await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [alt(art, "komp")], welt: [alt(art, "welt1")] })
+  gleich(`${art} W9 alte Kopie ohne originalName wird aktualisiert`, lauf.welt.get("welt1")?.name, "Blade of Dusk")
+  gleich(`${art} W9 ohne Hinweis`, hinweise(), 0)
+
+  await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [alt(art, "komp")], welt: [alt(art, "welt1", { name: "Mein Name" })] })
+  gleich(`${art} W10 umbenannt ohne originalName bleibt`, lauf.welt.get("welt1")?.name, "Mein Name")
+
+  await fahre(art, { ...bestand(), welt: [alt(art, "welt1"), alt(art, "welt2")] })
+  gleich(`${art} W11 zwei vorhandene Kopien: beide aktualisiert, keine geloescht`,
+    inWelt(art).map((x) => x.getFlag("world", "beneos").contentSignature).join(","), "sig-neu,sig-neu")
+
+  await fahre(art, { ...bestand(), welt: [alt(art, "welt1", { signatur: "sig-neu", originalName: "Blade of Dawn" })] })
+  gleich(`${art} W12 gleiche Signatur und Lieferform: nichts geschrieben`, lauf.welt.get("welt1")?.aenderungen.length, 0)
+
+  // Gleicher Inhalt, anderer Lieferweg: die Kopie haengt noch am Tor, die neue
+  // Fassung liegt oertlich. Nur Items haben gestreamte Kartenseiten.
+  if (art === "item") {
+    const tor = platzhalterAdresse(`${BEUTE_PRAEFIX}${K}`, "", `${K}-front.webp`)
+    const render = (frontCardWebp) => ({ "beneos-module": { loot: { render: { frontCardWebp } } } })
+    await fahre(art, { ...bestand(), neu: { flags: render(BILD(art)) }, welt: [alt(art, "welt1", { signatur: "sig-neu", originalName: "Blade of Dawn", extra: render(tor) })] })
+    gleich(`${art} W13 gleiche Signatur, Wechsel des Lieferwegs: die Kopie traegt die neue Adresse`,
+      lauf.welt.get("welt1")?.flags["beneos-module"].loot.render.frontCardWebp, BILD(art))
+  }
+
+  await fahre(art, { ...bestand(), batch: true })
+  gleich(`${art} W14 Sammelinstallation aktualisiert keine Weltkopie`, lauf.welt.get("welt1")?.aenderungen.length, 0)
 }
 
 ende()

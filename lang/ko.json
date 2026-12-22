@@ -893,6 +893,7 @@
   "BENEOS.Cloud.Notification.ImportingMultipleForActorSheet": "BeneosModule: Beneos Cloud에서 {count}개 에셋을 가져오는 중. 준비되면 캐릭터에 추가됩니다.",
   "BENEOS.Cloud.Notification.MoulinetteNoTerms": "이 배틀맵에는 Moulinette 다운로드 정보가 없습니다. 사전 필터 없이 Moulinette를 엽니다.",
   "BENEOS.Cloud.Notification.NotReady": "Beneos Cloud를 사용할 수 없습니다. 월드를 다시 불러와 주세요.",
+  "BENEOS.Cloud.Notification.WorldCopyRenamed": "\"{name}\"의 이름을 바꿨으므로 새 버전은 Beneos 개요에만 있습니다.",
   "BENEOS.Cloud.Notification.UnknownError": "알 수 없는 오류",
   "BENEOS.Cloud.WindowTitle": "Beneos Cloud",
   "BENEOS.News.Title": "Beneos Cloud · 최신 소식",

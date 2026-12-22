@@ -893,6 +893,7 @@
   "BENEOS.Cloud.Notification.ImportingMultipleForActorSheet": "BeneosModule: importuji {count} assetů z Beneos Cloud. Budou přidány k postavě, jakmile budou hotové.",
   "BENEOS.Cloud.Notification.MoulinetteNoTerms": "Tato battlemapa nemá informace o stažení z Moulinette; otevírám Moulinette bez předfiltrace.",
   "BENEOS.Cloud.Notification.NotReady": "Beneos Cloud není dostupný. Načti prosím svět znovu.",
+  "BENEOS.Cloud.Notification.WorldCopyRenamed": "Přejmenoval(a) jsi „{name}“, proto je nová verze jen v kompendiu Beneos.",
   "BENEOS.Cloud.Notification.UnknownError": "neznámá chyba",
   "BENEOS.Cloud.WindowTitle": "Beneos Cloud",
   "BENEOS.News.Title": "Beneos Cloud · Nejnovější zprávy",

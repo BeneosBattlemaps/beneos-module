@@ -40,7 +40,7 @@ import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } fro
 import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
 import { beuteErwartung } from "./stream/beute-pruefung.mjs"
 import { artText, aspekteText } from "./cloud-v2/aspekt-text.mjs"
-import { alteEintraege } from "./cloud-v2/neuinstallation.mjs"
+import { alteEintraege, weltkopieLage } from "./cloud-v2/neuinstallation.mjs"
 
 // FilePicker.upload(..., { notify: false }) used to swallow failures
 // (disk full, permissions, server reject) — the await would resolve,
@@ -3478,11 +3478,7 @@ export class BeneosCloud {
           }
           // World-copy import into the matching world-folder, except if in install *ALL* mode.
           if (!this.noWorldImport) {
-            const itemWorldLeaf = await BeneosUtility.ensureBeneosFolderPath(
-              { type: "Item", scope: "world" },
-              itemSegments
-            )
-            await game.items.importFromCompendium(itemPack, imported.id, itemWorldLeaf?.id ? { folder: itemWorldLeaf.id } : {});
+            await this._weltkopieNachziehen(imported, { feld: "itemKey", schluessel: itemKey, pack: itemPack, segmente: itemSegments, altNamen: alte.map(a => a.name) })
           }
         } else {
           console.error("BeneosModule: Item import failed for", itemKey)
@@ -3679,11 +3675,7 @@ export class BeneosCloud {
           }
           // World-copy import into the matching world-folder, except if in install *ALL* mode.
           if (!this.noWorldImport) {
-            const spellWorldLeaf = await BeneosUtility.ensureBeneosFolderPath(
-              { type: "Item", scope: "world" },
-              spellSegments
-            )
-            await game.items.importFromCompendium(spellPack, imported.id, spellWorldLeaf?.id ? { folder: spellWorldLeaf.id } : {});
+            await this._weltkopieNachziehen(imported, { feld: "spellKey", schluessel: spellKey, pack: spellPack, segmente: spellSegments, altNamen: alte.map(a => a.name) })
           }
         } else {
           console.error("BeneosModule: Spell import failed for", spellKey)
@@ -3859,6 +3851,46 @@ export class BeneosCloud {
       problems.push(`${type}: creating ${fresh.length} failed (${err?.message || err})`)
     }
     return problems
+  }
+
+  /**
+   * MO-169: Eine Kopie in der Welt wird an Ort und Stelle auf die neue Fassung
+   * gebracht, Kennung, Ordner und Rechte bleiben. Gibt es keine, entsteht eine.
+   * Eine umbenannte bleibt, wie sie ist, und der Spielleiter erfaehrt es.
+   * Items auf Charakterboegen fasst das nicht an.
+   */
+  async _weltkopieNachziehen(imported, { feld, schluessel, pack, segmente, altNamen }) {
+    const kopien = game.items.filter(i => i.getFlag("world", "beneos")?.[feld] === schluessel)
+    if (!kopien.length) {
+      const ordner = await BeneosUtility.ensureBeneosFolderPath({ type: "Item", scope: "world" }, segmente)
+      const neu = await game.items.importFromCompendium(pack, imported.id, ordner?.id ? { folder: ordner.id } : {})
+      await neu?.setFlag("world", "beneos", { originalName: imported.name })
+      return
+    }
+    const vorlage = imported.toObject()
+    for (const kopie of kopien) {
+      const bisher = kopie.toObject()
+      const lage = weltkopieLage(bisher, vorlage, { altNamen, adressForm: _beneosAdressForm })
+      if (lage === "gleich") continue
+      if (lage === "umbenannt") {
+        ui.notifications.info(game.i18n.format("BENEOS.Cloud.Notification.WorldCopyRenamed", { name: kopie.name }))
+        continue
+      }
+      const flags = {
+        ...bisher.flags,
+        ...vorlage.flags,
+        world: { ...bisher.flags?.world, ...vorlage.flags?.world, beneos: { ...vorlage.flags?.world?.beneos, originalName: vorlage.name } }
+      }
+      try {
+        // `recursive: false`, sonst blieben Felder der alten Fassung stehen.
+        await kopie.update({ name: vorlage.name, img: vorlage.img, type: vorlage.type, system: vorlage.system, flags }, { recursive: false, diff: false })
+      } catch (err) {
+        console.warn("[Beneos Cloud] World item update failed for", kopie.name, err)
+        continue
+      }
+      const probleme = await this._replaceEmbedded(kopie, "ActiveEffect", vorlage.effects)
+      if (probleme.length) console.warn("[Beneos Cloud] World item update finished with problems for", kopie.name, probleme)
+    }
   }
 
   /**

@@ -893,6 +893,7 @@
   "BENEOS.Cloud.Notification.ImportingMultipleForActorSheet": "BeneosModule：正在從 Beneos Cloud 匯入 {count} 個素材。準備就緒後將加入角色。",
   "BENEOS.Cloud.Notification.MoulinetteNoTerms": "此戰鬥地圖沒有 Moulinette 下載資訊；將開啟未預先過濾的 Moulinette。",
   "BENEOS.Cloud.Notification.NotReady": "Beneos Cloud 無法使用。請重新載入世界。",
+  "BENEOS.Cloud.Notification.WorldCopyRenamed": "你已將「{name}」改名，因此新版本只在 Beneos 合輯中。",
   "BENEOS.Cloud.Notification.UnknownError": "未知錯誤",
   "BENEOS.Cloud.WindowTitle": "Beneos Cloud",
   "BENEOS.News.Title": "Beneos Cloud · 最新消息",

@@ -893,6 +893,7 @@
   "BENEOS.Cloud.Notification.ImportingMultipleForActorSheet": "BeneosModule: {count} 個のアセットを Beneos Cloud からインポートしています。準備完了次第キャラクターに追加されます。",
   "BENEOS.Cloud.Notification.MoulinetteNoTerms": "このバトルマップには Moulinette のダウンロード情報がありません。事前フィルターなしで Moulinette を開きます。",
   "BENEOS.Cloud.Notification.NotReady": "Beneos Cloudを利用できません。ワールドを再読み込みしてください。",
+  "BENEOS.Cloud.Notification.WorldCopyRenamed": "「{name}」の名前を変更したため、新しいバージョンはBeneos大全にのみあります。",
   "BENEOS.Cloud.Notification.UnknownError": "不明なエラー",
   "BENEOS.Cloud.WindowTitle": "Beneos Cloud",
   "BENEOS.News.Title": "Beneos Cloud · 最新ニュース",
