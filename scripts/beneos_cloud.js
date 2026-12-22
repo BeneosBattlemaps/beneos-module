@@ -40,6 +40,7 @@ import { kreaturBildZiel, kreaturDateiOk, registerTopDown, varianteStreamt } fro
 import { insKompendiumImportieren } from "./cloud-v2/kompendium-import.mjs"
 import { beuteErwartung } from "./stream/beute-pruefung.mjs"
 import { artText, aspekteText } from "./cloud-v2/aspekt-text.mjs"
+import { alteEintraege } from "./cloud-v2/neuinstallation.mjs"
 
 // FilePicker.upload(..., { notify: false }) used to swallow failures
 // (disk full, permissions, server reject) — the await would resolve,
@@ -3255,7 +3256,7 @@ export class BeneosCloud {
       ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.CompendiumMissing"))
       return
     }
-    let itemRecords = await itemPack.getIndex()
+    let itemRecords = await itemPack.getIndex({ fields: ["flags.world.beneos"] })
     if (!isBatch) {
       await entsperre([itemPack])
     }
@@ -3418,12 +3419,12 @@ export class BeneosCloud {
 
       let item = new CONFIG.Item.documentClass(itemObjectData);
       if (item) {
-        // Search if we have already an item with the same name in the compendium
-        let existingItem = itemRecords.find(a => a.name == item.name && a.img == item.img)
-        if (existingItem) {
-          BeneosUtility.debugMessage("Deleting existing item", existingItem._id)
+        // Die alte Fassung ersetzen, auch nach neuem Namen oder Bild (MO-172).
+        const alte = alteEintraege(itemRecords, { feld: "itemKey", schluessel: itemKey, registryId: BeneosUtility.beneosItems?.[itemKey]?.itemId, name: item.name, img: item.img })
+        if (alte.length) {
+          BeneosUtility.debugMessage("Deleting existing item", alte.map(a => a._id))
           try {
-            await Item.deleteDocuments([existingItem._id], { pack: "world.beneos_module_items" })
+            await Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_items" })
           }
           catch (err) {
             console.warn("[Beneos Cloud] Error deleting existing item", err)
@@ -3549,7 +3550,7 @@ export class BeneosCloud {
       ui.notifications.error(game.i18n.localize("BENEOS.Cloud.Notification.CompendiumMissing"))
       return
     }
-    let spellRecords = await spellPack.getIndex()
+    let spellRecords = await spellPack.getIndex({ fields: ["flags.world.beneos"] })
     if (!isBatch) { // Lock/Unlock only in single install mode
       await entsperre([spellPack])
     }
@@ -3630,11 +3631,16 @@ export class BeneosCloud {
 
       let spell = new CONFIG.Item.documentClass(spellObjectData);
       if (spell) {
-        // Search if we have already an actor with the same name in the compendium
-        let existingSpell = spellRecords.find(a => a.name == spell.name && a.img == spell.img)
-        if (existingSpell) {
-          BeneosUtility.debugMessage("Deleting existing spell", existingSpell._id)
-          await Item.deleteDocuments([existingSpell._id], { pack: "world.beneos_module_spells" })
+        // Die alte Fassung ersetzen, auch nach neuem Namen oder Bild (MO-172).
+        const alte = alteEintraege(spellRecords, { feld: "spellKey", schluessel: spellKey, registryId: BeneosUtility.beneosSpells?.[spellKey]?.spellId, name: spell.name, img: spell.img })
+        if (alte.length) {
+          BeneosUtility.debugMessage("Deleting existing spell", alte.map(a => a._id))
+          try {
+            await Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_spells" })
+          }
+          catch (err) {
+            console.warn("[Beneos Cloud] Error deleting existing spell", err)
+          }
         }
         // Punkt 1 — Folder-Restruktur: build segment path per spell
         // ("Beneos Spells / [SRD|Beneos Originals] / <School>"). School is

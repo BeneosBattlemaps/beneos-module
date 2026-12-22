@@ -322,6 +322,8 @@ const SATZ_AUSSERHALB = {
   "kampfnamen": "scripts/analytics-pc-name.test.mjs",
   // Meldungen in der Sprache des Kunden, ausserhalb von scripts/stream (MO-162).
   "cloud-meldungen": "scripts/cloud-meldungen-sprache.test.mjs",
+  // Neuinstallation ohne zweite alte Fassung (MO-172, MO-169).
+  weltkopie: "scripts/cloud-v2/weltkopie-ersetzen.test.mjs",
 };
 const SATZDATEI = (satz) => SATZ_AUSSERHALB[satz] ?? `scripts/stream/stream-${satz}.test.mjs`;
 
@@ -352,6 +354,7 @@ const MODUL = "scripts/beneos_module.js";
 const SZENENUI = "scripts/stream/stream-scene-ui.mjs";
 const WAECHTER = "scripts/beneos-asset-watcher.js";
 const CLOUD = "scripts/beneos_cloud.js";
+const NEUINSTALL = "scripts/cloud-v2/neuinstallation.mjs";
 const KARTEN = "scripts/stream/stream-karten.mjs";
 const MERKER = "scripts/stream/stream-merker.mjs";
 const SHEET = "scripts/loot/item-sheet-extender.mjs";
@@ -4263,6 +4266,22 @@ const SABOTAGEN = [
   { satz: "cloud-meldungen", ziel: ["die Klammerzaehlung schneidet die RelinkDone-Anweisung woertlich"], ersetze: [[CLOUD, "\"BENEOS.Cleanup.RelinkDone\", { count: updates.length }", "\"BENEOS.Cleanup.RelinkDone\", { count: updates.length ?? 0 }"]] }, // MO-162 C37
   { satz: "cloud-meldungen", ziel: ["RelinkDone (schon uebersetzt) weicht in jeder Sprache von en ab"], ersetze: [["lang/de.json", "  \"BENEOS.Cleanup.RelinkDone\": \"{count} Einträge mit der Pack-Wurzel neu verknüpft. Sie sind jetzt oben in der Kompendium-Ansicht sichtbar.\",", "  \"BENEOS.Cleanup.RelinkDone\": \"Re-linked {count} entries to the pack root. They're now visible at the top of the compendium view.\","]] }, // MO-162 C38
   { satz: "cloud-meldungen", ziel: ["module.json nennt 14 Sprachen, en dabei"], ersetze: [["module.json", "    { \"lang\": \"zh-TW\", \"name\": \"繁體中文\",                 \"path\": \"lang/zh-TW.json\" },\n", ""]] }, // MO-162 C39
+  // ---------------------------------------------------------------- weltkopie, MO-172
+  { satz: "weltkopie", ziel: ["item 4 zwei alte Eintraege mit demselben Schluessel: beide weg"], ersetze: [[CLOUD, 'Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_items" })', 'Item.deleteDocuments([alte[0]._id], { pack: "world.beneos_module_items" })']] },
+  { satz: "weltkopie", ziel: ["item 1 danach genau ein Eintrag mit dem Schluessel","spell 4 zwei alte Eintraege mit demselben Schluessel: beide weg"], ersetze: [[NEUINSTALL, "if (eigener) return eigener === schluessel", "if (eigener) return false"]] },
+  { satz: "weltkopie", ziel: ["item 9 Registry zeigt auf fremden Schluessel: bleibt"], ersetze: [[NEUINSTALL, "if (eigener) return eigener === schluessel", "if (eigener === schluessel) return true"]] },
+  { satz: "weltkopie", ziel: ["item 3 Altbestand ohne Flag, Registry: der alte Eintrag ist weg","spell 3 Altbestand ohne Flag, Registry: der alte Eintrag ist weg"], ersetze: [[NEUINSTALL, "if (registryId && eintrag._id === registryId) return true", ""]] },
+  { satz: "weltkopie", ziel: ["item 11 Beneos-Flag ohne Schluessel, gleicher Name und Bild: bleibt"], ersetze: [[NEUINSTALL, "return !flag && eintrag.name === name", "return eintrag.name === name"]] },
+  { satz: "weltkopie", ziel: ["item 1 danach genau ein Eintrag mit dem Schluessel"], ersetze: [[CLOUD, 'itemPack.getIndex({ fields: ["flags.world.beneos"] })', 'itemPack.getIndex()']] },
+  { satz: "weltkopie", ziel: ["spell 1 danach genau ein Eintrag mit dem Schluessel"], ersetze: [[CLOUD, 'spellPack.getIndex({ fields: ["flags.world.beneos"] })', 'spellPack.getIndex()']] },
+  { satz: "weltkopie", ziel: ["item 1 danach genau ein Eintrag mit dem Schluessel"], ersetze: [[CLOUD, 'feld: "itemKey", schluessel: itemKey', 'feld: "spellKey", schluessel: itemKey']] },
+  { satz: "weltkopie", ziel: ["spell 10 Loeschen scheitert: die Installation laeuft weiter","spell 10 der neue Eintrag traegt den Schluessel"], ersetze: [[CLOUD, 'console.warn("[Beneos Cloud] Error deleting existing spell", err)', 'throw err']] },
+  { satz: "weltkopie", ziel: ["item 2 nur das Bild geaendert: genau ein Eintrag","spell 2 nur das Bild geaendert: genau ein Eintrag","item 8 Altbestand ohne Flag und Registry, gleicher Name und Bild: ersetzt","spell 8 Altbestand ohne Flag und Registry, gleicher Name und Bild: ersetzt"], ersetze: [[NEUINSTALL, "return Array.from(index).filter(", "return [].filter("]] },
+  { satz: "weltkopie", ziel: ["item 5 fremder Schluessel mit gleichem Name und Bild bleibt","spell 5 fremder Schluessel mit gleichem Name und Bild bleibt","item 6 Eintrag ohne Flag mit anderem Namen bleibt","spell 6 Eintrag ohne Flag mit anderem Namen bleibt","item 9 Registry zeigt auf fremden Schluessel: bleibt","spell 9 Registry zeigt auf fremden Schluessel: bleibt","item 11 Beneos-Flag ohne Schluessel, gleicher Name und Bild: bleibt","spell 11 Beneos-Flag ohne Schluessel, gleicher Name und Bild: bleibt"], ersetze: [[NEUINSTALL, "const flag = eintrag.flags?.world?.beneos", "return true"]] },
+  { satz: "weltkopie", ziel: ["item 1 neuer Name, alter Eintrag mit Flag: wirft nicht","spell 1 neuer Name, alter Eintrag mit Flag: wirft nicht"], ersetze: [[NEUINSTALL, "const flag = eintrag.flags?.world?.beneos", "throw new Error('kaputt')"]] },
+  { satz: "weltkopie", ziel: ["item 10 Loeschen scheitert: die Installation laeuft weiter","item 10 der neue Eintrag traegt den Schluessel"], ersetze: [[CLOUD, 'console.warn("[Beneos Cloud] Error deleting existing item", err)', 'throw err']] },
+  { satz: "weltkopie", ziel: ["item 7 Erstinstallation loescht nichts"], ersetze: [[CLOUD, 'if (alte.length) {\n          BeneosUtility.debugMessage("Deleting existing item"', 'if (true) {\n          BeneosUtility.debugMessage("Deleting existing item"'], [CLOUD, 'Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_items" })', 'Item.deleteDocuments(["x"], { pack: "world.beneos_module_items" })']] },
+  { satz: "weltkopie", ziel: ["spell 7 Erstinstallation loescht nichts"], ersetze: [[CLOUD, 'if (alte.length) {\n          BeneosUtility.debugMessage("Deleting existing spell"', 'if (true) {\n          BeneosUtility.debugMessage("Deleting existing spell"'], [CLOUD, 'Item.deleteDocuments(alte.map(a => a._id), { pack: "world.beneos_module_spells" })', 'Item.deleteDocuments(["x"], { pack: "world.beneos_module_spells" })']] },
 ];
 
 /*
@@ -4834,7 +4853,7 @@ if (process.argv.includes("--alle-saetze")) {
 // sobald der Kennungsriegel oder module.json vorgemerkt ist; seine Sabotagen auf
 // Zuruf mit --satz betreffkennung.
 const NUR_AUF_ZURUF = ["doppelwache", "vorpush", "vertrag-manifest", "vertrag-adresse", "betreffkennung"];
-const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster", "kampfnamen", "cloud-meldungen"]
+const SAETZE = ["maske", "geteilt", "bilder", "ersatzbild", "posen", "beute", "weiche", "blatt", "bonustab", "heilung", "leinwand", "basis", "umschalter", "einbau", "klang", "html", "hakenfehler", "rueckfall", "fremdflaggen", "fremdleser", "flaggen", "felderheilen", "offline-kreatur", "register", "export", "kaufknopf", "zusage", "kennung", "anmeldecode", "anmeldung", "schluesselsperre", "riegel", "sperre", "platzhalter", "kodexreiter", "unterpfad", "hinweis", "ersatz-speicher", "klangwache", "vorrat", "traeger", "traeger-ersatz", "pruefsumme", "offline-geteilt", "betazip", "betreffkennung", "vorpush", "doppelwache", "vertrag-manifest", "vertrag-adresse", "wachen", "lesemenge", "zeichen", "klappkarten", "melder", "ankerbank", "planen", "warmlauf", "warmlauf-intro", "dialog-icons", "spaeterschluessel", "update-fenster", "kampfnamen", "cloud-meldungen", "weltkopie"]
   .filter((s) => (nurSatz ? s === nurSatz : !NUR_AUF_ZURUF.includes(s)));
 if (!nurSatz) console.log(`nur auf Zuruf, nicht in diesem Lauf: ${NUR_AUF_ZURUF.join(", ")}`);
 if (SAETZE.length === 0) {

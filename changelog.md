@@ -7,6 +7,7 @@ All notable changes to this module will be documented in this file.
 ### Unreleased
 
 **Fixed**
+- Fixed: Reinstalling an item or spell that got a new name or picture no longer leaves the old version next to it in the Beneos compendium.
 - Fixed: Usage statistics no longer include the names of your non-player characters.
 - Fixed: When Beneos Cloud cannot deliver a creature, item, spell or creature PDF right now, you now see a clear message instead of a generic error.
 - Fixed: The Beneos Cloud catalog no longer shows an outdated list of your assets after logging in, reconnecting or disconnecting.

@@ -1,0 +1,223 @@
+/**
+ * weltkopie-ersetzen.test.mjs
+ *
+ * MO-172 und MO-169: Eine Neuinstallation eines Items oder Zaubers hinterlaesst
+ * keine zweite alte Fassung, weder im Kompendium noch in der Welt. Ohne Foundry
+ * und ohne Netz, mit dem echten Installer aus beneos_cloud.js:
+ *
+ *   node scripts/cloud-v2/weltkopie-ersetzen.test.mjs
+ *
+ * Kompendium: der alte Eintrag wird ueber den Schluessel erkannt (Flag, dann
+ * Registry, dann Name und Bild nur ohne Beneos-Flag), nicht nur ueber Name und
+ * Bild. Welt: eine vorhandene Kopie mit demselben Schluessel wird an Ort und
+ * Stelle aktualisiert; eine umbenannte bleibt unberuehrt und wird gemeldet.
+ */
+import { pruefstand, installiereFoundry, meldungen } from "../../tools/lib/foundry-attrappe.mjs"
+
+const { gleich, abschnitt, ende } = pruefstand("weltkopie-ersetzen, Neuinstallation ohne Dublette")
+
+// ---------------------------------------------------------------- Attrappen
+
+const kopie = (x) => JSON.parse(JSON.stringify(x))
+let zaehler = 0
+const neueKennung = () => `neu${String(++zaehler).padStart(13, "0")}`
+
+/** Ein Dokument mit den Methoden, die Installer und Aktualisierung rufen. */
+class Dokument {
+  constructor(daten) {
+    this._daten = kopie(daten)
+    this._daten.flags ??= {}
+    this._effekte = new Map((this._daten.effects ?? []).map((e) => [e._id, e]))
+    this.aenderungen = []
+  }
+  get id() { return this._daten._id }
+  get uuid() { return `Item.${this._daten._id}` }
+  get name() { return this._daten.name }
+  get img() { return this._daten.img }
+  get type() { return this._daten.type }
+  get system() { return this._daten.system }
+  get flags() { return this._daten.flags }
+  get folder() { return this._daten.folder ? { id: this._daten.folder } : null }
+  getFlag(bereich, key) { return this._daten.flags?.[bereich]?.[key] }
+  async setFlag(bereich, key, wert) {
+    const alt = this._daten.flags[bereich]?.[key]
+    this._daten.flags[bereich] ??= {}
+    this._daten.flags[bereich][key] = (wert && typeof wert === "object") ? { ...(alt ?? {}), ...kopie(wert) } : wert
+    return this
+  }
+  async update(daten, optionen = {}) {
+    this.aenderungen.push({ daten: kopie(daten), optionen })
+    for (const [k, v] of Object.entries(daten)) {
+      // Wie Foundry: ohne `recursive: false` werden Objekte zusammengefuehrt.
+      const mischen = optionen.recursive !== false && v && typeof v === "object" && !Array.isArray(v)
+      this._daten[k] = mischen ? { ...this._daten[k], ...kopie(v) } : kopie(v)
+    }
+    return this
+  }
+  toObject() { return { ...kopie(this._daten), effects: kopie([...this._effekte.values()]) } }
+  getEmbeddedCollection() {
+    const liste = [...this._effekte.keys()].map((id) => ({ id }))
+    liste.has = (id) => this._effekte.has(id)
+    return liste
+  }
+  async deleteEmbeddedDocuments(_typ, ids) { for (const id of ids) this._effekte.delete(id) }
+  async createEmbeddedDocuments(_typ, daten) { for (const d of daten) this._effekte.set(d._id, kopie(d)) }
+}
+
+/** Kompendium mit Index; Flags stehen nur im Index, wenn sie erbeten werden. */
+function stellePack(eintraege) {
+  const docs = new Map(eintraege.map((e) => [e._id, new Dokument(e)]))
+  let mitFlags = false
+  const index = () => [...docs.values()].map((d) => ({ _id: d.id, name: d.name, img: d.img, ...(mitFlags ? { flags: kopie(d.flags) } : {}) }))
+  return {
+    docs,
+    geloescht: [],
+    async getIndex({ fields = [] } = {}) {
+      mitFlags ||= fields.includes("flags.world.beneos")
+      return index()
+    },
+    async configure() {},
+    async importDocument(doc) {
+      const neu = new Dokument({ ...kopie(doc), _id: neueKennung() })
+      docs.set(neu.id, neu)
+      return neu
+    },
+  }
+}
+
+const lauf = { welt: new Map(), pack: null, loeschWurf: false, registryGespeichert: null }
+
+function stelleLauf({ kompendium = [], welt = [], registry = null, art = "item" } = {}) {
+  installiereFoundry({ einstellungen: {} })
+  meldungen.length = 0
+  game.system = { id: "dnd5e" }
+  game.beneos = { databaseHolder: {} }
+  lauf.pack = stellePack(kompendium)
+  const packName = art === "spell" ? "world.beneos_module_spells" : "world.beneos_module_items"
+  game.packs = new Map([[packName, lauf.pack]])
+  class Basis { importDocument(doc, o) { return this.importDocument(doc, o) } }
+  class Kompendium extends Basis { _prepareImportDocument() {} }
+  foundry.documents = { collections: { CompendiumCollection: Kompendium } }
+  foundry.applications.apps = { FilePicker: { implementation: { createDirectory: async () => {}, upload: async () => ({ path: "x" }) } } }
+  CONFIG.Item = { documentClass: class { constructor(d) { Object.assign(this, d) } } }
+  lauf.welt = new Map(welt.map((w) => [w._id, new Dokument(w)]))
+  const werte = () => [...lauf.welt.values()]
+  game.items = {
+    find: (f) => werte().find(f),
+    filter: (f) => werte().filter(f),
+    get: (id) => lauf.welt.get(id),
+    async importFromCompendium(pack, id, daten = {}) {
+      const neu = new Dokument({ ...pack.docs.get(id).toObject(), ...daten, _id: neueKennung() })
+      lauf.welt.set(neu.id, neu)
+      return neu
+    },
+  }
+  globalThis.Item = { deleteDocuments: async (ids) => {
+    if (lauf.loeschWurf) throw new Error("delete refused (Attrappe)")
+    lauf.pack.geloescht.push(...ids)
+    for (const id of ids) lauf.pack.docs.delete(id)
+  } }
+  globalThis.fetch = async (adresse) => ({ ok: true, status: 200, headers: new Map([["content-type", "image/webp"], ["content-length", "5000"]]), blob: async () => new Blob(["x"]), json: async () => null })
+  BeneosUtility.beneosItems = registry?.item ?? {}
+  BeneosUtility.beneosSpells = registry?.spell ?? {}
+}
+
+installiereFoundry({ einstellungen: {} })
+globalThis.Item = {}
+const { BeneosCloud } = await import("../beneos_cloud.js")
+const { BeneosUtility } = await import("../beneos_utility.js")
+BeneosUtility.ensureBeneosFolderPath = async () => ({ id: "standardordner" })
+BeneosUtility.getSourceBucket = () => "x"
+BeneosUtility.getFolderBucket = () => "SRD"
+
+const K = "0094_test_blade"
+const BILD = (art) => `beneos_assets/cloud/${art}s/${K}/${K}-icon.webp`
+
+/** Die neue Fassung aus dem Katalog. */
+function katalog(art, { name = "Blade of Dawn", signatur = "sig-neu" } = {}) {
+  const bild = (filename) => ({ filename, image64: "QUJD" })
+  const json = { name, type: art === "spell" ? "spell" : "loot", img: "", system: { description: { value: "new text" }, level: 1 },
+    effects: [{ _id: "eff1", name: "Glow", img: "x.webp" }], flags: {} }
+  const images = { front: bild(`${K}-front.webp`), back: bild(`${K}-back.webp`), icon: bild(`${K}-icon.webp`) }
+  return art === "spell"
+    ? { [K]: { spellJSON: json, spellImage: images, contentSignature: signatur } }
+    : { [K]: { itemJSON: json, itemImage: images, contentSignature: signatur } }
+}
+
+/** Ein vorhandener Eintrag, Kompendium oder Welt. */
+function alt(art, id, { name = "Blade of Dawn", img = BILD(art), schluessel = K, signatur = "sig-alt", flag = true, originalName, ordner = "eigener-ordner", extra = {} } = {}) {
+  const feld = art === "spell" ? "spellKey" : "itemKey"
+  const flags = flag ? { world: { beneos: { [feld]: schluessel, contentSignature: signatur, ...(originalName ? { originalName } : {}) } } } : {}
+  return { _id: id, name, img, type: art === "spell" ? "spell" : "loot", folder: ordner, sort: 7, ownership: { default: 0, spieler: 3 },
+    system: { description: { value: "old text" }, altesFeld: true }, flags: { ...flags, ...extra }, effects: [{ _id: "alteff", name: "Old" }] }
+}
+
+async function installiere(art) {
+  const cloud = new BeneosCloud()
+  const eintrag = katalog(art, lauf.neu ?? {})
+  const still = { w: console.warn, e: console.error, l: console.log }
+  console.warn = () => {}; console.error = () => {}; console.log = () => {}
+  let wurf = null
+  try {
+    if (art === "spell") await cloud.importSpellToCompendium(eintrag, null, lauf.batch === true)
+    else await cloud.importItemToCompendium(eintrag, null, lauf.batch === true)
+  } catch (f) { wurf = String(f?.stack || f?.message || f) }
+  finally { console.warn = still.w; console.error = still.e; console.log = still.l }
+  return wurf
+}
+
+const schluesselVon = (art, doc) => doc.getFlag("world", "beneos")?.[art === "spell" ? "spellKey" : "itemKey"]
+const imPack = (art) => [...lauf.pack.docs.values()].filter((d) => schluesselVon(art, d) === K)
+const inWelt = (art) => [...lauf.welt.values()].filter((d) => schluesselVon(art, d) === K)
+
+async function fahre(art, lage) {
+  lauf.neu = lage.neu
+  lauf.batch = lage.batch
+  lauf.loeschWurf = lage.loeschWurf === true
+  stelleLauf({ ...lage, art })
+  return installiere(art)
+}
+
+// ------------------------------------------------------------ MO-172, Kompendium
+
+for (const art of ["item", "spell"]) {
+  abschnitt(`MO-172 ${art}: alter Eintrag im Kompendium`)
+  let wurf = await fahre(art, { neu: { name: "Blade of Dusk" }, kompendium: [alt(art, "alt1")] })
+  gleich(`${art} 1 neuer Name, alter Eintrag mit Flag: wirft nicht`, wurf, null)
+  gleich(`${art} 1 danach genau ein Eintrag mit dem Schluessel`, imPack(art).length, 1)
+
+  await fahre(art, { kompendium: [alt(art, "alt1", { img: "alt/pfad.webp" })] })
+  gleich(`${art} 2 nur das Bild geaendert: genau ein Eintrag`, imPack(art).length, 1)
+
+  const registry = { [art]: { [K]: { [art === "spell" ? "spellId" : "itemId"]: "altreg" } } }
+  await fahre(art, { neu: { name: "Blade of Dusk" }, registry, kompendium: [alt(art, "altreg", { flag: false })] })
+  gleich(`${art} 3 Altbestand ohne Flag, Registry: der alte Eintrag ist weg`, lauf.pack.docs.has("altreg"), false)
+
+  await fahre(art, { kompendium: [alt(art, "d1", { name: "Alt eins" }), alt(art, "d2", { name: "Alt zwei" })] })
+  gleich(`${art} 4 zwei alte Eintraege mit demselben Schluessel: beide weg`, imPack(art).length, 1)
+
+  await fahre(art, { kompendium: [alt(art, "fremd", { schluessel: "0095_other" })] })
+  gleich(`${art} 5 fremder Schluessel mit gleichem Name und Bild bleibt`, lauf.pack.docs.has("fremd"), true)
+
+  await fahre(art, { kompendium: [alt(art, "eigen", { flag: false, name: "Mein Schwert" })] })
+  gleich(`${art} 6 Eintrag ohne Flag mit anderem Namen bleibt`, lauf.pack.docs.has("eigen"), true)
+
+  await fahre(art, {})
+  gleich(`${art} 7 Erstinstallation loescht nichts`, lauf.pack.geloescht.length, 0)
+
+  await fahre(art, { kompendium: [alt(art, "rueck", { flag: false })] })
+  gleich(`${art} 8 Altbestand ohne Flag und Registry, gleicher Name und Bild: ersetzt`, lauf.pack.docs.has("rueck"), false)
+
+  await fahre(art, { registry: { [art]: { [K]: { [art === "spell" ? "spellId" : "itemId"]: "reg-fremd" } } }, kompendium: [alt(art, "reg-fremd", { schluessel: "0095_other", name: "Anderes" })] })
+  gleich(`${art} 9 Registry zeigt auf fremden Schluessel: bleibt`, lauf.pack.docs.has("reg-fremd"), true)
+
+  await fahre(art, { kompendium: [alt(art, "ohne", { schluessel: "" })] })
+  gleich(`${art} 11 Beneos-Flag ohne Schluessel, gleicher Name und Bild: bleibt`, lauf.pack.docs.has("ohne"), true)
+
+  // Name und Bild gleich, damit auch die alte Suche loeschen wuerde.
+  wurf = await fahre(art, { loeschWurf: true, kompendium: [alt(art, "alt1")] })
+  gleich(`${art} 10 Loeschen scheitert: die Installation laeuft weiter`, wurf, null)
+  gleich(`${art} 10 der neue Eintrag traegt den Schluessel`, imPack(art).some((d) => d.getFlag("world", "beneos").contentSignature === "sig-neu"), true)
+}
+
+ende()
