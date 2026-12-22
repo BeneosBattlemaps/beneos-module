@@ -2064,4 +2064,276 @@ abschnitt("MO-202: gehalteneBytes ohne content-length")
   }
 }
 
+abschnitt("stre-T-1263: gekaufte Karten beim Weltstart nachpruefen")
+{
+  const { beimWeltstart, vorratVerfallen, kaeufeNachpruefen } = await import("./stream-offline.mjs")
+  const { offlineGehalten, vorratsSchluessel } = await import("./stream-fetch.mjs")
+  const { readFileSync } = await import("node:fs")
+  const HELD = "beneos-stream-offline-held"
+  const R = KARTE.release, ID = `${R}|4k|k1`
+  const STAND = `${BASIS}/offline/${SCHLUESSEL}`
+  const DATEI = `${BASIS}/a/${SCHLUESSEL}/${R}/4k/k1.webp`
+  const TAG = 24 * 60 * 60 * 1000
+  const gekauft = (karte, extra = {}) => ({ release: R, variant: "4k", karte, name: karte,
+    urls: [`${BASIS}/a/${SCHLUESSEL}/${R}/4k/${karte}.webp`], bytes: 10, permanent: true, seit: 1, ...extra })
+  const held = () => game.settings.get("beneos-module", HELD) || {}
+  const altUsers = game.users, altCan = game.user.can
+  const ichAllein = () => ({ activeGM: game.user, filter: () => [game.user], get: () => game.user })
+  const lege = async (eintraege) => {
+    ablage.clear()
+    await game.settings.set("beneos-module", HELD, Object.fromEntries(eintraege.map((e) => [`${R}|4k|${e.karte}`, e])))
+    // Wie eine heute zugesagte Karte: diese Welt haelt die Datei, ohne Altbestandsmarke.
+    // Mit Marke bliebe der Dauerstempel 30 Tage (stre-T-1123), auch beim Loesen von Hand.
+    await game.settings.set("beneos-module", "beneos-stream-offline-holders",
+      { [vorratsSchluessel(DATEI)]: { [String(game.world?.id || "")]: Date.now() } })
+    ablage.set(vorratsSchluessel(DATEI), new Response("bild", { status: 200, headers: { "x-beneos-keep": "1", "content-length": "4" } }))
+    nimmAbrufe()
+  }
+  /** Das Tor: `zusage` auf jeden POST einer Karte, `stand` auf die Gegenfrage. */
+  // Die GET-Antwort in der Form des Tors: ohne `ok` (handleOfflineState).
+  const tor = (zusage, stand = () => json(200, { used: 0, quota: 1, free: 1, maps: [], returns: {} })) => netz((adresse) => {
+    if (adresse === STAND) return stand()
+    if (adresse.endsWith("/release")) return json(200, { ok: true })
+    if (adresse.startsWith(`${STAND}/`)) return zusage()
+    return undefined
+  })
+  const wege = () => torAbrufe().map((a) => `${String(a.optionen?.method || "GET").toUpperCase()} ${a.adresse.slice(STAND.length)}`)
+  const KW = `/${R}/4k/k1`
+  const verweigert = () => json(403, { error: "not-entitled", detail: "no right to this release" })
+  const gemietet = () => json(200, { ok: true, permanent: false })
+  const start = () => versuche(() => beimWeltstart({ berechtigt: true }))
+  try {
+    game.users = ichAllein()
+
+    // P1
+    await lege([gekauft("k1")])
+    tor(gemietet)
+    await start()
+    const p1 = [held()[ID]?.permanent, held()[ID]?.kaufGeprueft > 0]
+    const gefallen = (await versuche(() => vorratVerfallen()))?.gefallen
+    gleich("T-1263 P1 nicht mehr gekauft: Merkmal weg, Stempel gesetzt, der Verfall laesst die Karte fallen",
+      JSON.stringify([...p1, gefallen]), JSON.stringify([false, true, 1]))
+
+    // P2
+    await lege([gekauft("k1")])
+    tor(verweigert)
+    await start()
+    const p2Wege = wege()
+    gleich("T-1263 P2 nicht mehr berechtigt, Schluessel gilt: Karte geloest, Datei frei, /release",
+      JSON.stringify([Boolean(held()[ID]), await offlineGehalten([DATEI]), p2Wege.slice(0, 3)]),
+      JSON.stringify([false, false, [`POST ${KW}`, "GET ", `POST ${KW}/release`]]))
+
+    // P2b
+    await lege([gekauft("k1")])
+    tor(verweigert, () => json(403, { error: "not-entitled", detail: "unknown key" }))
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P2b Schluessel unbekannt: nichts geaendert, kein /release",
+      JSON.stringify([held()[ID]?.permanent, held()[ID]?.kaufGeprueft ?? null, wege()]),
+      JSON.stringify([true, null, [`POST ${KW}`, "GET "]]))
+
+    // claim-refused ist auch 403, aber keine Aussage ueber den Kauf.
+    await lege([gekauft("k1")])
+    tor(() => json(403, { error: "claim-refused" }))
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P2c 403 claim-refused: nichts geaendert, keine Gegenfrage",
+      JSON.stringify([held()[ID]?.permanent, held()[ID]?.kaufGeprueft ?? null, wege()]), JSON.stringify([true, null, [`POST ${KW}`]]))
+
+    // P3
+    await lege([gekauft("k1")])
+    tor(() => json(200, { ok: true, permanent: true }))
+    await start()
+    gleich("T-1263 P3 weiter gekauft: nur der Stempel, kein Loesen",
+      JSON.stringify([held()[ID]?.permanent, held()[ID]?.kaufGeprueft > 0, await offlineGehalten([DATEI]), wege()]),
+      JSON.stringify([true, true, true, [`POST ${KW}`]]))
+
+    // P4
+    await lege([gekauft("k1")])
+    netz((adresse) => adresse.startsWith(STAND) ? { wirf: "Failed to fetch" } : undefined)
+    nimmAbrufe()
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P4 kein Netz: nichts geaendert, auch der Stempel nicht",
+      JSON.stringify([held()[ID]?.permanent, held()[ID]?.kaufGeprueft ?? null, held()[ID]?.kaufVersuch > 0, wege()]),
+      JSON.stringify([true, null, true, [`POST ${KW}`]]))
+
+    // P5: fuenf schon einmal gepruefte stehen VORN im Verzeichnis, sie kommen zuletzt.
+    const alt = Date.now() - 8 * TAG
+    const nr = (i) => `m${String(i).padStart(2, "0")}`
+    await lege(Array.from({ length: 25 }, (_, i) => gekauft(nr(i), i < 5 ? { kaufGeprueft: alt } : {})))
+    tor(() => json(200, { ok: true, permanent: true }))
+    await versuche(() => kaeufeNachpruefen())
+    const erste = wege()
+    await versuche(() => kaeufeNachpruefen())
+    const zweite = wege()
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P5 Deckel 20, aelteste zuerst, der zweite Start nimmt die uebrigen 5, der dritte keine",
+      JSON.stringify([erste.length, erste.some((w) => /m0[0-4]$/.test(w)), zweite.length, zweite.every((w) => /m0[0-4]$/.test(w)), wege().length]),
+      JSON.stringify([20, false, 5, true, 0]))
+
+    // P6
+    await lege([gekauft("k1")])
+    tor(() => json(409, { ok: false, reason: "quota", used: 1, quota: 1, needs: 1, free: 0 }))
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P6 Kontingent voll: Merkmal weg, Karte bleibt",
+      JSON.stringify([held()[ID]?.permanent, await offlineGehalten([DATEI]), wege()]),
+      JSON.stringify([false, true, [`POST ${KW}`]]))
+
+    // P8: ohne Schreibrecht.
+    await lege([gekauft("k1")])
+    tor(gemietet)
+    game.user.can = () => false
+    const vorher8 = JSON.stringify(held())
+    const altSet = game.settings.set
+    let geschrieben = 0
+    game.settings.set = async function (...a) { geschrieben++; return altSet.apply(this, a) }
+    meldungen.length = 0
+    const p8 = await versuche(() => kaeufeNachpruefen())
+    game.settings.set = altSet
+    gleich("T-1263 P8 ohne Schreibrecht: kein Abruf, nichts geschrieben, keine Meldung",
+      JSON.stringify([p8?.uebersprungen, wege(), JSON.stringify(held()) === vorher8, geschrieben, meldungen.length]),
+      JSON.stringify(["kein-schreibrecht", [], true, 0, 0]))
+
+    // P8b
+    game.user.can = altCan
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P8b Gegenwert mit Schreibrecht: das Tor wird gefragt, Merkmal weg",
+      JSON.stringify([held()[ID]?.permanent, wege()]), JSON.stringify([false, [`POST ${KW}`]]))
+
+    // P9
+    await lege([gekauft("k1")])
+    tor(gemietet)
+    const andere = { id: "andere", isGM: true, can: () => true, active: true }
+    game.users = { activeGM: andere, filter: () => [game.user, andere], get: () => andere }
+    const p9 = await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P9 ein anderer ist gewaehlt: kein Abruf, nichts geaendert",
+      JSON.stringify([p9?.uebersprungen, wege(), held()[ID]?.permanent]), JSON.stringify(["anderer-prueft", [], true]))
+
+    // P11: ohne gemeldeten aktiven Spielleiter waehlt die Kennung.
+    game.users = { filter: () => [{ ...game.user, active: true }], get: () => game.user }
+    await lege([gekauft("k1")])
+    tor(gemietet)
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P11 ohne aktiven Spielleiter: der erste mit Recht prueft",
+      JSON.stringify([held()[ID]?.permanent, wege()]), JSON.stringify([false, [`POST ${KW}`]]))
+    game.users = ichAllein()
+
+    // P12: die Verbindung war beim Start noch unbekannt, die Frist ist abgelaufen.
+    const seen = "beneos-stream-offline-last-seen"
+    await lege([gekauft("k1")])
+    await game.settings.set("beneos-module", seen, Date.now() - 15 * TAG)
+    tor(gemietet)
+    await versuche(() => beimWeltstart({ berechtigt: false }))
+    gleich("T-1263 P12 das Tor bestaetigt: die Karte faellt nicht im selben Start",
+      JSON.stringify([Boolean(held()[ID]), held()[ID]?.permanent]), JSON.stringify([true, false]))
+
+    // P13: waehrend des Laufs geloest.
+    await lege([gekauft("k1"), gekauft("k2")])
+    tor(() => {
+      const rest = { ...held() }
+      delete rest[`${R}|4k|k2`]
+      game.settings.set("beneos-module", HELD, rest)
+      return gemietet()
+    })
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P13 inzwischen geloeste Karte wird nicht neu zugesagt",
+      JSON.stringify([wege(), Object.keys(held())]), JSON.stringify([[`POST ${KW}`], [ID]]))
+
+    // P14: zwei gemietete, nacheinander mit Pause.
+    await lege([gekauft("k1"), gekauft("k2")])
+    const ablauf = []
+    const altTimeout = globalThis.setTimeout
+    globalThis.setTimeout = (fn, ms, ...rest) => {
+      if (ms < 1000) return altTimeout(fn, ms, ...rest)
+      ablauf.push(`pause ${ms}`)
+      return altTimeout(fn, 0)
+    }
+    tor(() => { ablauf.push("frage"); return gemietet() })
+    await versuche(() => kaeufeNachpruefen())
+    globalThis.setTimeout = altTimeout
+    gleich("T-1263 P14 nacheinander, 1,2 s Pause nur zwischen zwei gemieteten",
+      JSON.stringify(ablauf), JSON.stringify(["frage", "pause 1200", "frage"]))
+
+    // P15: die sieben Tage.
+    await lege([gekauft("k1", { kaufGeprueft: Date.now() - 6 * TAG })])
+    tor(gemietet)
+    await versuche(() => kaeufeNachpruefen())
+    const sechs = wege().length
+    await lege([gekauft("k1", { kaufGeprueft: Date.now() - 7 * TAG - 60_000 })])
+    tor(gemietet)
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P15 nach 6 Tagen keine Frage, nach 7 Tagen eine",
+      JSON.stringify([sechs, wege().length]), JSON.stringify([0, 1]))
+
+    // P16: Speichern scheitert, dann wird auch nichts geloest.
+    await lege([gekauft("k1"), gekauft("k2")])
+    let nr16 = 0
+    tor(() => (nr16++ === 0 ? gemietet() : verweigert()))
+    const vorher16 = JSON.stringify(held())
+    const setEcht = game.settings.set
+    game.settings.set = async function (modul, schluessel, ...a) {
+      if (schluessel === HELD) throw new Error("nicht schreibbar")
+      return setEcht.call(this, modul, schluessel, ...a)
+    }
+    const p16 = await versuche(() => kaeufeNachpruefen())
+    game.settings.set = setEcht
+    gleich("T-1263 P16 Speichern scheitert: nichts geloest, kein /release",
+      JSON.stringify([p16?.uebersprungen, JSON.stringify(held()) === vorher16, wege().some((w) => w.endsWith("/release"))]),
+      JSON.stringify(["nicht-gespeichert", true, false]))
+
+    // P17: kein Netz, drei Karten.
+    await lege([gekauft("k1"), gekauft("k2"), gekauft("k3")])
+    netz((adresse) => adresse.startsWith(STAND) ? { wirf: "Failed to fetch" } : undefined)
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P17 beim ersten Netzfehler ist Schluss: genau ein Abruf",
+      JSON.stringify(wege()), JSON.stringify([`POST ${KW}`]))
+
+    // P18: jede Antwort dauert 16 s nach gestellter Uhr.
+    await lege([gekauft("k1"), gekauft("k2"), gekauft("k3")])
+    const altJetzt = Date.now
+    const altGrenze = AbortSignal.timeout.bind(AbortSignal)
+    const fristen = []
+    let spaeter = 0
+    Date.now = () => altJetzt() + spaeter
+    AbortSignal.timeout = (ms) => { fristen.push(ms); return altGrenze(ms) }
+    tor(() => { spaeter += 16_000; return json(200, { ok: true, permanent: true }) })
+    await versuche(() => kaeufeNachpruefen())
+    Date.now = altJetzt
+    AbortSignal.timeout = altGrenze
+    const abrufe = torAbrufe()
+    gleich("T-1263 P18 nach 15 s keine weitere Karte, jeder Abruf traegt die Restfrist",
+      JSON.stringify([abrufe.length, abrufe.every((a) => a.optionen?.signal instanceof AbortSignal), fristen.length > 0 && fristen.every((ms) => ms > 0 && ms <= 15_000)]),
+      JSON.stringify([1, true, true]))
+
+    // P19: k1 scheitert bei jedem Start.
+    await lege([gekauft("k1"), gekauft("k2")])
+    netz((adresse) => {
+      if (adresse.endsWith("/k1")) return json(503, { error: "store-busy" })
+      return adresse.startsWith(`${STAND}/`) ? json(200, { ok: true, permanent: true }) : undefined
+    })
+    await versuche(() => kaeufeNachpruefen())
+    const start1 = wege()
+    await versuche(() => kaeufeNachpruefen())
+    gleich("T-1263 P19 eine dauerhaft scheiternde Karte rueckt nach hinten",
+      JSON.stringify([start1, wege()]), JSON.stringify([[`POST ${KW}`], [`POST /${R}/4k/k2`, `POST ${KW}`]]))
+
+    // P7 und P10, am Quelltext.
+    const quelle = readFileSync(new URL("./stream-offline.mjs", import.meta.url), "utf8")
+    const koerper = (kopf) => {
+      const a = quelle.indexOf(kopf)
+      return a < 0 ? "" : quelle.slice(a, quelle.indexOf("\n}\n", a))
+    }
+    const welt = koerper("export async function beimWeltstart(")
+    const ruf = welt.indexOf("await kaeufeNachpruefen(")
+    gleich("T-1263 P7 beimWeltstart: nach dem Download-Ausstieg, vor verfallsstand",
+      welt.indexOf('"download-welt"') >= 0 && ruf > welt.indexOf('"download-welt"') && ruf < welt.indexOf("verfallsstand()"), true)
+    const pruefen = koerper("export async function kaeufeNachpruefen(")
+    gleich("T-1263 P10 die Rechtspruefung steht vor dem ersten Abruf",
+      pruefen.indexOf("offlineSchreibrecht()") >= 0 && pruefen.indexOf("offlineSchreibrecht()") < pruefen.indexOf("torFragen("), true)
+  } finally {
+    game.users = altUsers
+    game.user.can = altCan
+    ablage.clear()
+    await game.settings.set("beneos-module", HELD, {})
+  }
+}
+
 ende()

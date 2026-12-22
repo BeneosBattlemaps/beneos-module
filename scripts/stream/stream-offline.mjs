@@ -846,7 +846,18 @@ export function sollNachziehen(token, aenderung, userId) {
   if (aenderung && aenderung.texture?.src === undefined && aenderung.ring === undefined) return false
   if (userId === game.user.id) return true
   if (offlineSchreibrecht(game.users?.get?.(userId))) return false
-  const aktiv = game.users?.activeGM
+  return binGewaehlt()
+}
+
+/**
+ * Genau einer holt oder prueft: der aktive Spielleiter, wenn er das Recht hat,
+ * sonst der erste aktive Nutzer mit Recht nach Kennung. Schrieben zwei Clients
+ * dieselbe Welteinstellung, ueberschriebe der spaetere den frueheren.
+ */
+function binGewaehlt() {
+  // `null`, nicht `undefined`: sonst greift der Vorgabewert von
+  // `offlineSchreibrecht` und prueft den eigenen Nutzer.
+  const aktiv = game.users?.activeGM ?? null
   if (offlineSchreibrecht(aktiv)) return aktiv.id === game.user.id
   const mitRecht = (game.users?.filter?.((u) => u?.active && offlineSchreibrecht(u)) || [])
     .map((u) => String(u.id)).sort()
@@ -1181,13 +1192,13 @@ export function istZugesagt(release, variant, karte) {
  * niemand Zugriff. Ohne Rumpf und ohne eigene Kopfzeilen bleibt der POST eine
  * einfache Anfrage ohne Vorabpruefung des Browsers, wie die Freigabe.
  */
-async function torFragen(weg, methode = "POST") {
+async function torFragen(weg, methode = "POST", signal = undefined) {
   const schluessel = streamKey()
   if (!schluessel) return { ok: false, grund: "kein-schluessel" }
   const basis = streamBase().replace(/\/+$/, "")
   try {
     const r = await fetch(`${basis}/offline/${encodeURIComponent(schluessel)}${weg}`,
-      { method: methode })
+      signal ? { method: methode, signal } : { method: methode })
     let inhalt = null
     try { inhalt = await r.json() } catch (_) { inhalt = null }
     if (!r.ok && r.status !== 409) {
@@ -3311,6 +3322,9 @@ export async function beimWeltstart({ berechtigt }) {
     return { uebersprungen: "download-welt", waisen, verwaist, luecken, verwaisteZusagen }
   }
 
+  // Vor dem Verfall, damit er mit dem nachgeprueften Merkmal laeuft (stre-T-1263).
+  await kaeufeNachpruefen()
+
   const frist = verfallsstand()
   let verfallGescheitert = false
   if (frist.abgelaufen) {
@@ -3552,6 +3566,111 @@ export async function meldeVerfall(anzahl) {
     || `Beneos: ${anzahl} offline map(s) expired after ${VERFALL_TAGE} days without a `
      + `membership check. Open this world while online to keep them next time.`)
   return true
+}
+
+/** So oft wird eine gekaufte Karte nachgefragt, und so viele je Weltstart. */
+const KAUF_PRUEF_TAGE = 7
+const KAUF_PRUEF_JE_START = 20
+/** Nach `permanent: false` schreibt das Tor, sein Speicher nimmt etwa einen Schreibvorgang je Sekunde. */
+const TOR_SCHREIBPAUSE_MS = 1200
+/** Der Weltstart wartet auf den Lauf. Nach dieser Zeit ist Schluss, der Rest kommt beim naechsten Start. */
+const KAUF_PRUEF_FRIST_MS = 15000
+
+/**
+ * Gekaufte Karten beim Weltstart beim Tor nachpruefen (stre-T-1263).
+ *
+ * `permanent` nimmt eine Karte vom Verfall aus und wurde nie wieder gefragt:
+ * nach einem verlorenen Kauf blieb die lokale Kopie ohne Ende nutzbar.
+ *
+ * Jede unklare Antwort aendert am Kauf nichts und wird nur als Versuch vermerkt
+ * (`kaufVersuch`), damit die Karte hinter die ungefragten rueckt. Kein Netz,
+ * Zeitablauf und 5xx beenden den Lauf. Geloest wird nur bei `not-entitled` und
+ * wenn eine Gegenfrage zeigt, dass der Schluessel selbst gilt: ein
+ * zurueckgezogener Weltschluessel loescht so nie einen Kauf.
+ *
+ * Ohne Schreibrecht (MO-209) kein Abruf: das Ergebnis liesse sich nicht speichern.
+ */
+export async function kaeufeNachpruefen() {
+  if (!offlineSchreibrecht()) return { uebersprungen: "kein-schreibrecht" }
+  if (!binGewaehlt()) return { uebersprungen: "anderer-prueft" }
+  const jetzt = Date.now()
+  const frisch = (t) => jetzt - t >= 0 && jetzt - t < KAUF_PRUEF_TAGE * TAG_MS
+  const bis = jetzt + KAUF_PRUEF_FRIST_MS
+  const grenze = () => AbortSignal.timeout(Math.max(1, bis - Date.now()))
+  const blick = (e) => Math.max(Number(e.kaufGeprueft) || 0, Number(e.kaufVersuch) || 0)
+  const faellig = alleKarten()
+    .filter((e) => e.permanent === true && !frisch(Number(e.kaufGeprueft)))
+    .sort((a, b) => blick(a) - blick(b))
+    .slice(0, KAUF_PRUEF_JE_START)
+
+  const merkmale = new Map()
+  const zuLoesen = []
+  const versucht = []
+  const ausgefallen = (a) => !a.status || a.status >= 500
+  let torSagtJa = false
+  for (const [i, e] of faellig.entries()) {
+    const id = karteId(e.release, e.variant, e.karte)
+    // Waehrend des Laufs geloest: der POST buchte sie beim Tor neu.
+    if (!lies()[id]) continue
+    if (Date.now() >= bis) break
+    const a = await torFragen(kartenWeg(e.release, e.variant, e.karte), "POST", grenze())
+    // Zusage oder volles Kontingent: die Berechtigung steht.
+    if (a.ok || (a.status === 409 && a.inhalt?.reason === "quota")) torSagtJa = true
+    if (a.ok && a.inhalt?.permanent === true) {
+      merkmale.set(id, true)
+    } else if (a.ok && a.inhalt?.permanent === false) {
+      merkmale.set(id, false)
+      if (i < faellig.length - 1) await new Promise((fertig) => setTimeout(fertig, TOR_SCHREIBPAUSE_MS))
+    } else if (a.status === 409 && a.inhalt?.reason === "quota") {
+      // Im Tor nicht gebucht, also verfaellt sie wie jede gemietete Karte.
+      merkmale.set(id, false)
+    } else if (a.status === 403 && a.inhalt?.error === "not-entitled") {
+      const stand = await torFragen("", "GET", grenze())
+      // Der Stand des Tors traegt kein `ok`, nur Zahlen und die Kartenliste.
+      if (stand.status === 200 && Array.isArray(stand.inhalt?.maps)) {
+        zuLoesen.push(e)
+      } else {
+        console.warn("Beneos Stream | Kaufpruefung: Schluessel nicht bestaetigt, nichts geaendert")
+        versucht.push(id)
+        if (ausgefallen(stand)) break
+      }
+    } else {
+      versucht.push(id)
+      if (ausgefallen(a)) break
+    }
+  }
+
+  // Der Verfall kommt gleich danach. War die Verbindung beim Weltstart noch
+  // unbekannt, fiele eine eben bestaetigte Karte sonst im selben Start.
+  if (torSagtJa) await berechtigungGesehen()
+
+  // Frisch gelesen: waehrend der Abrufe kann eine Karte dazugekommen oder
+  // gegangen sein.
+  const alle = { ...lies() }
+  let bestaetigt = 0
+  let gemietet = 0
+  for (const [id, permanent] of merkmale) {
+    if (!alle[id]) continue
+    alle[id] = { ...alle[id], permanent, kaufGeprueft: jetzt }
+    if (permanent) bestaetigt++
+    else gemietet++
+  }
+  let vermerkt = 0
+  for (const id of versucht) {
+    if (!alle[id]) continue
+    alle[id] = { ...alle[id], kaufVersuch: jetzt }
+    vermerkt++
+  }
+  // Erst speichern, dann loesen (MO-164).
+  if (bestaetigt + gemietet + vermerkt > 0 && !(await schreib(alle))) return { uebersprungen: "nicht-gespeichert" }
+  let geloest = 0
+  for (const e of zuLoesen) {
+    if ((await karteLoesen(e.release, e.variant, e.karte)).ok) geloest++
+  }
+  if (gemietet || geloest) {
+    console.log(`Beneos Stream | Kaufpruefung: ${bestaetigt} bestaetigt, ${gemietet} jetzt gemietet, ${geloest} geloest`)
+  }
+  return { bestaetigt, gemietet, geloest }
 }
 
 /**
