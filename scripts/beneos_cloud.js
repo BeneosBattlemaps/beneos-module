@@ -4357,6 +4357,8 @@ export class BeneosCloud {
     if (confirmResult !== "yes") return
 
     // 1) Delete scene tokens that reference any of the existing world actors.
+    // MO-158: counted by what is gone afterwards, not by what was asked for.
+    let tokensRemoved = 0
     for (const sceneUpdate of (sceneUpdates || [])) {
       const tokenIds = sceneUpdate.updates.map(u => u._id)
       if (!tokenIds.length) continue
@@ -4365,6 +4367,7 @@ export class BeneosCloud {
       } catch (err) {
         console.warn(`[Beneos Cloud] _resetAndReinstall: scene-token delete failed on "${sceneUpdate.scene.name}"`, err)
       }
+      tokensRemoved += tokenIds.filter(id => !sceneUpdate.scene.tokens?.get(id)).length
     }
 
     // 2) Delete existing world actors.
@@ -4375,6 +4378,18 @@ export class BeneosCloud {
       } catch (err) {
         console.warn("[Beneos Cloud] _resetAndReinstall: world-actor delete failed", err)
       }
+    }
+    // MO-158: an old actor that is still in the world blocks the fresh import,
+    // or the creature would sit there twice. Until MO-158 the import ran anyway
+    // and ResetDone reported every actor as replaced. A scene token that stayed
+    // does not block: it duplicates nothing, ResetDone gives the real count.
+    const actorsLeft = worldActorIds.filter(id => game.actors.get(id)).length
+    if (actorsLeft) {
+      ui.notifications?.error?.(game.i18n.format("BENEOS.Cloud.Update.ResetIncomplete", {
+        actors: actorsLeft,
+        name: imported.name
+      }))
+      return
     }
 
     // 3) Fresh import from the just-updated compendium entry.
@@ -4412,8 +4427,8 @@ export class BeneosCloud {
       }
     }
     ui.notifications?.info?.(game.i18n.format("BENEOS.Cloud.Update.ResetDone", {
-      actors: existingWorldActors.length,
-      tokens: totalSceneTokens,
+      actors: worldActorIds.length,
+      tokens: tokensRemoved,
       name: imported.name
     }))
   }

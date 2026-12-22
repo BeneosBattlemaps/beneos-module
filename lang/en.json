@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "Delete existing and reinstall fresh",
   "BENEOS.Cloud.Update.ResetConfirm": "This will delete {actors} world actor(s) and {tokens} scene token(s) for '{name}', then import a clean copy. Continue?",
   "BENEOS.Cloud.Update.ResetDone": "Fresh install complete: replaced {actors} world actor(s) and {tokens} scene token(s) for '{name}'.",
+  "BENEOS.Cloud.Update.ResetIncomplete": "Could not remove {actors} existing world actor(s) for '{name}', so no fresh copy was imported. Check your permissions and try again.",
   "BENEOS.Cloud.Update.InstallNewDone": "Installed '{name}' as a new copy alongside {existing} existing one(s).",
   "BENEOS.Settings.OrphanCleanup.Name": "Beneos Orphans, Maintenance",
   "BENEOS.Settings.OrphanCleanup.Label": "Clean up orphaned Beneos actors",

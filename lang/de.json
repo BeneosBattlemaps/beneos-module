@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "Vorhandene löschen und frisch neu installieren",
   "BENEOS.Cloud.Update.ResetConfirm": "Dies löscht {actors} Welt-Aktor(en) und {tokens} Szenen-Token für '{name}' und importiert dann eine saubere Kopie. Fortfahren?",
   "BENEOS.Cloud.Update.ResetDone": "Frische Installation abgeschlossen: {actors} Welt-Aktor(en) und {tokens} Szenen-Token für '{name}' ersetzt.",
+  "BENEOS.Cloud.Update.ResetIncomplete": "{actors} vorhandene(r) Welt-Aktor(en) für '{name}' konnte(n) nicht entfernt werden, deshalb wurde keine frische Kopie importiert. Prüfe deine Berechtigungen und versuche es noch einmal.",
   "BENEOS.Cloud.Update.InstallNewDone": "'{name}' als neue Kopie neben {existing} vorhandenen installiert.",
   "BENEOS.Settings.OrphanCleanup.Name": "Beneos-Waisen, Wartung",
   "BENEOS.Settings.OrphanCleanup.Label": "Verwaiste Beneos-Aktoren aufräumen",

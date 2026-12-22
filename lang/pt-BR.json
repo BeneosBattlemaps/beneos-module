@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "Excluir existentes e reinstalar do zero",
   "BENEOS.Cloud.Update.ResetConfirm": "Isso vai excluir {actors} ator(es) do mundo e {tokens} token(s) de cena de '{name}', depois importar uma cópia limpa. Continuar?",
   "BENEOS.Cloud.Update.ResetDone": "Instalação limpa concluída: substituídos {actors} ator(es) do mundo e {tokens} token(s) de cena de '{name}'.",
+  "BENEOS.Cloud.Update.ResetIncomplete": "Não foi possível remover {actors} ator(es) do mundo existente(s) de '{name}', então nenhuma cópia limpa foi importada. Verifique suas permissões e tente novamente.",
   "BENEOS.Cloud.Update.InstallNewDone": "'{name}' instalado como uma nova cópia ao lado de {existing} existente(s).",
   "BENEOS.Settings.OrphanCleanup.Name": "Órfãos Beneos, Manutenção",
   "BENEOS.Settings.OrphanCleanup.Label": "Limpar atores Beneos órfãos",

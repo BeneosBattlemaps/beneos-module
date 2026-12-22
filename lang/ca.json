@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "Eliminar l'existent i reinstal·lar de zero",
   "BENEOS.Cloud.Update.ResetConfirm": "Això eliminarà {actors} actor(s) del món i {tokens} token(s) d'escena per a '{name}', i després importarà una còpia neta. Continuar?",
   "BENEOS.Cloud.Update.ResetDone": "Instal·lació de zero completada: s'han substituït {actors} actor(s) del món i {tokens} token(s) d'escena per a '{name}'.",
+  "BENEOS.Cloud.Update.ResetIncomplete": "No s'han pogut eliminar {actors} actor(s) del món existent(s) per a '{name}', així que no s'ha importat cap còpia neta. Comprova els teus permisos i torna-ho a provar.",
   "BENEOS.Cloud.Update.InstallNewDone": "S'ha instal·lat '{name}' com a còpia nova al costat de {existing} existent(s).",
   "BENEOS.Settings.OrphanCleanup.Name": "Orfes de Beneos, manteniment",
   "BENEOS.Settings.OrphanCleanup.Label": "Netejar actors orfes de Beneos",

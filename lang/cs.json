@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "Smazat stávající a nainstalovat čistě znovu",
   "BENEOS.Cloud.Update.ResetConfirm": "Tím se smaže {actors} actorů ve světě a {tokens} tokenů ve scénách pro '{name}', poté se naimportuje čistá kopie. Pokračovat?",
   "BENEOS.Cloud.Update.ResetDone": "Čistá instalace dokončena: nahrazeno {actors} actorů ve světě a {tokens} tokenů ve scénách pro '{name}'.",
+  "BENEOS.Cloud.Update.ResetIncomplete": "Nepodařilo se odstranit {actors} existujících actorů ve světě pro '{name}', proto nebyla naimportována čistá kopie. Zkontrolujte svá oprávnění a zkuste to znovu.",
   "BENEOS.Cloud.Update.InstallNewDone": "'{name}' nainstalováno jako nová kopie vedle {existing} stávajících.",
   "BENEOS.Settings.OrphanCleanup.Name": "Beneos osiřelé záznamy, údržba",
   "BENEOS.Settings.OrphanCleanup.Label": "Vyčistit osiřelé Beneos actory",

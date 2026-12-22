@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "기존 것을 삭제하고 새로 다시 설치",
   "BENEOS.Cloud.Update.ResetConfirm": "'{name}'의 월드 액터 {actors}개와 씬 토큰 {tokens}개를 삭제한 다음 깨끗한 사본을 가져와요. 계속할까요?",
   "BENEOS.Cloud.Update.ResetDone": "새 설치 완료: '{name}'의 월드 액터 {actors}개와 씬 토큰 {tokens}개를 교체했어요.",
+  "BENEOS.Cloud.Update.ResetIncomplete": "'{name}'의 기존 월드 액터 {actors}개를 제거하지 못해서 새 사본을 가져오지 않았어요. 권한을 확인하고 다시 시도해 주세요.",
   "BENEOS.Cloud.Update.InstallNewDone": "'{name}'을(를) 기존 {existing}개와 함께 새 사본으로 설치했어요.",
   "BENEOS.Settings.OrphanCleanup.Name": "Beneos 고아 항목, 유지 관리",
   "BENEOS.Settings.OrphanCleanup.Label": "고아 상태의 Beneos 액터 정리",

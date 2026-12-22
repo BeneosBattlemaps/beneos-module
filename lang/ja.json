@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "既存を削除して新規に再インストール",
   "BENEOS.Cloud.Update.ResetConfirm": "「{name}」のワールドアクター{actors}個とシーントークン{tokens}個を削除し、クリーンなコピーをインポートします。続けますか？",
   "BENEOS.Cloud.Update.ResetDone": "新規インストールが完了しました：「{name}」のワールドアクター{actors}個とシーントークン{tokens}個を置き換えました。",
+  "BENEOS.Cloud.Update.ResetIncomplete": "「{name}」の既存のワールドアクター{actors}個を削除できなかったため、新しいコピーはインポートされませんでした。権限を確認して、もう一度お試しください。",
   "BENEOS.Cloud.Update.InstallNewDone": "「{name}」を既存の{existing}個と並べて新規コピーとしてインストールしました。",
   "BENEOS.Settings.OrphanCleanup.Name": "Beneos孤立エントリ・メンテナンス",
   "BENEOS.Settings.OrphanCleanup.Label": "孤立したBeneosアクターをクリーンアップ",

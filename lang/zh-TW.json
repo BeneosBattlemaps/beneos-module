@@ -1102,6 +1102,7 @@
   "BENEOS.Cloud.Update.Reset": "刪除現有並重新全新安裝",
   "BENEOS.Cloud.Update.ResetConfirm": "這將刪除「{name}」的 {actors} 個世界 actor 與 {tokens} 個場景 token，然後匯入一份乾淨的副本。是否繼續？",
   "BENEOS.Cloud.Update.ResetDone": "全新安裝完成：已替換「{name}」的 {actors} 個世界 actor 與 {tokens} 個場景 token。",
+  "BENEOS.Cloud.Update.ResetIncomplete": "無法移除「{name}」既有的 {actors} 個世界 actor，因此未匯入新的副本。請檢查你的權限後再試一次。",
   "BENEOS.Cloud.Update.InstallNewDone": "已將「{name}」安裝為新副本，與既有的 {existing} 份並存。",
   "BENEOS.Settings.OrphanCleanup.Name": "Beneos 孤立項目，維護",
   "BENEOS.Settings.OrphanCleanup.Label": "清理孤立的 Beneos actor",
