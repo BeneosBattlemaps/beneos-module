@@ -26,6 +26,7 @@ import {
   lieferungStreamt,
   zerlegeAdresse,
 } from "./stream/stream-settings.mjs"
+import { bildAufPlatzhalter } from "./stream/stream-html.mjs"
 import { karteGibtEs, kartenVergessen } from "./stream/stream-karten.mjs"
 import { zahlform } from "./zahlform.mjs"
 import { inDerKette, entsperre, sperre, sperreNach, wartetAufNutzer } from "./kompendium-riegel.mjs"
@@ -3305,6 +3306,13 @@ export class BeneosCloud {
       }
 
       itemObjectData.system.description.value = itemObjectData.system.description.value.replaceAll("beneos_assets/beneos_items/", "beneos_assets/cloud/items/")
+      // Eine gestreamte Seite liegt nicht auf der Platte, ihr Bild in der
+      // Beschreibung zeigt darum ans Tor (stre-T-1461).
+      for (const [streamt, datei] of [[frontStreamt, frontRoh], [backStreamt, backRoh]]) {
+        if (!streamt) continue
+        itemObjectData.system.description.value = bildAufPlatzhalter(
+          itemObjectData.system.description.value, datei, _beneosBeutePlatzhalter(itemKey, datei))
+      }
 
       file = await _beneosBildDatei(itemData.itemImage.icon, `item ${itemKey} icon`, fehlend);
       if (file) await _beneosSafeUpload(finalFolder, file, `item ${itemKey} icon`);

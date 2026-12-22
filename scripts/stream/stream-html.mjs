@@ -453,6 +453,22 @@ function ersetze(tag, tausch) {
 }
 
 /**
+ * Setzt jedes Bild, das auf die oertliche Datei `dateiname` unter
+ * `beneos_assets/` zeigt, in Form (a) auf die schluesselfreie Adresse `frei`
+ * (stre-T-1461). Fuer Installer, die die Datei nicht hochladen, weil sie
+ * gestreamt wird. Alles uebrige bleibt zeichengleich.
+ */
+export function bildAufPlatzhalter(html, dateiname, frei) {
+  return String(html ?? "").replace(IMG_RE, (tag) => {
+    const src = ganzerWert(tag, attribute(tag).find((a) => a.name === "src"))
+    if (!src?.wert.startsWith("beneos_assets/") || !src.wert.endsWith(`/${dateiname}`)) return tag
+    const anfuehrung = src.anfuehrung || '"'
+    const neu = `${attributText("src", platzhalterMit(frei), anfuehrung)} ${attributText("data-beneos-src", frei, anfuehrung)}`
+    return ersetze(tag, [[src.anfang, src.ende, neu]])
+  })
+}
+
+/**
  * Auflage 1 (orch P-13:25): der Schreiblauf ueber Altseiten darf nachweislich
  * nur Bildadressen aendern. Wahr nur, wenn der Text nach der Wandlung bis auf
  * `src` und `data-beneos-src` der Bilder zeichengleich ist, jedes gewandelte

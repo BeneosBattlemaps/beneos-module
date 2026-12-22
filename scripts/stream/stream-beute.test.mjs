@@ -44,6 +44,7 @@ import {
   kartenVergessen, kartenStand, ROLLEN,
 } from "./stream-karten.mjs"
 import { KARTE_MAX } from "./stream-merker.mjs"
+import { platzhalterMit } from "./stream-html.mjs"
 import { pruefstand, installiereFoundry } from "../../tools/lib/foundry-attrappe.mjs"
 
 const { gleich, struktur, abschnitt, ende } = pruefstand("stream-beute, am echten Code und an seinen Rufstellen")
@@ -927,6 +928,42 @@ const { BeneosCloud } = await import("../beneos_cloud.js")
   const r = await installiere(eintrag())
   gleich("Tor wirft: vorne der oertliche Pfad", r.render?.frontCardWebp, `${NEU}/${KENNUNG}-front.webp`)
   gleich("Tor wirft: hinten der oertliche Pfad", r.render?.backCardWebp, `${NEU}/${KENNUNG}-back.webp`)
+}
+{
+  /*
+   * DIE KARTENBILDER IN DER BESCHREIBUNG, stre-T-1461. Eine gestreamte Seite
+   * liegt nicht auf der Platte; ihr `<img>` in der Beschreibung bekommt die
+   * schluesselfreie Toradresse (Form (a)). Verglichen wird die ganze
+   * Beschreibung, damit auch jede Aenderung am uebrigen Inhalt auffaellt.
+   */
+  const bild = (src) => `<img src="${src}" alt="Longsword's Card" width="200" />`
+  const text = (vorne, hinten, ordner) =>
+    `<h1>Item</h1>${bild(`${ordner}/${KENNUNG}-icon.webp`)}`
+    + `${vorne}<p>Lore &amp; mehr</p>${hinten}${bild("icons/svg/sword.svg")}`
+  const quelle = text(bild(`${ALTPFAD}/${KENNUNG}-front.webp`), bild(`${ALTPFAD}/${KENNUNG}-back.webp`), ALTPFAD)
+  const oertlich = (rolle) => bild(`${NEU}/${KENNUNG}-${rolle}.webp`)
+  const amTor = (rolle) => {
+    const frei = platzVon(`${KENNUNG}-${rolle}.webp`)
+    return `<img src="${platzhalterMit(frei)}" data-beneos-src="${frei}" alt="Longsword's Card" width="200" />`
+  }
+  const soll = (vorne, hinten) => text(vorne, hinten, NEU)
+  const faelle = [
+    ["beide gestreamt", {}, true, soll(amTor("front"), amTor("back"))],
+    ["nur vorne gestreamt", { back: false }, true, soll(amTor("front"), oertlich("back"))],
+    ["nur hinten gestreamt", { front: false }, true, soll(oertlich("front"), amTor("back"))],
+    ["Streamen aus", {}, false, soll(oertlich("front"), oertlich("back"))],
+  ]
+  for (const [name, amSpiegel, streamt, erwartet] of faelle) {
+    stelleInstaller({ streamt })
+    kartenVergessen()
+    stelleTorAbruf(() => ({ koerper: liste(amSpiegel), kopf: {} }))
+    const daten = eintrag()
+    daten[KENNUNG].itemJSON.system.description.value = quelle
+    const r = await installiere(daten)
+    gleich(`Beschreibung, ${name}`, r.doc?.system?.description?.value, erwartet)
+    gleich(`Beschreibung, ${name}: kein Schluessel im Dokument`,
+      JSON.stringify(r.doc || {}).includes(SCHLUESSEL_INSTALLER), false)
+  }
 }
 kartenVergessen()
 
