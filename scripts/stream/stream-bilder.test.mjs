@@ -1127,6 +1127,36 @@ abschnitt("Die zwei dnd5e-Flaechen ohne Render-Haken (stre-T-1463)")
   globalThis.customElements = altCE
 }
 
+// ===========================================================================
+abschnitt("Speichern eines Editors mit toggled ohne Aenderung (stre-T-1466)")
+{
+  // `#save` setzt per `_refresh()` das urspruengliche enriched ein und feuert
+  // dann `close` (prosemirror-editor.mjs, v13 :324-325, v14 :329-330). Kein
+  // Render folgt, also muss dieses Ereignis den Tausch ausloesen.
+  const liste = [formA(handout)]
+  const blatt = fenster(liste)
+  await haken.rufe("renderItemSheet5e", blatt.app, blatt.wurzel)
+  await warte(liste[0])
+  const neu = formA(handout)
+  liste[0] = neu
+  const editor = { tagName: "PROSE-MIRROR", parentElement: { tagName: "SECTION", parentElement: blatt.wurzel } }
+  const zuHoerer = hoerer.filter((x) => x.typ === "close")
+  gleich("ein close-Hoerer am document, in der Capture-Phase", `${zuHoerer.length}/${zuHoerer[0]?.optionen}`, "1/true")
+  const feuere = (target) => { for (const x of zuHoerer) x.fn({ type: "close", target }) }
+
+  // Gegenwerte: ein Dialog und ein Editor ausserhalb jedes Fensters.
+  feuere({ tagName: "DIALOG", parentElement: blatt.wurzel })
+  feuere({ tagName: "PROSE-MIRROR", parentElement: null })
+  for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 5))
+  gleich("ein fremdes close tauscht nichts", neu.getAttribute("src"), PLATZHALTER_BILD)
+
+  feuere(editor)
+  await warte(neu)
+  gleich("nach dem Speichern steht wieder das echte Bild da", String(neu.getAttribute("src")).startsWith("blob:"), true)
+  await haken.rufe("closeItemSheet5e", blatt.app)
+  gleich("und das Schliessen des Blatts gibt es frei", bilder.bilderBlobStand().eintraege, 0)
+}
+
 console.log("Nicht geprueft, ausdruecklich benannt:")
 console.log("- Dass Foundry die Haken mit diesen Namen und Argumenten feuert. Gemessen")
 console.log("  am 08.11.2026 in v13-streaming; die Wirkung entscheidet TC-PRJ-STR-302.")

@@ -692,6 +692,28 @@ function linkKlick(ereignis) {
 }
 let linkKlickAn = false
 
+/** Wurzel eines gerenderten Fensters -> Anwendung, fuer `editorZu`. */
+const fensterZuWurzel = new WeakMap()
+
+/**
+ * EIN EDITOR MIT `toggled` GEHT OHNE AENDERUNG ZU (stre-T-1466). Foundry setzt
+ * dann per `_refresh()` wieder das urspruengliche HTML ein, also den
+ * Platzhalter, und rendert nichts neu (prosemirror-editor.mjs `#save`, v13
+ * :315-325, v14 :321-330). Das `close` danach steigt auf; der Dialog hat ein
+ * gleichnamiges, das faellt an `tagName`.
+ */
+function editorZu(ereignis) {
+  const editor = ereignis?.target
+  if (editor?.tagName !== "PROSE-MIRROR" || !streamKey()) return
+  for (let knoten = editor.parentElement; knoten; knoten = knoten.parentElement) {
+    const app = fensterZuWurzel.get(knoten)
+    if (!app) continue
+    beneosBildAusVorrat(knoten, app, { nachDemLaufenden: true }).catch(() => { /* oben gemeldet */ })
+    try { medienAnzeigen(knoten, app) } catch (_) { /* die Bilder gehen vor */ }
+    return
+  }
+}
+
 /**
  * Medien im HTML, stre-T-147: `<video>`, `<audio>` und `<source>` tragen im
  * Dokument die Maske in `src` und die freie Form in `data-beneos-src`.
@@ -893,6 +915,7 @@ export function installStreamBilder() {
   if (!linkKlickAn && typeof globalThis.document?.addEventListener === "function") {
     linkKlickAn = true
     for (const typ of ["click", "auxclick"]) globalThis.document.addEventListener(typ, linkKlick, true)
+    globalThis.document.addEventListener("close", editorZu, true)
   }
   for (const [renderHaken, schliessHaken] of FLAECHEN) {
     if (flaechenRiegel(renderHaken, schliessHaken)) {
@@ -903,6 +926,7 @@ export function installStreamBilder() {
     Hooks.on(renderHaken, (app, element) => {
       const wurzel = wurzelVon(app, element)
       if (!wurzel) return
+      fensterZuWurzel.set(wurzel, app)
       beneosBildAusVorrat(wurzel, app).catch(() => { /* oben gemeldet */ })
       try { medienAnzeigen(wurzel, app) } catch (_) { /* die Bilder gehen vor */ }
     })

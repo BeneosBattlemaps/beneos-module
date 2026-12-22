@@ -663,6 +663,10 @@ const SABOTAGEN = [
   { kennung: "L208", satz: "bilder", ziel: ["der geschlossene Tooltip nimmt dem Blatt das Bild nicht"], ersetze: [[BILDER, "      if (angemeldet) angemeldet.wartend = (angemeldet.wartend || 0) + 1\n", ""], [BILDER, "        if (angemeldet) angemeldet.wartend--\n", ""]] },
   { kennung: "L209", satz: "bilder", ziel: ["das Portraet im passiven Tooltip wird eine Blob-Adresse"], ersetze: [[BILDER, "[\"_onHoverContentLink\", \"_onHoverPassive\"]", "[\"_onHoverContentLink\"]"]] },
   { kennung: "L207", satz: "bilder", ziel: ["V1-Blatt: nichts gehalten"], ersetze: [[BILDER, "app?.expandedSections ? wurzelVon(app, null) : null", "wurzelVon(app, null)"]] },
+  // stre-T-1466: Editor mit toggled geht ohne Aenderung zu.
+  { kennung: "L210", satz: "bilder", ziel: ["ein close-Hoerer am document, in der Capture-Phase","nach dem Speichern steht wieder das echte Bild da"], ersetze: [[BILDER, "    globalThis.document.addEventListener(\"close\", editorZu, true)\n", ""]] },
+  { kennung: "L211", satz: "bilder", ziel: ["ein fremdes close tauscht nichts"], ersetze: [[BILDER, "editor?.tagName !== \"PROSE-MIRROR\" || ", "!editor || "]] },
+  { kennung: "L212", satz: "bilder", ziel: ["nach dem Speichern steht wieder das echte Bild da"], ersetze: [[BILDER, "      fensterZuWurzel.set(wurzel, app)\n", ""]] },
   { satz: "bilder", ziel: ["die sechs render-Haken sind die gemessenen","der stumme Name renderItemSheetV2 ist nicht angemeldet"], ersetze: [[BILDER, "  [\"renderItemSheet5e\", \"closeItemSheet5e\"],", "  [\"renderItemSheetV2\", \"closeItemSheetV2\"],"]] },
   { satz: "bilder", ziel: ["renderImagePopout hat seinen Schliesshaken"], ersetze: [[BILDER, "  [\"renderImagePopout\", \"closeImagePopout\"],", "  [\"renderImagePopout\", \"closeImagePopoutV2\"],"]] },
   { satz: "bilder", ziel: ["genau zwoelf Haken","sechs davon render, sechs schliessen","die sechs render-Haken sind die gemessenen"], ersetze: [[BILDER, "  [\"renderActorSheetV2\", \"closeActorSheetV2\"],", ""]] },
