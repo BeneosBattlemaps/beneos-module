@@ -3074,6 +3074,8 @@
     "scripts/stream/stream-ersatz-speicher.mjs",
     "scripts/stream/stream-fetch.mjs",
     "scripts/stream/stream-hinweis.mjs",
+    "scripts/stream/stream-karten.mjs",
+    "scripts/stream/stream-merker.mjs",
     "scripts/stream/stream-online.mjs",
     "scripts/stream/stream-report.mjs",
     "scripts/stream/stream-settings.mjs",

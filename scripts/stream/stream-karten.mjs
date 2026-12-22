@@ -92,6 +92,12 @@ export const ROLLEN = { front: "front", back: "back", icon: "icon" }
 const listen = new Map()
 
 /**
+ * Der gemerkte Wert einer Liste, die nur die Vorabfrage abgewiesen bekam. Falsch
+ * mit Absicht, damit `kartenStand` sie wie "keine Liste" zaehlt.
+ */
+const NUR_VORAB = false
+
+/**
  * Aus einem Bildpfad den Gegenstand lesen.
  *
  * Bei einer Toradresse steht der Releasename IM PFAD, und dann wird er von
@@ -132,22 +138,31 @@ export function beuteAusPfad(pfad) {
  * Ohne Streamschluessel gibt es am Tor nichts zu holen, denn er ist Teil der
  * Adresse. Aufgerufen wird die Funktion nur fuer Toradressen, siehe `karte`.
  */
-export async function kartenliste(release) {
+export async function kartenliste(release, vorabfrage = false) {
   const schluessel = String(release || "")
   if (!istBeute(schluessel)) return null
-  const da = listen.get(schluessel)
-  if (frisch(da, FRIST_LISTE_MS)) return da.wert
+  // Eine still abgewiesene Liste gilt nur fuer weitere Vorabfragen. Die Anzeige
+  // fragt selbst, sonst bliebe ihre Abweisung ungemeldet (stre-T-1460).
+  const gemerkt = () => {
+    const da = listen.get(schluessel)
+    if (!frisch(da, FRIST_LISTE_MS)) return undefined
+    if (da.wert !== NUR_VORAB) return da.wert
+    return vorabfrage ? null : undefined
+  }
+  const bekannt = gemerkt()
+  if (bekannt !== undefined) return bekannt
   if (!streamKey()) return merken(listen, schluessel, null, FRIST_LISTE_MS)
 
-  return await einmal(`karten:${schluessel}`, async () => {
-    const nochmal = listen.get(schluessel)
-    if (frisch(nochmal, FRIST_LISTE_MS)) return nochmal.wert
+  return await einmal(`${vorabfrage ? "karten-vorab" : "karten"}:${schluessel}`, async () => {
+    const nochmal = gemerkt()
+    if (nochmal !== undefined) return nochmal
     let wert = null
     try {
       // Durch den gepatchten Abruf, mit Absicht: so gelten Vorrat, Frist,
       // Verbindungswaechter und Ersatzantwort auch fuer die Liste. Sie ist
       // eine gestreamte Datei wie jede andere.
-      const antwort = await fetch(assetUrl(schluessel, "", "_karten.json"))
+      const antwort = await fetch(assetUrl(schluessel, "", "_karten.json"),
+        vorabfrage ? { beneosVorabfrage: true } : undefined)
       if (antwort.ok && !antwort.headers.get("x-beneos-denied")
           && !antwort.headers.get("x-beneos-offline")) {
         const gelesen = await antwort.json()
@@ -164,7 +179,8 @@ export async function kartenliste(release) {
       // keine Liste. Der Aufrufer bekommt dann "nicht geprueft".
       wert = null
     }
-    return merken(listen, schluessel, wert, FRIST_LISTE_MS)
+    merken(listen, schluessel, wert || (vorabfrage ? NUR_VORAB : null), FRIST_LISTE_MS)
+    return wert
   })
 }
 
@@ -180,7 +196,7 @@ export async function kartenliste(release) {
  *          `zustand` ist `null`, wenn nicht geprueft werden konnte, und das
  *          ist bei jedem oertlichen Pfad so. `src` ist nur bei `true` gesetzt.
  */
-export async function karte(pfad, rolle) {
+export async function karte(pfad, rolle, vorabfrage = false) {
   const ziel = ROLLEN[String(rolle || "").toLowerCase()]
   const offen = { zustand: null, src: null, breite: null, hoehe: null }
   if (!ziel) return offen
@@ -193,7 +209,7 @@ export async function karte(pfad, rolle) {
   // dort nichts und laesst den Aufrufer bei seinem bisherigen Verhalten.
   if (!wer.ueberTor) return offen
 
-  const liste = await kartenliste(wer.release)
+  const liste = await kartenliste(wer.release, vorabfrage)
   if (!liste) return offen
 
   const eintrag = liste.karten[ziel]
@@ -311,9 +327,12 @@ export const KARTE_GESPERRT = "modules/beneos-module/ui/beneos_card_locked.svg"
  * `null` heisst "nicht geprueft" und zaehlt hier NICHT als ja. Wer eine
  * Adresse schreiben will, nimmt `karte()` und liest `src`; wer nur eine
  * Kachel ausgrauen will, nimmt diese Funktion.
+ *
+ * Sie ist eine Frage und keine Anzeige: weist das Tor ab, bleibt es still, ohne
+ * Konsolenzeile, Hinweis und Fehlerbericht (stre-T-1460).
  */
 export async function karteGibtEs(pfad, rolle) {
-  const befund = await karte(pfad, rolle)
+  const befund = await karte(pfad, rolle, true)
   return befund.zustand === true
 }
 

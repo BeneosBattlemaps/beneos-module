@@ -119,6 +119,8 @@ const MANIFEST_ABGEWIESEN = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0095/4k/stream-m
 const KARTE_ABGEWIESEN = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0096/4k/karte.webp`
 // Teil 7: ein abgewiesenes Video.
 const VIDEO_ABGEWIESEN = `${BASIS}/a/${SCHLUESSEL}/beneos_bm_0098/4k/map_assets/wasser.webm`
+// Teil 8: die Kartenliste eines Gegenstands, abgewiesen.
+const BEUTE_RELEASE = "beneos_lt_0042_probe"
 
 const ohneAbfrage = (u) => String(u).split("?")[0]
 const abgewiesen = new Set([S_A, S_C, S_D, S_E, MANIFEST_ABGEWIESEN, KARTE_ABGEWIESEN, VIDEO_ABGEWIESEN].map(ohneAbfrage))
@@ -130,7 +132,7 @@ netz((adresse) => {
     return new Response(readFileSync(datei), { status: 200, headers: { "Content-Type": "image/webp" } })
   }
   if (adresse === `${BASIS}/health`) return new Response("ok", { status: 200 })
-  if (abgewiesen.has(ohneAbfrage(adresse))) {
+  if (abgewiesen.has(ohneAbfrage(adresse)) || adresse.endsWith(`${BEUTE_RELEASE}/_karten.json`)) {
     return new Response("p", { status: 200, headers: { "x-beneos-denied": "1", "content-type": "image/webp" } })
   }
   if (adresse === S_B || adresse === S_G) {
@@ -152,6 +154,24 @@ const ruhe = () => new Promise((r) => setTimeout(r, 0))
 
 // Teil 7 faehrt diesen Satz als Kindprozess mit frischer Meldestelle: ein
 // einziger abgewiesener Abruf, danach die Warnungen als eine Zeile, dann Ende.
+// Teil 8 faehrt ihn ebenso, mit zwei Abrufen nacheinander.
+if (process.env.TRAEGER_ERSATZ_KIND === "vorab") {
+  const karten = await import("./stream-karten.mjs")
+  const { reportedSoFar } = await import("./stream-report.mjs")
+  const tor = assetUrl(BEUTE_RELEASE, "", "0042_probe-front.webp")
+  const stand = () => ({
+    hinweise: hinweise(), zeilen: zeilen.length, berichte: reportedSoFar(), abrufe: amTor().length,
+  })
+  const gibtEs = await versuche(() => karten.karteGibtEs(tor, "front"))
+  await versuche(() => karten.karteGibtEs(tor, "back"))
+  await ruhe()
+  const nachVorab = { gibtEs, ...stand() }
+  nimmAbrufe()
+  await versuche(() => karten.karte(tor, "front"))
+  await ruhe()
+  process.stdout.write(`\nKIND-ERGEBNIS ${JSON.stringify([nachVorab, stand()])}\n`)
+  process.exit(0)
+}
 if (process.env.TRAEGER_ERSATZ_KIND) {
   const adresse = process.env.TRAEGER_ERSATZ_KIND === "video" ? VIDEO_ABGEWIESEN : KARTE_ABGEWIESEN
   await versuche(() => globalThis.fetch(adresse))
@@ -284,6 +304,24 @@ abschnitt("Teil 7: ein abgewiesenes Video bringt nur den Video-Hinweis")
   const bild = kind("bild")
   gleich("Gegenwert: ein abgewiesenes Bild bringt die allgemeine Meldung",
     Array.isArray(bild) ? bild.filter((t) => !istVideoHinweis(t)).length : bild, 1)
+
+  /*
+   * Teil 8, DIE VORABFRAGE DES INSTALLERS IST STILL (stre-T-1460). Ohne
+   * Beuterecht weist das Tor die Kartenliste ab; der Installer legt die Karten
+   * dann oertlich ab, und nichts fehlt. Die Anzeige danach meldet weiter, auch
+   * in derselben Sitzung und fuer dasselbe Release.
+   */
+  abschnitt("Teil 8: die abgewiesene Vorabfrage ist still, die Anzeige meldet")
+  const vorab = kind("vorab")
+  gleich("Vorabfrage: die Karte gilt als nicht am Tor", vorab?.[0]?.gibtEs, false)
+  gleich("Vorabfrage: das Tor wurde gefragt", vorab?.[0]?.abrufe, 1)
+  gleich("Vorabfrage: kein Hinweis", vorab?.[0]?.hinweise, 0)
+  gleich("Vorabfrage: keine Konsolenzeile", vorab?.[0]?.zeilen, 0)
+  gleich("Vorabfrage: kein Fehlerbericht", vorab?.[0]?.berichte, 0)
+  gleich("Anzeige danach: fragt das Tor erneut", vorab?.[1]?.abrufe, 1)
+  gleich("Anzeige danach: ein Hinweis", vorab?.[1]?.hinweise, 1)
+  gleich("Anzeige danach: eine Konsolenzeile", vorab?.[1]?.zeilen, 1)
+  gleich("Anzeige danach: ein Fehlerbericht", vorab?.[1]?.berichte, 1)
 }
 
 ende()

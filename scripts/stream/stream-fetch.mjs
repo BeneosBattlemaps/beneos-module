@@ -2735,7 +2735,10 @@ async function alleImSpeicherBei(urls, an) {
         // measured, and round three of the beta programme exists to measure it.
         count("denied", url)
         noteResult(true)
-        reportFailure({ url, reason: "denied", detail: "placeholder returned" })
+        // Eine Vorabfrage fragt nur, ob es die Datei gibt (`karteGibtEs`). Ihre
+        // Ablehnung ist erwartet und kein Ausfall (stre-T-1460).
+        const vorabfrage = init?.beneosVorabfrage === true
+        if (!vorabfrage) reportFailure({ url, reason: "denied", detail: "placeholder returned" })
         // Eine abgewiesene `/s/`-Adresse sperrt ihren Traeger fuer diese
         // Sitzung, der Rueckweg nimmt danach den naechsten (stre-T-173).
         merkeTraegerAbweisung(url)
@@ -2743,7 +2746,7 @@ async function alleImSpeicherBei(urls, an) {
         // Abweisung nicht endgueltig, und die Meldungen darunter entfallen
         // (siehe `leiserVersuch`). Weist auch der letzte ab, meldet dessen
         // Abruf wie bisher.
-        const endgueltig = !leiserVersuch.has(ohneAbfrage(url))
+        const endgueltig = !vorabfrage && !leiserVersuch.has(ohneAbfrage(url))
         // Einmal je Szene, nicht je Datei.
         //
         // Eine abgelaufene Miete sperrt nicht eine Datei, sondern das ganze
