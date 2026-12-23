@@ -906,7 +906,53 @@ export function wickleTooltips(tooltips) {
   }
 }
 
+/*
+ * "BILD ZEIGEN" (stre-T-1465). `ImagePopout#shareImage` schickt
+ * `options.image ?? this.options.src` ueber den Socket: aus dem Journal ein
+ * `blob:`, das beim Empfaenger ins Leere geht, aus dem Codex eine Toradresse
+ * mit Schluessel. Gesendet wird die schluesselfreie Form, die der Empfaenger
+ * mit seinem eigenen Schluessel holt.
+ */
+const MARKE_TEILEN = Symbol.for("beneos.stream.bilder.teilen")
+
+/** Die Adresse, die statt der gezeigten hinausgeht, sonst `null`. */
+function teilAdresse(app, adresse) {
+  if (typeof adresse !== "string") return null
+  let quelle = formAAdresse(adresse, null) ?? adresse
+  if (adresse.startsWith("blob:")) {
+    // Ist das Journal schon zu, kann der Eintrag weg sein; das Bild des
+    // Popouts traegt die freie Form noch als Attribut.
+    quelle = blobZuAdresse.get(adresse)
+      ?? wurzelVon(app, null)?.querySelector?.("img")?.getAttribute("data-beneos-src")
+  }
+  if (!quelle || !istUnsere(quelle)) return null
+  const frei = freieForm(quelle)
+  if (!frei) console.warn("Beneos Stream | Bild zeigen: keine schluesselfreie Form, die Adresse geht unveraendert hinaus")
+  return frei
+}
+
+export function wickleBildTeilen(proto) {
+  if (!proto || Object.hasOwn(proto, MARKE_TEILEN)) return
+  const original = proto.shareImage
+  if (typeof original !== "function") return
+  Object.defineProperty(proto, MARKE_TEILEN, { value: true })
+  proto.shareImage = function beneosTeilen(options = {}) {
+    let weiter = options
+    try {
+      const frei = teilAdresse(this, options.image ?? this.options?.src)
+      if (frei) weiter = { ...options, image: frei }
+    } catch (e) {
+      // Das Zeigen geht vor. Ohne die Meldung des Fehlers, sie kann die Adresse tragen.
+      console.warn(`Beneos Stream | Bild zeigen: Adresse nicht umgeformt (${e?.name})`)
+    }
+    return original.call(this, weiter)
+  }
+}
+
 export function installStreamBilder() {
+  const popout = globalThis.foundry?.applications?.apps?.ImagePopout
+  if (typeof popout === "function") wickleBildTeilen(popout.prototype)
+  else console.warn("Beneos Stream | ImagePopout fehlt, Bild zeigen schickt die Adresse unveraendert")
   const bildseite = globalThis.foundry?.applications?.sheets?.journal?.JournalEntryPageImageSheet
   if (typeof bildseite === "function") wickleBildseite(bildseite.prototype)
   else console.warn("Beneos Stream | JournalEntryPageImageSheet fehlt, Bildseiten laden beneos:// direkt")

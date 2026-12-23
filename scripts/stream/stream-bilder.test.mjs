@@ -88,6 +88,23 @@ class JournalEntryPageImageSheet extends BildseiteElternAttrappe {
   }
 }
 globalThis.foundry.applications.sheets = { journal: { JournalEntryPageImageSheet } }
+// Das Popout "Bild zeigen" (stre-T-1465): `shareImage` schickt
+// `options.image ?? this.options.src` ueber den Socket (v13 image-popout.mjs
+// :126-137); die Attrappe merkt sich, was sie bekommt.
+class ImagePopout {
+  constructor(src, img = null) {
+    this.options = { src }
+    this.element = { nodeType: 1, querySelector: () => img }
+    this.gesendet = []
+  }
+  shareImage(options = {}) {
+    this.gesendet.push(options)
+    if (this.wurf) throw this.wurf
+    return this.antwort
+  }
+}
+globalThis.foundry.applications.apps = { ...globalThis.foundry.applications.apps, ImagePopout }
+const teilenVorEinbau = ImagePopout.prototype.shareImage
 const bildseiteVorEinbau = JournalEntryPageImageSheet.prototype._prepareContext
 bilder.installStreamBilder()
 // Der Editorhaken (stre-T-116, Bau 6) ist keine Flaeche; er wird unten geprueft.
@@ -1155,6 +1172,91 @@ abschnitt("Speichern eines Editors mit toggled ohne Aenderung (stre-T-1466)")
   gleich("nach dem Speichern steht wieder das echte Bild da", String(neu.getAttribute("src")).startsWith("blob:"), true)
   await haken.rufe("closeItemSheet5e", blatt.app)
   gleich("und das Schliessen des Blatts gibt es frei", bilder.bilderBlobStand().eintraege, 0)
+}
+
+// ===========================================================================
+abschnitt("Popout: Bild zeigen schickt die freie Form (stre-T-1465)")
+{
+  const FREI = settings.platzhalterAdresse("beneos_bm_0042", "4k", "map_assets/teil.webp")
+  const TOR = settings.assetUrl("beneos_bm_0042", "4k", "map_assets/teil.webp")
+  const img = (werte) => {
+    const attr = new Map(Object.entries(werte))
+    return { getAttribute: (k) => attr.get(k) ?? null, hasAttribute: (k) => attr.has(k) }
+  }
+  const zeige = (app, options) => {
+    app.shareImage(options)
+    return app.gesendet.at(-1)
+  }
+  async function getauscht(adresse) {
+    const bild = bildElement(adresse)
+    const f = fenster([bild])
+    await haken.rufe("renderJournalEntrySheet", f.app, f.wurzel)
+    await warte(bild)
+    return { bild, f }
+  }
+
+  // Der Weg aus dem Journal: das Popout bekommt das `blob:` als src.
+  const q = await getauscht(TOR)
+  const blob = String(q.bild.getAttribute("src"))
+  const aus = zeige(new ImagePopout(blob), { users: ["a"], title: "Karte" })
+  gleich("Zeigen aus dem Journal: gesendet wird die freie Form", aus.image, FREI)
+  gleich("Zeigen: die uebrigen Optionen bleiben", `${aus.users?.join()}/${aus.title}`, "a/Karte")
+  await haken.rufe("closeJournalEntrySheet", q.f.app)
+
+  // Journal schon zu, das Popout hat den Eintrag nicht gehalten: die freie Form
+  // kommt aus dem Attribut seines Bildes.
+  const zu = zeige(new ImagePopout(blob, img({ "data-beneos-src": FREI })))
+  gleich("Zeigen nach Journalschluss: freie Form aus data-beneos-src", zu.image, FREI)
+  const blind = zeige(new ImagePopout(blob, img({})))
+  gleich("Zeigen: ein unbekanntes blob: ohne Attribut bleibt, wie es ist", blind.image, undefined)
+
+  // Popout ohne Journal (Codex): die Toradresse selbst.
+  gleich("Zeigen: eine Toradresse wird frei", zeige(new ImagePopout(TOR)).image, FREI)
+  gleich("Zeigen: ein uebergebenes image geht vor", zeige(new ImagePopout(fremd), { image: TOR }).image, FREI)
+  gleich("Zeigen: eine fremde Adresse bleibt", zeige(new ImagePopout(fremd)).image, undefined)
+  // Der Normalfall bei der Spielleitung: an der Schluesselstelle steht das
+  // Sitzungszeichen, das `freieForm` nicht gegen den Schluessel prueft.
+  const ZEICHEN = "z.dummyzeichen"
+  const mitZeichen = zeige(new ImagePopout(TOR.replace(SCHLUESSEL, ZEICHEN))).image
+  gleich("Zeigen: eine Toradresse mit Sitzungszeichen wird frei, das Zeichen geht nicht mit",
+    `${mitZeichen === FREI}/${String(mitZeichen).includes("dummyzeichen")}`, "true/false")
+  const form = `${PLATZHALTER_BILD}#${FREI}`
+  gleich("Zeigen: Form (a) wird frei", zeige(new ImagePopout(form)).image, FREI)
+
+  // Nicht umformbar (Kreaturenrelease im Raum `a`): unveraendert, aber gemeldet.
+  const schief = TOR.replace("beneos_bm_0042", "beneos_ct_0042")
+  const rufe = []
+  const altWarn = console.warn
+  console.warn = (...a) => { rufe.push(a.join(" ")) }
+  const unfrei = zeige(new ImagePopout(schief))
+  console.warn = altWarn
+  gleich("Zeigen: ohne freie Form bleibt die Adresse stehen", unfrei.image, undefined)
+  gleich("Zeigen: und es wird gewarnt, ohne Schluessel in der Zeile",
+    `${rufe.length}/${rufe.join().includes(SCHLUESSEL)}`, "1/false")
+
+  // Rueckgabe und Fehler des Originals gehen durch.
+  const app = new ImagePopout(TOR)
+  app.antwort = "ok"
+  gleich("Zeigen: die Rueckgabe des Originals bleibt", app.shareImage(), "ok")
+  app.wurf = new Error("socket")
+  let gefangen = null
+  try { app.shareImage() } catch (e) { gefangen = e }
+  gleich("Zeigen: ein Fehler des Originals kommt durch", gefangen, app.wurf)
+
+  // Ein Fehler in unserem Weg verhindert das Zeigen nicht.
+  const kaputt = new ImagePopout(blob)
+  Object.defineProperty(kaputt, "element", { get() { throw new Error("kaputt") } })
+  console.warn = () => {}
+  let trotzdem = null
+  try { trotzdem = zeige(kaputt, { title: "T" }) } catch (_) { /* dann ist der Satz rot */ }
+  console.warn = altWarn
+  gleich("Zeigen: ein eigener Fehler laesst das Original laufen", `${trotzdem?.title}/${trotzdem?.image}`, "T/undefined")
+
+  gleich("shareImage ist gewickelt", ImagePopout.prototype.shareImage !== teilenVorEinbau, true)
+  const einmal = ImagePopout.prototype.shareImage
+  bilder.wickleBildTeilen?.(ImagePopout.prototype)
+  gleich("ein zweiter Einbau wickelt shareImage nicht doppelt", ImagePopout.prototype.shareImage, einmal)
+  nimmAbrufe()
 }
 
 console.log("Nicht geprueft, ausdruecklich benannt:")
