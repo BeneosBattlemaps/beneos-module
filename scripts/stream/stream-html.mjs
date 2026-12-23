@@ -29,7 +29,7 @@
  * nichts.
  */
 
-import { MODULE_ID, schluesselfreiAdresse, streamKey, streamHost, leinwandAdresse, GATE_ZONE } from "./stream-settings.mjs"
+import { MODULE_ID, freiFormOhneSchluessel, schluesselfreiAdresse, streamKey, streamHost, leinwandAdresse, GATE_ZONE } from "./stream-settings.mjs"
 import { TOR_IM_TEXT, maskiere, wandle, istMaskiert, unterZone } from "./stream-tormaske.mjs"
 
 /*
@@ -620,14 +620,19 @@ function istTextfeld(schluessel) {
   return typeof schluessel === "string" && TEXT_FELDER.has(schluessel.slice(schluessel.lastIndexOf(".") + 1))
 }
 
-/** Hat der Text eine Toradresse unter einem Host der Zone (stre-T-153)? */
+/**
+ * Hat der Text eine Toradresse unter einem Host der Zone (stre-T-153) oder eine
+ * freie Form mit Schluessel (stre-T-1467)?
+ */
 function textKandidat(text) {
-  return typeof text === "string" && zoneImText(text)
+  return typeof text === "string" && (zoneImText(text) || freiFormOhneSchluessel(text) !== text)
 }
 
 /** Eine Toradresse mit Schluessel im Text: frei, sonst die Maske. */
 function imText(text, zaehler) {
-  return text.replace(TOR_IM_TEXT, (adresse) => {
+  const ohne = freiFormOhneSchluessel(text)
+  if (ohne !== text) zaehler.n++
+  return ohne.replace(TOR_IM_TEXT, (adresse) => {
     const neu = wandle(adresse)
     if (neu !== adresse) zaehler.n++
     return neu

@@ -625,6 +625,14 @@ t.abschnitt("stre-T-686: unter den geprueften fremden Lesern wird gefaltet, nich
     (w3.find(([, art]) => art === "update")?.[2] ?? {})[`flags.${MAT}`]?.klang, FREI(KLANG))
 }
 
+t.abschnitt("stre-T-1467: freie Form mit Schluessel")
+for (const [wessen, k] of [["heutiger", SCHLUESSEL], ["frueherer", ALTER]]) {
+  const MAT = "monks-active-tiles"
+  const d = { flags: { [MAT]: { klang: `beneos://a/${k}/beneos_bm_0113/4k/k.webp` } } }
+  exportSchluesselfrei(d)
+  t.gleich(`freie Form, ${wessen} Schluessel: faellt, die Adresse bleibt lesbar`, d.flags[MAT].klang, "beneos://a/beneos_bm_0113/4k/k.webp")
+}
+
 t.abschnitt("Einbau")
 {
   const namen = haken.namen()

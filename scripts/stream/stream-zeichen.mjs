@@ -39,10 +39,11 @@ const ZEICHEN_FORM = /^z\.[A-Za-z0-9_-]{66,130}$/
 /**
  * Ein Zeichen an der Schluesselstelle, unter jedem Host und in jeder
  * Schreibweise des Trenners: `/`, JSON-maskiert `\/`, URL-kodiert `%2F`.
+ * Leere Stuecke zwischen Raum und Zeichen filtert das Tor (stre-T-1467).
  * Global, also nur lokal benutzen.
  */
 const zeichenImText = () => new RegExp(
-  `(\\/|\\\\\\/|%2[Ff])(${ZEICHEN_RAEUME.join("|")})\\1z\\.[A-Za-z0-9_-]{66,130}(?![A-Za-z0-9_-])`, "g")
+  `(\\/|\\\\\\/|%2[Ff])(${ZEICHEN_RAEUME.join("|")})\\1+z\\.[A-Za-z0-9_-]{66,130}(?![A-Za-z0-9_-])`, "g")
 
 /** Vorprobe fuer die Schreibhaken: koennte hier ein Zeichen stehen? */
 const VERDACHT = /(?:\/|%2[Ff])z\./
@@ -188,7 +189,8 @@ export function zeichenAbgewiesen(antwort) {
  */
 function zerlege(url) {
   if (typeof url !== "string") return null
-  const m = /^(https?:\/\/[^/?#]+\/)([^/?#]+)\/([^/?#]+)(.*)$/s.exec(url)
+  // Leere Stuecke vor dem Raum und vor der Stelle wie am Tor (stre-T-1467).
+  const m = /^(https?:\/\/[^/?#]+\/)\/*([^/?#]+)\/+([^/?#]+)(.*)$/s.exec(url)
   if (!m || !ZEICHEN_RAEUME.includes(m[2])) return null
   let host = ""
   try { host = new URL(m[1]).host } catch (_) { return null }
@@ -248,7 +250,7 @@ function torwertMitSchluessel(text, schluessel) {
   let adresse
   try { adresse = new URL(text) } catch (_) { return null }
   if (adresse.protocol !== "https:" || adresse.username || adresse.password || !torHost(adresse.hostname)) return null
-  const m = /^(https:\/\/[^/?#]+\/)([^/?#]+)\/([^/?#]+)(.*)$/s.exec(text)
+  const m = /^(https:\/\/[^/?#]+\/)\/*([^/?#]+)\/+([^/?#]+)(.*)$/s.exec(text)
   if (!m || !ZEICHEN_RAEUME.includes(m[2]) || !ZEICHEN_FORM.test(m[3])) return null
   let kopfHost = ""
   try { kopfHost = new URL(m[1]).host } catch (_) { return null }

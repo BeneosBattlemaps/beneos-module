@@ -1421,12 +1421,31 @@ export const KEIN_RELEASE = `(?!${RELEASE_PRAEFIXE.join("|")})`
  * (Kalt-Review T-122, Befund 1). Nicht exportiert, weil ein globaler Ausdruck
  * seinen `lastIndex` zwischen Aufrufern teilt.
  */
+const RAUM_ODER = Object.values(STREAM_RAUM_BUCHSTABE).join("|")
+/*
+ * Vor stre-T-1464 gespeicherte freie Formen: `beneos://<raum>/<schluessel>/<release>/`.
+ * Erst ein Release hinter dem Stueck macht es zum Schluessel; eine saubere freie
+ * Form hat dort keines.
+ */
+const FREI_MIT_SCHLUESSEL = `beneos:\\/\\/\\/*(${RAUM_ODER})\\/+${KEIN_RELEASE}[A-Za-z0-9_-]{16,64}\\/+(?=${RELEASE_PRAEFIXE.join("|")})`
 const SCHLUESSELSTELLE_RE = new RegExp(
-  `https?:\\/\\/[^/"'\\s]+\\/+(?:${Object.values(STREAM_RAUM_BUCHSTABE).join("|")})\\/+${KEIN_RELEASE}[A-Za-z0-9_-]{16,64}\\/`, "gi")
+  `https?:\\/\\/[^/"'\\s]+\\/+(?:${RAUM_ODER})\\/+${KEIN_RELEASE}[A-Za-z0-9_-]{16,64}\\/|${FREI_MIT_SCHLUESSEL}`, "gi")
+
+/**
+ * Nimmt jeder gespeicherten freien Form im Text den Schluessel (stre-T-1467).
+ * Fuer Leser und Schreiber dieselbe Stelle; alles andere bleibt zeichengleich.
+ *
+ * @param {string} text eine Adresse oder ein Text mit Adressen
+ * @returns {string}
+ */
+export function freiFormOhneSchluessel(text) {
+  return text.replace(new RegExp(FREI_MIT_SCHLUESSEL, "gi"), "beneos://$1/")
+}
 
 /**
  * Wie oft steht im Text eine Toradresse mit Schluessel? Jeder Host zaehlt, auch
- * ein fremder oder frueherer, und jede Schreibweise.
+ * ein fremder oder frueherer, und jede Schreibweise. Dazu die gespeicherte freie
+ * Form, die den Schluessel noch traegt (stre-T-1467).
  *
  * @param {unknown} text
  * @returns {number} 0 fuer alles, was keine Zeichenkette ist
@@ -1589,7 +1608,9 @@ export function weltSammlungen() {
  * Fuer Schreiber, die eine Toradresse in der Hand halten, weil sie dieselbe
  * Adresse auch zum Abrufen brauchen (`streamTargets` in `stream-install.mjs`).
  * Was keine Toradresse in unserer Form ist, kommt unveraendert zurueck, eine
- * schon schluesselfreie Form ebenso. Eine Anfrage (`?t=...`) gehoert nicht in
+ * schon schluesselfreie Form ebenso, ausser sie traegt den Schluessel noch
+ * (stre-T-1467): der faellt dann weg, auch ohne gesetzten Schluessel, denn so
+ * laedt sie ohnehin nirgends. Eine Anfrage (`?t=...`) gehoert nicht in
  * ein Dokument und faellt weg, wie bei `zerlegeAdresse`.
  *
  * ANDERS ALS `zerlegeAdresse` PRUEFT SIE DEN HOST. Sie laeuft auch an
@@ -1625,8 +1646,9 @@ export function weltSammlungen() {
  * die Platte.
  */
 export function schluesselfreiAdresse(url, { zone = false } = {}) {
+  if (typeof url !== "string") return url
+  if (istPlatzhalter(url)) return freiFormOhneSchluessel(url)
   if (!streamKey()) return url
-  if (typeof url !== "string" || istPlatzhalter(url)) return url
   let host = ""
   try { host = new URL(url).host } catch (_) { return url }
   if (!host || (host !== streamHost() && !(zone && erlaubteBasis(`https://${host}`)))) return url
@@ -1654,7 +1676,8 @@ export function schluesselfreiAdresse(url, { zone = false } = {}) {
   const eingabe = mitSchluesselplatz(new URL(url).pathname.replace(/^\/+/, "").split("/")).filter(Boolean)
   eingabe.splice(1, 1)
   if (ohneLeere(eingabe) !== ohneLeere(teile)) return url
-  return platzhalterAdresse(t.release, t.variant, t.pfad, t.traeger) || url
+  // Eine Adresse mit zwei Schluesseln traegt den zweiten noch (stre-T-1467).
+  return freiFormOhneSchluessel(platzhalterAdresse(t.release, t.variant, t.pfad, t.traeger) || url)
 }
 
 /**
@@ -1795,7 +1818,7 @@ export function zerlegeAdresse(url) {
      * `teile[1]`.
      */
     if (istPlatzhalter(url)) {
-      const roh = String(url).slice(PLATZHALTER_SCHEMA.length + 2)
+      const roh = freiFormOhneSchluessel(String(url)).slice(PLATZHALTER_SCHEMA.length + 2)
       const teile = roh.replace(/^\/+/, "").split("/")
       teile.splice(1, 0, "-")
       return nachSegmenten(teile)

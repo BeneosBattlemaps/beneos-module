@@ -372,6 +372,22 @@ console.log("\nDas Kartenschild")
   gleich("Kreaturenadresse: Subscribe fuehrt auf das Patreon der Kreaturen", linkMit(schild(), "T:BENEOS.Stream.Notice.MapSubscribe")?.href, "https://www.patreon.com/c/BeneosTokens")
 }
 
+{
+  // stre-T-1467: das Tor filtert leere Stuecke, auch so geschrieben ist es
+  // dieselbe Adresse. Ein Altwert ohne Schluessel hat keinen Releaseordner.
+  const h = await frisch()
+  const karte = (kopf) => `${TOR}${kopf}${SCHLUESSEL}/beneos_bm_0113/var1/karte.webp`
+  for (const [fall, kopf] of [["vor dem Schluessel", "/a//"], ["vor dem Raum", "//a/"], ["beides", "//a//"]]) {
+    gleich(`leeres Stueck ${fall}: Releaseordner`, h.releaseVon(karte(kopf)), "beneos_bm_0113")
+  }
+  gleich("leeres Stueck: Kreaturenadresse fuehrt auf das Patreon der Token",
+    h.patreonFuer(`${TOR}//c//${SCHLUESSEL}/beneos_ct_1/x.webp`), h.PATREON_TOKEN)
+  gleich("leeres Stueck vor dem Release: Releaseordner",
+    h.releaseVon(`${TOR}/a/${SCHLUESSEL}//beneos_bm_0113/var1/karte.webp`), "beneos_bm_0113")
+  gleich("Gegenwert: Altwert ohne Schluessel hat keinen Releaseordner",
+    h.releaseVon(`${TOR}/a//beneos_bm_0113_ein_sehr_langer_releasename/var1/karte.webp`), "")
+}
+
 /* ------------------------------------- Teil 4b: Buy aus list_releases (Weg A) */
 
 console.log("\nDer Kauflink")

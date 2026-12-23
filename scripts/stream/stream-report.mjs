@@ -16,7 +16,7 @@
  * normal delivery on 2026-09-03.
  */
 
-import { istPlatzhalter, streamBase, streamEnabled, istPruefstand, zerlegeAdresse,
+import { freiFormOhneSchluessel, istPlatzhalter, streamBase, streamEnabled, istPruefstand, zerlegeAdresse,
   STREAM_RAUM_BUCHSTABE } from "./stream-settings.mjs"
 import { isOffline } from "./stream-online.mjs"
 
@@ -72,7 +72,8 @@ export function ohneSchluessel(url) {
    * eine Toradresse liest, sucht sie im Dokument und findet sie nicht. Und es
    * gibt hier nichts zu maskieren, denn die Form traegt keinen Schluessel.
    */
-  if (istPlatzhalter(roh)) return roh
+  // Vor stre-T-1464 gespeicherte Formen tragen ihn noch (stre-T-1467).
+  if (istPlatzhalter(roh)) return freiFormOhneSchluessel(roh)
   const t = zerlegeAdresse(roh)
   const buchstabe = t ? STREAM_RAUM_BUCHSTABE[t.raum] : ""
   if (!buchstabe) return ohneSchluesselOhneZerlegung(roh)

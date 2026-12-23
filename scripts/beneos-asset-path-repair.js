@@ -10,8 +10,8 @@
  *
  * GM-only writes. Idempotent via scene flag + per-update prefix equality.
  */
-import { schluesselfreiAdresse, leinwandAdresse, streamKey, schluesselStellen,
-  STREAM_RAUM_BUCHSTABE } from "./stream/stream-settings.mjs";
+import { schluesselfreiAdresse, leinwandAdresse, streamKey, schluesselStellen, freiFormOhneSchluessel,
+  STREAM_RAUM_BUCHSTABE, KEIN_RELEASE } from "./stream/stream-settings.mjs";
 import { htmlSchluesselfrei, formAAdresse, nurBildadressenGetauscht } from "./stream/stream-html.mjs";
 import { inDerKette, entsperre, sperre } from "./kompendium-riegel.mjs";
 import { einmalHinweis } from "./kompendium-wartehinweis.mjs";
@@ -1336,8 +1336,10 @@ const CLOUD_PACKAGED_PREFIX = "beneos_assets/cloud/packaged/";
  */
 function _gatePraefix(adresse) {
   if (typeof adresse !== "string") return null;
-  const m = adresse.match(/^(https?:\/\/[^/]+\/a\/[^/]+\/[^/]+\/[^/]+\/)/)
-    ?? adresse.match(/^(beneos:\/\/a\/[^/]+\/[^/]+\/)/);
+  // Leere Stuecke wie am Tor, und eine freie Form ohne ihren Schluessel (stre-T-1467).
+  const a = freiFormOhneSchluessel(adresse);
+  const m = a.match(new RegExp(`^(https?:\\/\\/[^/]+\\/+a\\/+${KEIN_RELEASE}[^/]+\\/+[^/]+\\/+[^/]+\\/)`))
+    ?? a.match(/^(beneos:\/\/a\/[^/]+\/[^/]+\/)/);
   return m ? m[1] : null;
 }
 
@@ -1529,7 +1531,9 @@ function stripLeadSlashLocal(p) {
  */
 function _gateWurzel(adresse) {
   if (typeof adresse !== "string") return null;
-  const m = adresse.match(/^(https?:\/\/[^/]+\/([ac])\/[^/]+\/)/);
+  // Leere Stuecke wie am Tor; ein Release an der Schluesselstelle ist ein
+  // Altwert ohne Schluessel und bleibt liegen (stre-T-1467).
+  const m = adresse.match(new RegExp(`^(https?:\\/\\/[^/]+\\/+([ac])\\/+${KEIN_RELEASE}[^/]+\\/)`));
   return m ? { wurzel: m[1], raum: m[2] } : null;
 }
 
@@ -1939,10 +1943,18 @@ function _geschwisterWurzeln(abbildung, zielWurzelFuer) {
     const teil = _gateWurzel(alteWurzel);
     if (!teil) continue;
     const anderer = teil.raum === "a" ? "c" : "a";
-    const geschwister = alteWurzel.replace(`/${teil.raum}/`, `/${anderer}/`);
-    if (abbildung.has(geschwister)) continue;
-    abbildung.set(geschwister, zielWurzelFuer(anderer));
-    ergaenzt.push(geschwister);
+    // Stand die Wurzel mit leeren Stuecken da, gibt es sie anderswo auch
+    // sauber geschrieben, in beiden Raeumen (stre-T-1467).
+    const sauber = alteWurzel.replace(/^(https?:\/\/[^/]+)\/+([ac])\/+([^/]+\/)$/, "$1/$2/$3");
+    for (const [wurzel, raum] of [
+      [sauber, teil.raum],
+      [sauber.replace(`/${teil.raum}/`, `/${anderer}/`), anderer],
+      [alteWurzel.replace(`/${teil.raum}/`, `/${anderer}/`), anderer],
+    ]) {
+      if (wurzel === zielWurzelFuer(raum) || abbildung.has(wurzel)) continue;
+      abbildung.set(wurzel, zielWurzelFuer(raum));
+      ergaenzt.push(wurzel);
+    }
   }
   return ergaenzt;
 }

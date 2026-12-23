@@ -420,6 +420,45 @@ console.log("stre-T-1464: leere Stuecke um den Schluessel")
 }
 
 /*
+ * stre-T-1467: vor T-1464 gespeicherte freie Formen tragen den Schluessel noch,
+ * `beneos://<raum>/<schluessel>/<release>/...`. Sie werden erkannt und beim
+ * Schreiben davon befreit.
+ */
+console.log("stre-T-1467: gespeicherte beneos-Adressen mit Schluessel")
+{
+  for (const [raum, p] of Object.entries(PROBEN)) {
+    const sauber = ohneVon(p)
+    const [r, ...rest] = sauber.slice("beneos://".length).split("/")
+    for (const [wo, alt] of Object.entries({
+      "einfach": `beneos://${r}/${SCHLUESSEL}/${rest.join("/")}`,
+      "mit leeren Stuecken": `beneos://${r}//${SCHLUESSEL}//${rest.join("/")}`,
+    })) {
+      gleich(`"${raum}" ${wo}: schluesselStellen zaehlt sie`, schluesselStellen(alt), 1)
+      const frei = schluesselfreiAdresse(alt)
+      gleich(`"${raum}" ${wo}: wird schluesselfrei`, frei, sauber)
+    }
+    gleich(`"${raum}": saubere freie Form zaehlt nicht und bleibt gleich`,
+      `${schluesselStellen(sauber)}|${schluesselfreiAdresse(sauber) === sauber}`, "0|true")
+  }
+  const lang = "beneos://a/beneos_bm_0111_giant_turtle_island/4k/karte.webp"
+  gleich("Gegenwert: langer Release an erster Stelle zaehlt nicht und bleibt",
+    `${schluesselStellen(lang)}|${schluesselfreiAdresse(lang) === lang}`, "0|true")
+  const fremdForm = "beneos://a/ein_ordnername_ohne_release/unterordner/karte.webp"
+  gleich("Gegenwert: ohne Release an zweiter Stelle zaehlt nichts",
+    `${schluesselStellen(fremdForm)}|${schluesselfreiAdresse(fremdForm) === fremdForm}`, "0|true")
+  const alt = `beneos://a/${SCHLUESSEL}/beneos_bm_0113/4k/karte.webp`
+  gleich("Altform: Rundlauf ueber die Toradresse bleibt schluesselfrei",
+    schluesselfreiAdresse(leinwandAdresse(alt)), "beneos://a/beneos_bm_0113/4k/karte.webp")
+  gleich("Altform: die Toradresse traegt den Schluessel einmal",
+    leinwandAdresse(alt), `${GATE}/a/${SCHLUESSEL}/beneos_bm_0113/4k/karte.webp`)
+  gleich("Toradresse mit zwei Schluesseln: beide fallen",
+    schluesselfreiAdresse(`${GATE}/a/${SCHLUESSEL}/pk_alt_pruefsatz_0001/beneos_bm_0113/4k/karte.webp`),
+    "beneos://a/beneos_bm_0113/4k/karte.webp")
+  const html = `<img data-beneos-src="beneos://a/${SCHLUESSEL}/beneos_bm_0113/4k/a.webp">`
+  gleich("im HTML: zaehlt einmal", schluesselStellen(html), 1)
+}
+
+/*
  * DIE LESER, die vor T-102 nur die Toradresse kannten. Sie lesen `_source`
  * und die Videoflagge, also Felder, die das Vorbereiten nicht umschreibt.
  * Verlangt von orch-stre-1: eine Altwelt mit Toradressen muss dasselbe
@@ -956,7 +995,7 @@ console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
  * Von Hand nachgezogen, siehe Kopf. Weicht die gezaehlte Zahl ab, ist der Lauf
  * mittendrin gestorben oder ein Block ist still weggefallen.
  */
-const ERWARTET = 330
+const ERWARTET = 361
 if (aussagen !== ERWARTET) {
   console.log(`ROT  erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)

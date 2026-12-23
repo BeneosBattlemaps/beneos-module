@@ -471,6 +471,9 @@ console.log("stre-T-1464: leere Stuecke um den Schluessel");
     ohneSchluessel(`https://spiegel.example/a/${K}/`).includes(K), false);
 }
 
+gleich("freie Form mit Schluessel: ohneSchluessel entfernt ihn",
+  ohneSchluessel(`beneos://a/${K}/beneos_bm_0113/4k/a.webp`), "beneos://a/beneos_bm_0113/4k/a.webp");
+
 console.log("");
 console.log(`${gruen} gruen, ${rot} rot`);
 if (rot === 0) {

@@ -266,6 +266,33 @@ abschnitt("3b. Schreibnetz nur am Tor: ein fremder Host bekommt nie den Schluess
   gleich("Torhost mit Unterstrich: kein z. mehr", unterstrich.s.includes("/z."), false)
 }
 
+abschnitt("3e. Leere Pfadstuecke wie am Tor (stre-T-1467)")
+{
+  // Das Tor filtert leere Stuecke, `/a//<schluessel>/...` laedt also. Jede
+  // Stelle, die den Schluessel tauscht, muss diese Schreibweise kennen.
+  const rest = "beneos_bm_0113/4k/x.webp"
+  const soll = `${BASIS}/a/${ZEICHEN}/${rest}`
+  for (const [fall, kopf] of [["vor dem Schluessel", "/a//"], ["vor dem Raum", "//a/"], ["beides", "//a//"]]) {
+    gleich(`leeres Stueck ${fall}: zeichenAdresse setzt das Zeichen ein`, z?.zeichenAdresse(`${BASIS}${kopf}${SCHLUESSEL}/${rest}`), soll)
+  }
+  gleich("leeres Stueck: Rueckweg nach Abweisung", z?.schluesselAdresse(`${BASIS}/a//${ZEICHEN}/${rest}`), `${BASIS}/a/${SCHLUESSEL}/${rest}`)
+  gleich("leeres Stueck: Zeichenadresse erkannt", z?.istZeichenAdresse(`${BASIS}//a//${ZEICHEN}/${rest}`), true)
+  gleich("leeres Stueck: ganzer Wert kehrt in die Schluesselform zurueck",
+    z?.ohneZeichen(`${BASIS}//a//${ZEICHEN}/${rest}`), `${BASIS}/a/${SCHLUESSEL}/${rest}`)
+  for (const [fall, wert] of [
+    ["im HTML", `<img src="${BASIS}/a//${ZEICHEN}/${rest}">`],
+    ["JSON-maskiert", `https:\\/\\/gate.beneos.stream\\/a\\/\\/${ZEICHEN}\\/x`],
+    ["URL-kodiert", `https%3A%2F%2Fgate.beneos.stream%2Fa%2F%2F${ZEICHEN}%2Fx`],
+  ]) {
+    const nach = z?.ohneZeichen(wert)
+    gleich(`leeres Stueck ${fall}: kein z. und kein Schluessel`, /z\.A{66}/.test(nach) || nach.includes(SCHLUESSEL), false)
+  }
+  const altwert = `${BASIS}/a//beneos_bm_0113_ein_sehr_langer_releasename_ohne_schluessel/4k/x.webp`
+  gleich("Gegenwert: Altwert ohne Schluessel bleibt zeichengleich", z?.zeichenAdresse(altwert), altwert)
+  const fremd = `https://evil.example//a//${SCHLUESSEL}/${rest}`
+  gleich("Gegenwert: fremder Host bleibt zeichengleich", z?.zeichenAdresse(fremd), fremd)
+}
+
 abschnitt("3d. Umstellung (stre-T-064) durch das Schreibnetz")
 {
   // Die Umstellung schreibt die schluesselfreie Form beneos://... und eine

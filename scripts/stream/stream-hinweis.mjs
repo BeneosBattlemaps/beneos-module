@@ -39,6 +39,7 @@
 
 import { streamAdressenVon, isOffline, onStreamState } from "./stream-online.mjs"
 import { kaufKnopf } from "../cloud-v2/cloud-kaufknopf.mjs"
+import { KEIN_RELEASE } from "./stream-settings.mjs"
 
 // Fundorte: cloud database-manager.php:21420 ff. und js/codex/codex-standalone.js:1276
 export const PATREON_KARTEN = "https://www.patreon.com/c/BeneosBattlemaps"
@@ -210,8 +211,10 @@ export function pruefeSchild() {
 
 // Eine Streamadresse ist `<tor>/<art>/<schluessel>/<ordner>/...`; das Tor kann
 // unter einem Unterpfad liegen, deshalb wird die Art gesucht, nicht gezaehlt.
-// `a` sind Karten und ihre Dateien, `c` Kreaturen.
-const STREAM_PFAD = /\/(a|c)\/[^/?#]+\/([^/?#]+)/
+// `a` sind Karten und ihre Dateien, `c` Kreaturen. Leere Stuecke zaehlen wie
+// am Tor nicht; ein Release an der Schluesselstelle ist ein Altwert ohne
+// Schluessel (stre-T-1467).
+const STREAM_PFAD = new RegExp(`\\/(a|c)\\/+${KEIN_RELEASE}[^/?#]+\\/+([^/?#]+)`)
 
 /** Kreaturen fuehren auf das Patreon der Token, alles andere auf das der Karten. */
 export function patreonFuer(adresse) {

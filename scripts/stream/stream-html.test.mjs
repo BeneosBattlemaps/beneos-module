@@ -997,5 +997,11 @@ console.log("H25 stre-T-1464: leere Stuecke um den Schluessel")
   wahr("H25 nicht rundlaufendes Bild: Maske", neu === `<img src="${GATE}/a/-/kaputt" width="1">`, neu)
   wahr("H25 nicht rundlaufendes Bild: die Altseiten-Pruefung laesst die Maske gelten", nurBildadressenGetauscht(roh, neu) === true, neu)
 }
+{
+  const w = { content: `<p>beneos://a/${KEY}/beneos_bm_0113/4k/a.webp</p>` }
+  htmlTiefSchluesselfrei(w)
+  wahr("stre-T-1467 freie Form mit Schluessel im Text wird schluesselfrei",
+    w.content === "<p>beneos://a/beneos_bm_0113/4k/a.webp</p>", w.content)
+}
 console.log(`${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
 process.exit(rot ? 1 : 0)

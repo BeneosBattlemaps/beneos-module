@@ -76,7 +76,7 @@
  * Gemeldet wird nie eine Adresse und nie ein Schluessel.
  * Pruefsatz: `stream-export.test.mjs`, Sabotagen im Satz `export`.
  */
-import { MODULE_ID, streamKey, schluesselfreiAdresse, leinwandAdresse, istFremdLeser, istPlatzhalter, schluesselStellen } from "./stream-settings.mjs"
+import { MODULE_ID, freiFormOhneSchluessel, streamKey, schluesselfreiAdresse, leinwandAdresse, istFremdLeser, istPlatzhalter, schluesselStellen } from "./stream-settings.mjs"
 import { htmlTiefSchluesselfrei } from "./stream-html.mjs"
 import { TOR_IM_TEXT, SCHLUESSELSTUECK, wandle, istMaskiert } from "./stream-tormaske.mjs"
 
@@ -94,7 +94,8 @@ function schluesselFormen() {
 function textFrei(text, formen) {
   // Eine maskierte Adresse bleibt: im `href` eines Links verwuerfe die
   // Bereinigung beim Einlesen jedes beneos:// (Kalt-Review stre-T-142 W2).
-  let neu = text.replace(TOR_IM_TEXT, (a) => (istMaskiert(a) ? a : wandle(a)))
+  // Erst die freie Form mit Schluessel, auch mit einem frueheren (stre-T-1467).
+  let neu = freiFormOhneSchluessel(text).replace(TOR_IM_TEXT, (a) => (istMaskiert(a) ? a : wandle(a)))
   for (const form of formen) if (neu.includes(form)) neu = neu.split(form).join("-")
   return neu
 }

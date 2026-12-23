@@ -408,6 +408,72 @@ console.log("stre-T-131: Massstab, Wurzelsuche, xsrc")
   }
 }
 
+/*
+ * stre-T-1467: das Tor filtert leere Stuecke. Eine so geschriebene Adresse mit
+ * altem Schluessel muss der Nachzug finden, ein Altwert ohne Schluessel nicht.
+ */
+console.log("stre-T-1467: Schluesselnachzug bei leeren Pfadstuecken")
+{
+  const { schluesselNachziehen } = await import("../beneos-asset-path-repair.js")
+  const trocken = async (src) => {
+    game.journal = [{ name: "J", pages: [{ id: "t1", src }] }]
+    game.journal[0].toObject = () => ({ pages: [{ _id: "t1", src }] })
+    const logAlt = console.log
+    console.log = () => {}
+    try { return await schluesselNachziehen({ trocken: true }) } finally { console.log = logAlt }
+  }
+  const tor = (kopf) => `${GATE}${kopf}${ALT}/${REL}/4k/a.webp`
+  for (const [fall, kopf] of [["vor dem Schluessel", "/a//"], ["vor dem Raum", "//a/"], ["beides", "//a//"]]) {
+    const b = await trocken(tor(kopf))
+    gleich(`leeres Stueck ${fall}: die alte Wurzel wird gefunden`, b.gefunden.join(), `${GATE}${kopf}${ALT}/`)
+  }
+  for (const [fall, pfad] of [["leeres Stueck", "/a//"], ["ein Schraegstrich", "/a/"]]) {
+    const b = await trocken(`${GATE}${pfad}beneos_bm_0113_ein_sehr_langer_releasename/4k/a.webp`)
+    gleich(`Gegenwert: Altwert ohne Schluessel (${fall}) wird nicht gezaehlt`, `${b.adressen}|${b.gefunden.length}`, "0|0")
+  }
+  const sauber = platzhalterAdresse(REL, "4k", PFAD)
+  const alt = sauber.replace("beneos://a/", `beneos://a/${ALT}/`)
+  const geheilt = htmlSchluesselfrei(`<img src="${PLATZHALTER_BILD}#${alt}" data-beneos-src="${alt}">`)
+  gleich("gespeicherte freie Form mit Schluessel im HTML wird schluesselfrei",
+    geheilt.html, `<img src="${PLATZHALTER_BILD}#${sauber}" data-beneos-src="${sauber}">`)
+}
+
+{
+  const sauber = platzhalterAdresse(REL, "4k", PFAD)
+  for (const [fall, src] of [
+    ["freie Form mit Schluessel", sauber.replace("beneos://a/", `beneos://a/${HEUTE}/`)],
+    ["leeres Stueck", mitSchluessel(HEUTE, PFAD).replace("/a/", "/a//")],
+  ]) {
+    const r = await lauf([{ id: "b1", src }, seite(`<img src="${LOKAL}">`)])
+    gleich(`Massstab aus page.src, ${fall}: gefunden und Form (a)`,
+      `${r.b.ohneMassstab.length}|${r.b.fremdeBasis}|${r.text("t1") === FORM_A}`, "0|0|true")
+  }
+  const { schluesselNachziehen } = await import("../beneos-asset-path-repair.js")
+  const src = `${GATE}//a//${ALT}/${REL}/4k/a.webp`
+  game.journal = [{ name: "J", pages: [{ id: "t1", src }] }]
+  game.journal[0].toObject = () => ({ pages: [{ _id: "t1", src }] })
+  const logAlt = console.log
+  console.log = () => {}
+  let b
+  try { b = await schluesselNachziehen({ trocken: true }) } finally { console.log = logAlt }
+  gleich("leeres Stueck: auch die sauber geschriebenen Wurzeln beider Raeume werden nachgezogen", b.abgeleitet, 3)
+}
+
+{
+  const r = await lauf([{ id: "b1", src: `${GATE}/a//${REL}/4k/${PFAD}` }, seite(`<img src="${LOKAL}">`)])
+  gleich("Gegenwert: Altwert ohne Schluessel mit leerem Stueck ist kein Massstab",
+    `${r.geschrieben.length}|${r.b.ohneMassstab.length}`, "0|1")
+  const { schluesselNachziehen } = await import("../beneos-asset-path-repair.js")
+  const src = `${GATE}//a//${HEUTE}/${REL}/4k/a.webp`
+  game.journal = [{ name: "J", pages: [{ id: "t1", src }] }]
+  game.journal[0].toObject = () => ({ pages: [{ _id: "t1", src }] })
+  const logAlt = console.log
+  console.log = () => {}
+  let b
+  try { b = await schluesselNachziehen({ trocken: true }) } finally { console.log = logAlt }
+  gleich("heutiger Schluessel mit leeren Stuecken: keine Wurzel wird auf sich selbst abgebildet", b.abgeleitet, 1)
+}
+
 {
   const { ohneSchluesselFuerPruefsatz } = await import("../beneos-asset-path-repair.js")
   gleich("stre-T-1464: Protokollmaske bei leeren Stuecken um den Schluessel",
@@ -421,7 +487,7 @@ console.log("stre-T-131: Massstab, Wurzelsuche, xsrc")
 }
 
 console.log(`\n${aussagen} Aussagen, ${gruen} gruen, ${rot} rot`)
-const ERWARTET = 47
+const ERWARTET = 58
 if (aussagen !== ERWARTET) {
   console.log(`ROT erwartet ${ERWARTET} Aussagen, gezaehlt ${aussagen}`)
   process.exit(1)
